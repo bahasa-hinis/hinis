@@ -1,0 +1,124 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdacak: LCG deterministik & jangkauan, getrandom_ke mengisi buffer. */
+butuh "std/stdacak"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* deterministik dengan benih eksplisit */
+    stdacak::rand_benih(42)
+     r1: b64 = stdacak::acak()
+     r2: b64 = stdacak::acak()
+    stdacak::rand_benih(42)
+     r3: b64 = stdacak::acak()
+    jika r1 != r3 { kembalikan 1 }
+    jika r1 == r2 { kembalikan 2 }
+
+    /* jangkauan [0, 2^31) */
+    jika r1 < 0 || r1 >= 2147483648 { kembalikan 3 }
+    jika r2 < 0 || r2 >= 2147483648 { kembalikan 4 }
+
+    /* urutan tidak konstan */
+     beda: b64 = 0
+     i: b64 = 0
+     sebelumnya: b64 = 0
+    stdacak::rand_benih(7)
+    selagi i < 10 {
+         v: b64 = stdacak::acak()
+        jika i > 0 && v != sebelumnya { beda = beda + 1 }
+        sebelumnya = v
+        i = i + 1
+    }
+    jika beda < 8 { kembalikan 5 } // hampir semua langkah harus berubah
+
+    /* getrandom_ke mengisi buffer sungguhan */
+     buf: [b8 :> 16]
+    riskan {
+         n: b64 = stdacak::getrandom_ke((&buf) sebagai <b8>, 16, 0)
+        jika n != 16 { kembalikan 6 }
+         transisi: b64 = 0
+         j: b64 = 0
+        selagi j < 15 {
+            jika *((buf sebagai <b8>) + j) != *((buf sebagai <b8>) + j + 1) {
+                transisi = transisi + 1
+            }
+            j = j + 1
+        }
+        jika transisi < 10 { kembalikan 7 } // byte acak nyaris tak mungkin seragam
+    }
+
+    /* guard pointer nihil */
+    jika stdacak::getrandom_ke(nihil, 8, 0) >= 0 { kembalikan 8 }
+
+    /* getrandom_ke: len 0 mengembalikan 0 */
+    riskan {
+        jika stdacak::getrandom_ke((&buf) sebagai <b8>, 0, 0) != 0 { kembalikan 9 }
+    }
+    /* P2/R20: xorshift cepat deterministik & bervariasi */
+    stdacak::rand_benih(12345)
+     c1: b64 = stdacak::acak_cepat()
+     c2: b64 = stdacak::acak_cepat()
+    stdacak::rand_benih(12345)
+     c3: b64 = stdacak::acak_cepat()
+    jika c1 != c3 { kembalikan 11 }
+    jika c1 == c2 { kembalikan 12 }
+    jika c1 < 0 || c1 >= 9223372036854775807 { kembalikan 13 }
+
+    /* acak_isi mengubah buffer */
+     ibuf: [b8 :> 16]
+    riskan {
+        stdmemori_nolkan((&ibuf) sebagai <b8>, 16)
+    }
+    stdacak::acak_isi((&ibuf) sebagai <b8>, 16)
+     nonnol: b64 = 0
+    riskan {
+         q: b64 = 0
+        selagi q < 16 {
+            jika *((ibuf sebagai <b8>) + q) != (0 sebagai b8) {
+                nonnol = nonnol + 1
+            }
+            q = q + 1
+        }
+    }
+    jika nonnol < 8 { kembalikan 14 }
+
+    /* acak_bensal menghasilkan kedua nilai dalam 40 lemparan */
+     benar_ada: bensal = salah
+     salah_ada: bensal = salah
+     r: b64 = 0
+    selagi r < 40 {
+        jika stdacak::acak_bensal() {
+            benar_ada = benar
+        } lainnya {
+            salah_ada = benar
+        }
+        r = r + 1
+    }
+    jika !benar_ada || !salah_ada { kembalikan 15 }
+
+    kembalikan 0
+}
+
+fs stdmemori_nolkan(p: <b8>, n: b64) := kosong {
+    riskan {
+         i: b64 = 0
+        selagi i < n {
+            *(p + i) = 0 sebagai b8
+            i = i + 1
+        }
+    }
+}

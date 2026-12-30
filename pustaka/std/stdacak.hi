@@ -1,0 +1,147 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembangkit bilangan acak kriptografis (getrandom) dan PRNG LCG cepat untuk kebutuhan non-kripto. */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+
+
+rahasia struktur Timespec {
+    detik: b64,
+    nano:  b64
+}
+
+
+rahasia fs dapatkanwaktu() := b64 {
+    kembalikan osport::__epochtime()
+}
+
+
+rahasia  _benih: b64 = 0
+
+
+rahasia kekal _ACAK_A: b64 = 1664525
+rahasia kekal _ACAK_C: b64 = 1013904223
+rahasia kekal _ACAK_M: b64 = 2147483648
+
+
+fs getrandom_ke(buf: <b8>, len: b64, flags: b64) := b64 {
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan -14
+    }
+    jika len <= 0 {
+        kembalikan 0
+    }
+
+    kembalikan osport::__getrandom(buf sebagai b64, len, flags)
+}
+
+
+fs baca(buf: <karakter>) := b64 {
+    kekal fd : b64 = 0
+
+    kembalikan osport::__read(fd, buf sebagai <b8>, 3)
+}
+
+
+fs acak() := b64 {
+    jika _benih == 0 {
+        t: b64 = dapatkanwaktu()
+        jika t == 0 {
+            t = 1
+        }
+        _benih = t
+    }
+
+    _benih = ((_benih * _ACAK_A) + _ACAK_C) % _ACAK_M
+
+    kembalikan _benih
+}
+
+
+fs rand_benih(benih: b64) := {
+    jika benih == 0 {
+        benih = 1
+    }
+    _benih = benih % _ACAK_M
+
+
+    _benih_cepat = ((benih * 2862933555777941757) + 3037000493)
+    jika _benih_cepat == 0 {
+        _benih_cepat = 88172645463325252
+    }
+}
+
+
+rahasia  _benih_cepat: b64 = 0
+
+
+/* PRNG LCG [0, 2^31) dengan inisialisasi benih malas dari waktu epoch; bukan untuk kriptografi. */
+fs acak_cepat() := b64 {
+    jika _benih_cepat == 0 {
+        t: b64 = dapatkanwaktu()
+        jika t == 0 {
+            t = 42
+        }
+        _benih_cepat = t | 1
+    }
+
+    x: b64 = _benih_cepat
+    x = x ^ (x >> 12)
+    x = x ^ (x << 25)
+    x = x ^ (x >> 27)
+    _benih_cepat = x
+
+    kembalikan (x * 2685821657736338717) & 9223372036854775807
+}
+
+
+fs acak_b64() := b64 {
+    kembalikan acak_cepat()
+}
+
+
+fs acak_bensal() := bensal {
+
+    kembalikan (acak_cepat() % 2) == 1
+}
+
+
+fs acak_isi(buf: <b8>, n: b64) := kosong {
+    jika buf == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan
+    }
+
+    riskan {
+        pos: b64 = 0
+
+        selagi pos + 8 <= n {
+            val: b64 = acak_cepat()
+            p: <b64> = ((buf sebagai b64) + pos) sebagai <b64>
+            (*p) = val
+            pos = pos + 8
+        }
+
+        jika pos < n {
+            sisa: b64 = n - pos
+            val_sisa: b64 = acak_cepat()
+            p_src: <b8> = (&val_sisa) sebagai <b8>
+            stdmemori::salin_memori(((buf sebagai b64) + pos) sebagai <b8>, p_src, sisa)
+        }
+    }
+}

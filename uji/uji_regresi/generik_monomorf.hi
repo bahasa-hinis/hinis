@@ -1,0 +1,140 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* generik_monomorf.hi — suite monomorph generik (fungsi + metode).
+ *
+ * Mencakup (semua diverifikasi hijau per-kasus sebelum digabung):
+ *  1. fungsi generik inferensi 1 param (`ganda(7)`, `ganda("x")`)
+ *  2. fungsi generik 2 param (`pilih_pertama(3, 4)`)
+ *  3. panggilan generik bersarang (`ganda(pilih_pertama(3, 4))`)
+ *  4. fungsi generik bertipe-struktur (`terapkan_wadah`)
+ *  5. fungsi generik mengembalikan struktur generik (`bungkus<T>`)
+ *  6. fungsi generik rekursif (`hitung(x, n)`)
+ *  7. metode pakai-T: return (`ambil`) + param (`isi_ulang`)
+ *  8. multi-instansiasi satu templat (`Wadah<b64>`, `Wadah<rangkaian>`)
+ *  9. nested `Wadah<Wadah<b64>>` (butuh `>>`) + metode di dalamnya
+ * 10. literal beranotasi `Wadah<b64> { … }`
+ * 11. interaksi EC: struct abadi sebagai argumen tip (`Wadah<Gudang>`)
+ *
+ * Batasan level 1 (galat jelas bila dilanggar):
+ *  - inferensi hanya dari posisi param langsung (`x: T`);
+ *  - tanpa closure / deklarasi tip / singkap / coba / kepada di tubuh;
+ *  - tanpa `f<Args>` eksplisit di call-site (pakai inferensi);
+ *  - variabel bernama persis seperti param tip tak didukung.
+ * Negatif: uji/error-tests/generik_*.hi.
+ *
+ * Konvensi uji_campur: sukses = exit 0 (syarat uji.sh).
+ */
+butuh "std/stdio"
+
+struktur Wadah<T> {
+    isi: T,
+    tag: b64,
+
+    fs ambil(diri: Wadah) := T {
+        kembalikan diri.isi
+    },
+
+    fs isi_ulang(diri: Wadah, v: T) := kosong {
+        diri.isi = v
+    }
+}
+
+struktur Gudang {
+    isi: b64,
+    jumlah: b64
+}
+
+struktur Pasangan<A, B> {
+    kiri: A,
+    kanan: B
+}
+
+fs ganda<T>(x: T) := T {
+    kembalikan x
+}
+
+fs pilih_pertama<A, B>(a: A, b: B) := A {
+    kembalikan a
+}
+
+fs bungkus<T>(v: T) := Wadah<T> {
+     w: Wadah<T> = Wadah { isi: v, tag: 0 }
+    kembalikan w
+}
+
+fs terapkan_wadah(x: Wadah<b64>) := b64 {
+    kembalikan x.ambil() + 1
+}
+
+fs hitung<T>(x: T, n: b64) := b64 {
+    jika n <= 0 {
+        kembalikan 0
+    }
+    kembalikan hitung(x, n - 1) + 1
+}
+
+fs utama() := b64 {
+    /* 1. Inferensi 1 param. */
+    jika ganda(7) != 7 { kembalikan 1 }
+    jika ganda("tujuh") != "tujuh" { kembalikan 2 }
+
+    /* 2. Dua param. */
+    jika pilih_pertama(3, 4) != 3 { kembalikan 3 }
+    jika pilih_pertama("a", 9) != "a" { kembalikan 4 }
+
+    /* 3. Bersarang. */
+    jika ganda(pilih_pertama(3, 4)) != 3 { kembalikan 5 }
+
+    /* 7. Metode pakai-T (return + param). */
+     w: Wadah<b64> = Wadah<b64> { isi: 10, tag: 0 }
+    jika w.ambil() != 10 { kembalikan 10 }
+    w.isi_ulang(20)
+    jika w.ambil() != 20 { kembalikan 11 }
+
+    /* 4. Fungsi bertipe-struktur + 5. kembali struktur generik. */
+    jika terapkan_wadah(w) != 21 { kembalikan 12 }
+     b: Wadah<b64> = bungkus(41)
+    jika b.ambil() != 41 { kembalikan 13 }
+     c: Wadah<b64> = bungkus(bungkus(9).ambil())
+    jika c.ambil() != 9 { kembalikan 14 }
+
+    /* 6. Rekursi generik. */
+    jika hitung(0, 5) != 5 { kembalikan 15 }
+
+    /* 8. Multi-instansiasi. */
+     s: Wadah<rangkaian> = Wadah { isi: "halo", tag: 1 }
+    jika s.ambil() != "halo" { kembalikan 16 }
+
+    /* 9. Nested + metode di dalamnya. */
+     w2: Wadah<Wadah<b64>> = Wadah { isi: Wadah { isi: 5, tag: 1 }, tag: 2 }
+    jika w2.isi.ambil() != 5 { kembalikan 17 }
+
+    /* 11. EC: abadi sebagai argumen tip. */
+     g: Gudang = Gudang { isi: 7, jumlah: 1 }
+     wg: Wadah<Gudang> = Wadah { isi: g, tag: 0 }
+     h: Gudang = wg.ambil()
+    jika h.isi != 7 { kembalikan 18 }
+     m: Gudang = :h
+    jika m.jumlah != 1 { kembalikan 19 }
+
+    /* Pasangan 2-param konkret (regresi jalur lama). */
+     p: Pasangan<b64, rangkaian> = Pasangan { kiri: 7, kanan: "tujuh" }
+    jika p.kiri != 7 { kembalikan 20 }
+
+    stdio::cetak("generik-monomorf: ok\n")
+    kembalikan 0
+}

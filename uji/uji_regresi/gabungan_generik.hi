@@ -1,0 +1,112 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/gabungan_generik.hi — regresi Gap 2: union generik.
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ */
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+gabungan Kotak<T> {
+    Isi | T
+    Kosong | kosong
+}
+
+gabungan Pasangan<A, B> {
+    Kiri | A
+    Kanan | B
+    Kosong | kosong
+}
+
+fs utama() := b64 {
+    k: Kotak<Titik> = Kotak<Titik> { Isi: Titik { x: 3, y: 4 } }
+    singkap k {
+        ketika Isi {
+            jika k.Isi.x != 3 {
+                stdio::cetak("Kotak<Titik>.Isi.x salah\n")
+                kembalikan 1
+            }
+            jika k.Isi.y != 4 {
+                stdio::cetak("Kotak<Titik>.Isi.y salah\n")
+                kembalikan 2
+            }
+        }
+        lainnya {
+            stdio::cetak("Kotak<Titik> bukan Isi\n")
+            kembalikan 3
+        }
+    }
+
+    n: Kotak<b64> = Kotak<b64> { Isi: 42 }
+    singkap n {
+        ketika Isi {
+            jika n.Isi != 42 {
+                stdio::cetak("Kotak<b64>.Isi salah\n")
+                kembalikan 4
+            }
+        }
+        lainnya {
+            stdio::cetak("Kotak<b64> bukan Isi\n")
+            kembalikan 5
+        }
+    }
+
+    p: Pasangan<b64, Titik> = Pasangan<b64, Titik> { Kanan: Titik { x: 1, y: 2 } }
+    singkap p {
+        ketika Kanan {
+            jika p.Kanan.y != 2 {
+                stdio::cetak("Pasangan.Kanan.y salah\n")
+                kembalikan 6
+            }
+        }
+        lainnya {
+            stdio::cetak("Pasangan bukan Kanan\n")
+            kembalikan 7
+        }
+    }
+
+    z: Kotak<Titik> = Kotak<Titik> { Kosong: nihil }
+    singkap z {
+        ketika Kosong {
+            stdio::cetak("Kotak Kosong ok\n")
+        }
+        lainnya {
+            stdio::cetak("Kotak Kosong gagal\n")
+            kembalikan 8
+        }
+    }
+
+    w: Pasangan<b64, Titik> = Pasangan<b64, Titik> { Kosong: nihil }
+    singkap w {
+        ketika Kosong {
+            stdio::cetak("Pasangan Kosong ok\n")
+        }
+        lainnya {
+            stdio::cetak("Pasangan Kosong gagal\n")
+            kembalikan 9
+        }
+    }
+
+    stdio::cetak("gabungan generik: ok\n")
+    kembalikan 0
+}

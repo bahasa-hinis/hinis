@@ -1,0 +1,91 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/a16_sempit_struktur.hi — regresi untuk field struktur a16
+ * yang selalu terbaca 0 (lihat 3c9d1f2).
+ *
+ * Semua float Hinis dihitung dalam f64, lalu dipersenkan ke a16 (binary16,
+ * 2 byte) saat disimpan ke memori. lowering HIR sudah benar: ia memancarkan
+ * HIR_OP_FCVT_F64_TO_F16 saat store dan HIR_OP_FCVT_F16_TO_F64 saat load.
+ *
+ * Namun backend x86_64 tidak pernah mengemitted kedua op itu — hanya
+ * F32_TO_F64 / F64_TO_F32 yang ditangani. Instruksi FCVT jatuh-through tanpa
+ * satu baris pun, sehingga:
+ *
+ *   - store  menulis 16 bit PERTAMA dari bit f64 (bukan encoding binary16),
+ *   - load   membaca 16 bit itu lalu membuangnya, sehingga hasil konversi
+ *            tertimpa konstanta dan perbandingan selalu gagal.
+ *
+ * Gejalanya senyap total: literal a16 yang belum pernah disimpan ke memori
+ * (kasus "A" di bawah) sudah benar, sehingga cacat baru terlihat begitu
+ * nilai melewati field struktur. a32 tidak terpengaruh karena cvtsd2ss punya
+ * pasangan instruksi native di x86; a16 tidak punya (butuh AVX512-FP16).
+ *
+ * Karena itu a16 dilayani emulasi perangkat lunak berbasis manipulasi bit:
+ * f64->f32 dengan cvtsd2ss, lalu potong sign/exponent/mantissa secara
+ * eksplisit. Eksponen f32 (8 bit, bias 127) dijembatankan ke f16 (5 bit,
+ * bias 15) lewat penggeseran -112.
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ */
+
+struktur WadahA16 {
+    f: a16
+}
+
+/* Nilai a16 sebagai fungsi: melewati batas register. */
+fs a16_literal() := a16 {
+    kembalikan 1.5
+}
+
+fs utama() := b64 {
+/* 1. kontrol — a16 yang belum menyentuh memori sudah benar. Inilah yang
+     *    membuat cacat store/load field struktur menyamar dan tidak
+     *    terdeteksi oleh uji a32 yang sudah ada. */
+    z: a16 = 1.5
+    jika z != 1.5 { kembalikan 1 }
+    jika a16_literal() != 1.5 { kembalikan 2 }
+
+    /* 2. store lewat literal struktur, lalu baca balik. */
+    w: WadahA16 = WadahA16 { f: 1.5 }
+    jika w.f != 1.5 { kembalikan 3 }
+
+    /* 3. tulis lewat assignment, bukan literal — jalur STORE terpisah dari
+     *    jalur construction, dan sempat menghasilkan kode berbeda. */
+    v: WadahA16 = WadahA16 { f: 0.0 }
+    v.f = 2.5
+    jika v.f != 2.5 { kembalikan 4 }
+
+    /* 4. nilai negatif: bit sign harus ikut dipindah, bukan di-hardcode 0. */
+    n: WadahA16 = WadahA16 { f: -4.25 }
+    jika n.f != -4.25 { kembalikan 5 }
+
+    /* 5. nol: jalur underflow emulasi (eksponen-biased <= 0). */
+    k: WadahA16 = WadahA16 { f: 0.0 }
+    jika k.f != 0.0 { kembalikan 6 }
+
+    /* 6. nilai kecil yang masih ternormalisasi di binary16 — memastikan
+     *    penggeseran mantissa 23->10 bit dan penjembatan eksponen benar,
+     *    bukan sekadar kebetulan cocok pada 1.5. */
+    d: WadahA16 = WadahA16 { f: 0.25 }
+    jika d.f != 0.25 { kembalikan 7 }
+
+    stdio::cetak("a16 sempit struktur: ok\n")
+    kembalikan 0
+}

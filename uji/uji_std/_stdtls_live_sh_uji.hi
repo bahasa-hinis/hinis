@@ -1,0 +1,86 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdkode"
+butuh "std/stdlingkungan"
+butuh "std/stdmemori"
+butuh "std/stdnet"
+butuh "std/stdrangkaian"
+butuh "std/stdtls"
+butuh "std/stdsandi"
+
+fs utama() := b64 {
+     n: b64 = 0
+     priv: <b8> = stdkode::heksa_dekod("d09d0bc5d23c9ab59058c82a8de9e92db319dcb96f34ecea779e84072d8f366c", &n)
+     base: <b8> = stdkode::heksa_dekod("0900000000000000000000000000000000000000000000000000000000000000", &n)
+     random: <b8> = stdkode::heksa_dekod("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", &n)
+     pub: <b8> = nihil sebagai <b8>
+     ch: <b8> = nihil sebagai <b8>
+     buf: <b8> = nihil sebagai <b8>
+    riskan {
+        pub = stdmemori::alokasi_nol(32)
+        ch = stdmemori::alokasi_nol(1024)
+        buf = stdmemori::alokasi_nol(4096)
+    }
+    jika !stdsandi::x25519(pub, priv, base) { kembalikan 1 }
+     chn: b64 = stdtls::tls13_clienthello(random, pub, "localhost", ch)
+    jika chn < 0 { kembalikan 2 }
+     ip: tb32 = 0 sebagai tb32
+    stdnet::ip_dari_teks("127.0.0.1", &ip)
+     port: b64 = 18444
+     port_teks: rangkaian = stdlingkungan::ambil("HINIS_LIVE_PORT")
+    jika stdrangkaian::prangkaian(port_teks) > 0 {
+         pv: b64 = 0
+        jika stdrangkaian::ke_b64_ketat(port_teks, 10, &pv) == benar && pv > 0 && pv < 65536 {
+            port = pv
+        }
+    }
+     fd: b64 = stdnet::tcpstopkontak(1)
+    jika fd < 0 { kembalikan 3 }
+    jika stdnet::tcpsambung_batas(fd, ip, port sebagai tb16, 3000) != 0 {
+        stdnet::tcptutup(fd)
+        stdio::cetak("live-sh: tanpa server, lewati\n")
+        kembalikan 0
+    }
+    stdnet::tcpbatas_waktu(fd, 5000, 5000)
+     sn: b64 = 0
+    riskan {
+        sn = stdnet::tcpkirim_penuh_ptr(fd, ch sebagai <b8>, chn)
+    }
+    jika sn != chn { kembalikan 5 }
+     hn: b64 = stdnet::tcpbaca_ptr(fd, buf, 5)
+    jika hn != 5 { kembalikan 6 }
+     len: b64 = 0
+    riskan {
+        len = (((*(buf + 3) sebagai b64) << 8) | ((*(buf + 4)) sebagai b64))
+    }
+     rn: b64 = stdnet::tcpbaca_ptr(fd, buf + 5, len)
+    jika rn != len { kembalikan 7 }
+     acak: <b8> = nihil sebagai <b8>
+     spub: <b8> = nihil sebagai <b8>
+    riskan {
+        acak = stdmemori::alokasi_nol(32)
+        spub = stdmemori::alokasi_nol(32)
+    }
+     sh: <b8> = buf + 5
+     rr: b64 = stdtls::tls13_serverhello_urai(sh, len, acak, spub)
+    stdnet::tcptutup(fd)
+    jika rr == 0 {
+        stdio::cetak("live-sh: ok\n")
+    }
+    kembalikan rr
+}

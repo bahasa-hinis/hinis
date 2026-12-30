@@ -1,0 +1,36 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdmemori"
+butuh "std/stdio"
+
+fs utama() := b64 {
+     p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = stdmemori::alokasi_nol(64)
+    }
+    jika p == (nihil sebagai <b8>) { kembalikan 1 }
+    riskan {
+        *(p + 0) = 65 sebagai b8
+         v: b64 = (*(p + 0)) sebagai b64
+        stdio::cetak("byte=%{v}\n")
+    }
+    riskan {
+        stdmemori::bebaskan(p)
+    }
+    stdio::cetak("alokasi-ok\n")
+    kembalikan 0
+}

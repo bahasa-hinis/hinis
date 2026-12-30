@@ -1,0 +1,286 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pemetaan tipe kembalian fungsi untuk penggabungan modul di tahap frontend. */
+
+butuh "../util/util"
+butuh "../ast/ast_codegen_access"
+butuh "../ast/ast"
+butuh "../ast/types"
+butuh "../ast/types_kind"
+butuh "../parser/helpers_parser"
+butuh "std/stdrangkaian"
+
+
+g_tip_prog: <b8>  = nihil sebagai <b8>
+g_tip_extra: <b8> = nihil sebagai <b8>
+
+
+fs ret_ke_teks(j: types::JenisTipeData) := rangkaian {
+
+    kembalikan types_kind::tipe_ke_teks(j)
+}
+
+
+fs nama_tipe_ke_teks(nt: rangkaian) := rangkaian {
+    jika nt == (nihil sebagai rangkaian) { kembalikan "" }
+    jika nt.panjang() == 0 { kembalikan "" }
+    td: types::JenisTipeData = types_kind::teks_ke_tipe(nt)
+    jika td == types::TIDAK_DIKETAHUI {
+
+        kembalikan nt
+    }
+
+    kembalikan types_kind::tipe_ke_teks(td)
+}
+
+
+fs tip_ret_reset() := kosong {
+    g_tip_extra = nihil sebagai <b8>
+}
+
+
+fs tip_ret_set_extra(prog: <b8>) := kosong {
+    g_tip_extra = prog
+}
+
+
+fs tip_ret_cari_di_prog(prog: <b8>, nama_kal: rangkaian) := rangkaian {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan ""
+    }
+    jika nama_kal.panjang() == 0 {
+
+        kembalikan ""
+    }
+    base: rangkaian = helpers_parser::nama_setelah_kualifikasi(nama_kal)
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        nf: b64 = (*p).jumlah_fungsi sebagai b64
+        i: b64 = 0
+        selagi i < nf {
+            slot: <b64> = util::slot_pada((*p).fungsi, i) sebagai <b64>
+            fp: <b8> = (*slot) sebagai <b8>
+            jika fp != (nihil sebagai <b8>) {
+                fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+                jika stdrangkaian::erangkaian((*fn).nama, nama_kal) {
+
+                    kembalikan ret_ke_teks((*fn).tipe_kembalian)
+                }
+                jika stdrangkaian::erangkaian((*fn).nama, base) {
+
+                    kembalikan ret_ke_teks((*fn).tipe_kembalian)
+                }
+                fn_base: rangkaian = helpers_parser::nama_setelah_kualifikasi((*fn).nama)
+                jika stdrangkaian::erangkaian(fn_base, base) {
+
+                    kembalikan ret_ke_teks((*fn).tipe_kembalian)
+                }
+            }
+            i = i + 1
+        }
+        nd: b64 = (*p).jumlah_deklarasi sebagai b64
+        id: b64 = 0
+        selagi id < nd {
+            slot_d: <b64> = util::slot_pada((*p).deklarasi, id) sebagai <b64>
+            dp: <b8> = (*slot_d) sebagai <b8>
+            jika dp != (nihil sebagai <b8>) {
+                st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                jika (*st).jenis sebagai b64 == (ast::INSTRUKSI_LUAR sebagai b64) {
+                    jika stdrangkaian::erangkaian((*st).nama, nama_kal) {
+
+                        kembalikan nama_tipe_ke_teks((*st).nama_tipe)
+                    }
+                    jika stdrangkaian::erangkaian((*st).nama, base) {
+
+                        kembalikan nama_tipe_ke_teks((*st).nama_tipe)
+                    }
+                    st_base: rangkaian = helpers_parser::nama_setelah_kualifikasi((*st).nama)
+                    jika stdrangkaian::erangkaian(st_base, base) {
+
+                        kembalikan nama_tipe_ke_teks((*st).nama_tipe)
+                    }
+                }
+            }
+            id = id + 1
+        }
+    }
+
+    kembalikan ""
+}
+
+
+fs teks_ke_tipe(tok: rangkaian) := types::JenisTipeData {
+
+    kembalikan types_kind::teks_ke_tipe(tok)
+}
+
+
+fs tip_ret_dari_program(nama_kal: rangkaian) := rangkaian {
+    r: rangkaian = tip_ret_cari_di_prog(g_tip_prog, nama_kal)
+    jika r.panjang() > 0 {
+
+        kembalikan r
+    }
+
+    kembalikan tip_ret_cari_di_prog(g_tip_extra, nama_kal)
+}
+
+
+fs tip_ret_panggil_dari_basename(_basename: rangkaian) := rangkaian {
+
+    kembalikan ""
+}
+
+
+kekal MAKS_KEDALAMAN_TIP: b64 = 512
+
+
+fs resolve_tip_eks_dalam(eks: <b8>, kedalaman: b64) := kosong {
+    jika eks == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika kedalaman > MAKS_KEDALAMAN_TIP {
+
+        kembalikan
+    }
+    riskan {
+        ex: <ast::Ekspresi> = eks sebagai <ast::Ekspresi>
+        j: b64 = (*ex).jenis sebagai b64
+        jika j == (ast::EKSPRESI_PANGGIL sebagai b64) {
+            td: b64 = (*ex).tipe_data sebagai b64
+            jika td == (types::TIDAK_DIKETAHUI sebagai b64) {
+                ret_t: rangkaian = tip_ret_dari_program((*ex).nama)
+                jika ret_t.panjang() > 0 {
+                    (*ex).tipe_data = teks_ke_tipe(ret_t)
+                }
+            }
+            resolve_tip_eks_dalam((*ex).operan, kedalaman + 1)
+            resolve_tip_eks_dalam((*ex).kanan, kedalaman + 1)
+            resolve_tip_eks_dalam((*ex).kiri, kedalaman + 1)
+            na: b64 = (*ex).jumlah_argumen sebagai b64
+            jika na > 0 {
+                jika (*ex).argumen != (nihil sebagai <b8>) {
+                    ia: b64 = 0
+                    selagi ia < na {
+                        aslot: <b64> = util::slot_pada((*ex).argumen, ia) sebagai <b64>
+                        resolve_tip_eks_dalam((*aslot) sebagai <b8>, kedalaman + 1)
+                        ia = ia + 1
+                    }
+                }
+            }
+
+            kembalikan
+        }
+        jika j == (ast::EKSPRESI_CLOSURE sebagai b64) {
+            resolve_tip_eks_dalam((*ex).operan, kedalaman + 1)
+            jika (*ex).kanan != (nihil sebagai <b8>) {
+                resolve_tip_blok((*ex).kanan)
+            }
+            np: b64 = (*ex).jumlah_argumen sebagai b64
+            jika np > 0 {
+                jika (*ex).argumen != (nihil sebagai <b8>) {
+                    ip: b64 = 0
+                    selagi ip < np {
+                        pslot: <b64> = util::slot_pada((*ex).argumen, ip) sebagai <b64>
+                        resolve_tip_eks_dalam((*pslot) sebagai <b8>, kedalaman + 1)
+                        ip = ip + 1
+                    }
+                }
+            }
+
+            kembalikan
+        }
+        resolve_tip_eks_dalam((*ex).kiri, kedalaman + 1)
+        resolve_tip_eks_dalam((*ex).kanan, kedalaman + 1)
+        resolve_tip_eks_dalam((*ex).operan, kedalaman + 1)
+    }
+}
+
+
+fs resolve_tip_eks(eks: <b8>) := kosong {
+    resolve_tip_eks_dalam(eks, 0)
+}
+
+
+fs resolve_tip_blok(tubuh: <b8>) := kosong {
+    jika tubuh == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        bl: <ast::Blok> = tubuh sebagai <ast::Blok>
+        n: b64 = (*bl).jumlah sebagai b64
+        i: b64 = 0
+        selagi i < n {
+            slot: <b64> = util::slot_pada((*bl).item, i) sebagai <b64>
+            resolve_tip_instr((*slot) sebagai <b8>)
+            i = i + 1
+        }
+    }
+}
+
+
+fs resolve_tip_instr(ins: <b8>) := kosong {
+    jika ins == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        st: <ast::Instruksi> = ins sebagai <ast::Instruksi>
+        j: b64 = (*st).jenis sebagai b64
+        resolve_tip_eks(ast_codegen_access::instr_ekspresi(st))
+        resolve_tip_eks(ast_codegen_access::instr_kondisi(st))
+        resolve_tip_blok(ast_codegen_access::instr_tubuh(st))
+        jika j == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            resolve_tip_eks(ast_codegen_access::instr_alternatif(st))
+        } lainnya {
+            resolve_tip_blok(ast_codegen_access::instr_alternatif(st))
+        }
+    }
+}
+
+
+fs resolve_tip_isi_panggil(prog: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    g_tip_prog = prog
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        nf: b64 = (*p).jumlah_fungsi sebagai b64
+        i: b64 = 0
+        selagi i < nf {
+            slot: <b64> = util::slot_pada((*p).fungsi, i) sebagai <b64>
+            fp: <b8> = (*slot) sebagai <b8>
+            jika fp != (nihil sebagai <b8>) {
+                fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+                resolve_tip_blok((*fn).tubuh)
+            }
+            i = i + 1
+        }
+        nd: b64 = (*p).jumlah_deklarasi sebagai b64
+        id: b64 = 0
+        selagi id < nd {
+            slot_d: <b64> = util::slot_pada((*p).deklarasi, id) sebagai <b64>
+            resolve_tip_instr((*slot_d) sebagai <b8>)
+            id = id + 1
+        }
+    }
+}

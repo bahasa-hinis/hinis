@@ -1,0 +1,100 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdarsip: bangun→valid→baca roundtrip (ustar, isi teks). */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdarsip"
+
+fs utama() := b64 {
+     nama: [rangkaian :> 64]
+     isi: [rangkaian :> 64]
+    nama[0 sebagai tbmatra] = "satu.txt"
+    isi[0 sebagai tbmatra] = "halo satu"
+    nama[1 sebagai tbmatra] = "dua/isi.txt"
+    /* 600 char — dua blok data penuh */
+     b600: rangkaian = ""
+     i: b64 = 0
+    selagi i < 600 {
+        b600 = stdrangkaian::gabung(b600, "x")
+        i = i + 1
+    }
+    isi[1 sebagai tbmatra] = b600
+
+     buf: [b8 :> 32768]
+     p: <b8> = (&buf) sebagai <b8>
+     n: b64 = stdarsip::bangun(p, 32768, nama, isi, 2)
+    jika n < 0 {
+        stdio::cetak("GAGAL bangun %{n}\n")
+        kembalikan 1
+    }
+    jika stdarsip::valid(p, n) == salah {
+        kembalikan 2
+    }
+    jika stdarsip::jumlah(p, n) != 2 {
+        kembalikan 3
+    }
+     nm1: rangkaian = ""
+     pn1: <rangkaian> = (&nm1) sebagai <rangkaian>
+    jika stdarsip::nama_ke(p, n, 0, pn1) == salah {
+        kembalikan 4
+    }
+    jika !stdrangkaian::erangkaian(nm1, "satu.txt") {
+        stdio::cetak("GAGAL nama0 [%{nm1}]\n")
+        kembalikan 5
+    }
+     nm2: rangkaian = ""
+     pn2: <rangkaian> = (&nm2) sebagai <rangkaian>
+    jika stdarsip::nama_ke(p, n, 1, pn2) == salah {
+        kembalikan 6
+    }
+    jika !stdrangkaian::erangkaian(nm2, "dua/isi.txt") {
+        kembalikan 7
+    }
+     out: [b8 :> 1024]
+     po: <b8> = (&out) sebagai <b8>
+     r0: b64 = stdarsip::baca_ke(p, n, 0, po, 1024)
+    jika r0 != 9 {
+        kembalikan 8
+    }
+    riskan { *(po + 9) = 0 sebagai b8 }
+     s0: rangkaian = po sebagai rangkaian
+    jika !stdrangkaian::erangkaian(s0, "halo satu") {
+        kembalikan 9
+    }
+     r1: b64 = stdarsip::baca_ke(p, n, 1, po, 1024)
+    jika r1 != 600 {
+        kembalikan 10
+    }
+    /* indeks tak ada */
+    jika stdarsip::baca_ke(p, n, 5, po, 1024) != -1 {
+        kembalikan 11
+    }
+    /* nama panjang 140 char via prefix */
+     pn: rangkaian = ""
+    i = 0
+    selagi i < 130 {
+        pn = stdrangkaian::gabung(pn, "aaaa/")
+        i = i + 1
+    }
+    /* terlalu panjang utk skema v1? 130*5=650 > 255 → -2 */
+    nama[2 sebagai tbmatra] = pn
+    isi[2 sebagai tbmatra] = "z"
+    jika stdarsip::bangun(p, 32768, nama, isi, 3) != -2 {
+        kembalikan 12
+    }
+    kembalikan 0
+}

@@ -1,0 +1,28 @@
+# ==============================================================================
+# .gitignore — Repositori Kode Sumber Compiler Hinis
+# ==============================================================================
+
+# Direktori hasil build & artefak sementara
+/build/
+**/build/
+*.o
+*.a
+!pustaka/internal/**/*.a
+*.bin
+*.log
+*.tmp
+
+# Core dump & crash logs
+*.core
+core
+qemu_*.core
+
+# Cache inkremental
+.cache/
+**/.cache/
+
+# Berkas editor & OS
+*~
+*.swp
+*.bak
+.DS_Store

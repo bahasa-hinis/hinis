@@ -1,0 +1,206 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Definisi jenis token leksikal, struktur Token, serta pemetaan nama operator. */
+
+enum JenisToken {
+    AKHIR_BERKAS = 0,
+    KATA_KUNCI,
+    PENGENAL,
+
+    ANGKA,
+    RANGKAIAN_KATA,
+    BAGIAN_RANGKAIAN,
+    INTERPOLASI,
+    KARAKTER_TUNGGAL,
+
+    TAMBAH,
+    KURANG,
+    KALI,
+    BAGI,
+    KURUNG_BUKA,
+    KURUNG_TUTUP,
+    KURUNG_KURAWAL_BUKA,
+    KURUNG_KURAWAL_TUTUP,
+    LEBIH_BESAR,
+    LEBIH_KECIL_SAMA,
+    SAMA_DENGAN,
+    TITIK_DUA,
+    KOMA,
+    PANGKAT,
+    DAN,
+    LOGIKA_DAN,
+    LOGIKA_ATAU,
+    SAMA_PERSIS,
+    LEBIH_KECIL,
+    LEBIH_BESAR_SAMA,
+    TIDAK_SAMA,
+    TAMBAH_SAMA,
+    KURANG_SAMA,
+    KALI_SAMA,
+    BAGI_SAMA,
+    MODULO_SAMA,
+    DAN_SAMA,
+    ATAU_SAMA,
+    XOR_SAMA,
+    GESER_KIRI_SAMA,
+    GESER_KANAN_SAMA,
+    KURUNG_SIKU_BUKA,
+    KURUNG_SIKU_TUTUP,
+    MODULO,
+    TANYA,
+    TIDAK,
+    KUTIP_GANDA,
+    KUTIP_TUNGGAL,
+    TITIK,
+    TITIK_TITIK,
+    TITIK_TITIK_SAMA,
+    TITIK_TIGA,
+    BIT_ATAU,
+    XOR,
+    GESER_KIRI,
+    GESER_KANAN,
+    BIT_TIDAK,
+    BIT_BALIK,
+    TITIK_DUA_GANDA,
+    WILDCARD,
+    PANAH,
+    PANAH_GANDA,
+    KIRIM,
+    CTE_JIKA,
+    GARIS_MIRING_TERBALIK,
+    TITIK_DUA_SAMA,
+    TITIK_DUA_PANAH,
+    LEBIH_KECIL_TITIK_DUA,
+    TANYA_GANDA,
+    DOLLAR,
+    BARIS_BARU,
+
+    TIDAK_VALID
+}
+
+
+struktur Token {
+    tipe_token:     JenisToken,
+    nilai:          rangkaian,
+    awal:           tbmatra,
+    panjang:        b32,
+    baris:          b32,
+    kolom:          b32
+}
+
+
+fs buat_token(tipe: JenisToken, nilai_token: rangkaian, baris_token: b32, kolom_token: b32) := Token {
+
+    kembalikan Token {
+        tipe_token: tipe,
+        nilai:      nilai_token,
+        awal:       0,
+        panjang:    0,
+        baris:      baris_token,
+        kolom:      kolom_token
+    }
+}
+
+
+fs token_type_to_string(tipe: JenisToken) := rangkaian {
+    singkap tipe {
+        ketika AKHIR_BERKAS { kembalikan "akhir isi berkas" }
+        ketika KATA_KUNCI { kembalikan "kata kunci" }
+        ketika PENGENAL { kembalikan "identifier" }
+        ketika ANGKA { kembalikan "angka" }
+        ketika RANGKAIAN_KATA { kembalikan "string literal" }
+        ketika BAGIAN_RANGKAIAN { kembalikan "bagian dari string" }
+        ketika INTERPOLASI { kembalikan "interpolasi ekspresi" }
+        ketika KARAKTER_TUNGGAL { kembalikan "karakter literal" }
+        ketika TAMBAH { kembalikan "tambah (+)" }
+        ketika KURANG { kembalikan "kurang (-)" }
+        ketika KALI { kembalikan "kali (*) atau dereferensi (*)" }
+        ketika BAGI { kembalikan "bagi (/)" }
+        ketika KURUNG_BUKA { kembalikan "kurung buka (" }
+        ketika KURUNG_TUTUP { kembalikan "kurung tutup )" }
+        ketika KURUNG_KURAWAL_BUKA { kembalikan "kurung kurawal buka {" }
+        ketika KURUNG_KURAWAL_TUTUP { kembalikan "kurung kurawal tutup }" }
+        ketika LEBIH_BESAR { kembalikan "lebih dari (>)" }
+        ketika LEBIH_KECIL_SAMA { kembalikan "kurang dari atau sama dengan (<=)" }
+        ketika SAMA_DENGAN { kembalikan "penugasan (=)" }
+        ketika TITIK_DUA { kembalikan "titik dua (:)" }
+        ketika KOMA { kembalikan "koma (,)" }
+        ketika PANGKAT { kembalikan "pangkat (**)" }
+        ketika DAN { kembalikan "bitwise AND (&) atau referensi (*)" }
+        ketika LOGIKA_DAN { kembalikan "logika AND (&&)" }
+        ketika LOGIKA_ATAU { kembalikan "logika OR (||)" }
+        ketika SAMA_PERSIS { kembalikan "sama dengan (==)" }
+        ketika LEBIH_KECIL { kembalikan "kurang dari (<)" }
+        ketika LEBIH_BESAR_SAMA { kembalikan "lebih dari atau sama dengan (>=)" }
+        ketika TIDAK_SAMA { kembalikan "tidak sama dengan (!=)" }
+        ketika TAMBAH_SAMA { kembalikan "penugasan tambah (+=)" }
+        ketika KURANG_SAMA { kembalikan "penugasan kurang (-=)" }
+        ketika KALI_SAMA { kembalikan "penugasan kali (*=)" }
+        ketika BAGI_SAMA { kembalikan "penugasan bagi (/=)" }
+        ketika MODULO_SAMA { kembalikan "penugasan modulo (%=)" }
+        ketika DAN_SAMA { kembalikan "penugasan bitwise AND (&=)" }
+        ketika ATAU_SAMA { kembalikan "penugasan bitwise OR (|=)" }
+        ketika XOR_SAMA { kembalikan "penugasan bitwise XOR (^=)" }
+        ketika GESER_KIRI_SAMA { kembalikan "penugasan shift kiri (<<=)" }
+        ketika GESER_KANAN_SAMA { kembalikan "penugasan shift kanan (>>=)" }
+        ketika KURUNG_SIKU_BUKA { kembalikan "kurung siku buka [" }
+        ketika KURUNG_SIKU_TUTUP { kembalikan "kurung siku tutup ]" }
+        ketika MODULO { kembalikan "modulo (%)" }
+        ketika TANYA { kembalikan "tanda tanya (?)" }
+        ketika TIDAK { kembalikan "negasi (!)" }
+        ketika KUTIP_GANDA { kembalikan "petik ganda (\")" }
+        ketika KUTIP_TUNGGAL { kembalikan "petik tunggal (')" }
+        ketika TITIK { kembalikan "titik (.)" }
+        ketika TITIK_TITIK { kembalikan "range (..)" }
+        ketika TITIK_TITIK_SAMA { kembalikan "range equal (..)" }
+        ketika TITIK_TIGA { kembalikan "range atau args (...)" }
+        ketika BIT_ATAU { kembalikan "bitwise OR (|)" }
+        ketika XOR { kembalikan "bitwise XOR (^)" }
+        ketika GESER_KIRI { kembalikan "shift kiri (<<)" }
+        ketika GESER_KANAN { kembalikan "shift kanan (>>)" }
+        ketika BIT_TIDAK { kembalikan "bitwise NOT (~)" }
+        ketika BIT_BALIK { kembalikan "balik bit (~\\)" }
+        ketika TITIK_DUA_GANDA { kembalikan "namespace (::)" }
+        ketika WILDCARD { kembalikan "wildcard (***)" }
+        ketika PANAH { kembalikan "panah (->)" }
+        ketika PANAH_GANDA { kembalikan "panah dua (=>)" }
+        ketika KIRIM { kembalikan "kirim (!!)" }
+        ketika CTE_JIKA { kembalikan "cte jika (@@jika)" }
+        ketika GARIS_MIRING_TERBALIK { kembalikan "garis miring terbalik (\\)" }
+        ketika TITIK_DUA_SAMA { kembalikan "titik dua sama dengan (:=)" }
+        ketika TITIK_DUA_PANAH { kembalikan "panah titik dua (:>)" }
+        ketika LEBIH_KECIL_TITIK_DUA { kembalikan "kurang dari titik dua (<:)" }
+        ketika TANYA_GANDA { kembalikan "tanda tanya ganda (??)" }
+        ketika BARIS_BARU { kembalikan "baris baru" }
+        ketika TIDAK_VALID { kembalikan "token tidak valid" }
+        lainnya { kembalikan "token tidak dikenal" }
+    }
+}
+
+
+fs is_operator(tipe: JenisToken) := b32 {
+    singkap tipe {
+        ketika TAMBAH || KURANG || KALI || BAGI || KURUNG_BUKA || KURUNG_TUTUP || KURUNG_KURAWAL_BUKA || KURUNG_KURAWAL_TUTUP || LEBIH_BESAR || LEBIH_KECIL_SAMA || SAMA_DENGAN || TITIK_DUA || KOMA || PANGKAT || DAN || LOGIKA_DAN || LOGIKA_ATAU || SAMA_PERSIS || LEBIH_KECIL || LEBIH_BESAR_SAMA || TIDAK_SAMA || TAMBAH_SAMA || KURANG_SAMA || KALI_SAMA || BAGI_SAMA || MODULO_SAMA || DAN_SAMA || ATAU_SAMA || XOR_SAMA || GESER_KIRI_SAMA || GESER_KANAN_SAMA || KURUNG_SIKU_BUKA || KURUNG_SIKU_TUTUP || MODULO || TANYA || TIDAK || KUTIP_GANDA || KUTIP_TUNGGAL || TITIK || TITIK_TITIK || TITIK_TITIK_SAMA || TITIK_TIGA || BIT_ATAU || XOR || GESER_KIRI || GESER_KANAN || BIT_TIDAK || BIT_BALIK || TITIK_DUA_GANDA || WILDCARD || PANAH || PANAH_GANDA || KIRIM || CTE_JIKA || GARIS_MIRING_TERBALIK || TITIK_DUA_SAMA || TITIK_DUA_PANAH || LEBIH_KECIL_TITIK_DUA || TANYA_GANDA {
+
+            kembalikan 1
+        }
+        lainnya {
+
+            kembalikan 0
+        }
+    }
+}

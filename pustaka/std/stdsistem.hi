@@ -1,0 +1,184 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Informasi sistem operasi dan panggilan utilitas kernel Linux. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "../internal/low/osport"
+
+
+rahasia fs campo(buf: <b8>, offset: b64) := rangkaian {
+    jika buf == nihil {
+        kembalikan ""
+    }
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < 65 {
+        c: b8 = *(buf + offset + i)
+        jika (c sebagai b64) == 0 {
+            hentikan
+        }
+        hasil = stdrangkaian::gabung(hasil, "%{(c sebagai karakter)}")
+        i = i + 1
+    }
+    kembalikan hasil
+}
+
+rahasia fs isi_uname(b390: <b8>) := bensal {
+    r: b64 = osport::__uname(b390)
+    kembalikan r == 0
+}
+
+rahasia fs teks_campo(offset: b64) := rangkaian {
+    buf: <b8> = nihil sebagai <b8>
+    riskan { buf = stdmemori::alokasi_nol(390) }
+    jika buf == nihil {
+        kembalikan ""
+    }
+    out: rangkaian = ""
+    jika isi_uname(buf) {
+        out = campo(buf, offset)
+    }
+    riskan { stdmemori::bebaskan(buf) }
+    kembalikan out
+}
+
+
+fs nama_inti() := rangkaian {
+    kembalikan teks_campo(0)
+}
+
+
+fs nama_host() := rangkaian {
+    kembalikan teks_campo(65)
+}
+
+
+fs rilis_inti() := rangkaian {
+    kembalikan teks_campo(130)
+}
+
+
+fs versi_inti() := rangkaian {
+    kembalikan teks_campo(195)
+}
+
+
+fs mesin() := rangkaian {
+    kembalikan teks_campo(260)
+}
+
+
+fs os_label() := rangkaian {
+    @@jika (target.os == __os_linux__) {
+        kembalikan "linux"
+    } @@lainjika (target.os == __os_macos__) {
+        kembalikan "macos"
+    } @@lainjika (target.os == __os_windows__) {
+        kembalikan "windows"
+    } @@lainjika (target.os == __os_freebsd__) {
+        kembalikan "freebsd"
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan "freestanding"
+    } @@lainnya {
+        kembalikan "lainnya"
+    }
+}
+
+
+fs arsitektur() := rangkaian {
+    @@jika (target.arch == __x86_64__) {
+        kembalikan "x86_64"
+    } @@lainjika (target.arch == __aarch64__) {
+        kembalikan "aarch64"
+    } @@lainjika (target.arch == __riscv64__) {
+        kembalikan "riscv64"
+    } @@lainnya {
+        kembalikan "lainnya"
+    }
+}
+
+
+rahasia fs kata_processor(teks: rangkaian, i: b64, n: b64) := bensal {
+    jika (i + 9) > n {
+        kembalikan salah
+    }
+    k: b64 = 0
+    selagi k < 9 {
+        c: karakter = teks[i + k]
+        e: karakter = 'p'
+        singkap k {
+            ketika 1 || 8 {
+                e = 'r'
+            }
+            ketika 2 || 7 {
+                e = 'o'
+            }
+            ketika 3 {
+                e = 'c'
+            }
+            ketika 4 {
+                e = 'e'
+            }
+            ketika 5 || 6 {
+                e = 's'
+            }
+            lainnya {
+            }
+        }
+        jika c != e {
+            kembalikan salah
+        }
+        k = k + 1
+    }
+    kembalikan benar
+}
+
+
+fs jumlah_cpu() := b64 {
+    @@jika (target.os == __os_linux__) {
+        teks: rangkaian = stdberkas::bacaberkas("/proc/cpuinfo")
+        n: b64 = teks.panjang()
+        jika n == 0 {
+            kembalikan 0
+        }
+        hit: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            awal_baris: bensal = salah
+            jika i == 0 {
+                awal_baris = benar
+            } lainnya {
+                pend: karakter = teks[i - 1]
+                jika pend == '\n' {
+                    awal_baris = benar
+                }
+            }
+            jika awal_baris && kata_processor(teks, i, n) {
+                hit = hit + 1
+                i = i + 9
+            } lainnya {
+                i = i + 1
+            }
+        }
+        kembalikan hit
+    } @@lainnya {
+        kembalikan 0
+    }
+}

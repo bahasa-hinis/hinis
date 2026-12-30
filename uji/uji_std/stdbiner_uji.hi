@@ -1,0 +1,102 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdbiner:
+ * 1. Model Tradisional (Penunjuk: tulis_baru, baca_mulai, tulis_lepas, baca_lepas).
+ * 2. Model Ownership Modern (Nilai: buat_penulis, buat_pembaca, move, borrow, auto-drop).
+ */
+butuh "std/stdbiner"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+
+fs uji_tradisional() := b64 {
+     w: <stdbiner::BinerPenulis> = stdbiner::tulis_baru(32)
+    jika stdbiner::tulis_panjang_data(w) != 4 { kembalikan 1 } // header RLB1
+
+    stdbiner::tulis_tag_u64(w, 4294967299)
+    stdbiner::tulis_tag_i64(w, 0 - 77)
+    stdbiner::tulis_tag_a64(w, 2.5)
+    stdbiner::tulis_tag_bensal(w, benar)
+    stdbiner::tulis_tag_nil(w)
+    stdbiner::tulis_tag_rangkaian(w, "halo dunia")
+
+     data: <b8> = stdbiner::tulis_data(w)
+     n: b64 = stdbiner::tulis_panjang_data(w)
+
+    /* baca */
+     r: <stdbiner::BinerPembaca> = stdbiner::baca_mulai(data, n)
+    jika !stdbiner::baca_ok(r) { kembalikan 2 }
+
+     vu: b64 = 0
+    jika !stdbiner::baca_tag_u64(r, &vu) || vu != 4294967299 { kembalikan 3 }
+     vi: b64 = 0
+    jika !stdbiner::baca_tag_i64(r, &vi) || vi != (0 - 77) { kembalikan 4 }
+     va: a64 = 0.0
+    jika !stdbiner::baca_tag_a64(r, &va) { kembalikan 5 }
+    jika !(va > 2.4999 && va < 2.5001) { kembalikan 6 }
+
+     vb: bensal = salah
+    jika !stdbiner::baca_tag_bensal(r, &vb) || !vb { kembalikan 7 }
+    jika !stdbiner::baca_tag_nil(r) { kembalikan 8 }
+     vs: rangkaian = stdbiner::baca_tag_rangkaian(r)
+    jika !stdrangkaian::erangkaian(vs, "halo dunia") { kembalikan 9 }
+
+    stdbiner::baca_lepas(r)
+    stdbiner::tulis_lepas(w)
+    kembalikan 0
+}
+
+fs uji_ownership() := b64 {
+     w: stdbiner::BinerPenulis = stdbiner::buat_penulis(64)
+    stdbiner::tulis_tag_u64(&w, 9876543210)
+    stdbiner::tulis_tag_rangkaian(&w, "kepemilikan aman")
+
+    // Move (:)
+     w_mv: stdbiner::BinerPenulis = :w
+    jika stdbiner::tulis_panjang_data(&w_mv) <= 4 { kembalikan 10 }
+
+    // Borrow ($)
+     pj: stdbiner::BinerPenulis = $w_mv
+    stdbiner::tulis_tag_i64(&pj, 0 - 999)
+
+     data: <b8> = stdbiner::tulis_data(&w_mv)
+     n: b64 = stdbiner::tulis_panjang_data(&w_mv)
+
+    // Pembaca Nilai
+     r: stdbiner::BinerPembaca = stdbiner::buat_pembaca(data, n)
+    jika !stdbiner::baca_ok(&r) { kembalikan 11 }
+
+     vu: b64 = 0
+    jika !stdbiner::baca_tag_u64(&r, &vu) || vu != 9876543210 { kembalikan 12 }
+     vs: rangkaian = stdbiner::baca_tag_rangkaian(&r)
+    jika !stdrangkaian::erangkaian(vs, "kepemilikan aman") { kembalikan 13 }
+     vi: b64 = 0
+    jika !stdbiner::baca_tag_i64(&r, &vi) || vi != (0 - 999) { kembalikan 14 }
+
+    // TANPA tulis_lepas / baca_lepas — otomatis dibersihkan via Ext-Drop!
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     t: b64 = uji_tradisional()
+    jika t != 0 { kembalikan t }
+
+     o: b64 = uji_ownership()
+    jika o != 0 { kembalikan o }
+
+    stdio::cetak("stdbiner_uji: SEMUA TES LULUS (Tradisional + Modern Ownership)\n")
+    kembalikan 0
+}

@@ -1,0 +1,79 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * file: hinis_args.hi
+ * Runtime tipis hosted Linux — dipanggil dari lrt0 sebelum utama().
+ *
+ * Layout stack Linux: argc, argv[0..argc-1], NULL, envp[0..], NULL.
+ * envp = &argv[argc + 1] setelah argv diserahkan lrt0.
+ *
+ * Pengganti `hinis_args.c` — C ABI (`__hinis_*`, tanpa env tip).
+ * Program memakai std/stdargumen + std/stdlingkungan, bukan luar mentah.
+ */
+
+__internal_hinis_g_argc: b64 = 0
+__internal_hinis_g_argv: <b8> = nihil sebagai <b8>
+__internal_hinis_g_envp: <b8> = nihil sebagai <b8>
+
+
+fs __internal_hinis_set_args(argc: b64, argv: <b8>) := kosong {
+    riskan {
+        __internal_hinis_g_argc = argc
+        __internal_hinis_g_argv = argv
+        jika argv != (nihil sebagai <b8>) {
+            jika argc >= 0 {
+                /* &argv[argc + 1] — slot setelah NULL pemisah argv. */
+                base: b64 = argv sebagai b64
+                __internal_hinis_g_envp = (base + (argc + 1) * 8) sebagai <b8>
+            } lainnya {
+                __internal_hinis_g_envp = nihil sebagai <b8>
+            }
+        } lainnya {
+            __internal_hinis_g_envp = nihil sebagai <b8>
+        }
+    }
+}
+
+
+fs __internal_hinis_get_argc() := b64 {
+    n: b64 = 0
+    riskan {
+        n = __internal_hinis_g_argc
+    }
+
+    kembalikan n
+}
+
+
+fs __internal_hinis_get_argv() := <b8> {
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = __internal_hinis_g_argv
+    }
+
+    kembalikan p
+}
+
+
+fs __internal_hinis_get_envp() := <b8> {
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = __internal_hinis_g_envp
+    }
+    
+    kembalikan p
+}

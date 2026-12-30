@@ -1,0 +1,63 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Harness: @@jika global — deklarasi fana baru + patch assignment fana,
+ * plus target.os / pointer_width (host Linux x86_64).
+ */
+butuh "std/stdio"
+
+ g_awal: b64 = 1
+ g_os: b64 = 0
+ g_pw: b64 = 0
+
+@@jika (1) {
+    g_awal = 42
+     g_baru: b64 = 7
+}
+
+@@jika (target.os == __os_linux__) {
+    g_os = 1
+} @@lainnya {
+    g_os = 2
+}
+
+@@jika (target.pointer_width == 64) {
+    g_pw = 1
+} @@lainnya {
+    g_pw = 2
+}
+
+fs utama() := b64 {
+    jika g_awal != 42 {
+        stdio::cetak("FAIL g_awal=%{g_awal}")
+        kembalikan 1
+    }
+    jika g_baru != 7 {
+        stdio::cetak("FAIL g_baru=%{g_baru}")
+        kembalikan 2
+    }
+    jika g_os != 1 {
+        stdio::cetak("FAIL g_os=%{g_os}")
+        kembalikan 3
+    }
+    jika g_pw != 1 {
+        stdio::cetak("FAIL g_pw=%{g_pw}")
+        kembalikan 4
+    }
+    stdio::cetak("OK_TARGET_JIKA_GLOBAL")
+    kembalikan 0
+}

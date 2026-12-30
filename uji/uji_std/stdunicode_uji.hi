@@ -1,0 +1,96 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdunicode: lipat-kasus + lebar terminal (cakupan minimum). */
+butuh "std/stdunicode"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* lipat_cp: ASCII */
+    jika stdunicode::lipat_cp(65) != 97 { kembalikan 1 }
+    jika stdunicode::lipat_cp(90) != 122 { kembalikan 2 }
+    jika stdunicode::lipat_cp(97) != 97 { kembalikan 3 }
+    /* Latin-1 */
+    jika stdunicode::lipat_cp(0xC0) != 0xE0 { kembalikan 4 }
+    jika stdunicode::lipat_cp(0xDE) != 0xFE { kembalikan 5 }
+    jika stdunicode::lipat_cp(0xDF) != 0xDF { kembalikan 6 }
+    jika stdunicode::lipat_cp(0xB5) != 0x3BC { kembalikan 7 }
+    jika stdunicode::lipat_cp(0x178) != 0xFF { kembalikan 8 }
+    /* Latin Extended-A */
+    jika stdunicode::lipat_cp(0x100) != 0x101 { kembalikan 9 }
+    jika stdunicode::lipat_cp(0x13B) != 0x13C { kembalikan 10 }
+    /* Yunani + sigma-akhir */
+    jika stdunicode::lipat_cp(0x391) != 0x3B1 { kembalikan 11 }
+    jika stdunicode::lipat_cp(0x3A3) != 0x3C3 { kembalikan 12 }
+    jika stdunicode::lipat_cp(0x3C2) != 0x3C3 { kembalikan 13 }
+    jika stdunicode::lipat_cp(0x386) != 0x3AC { kembalikan 14 }
+    /* Sirilik */
+    jika stdunicode::lipat_cp(0x410) != 0x430 { kembalikan 15 }
+    jika stdunicode::lipat_cp(0x401) != 0x451 { kembalikan 16 }
+    /* Kompatibilitas */
+    jika stdunicode::lipat_cp(0x212A) != 0x6B { kembalikan 17 }
+
+    /* lipat_rangkaian */
+    jika !stdrangkaian::erangkaian(stdunicode::lipat_rangkaian("HeLLo"), "hello") { kembalikan 20 }
+    jika !stdrangkaian::erangkaian(stdunicode::lipat_rangkaian("ÄÖÜ"), "äöü") { kembalikan 21 }
+    jika !stdrangkaian::erangkaian(stdunicode::lipat_rangkaian("ΑΒΓ"), "αβγ") { kembalikan 22 }
+    jika !stdrangkaian::erangkaian(stdunicode::lipat_rangkaian("ПРИВЕТ"), "привет") { kembalikan 23 }
+    jika !stdrangkaian::erangkaian(stdunicode::lipat_rangkaian("ß"), "ss") { kembalikan 24 }
+    jika stdrangkaian::prangkaian(stdunicode::lipat_rangkaian("İ")) != 3 { kembalikan 25 }
+
+    /* sama_lipat */
+    jika !stdunicode::sama_lipat("Hello", "hELLO") { kembalikan 30 }
+    jika !stdunicode::sama_lipat("Straße", "STRASSE") { kembalikan 31 }
+    jika stdunicode::sama_lipat("abc", "abd") { kembalikan 32 }
+
+    /* lebar_cp */
+    jika stdunicode::lebar_cp(0x41) != 1 { kembalikan 40 }
+    jika stdunicode::lebar_cp(0x308) != 0 { kembalikan 41 }
+    jika stdunicode::lebar_cp(0x4E2D) != 2 { kembalikan 42 }
+    jika stdunicode::lebar_cp(0x3042) != 2 { kembalikan 43 }
+    jika stdunicode::lebar_cp(0x1F600) != 2 { kembalikan 44 }
+    jika stdunicode::lebar_cp(0x0A) != 0 { kembalikan 45 }
+
+    /* lebar_rangkaian */
+    jika stdunicode::lebar_rangkaian("abc") != 3 { kembalikan 50 }
+    jika stdunicode::lebar_rangkaian("aé") != 2 { kembalikan 51 }
+    jika stdunicode::lebar_rangkaian("中") != 2 { kembalikan 52 }
+    jika stdunicode::lebar_rangkaian("a中b") != 4 { kembalikan 53 }
+    jika stdunicode::lebar_rangkaian("😀") != 2 { kembalikan 54 }
+
+    /* NFD: urai kanonik + urut CCC (vektor cocok unicodedata 15.1) */
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd("é"), "é") { kembalikan 60 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd("Å"), "Å") { kembalikan 61 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd("ạ"), "ạ") { kembalikan 62 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd("Ὠ"), "Ὠ") { kembalikan 63 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd("각"), "각") { kembalikan 64 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd("が"), "が") { kembalikan 65 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd("ẹ́"), "ẹ́") { kembalikan 66 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd("ﬁ"), "ﬁ") { kembalikan 67 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfd(""), "") { kembalikan 68 }
+
+    /* NFC: susun kanonik (termasuk Hangul + starter-starter) */
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfc("é"), "é") { kembalikan 70 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfc("Å"), "Å") { kembalikan 71 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfc("각"), "각") { kembalikan 72 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfc("Ὠ"), "Ὠ") { kembalikan 73 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfc("ﬁ"), "ﬁ") { kembalikan 74 }
+    jika !stdrangkaian::erangkaian(stdunicode::norm_nfc(""), "") { kembalikan 75 }
+    jika !stdunicode::sama_norm("Å", "Å") { kembalikan 76 }
+    jika stdunicode::sama_norm("e", "é") { kembalikan 77 }
+
+    kembalikan 0
+}

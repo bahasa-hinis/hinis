@@ -1,0 +1,113 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konfigurasi target kompilasi dari string triple (OS, arsitektur, ABI). */
+
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+
+kekal TK_ARCH_X86_64: b64  = 1
+kekal TK_ARCH_AARCH64: b64 = 2
+kekal TK_ARCH_RISCV64: b64 = 3
+
+
+kekal TK_OS_LINUX: b64     = 1
+kekal TK_OS_WINDOWS: b64   = 2
+kekal TK_OS_DARWIN: b64    = 3
+kekal TK_OS_BAREMETAL: b64 = 4
+kekal TK_OS_FREEBSD: b64   = 5
+
+
+kekal TK_ABI_SYSV: b64    = 1
+kekal TK_ABI_AAPCS64: b64 = 2
+kekal TK_ABI_WIN64: b64   = 3
+
+
+kekal EM_X86_64: b64  = 62
+kekal EM_AARCH64: b64 = 183
+kekal EM_RISCV: b64   = 243
+
+
+struktur TargetKonfig {
+    arch:           b64,
+    os:             b64,
+    abi:            b64,
+    lebar_pointer:  b64,
+    stack_align:    b64,
+    e_machine:      b64,
+    triple:         rangkaian
+}
+
+
+fs target_konfig_default() := TargetKonfig {
+    k: TargetKonfig
+    k.arch          = TK_ARCH_X86_64
+    k.os            = TK_OS_LINUX
+    k.abi           = TK_ABI_SYSV
+    k.lebar_pointer = 8
+    k.stack_align   = 16
+    k.e_machine     = EM_X86_64
+    k.triple        = "x86_64-unknown-linux-gnu"
+
+    kembalikan k
+}
+
+
+fs target_konfig_dari_triple(triple: rangkaian) := TargetKonfig {
+    k: TargetKonfig = target_konfig_default()
+    k.triple = triple
+
+    jika stdrangkaian::berisi(triple, "aarch64") || stdrangkaian::berisi(triple, "arm64") {
+        k.arch = TK_ARCH_AARCH64
+        k.abi = TK_ABI_AAPCS64
+        k.e_machine = konfig_sasaran::EM_AARCH64
+    } lainnya {
+        jika stdrangkaian::berisi(triple, "riscv64") {
+            k.arch = TK_ARCH_RISCV64
+            k.e_machine = EM_RISCV
+        } lainnya {
+            k.arch = TK_ARCH_X86_64
+            k.abi = TK_ABI_SYSV
+            k.e_machine = EM_X86_64
+        }
+    }
+
+    jika stdrangkaian::berisi(triple, "windows") || stdrangkaian::berisi(triple, "mingw") || stdrangkaian::berisi(triple, "msvc") {
+        k.os = TK_OS_WINDOWS
+        k.abi = TK_ABI_WIN64
+    } lainnya {
+        jika stdrangkaian::berisi(triple, "darwin") || stdrangkaian::berisi(triple, "macos") || stdrangkaian::berisi(triple, "apple") {
+            k.os = TK_OS_DARWIN
+        } lainnya {
+            jika stdrangkaian::berisi(triple, "freebsd") {
+                k.os = TK_OS_FREEBSD
+                k.abi = TK_ABI_SYSV
+            } lainnya {
+                jika stdrangkaian::berisi(triple, "none") || stdrangkaian::berisi(triple, "elf") {
+                    k.os = TK_OS_BAREMETAL
+                } lainnya {
+                    k.os = TK_OS_LINUX
+                }
+            }
+        }
+    }
+
+    k.lebar_pointer = 8
+    k.stack_align = 16
+
+    kembalikan k
+}

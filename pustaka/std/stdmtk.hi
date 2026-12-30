@@ -1,0 +1,837 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Fungsi matematika integer dan floating-point (trigonometri, eksponensial, logaritma, akar). */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdio"
+
+
+kekal PI:  a64 = 3.141592653589793
+kekal E:   a64 = 2.718281828459045
+kekal TAU: a64 = 6.283185307179586
+
+
+fs pi() := a64 {
+
+    kembalikan PI
+}
+
+
+fs e() := a64 {
+
+    kembalikan E
+}
+
+
+fs tau() := a64 {
+
+    kembalikan TAU
+}
+
+
+rahasia fs _error(msg: rangkaian) := {
+    stdio::cetak(msg)
+    osport::__exit(salah)
+}
+
+
+_seed: b64 = 123456789
+
+
+fs abs(x: a64) := a64 {
+    jika x < 0.0 {
+
+        kembalikan 0.-x
+    }
+
+    kembalikan x
+}
+
+
+fs min(a: a64, b: a64) := a64 {
+    jika a < b {
+
+        kembalikan a
+    }
+
+    kembalikan b
+}
+
+
+fs max(a: a64, b: a64) := a64 {
+    jika a > b {
+
+        kembalikan a
+    }
+
+    kembalikan b
+}
+
+
+fs clamp(x: a64, lo: a64, hi: a64) := a64 {
+    jika x < lo {
+
+        kembalikan lo
+    }
+    jika x > hi {
+
+        kembalikan hi
+    }
+
+    kembalikan x
+}
+
+
+kekal MAKS_B8:  b64 = 127
+kekal MIN_B8:   b64 = -128
+kekal MAKS_B16: b64 = 32767
+kekal MIN_B16:  b64 = -32768
+kekal MAKS_B32: b64 = 2147483647
+kekal MIN_B32:  b64 = -2147483648
+kekal MAKS_B64: b64 = 9223372036854775807
+kekal MIN_B64:  b64 = -9223372036854775808
+
+
+fs abs_i64(x: b64) := b64 {
+    jika x == MIN_B64 {
+        kembalikan MAKS_B64
+    }
+    jika x < 0 {
+        kembalikan -x
+    }
+
+    kembalikan x
+}
+
+
+fs abs_b32(x: b32) := b32 {
+    xi: b64 = x sebagai b64
+    jika xi == MIN_B32 {
+        kembalikan MAKS_B32 sebagai b32
+    }
+    jika xi < 0 {
+        xi = -xi
+    }
+
+    kembalikan xi sebagai b32
+}
+
+
+fs min_i64(a: b64, b: b64) := b64 {
+    jika a < b {
+        kembalikan a
+    }
+
+    kembalikan b
+}
+
+
+fs max_i64(a: b64, b: b64) := b64 {
+    jika a > b {
+        kembalikan a
+    }
+
+    kembalikan b
+}
+
+
+fs clamp_i64(x: b64, lo: b64, hi: b64) := b64 {
+    jika x < lo {
+        kembalikan lo
+    }
+    jika x > hi {
+        kembalikan hi
+    }
+
+    kembalikan x
+}
+
+
+fs bagi_lantai(a: b64, b: b64) := b64 {
+    jika b == 0 {
+        kembalikan 0
+    }
+    q: b64 = a / b
+    r: b64 = a - (q * b)
+    jika r != 0 && ((r < 0) != (b < 0)) {
+        q = q - 1
+    }
+
+    kembalikan q
+}
+
+
+fs sisa_lantai(a: b64, b: b64) := b64 {
+    jika b == 0 {
+        kembalikan 0
+    }
+
+    kembalikan a - (bagi_lantai(a, b) * b)
+}
+
+
+fs bagi_atap(a: b64, b: b64) := b64 {
+    jika b == 0 {
+        kembalikan 0
+    }
+    q: b64 = a / b
+    r: b64 = a - (q * b)
+    jika r != 0 && ((r < 0) == (b < 0)) {
+        q = q + 1
+    }
+
+    kembalikan q
+}
+
+
+fs pangkat_i64(basis: b64, e: b64) := b64 {
+    jika e < 0 {
+        kembalikan 0
+    }
+    jika basis == 0 {
+        kembalikan 0
+    }
+    jika basis == 1 {
+        kembalikan 1
+    }
+    jika basis == MIN_B64 {
+        jika e == 1 {
+            kembalikan MIN_B64
+        }
+        kembalikan jika e % 2 == 1 { MIN_B64 } lainnya { MAKS_B64 }
+    }
+
+    neg_basis: bensal = basis < 0
+
+
+    jika e >= 64 {
+        kembalikan jika (neg_basis && (e % 2 == 1)) { MIN_B64 } lainnya { MAKS_B64 }
+    }
+
+
+    hasil: b64 = 1
+    b_abs: b64 = jika neg_basis { -basis } lainnya { basis }
+    tanda_hasil_akhir: bensal = neg_basis && (e % 2 == 1)
+    i: b64 = 0
+    selagi i < e {
+        h_abs: b64 = jika hasil < 0 { -hasil } lainnya { hasil }
+        jika h_abs > MAKS_B64 / b_abs {
+            kembalikan jika tanda_hasil_akhir { MIN_B64 } lainnya { MAKS_B64 }
+        }
+        hasil = hasil * basis
+        i = i + 1
+    }
+
+    kembalikan hasil
+}
+
+
+fs floor(x: a64) := a64 {
+    xi : b64 = x sebagai b64
+    xf : a64 = xi sebagai a64
+    jika x < xf {
+
+        kembalikan xf - 1.0
+    }
+
+    kembalikan xf
+}
+
+
+fs ceil(x: a64) := a64 {
+    xi : b64 = x sebagai b64
+    xf : a64 = xi sebagai a64
+    jika x > xf {
+
+        kembalikan xf + 1.0
+    }
+
+    kembalikan xf
+}
+
+
+fs trunc(x: a64) := a64 {
+    xi : b64 = x sebagai b64
+
+    kembalikan xi sebagai a64
+}
+
+
+fs round(x: a64) := a64 {
+    jika x >= 0.0 {
+
+        kembalikan floor(x + 0.5)
+    }
+
+    kembalikan ceil(x - 0.5)
+}
+
+
+fs fract(x: a64) := a64 {
+
+    kembalikan x - floor(x)
+}
+
+
+fs deg2rad(x: a64) := a64 {
+
+    kembalikan x * PI / 180.0
+}
+
+
+fs rad2deg(x: a64) := a64 {
+
+    kembalikan x * 180.0 / PI
+}
+
+
+fs sqrt_aman(x: a64, ok: <bensal>) := a64 {
+    jika ok != nihil {
+        *ok = benar
+    }
+    jika x < 0.0 {
+        jika ok != nihil {
+            *ok = salah
+        }
+        kembalikan 0.0
+    }
+    jika x == 0.0 {
+        kembalikan 0.0
+    }
+    r : a64 = x
+    i : b64 = 0
+    selagi i < 20 {
+        r = 0.5 * (r + x / r)
+        i = i + 1
+    }
+
+    kembalikan r
+}
+
+
+fs sqrt(x: a64) := a64 {
+    ok: bensal = benar
+    r: a64 = sqrt_aman(x, &ok)
+    jika !ok {
+        _error("sqrt: negatif")
+    }
+
+    kembalikan r
+}
+
+
+fs cbrt(x: a64) := a64 {
+    jika x == 0.0 {
+
+        kembalikan 0.0
+    }
+    neg : bensal = salah
+    val : a64 = x
+    jika x < 0.0 {
+        neg = benar
+        val = 0.-x
+    }
+    r : a64 = val
+    i : b64 = 0
+    selagi i < 20 {
+        r = (2.0 * r + val / (r * r)) / 3.0
+        i = i + 1
+    }
+    jika neg {
+
+        kembalikan 0.-r
+    }
+
+    kembalikan r
+}
+
+
+rahasia fs _pow2_int(k: b64) := a64 {
+    jika k == 0 {
+
+        kembalikan 1.0
+    }
+
+    abs_k: b64 = k
+    jika k < 0 {
+        abs_k = -k
+    }
+    res: a64 = 1.0
+    base: a64 = 2.0
+    temp: b64 = abs_k
+    selagi temp > 0 {
+        jika temp % 2 == 1 {
+            res = res * base
+        }
+        base = base * base
+        temp = temp / 2
+    }
+    jika k < 0 {
+
+        kembalikan 1.0 / res
+    }
+
+    kembalikan res
+}
+
+
+rahasia fs _exp_taylor(f: a64) := a64 {
+    term: a64 = 1.0
+    sum: a64 = 1.0
+    i: b64 = 1
+    selagi i < 15 {
+        term = term * f / (i sebagai a64)
+        sum = sum + term
+        i = i + 1
+    }
+
+    kembalikan sum
+}
+
+
+fs exp(x: a64) := a64 {
+
+    k_f : a64 = round(x / 0.6931471805599453)
+    k : b64 = k_f sebagai b64
+    f : a64 = x - (k sebagai a64) * 0.6931471805599453
+
+    kembalikan _pow2_int(k) * _exp_taylor(f)
+}
+
+
+fs ln_aman(x: a64, ok: <bensal>) := a64 {
+    jika x <= 0.0 {
+        jika ok != nihil {
+            *ok = salah
+        }
+        kembalikan 0.0
+    }
+
+
+    k: b64 = 0
+    temp : a64 = x
+    jika temp >= 1.0 {
+        selagi temp >= 2.0 {
+            temp = temp / 2.0
+            k = k + 1
+        }
+    } lainnya {
+        selagi temp < 1.0 {
+            temp = temp * 2.0
+            k = k - 1
+        }
+    }
+
+
+    y : a64 = 0.5 * (temp - 1.0)
+    i : b64 = 0
+    selagi i < 8 {
+        y = y - 1.0 + temp / exp(y)
+        i = i + 1
+    }
+
+    jika ok != nihil {
+        *ok = benar
+    }
+
+    kembalikan y + (k sebagai a64) * 0.6931471805599453
+}
+
+
+fs ln(x: a64) := a64 {
+    ok: bensal = benar
+    r: a64 = ln_aman(x, &ok)
+    jika !ok {
+        _error("ln: non-positif")
+    }
+
+    kembalikan r
+}
+
+
+fs log10(x: a64) := a64 {
+    ok: bensal = benar
+    r: a64 = ln_aman(x, &ok)
+    jika !ok {
+        _error("log10: non-positif")
+    }
+
+    kembalikan r / 2.302585092994046
+}
+
+
+fs log10_aman(x: a64, ok: <bensal>) := a64 {
+
+    kembalikan ln_aman(x, ok) / 2.302585092994046
+}
+
+
+fs log2(x: a64) := a64 {
+    ok: bensal = benar
+    r: a64 = ln_aman(x, &ok)
+    jika !ok {
+        _error("log2: non-positif")
+    }
+
+    kembalikan r / 0.6931471805599453
+}
+
+
+fs log2_aman(x: a64, ok: <bensal>) := a64 {
+
+    kembalikan ln_aman(x, ok) / 0.6931471805599453
+}
+
+
+fs pow_aman(x: a64, y: a64, ok: <bensal>) := a64 {
+    jika ok != nihil {
+        *ok = benar
+    }
+    jika x == 0.0 {
+        jika y > 0.0 {
+
+            kembalikan 0.0
+        } lain jika y == 0.0 {
+
+            kembalikan 1.0
+        } lainnya {
+            jika ok != nihil {
+                *ok = salah
+            }
+            kembalikan 0.0
+        }
+    }
+
+
+    yi: b64 = y sebagai b64
+    yf: a64 = yi sebagai a64
+    jika y == yf {
+        res: a64 = 1.0
+        base: a64 = x
+        temp: b64 = yi
+        jika temp < 0 {
+            temp = -temp
+            base = 1.0 / x
+        }
+        selagi temp > 0 {
+            jika temp % 2 == 1 {
+                res = res * base
+            }
+            base = base * base
+            temp = temp / 2
+        }
+
+        kembalikan res
+    }
+
+    jika x < 0.0 {
+        jika ok != nihil {
+            *ok = salah
+        }
+        kembalikan 0.0
+    }
+
+    kembalikan exp(y * ln_aman(x, ok))
+}
+
+
+fs pow(x: a64, y: a64) := a64 {
+    ok: bensal = benar
+    r: a64 = pow_aman(x, y, &ok)
+    jika !ok {
+        _error("pow: domain tidak valid")
+    }
+
+    kembalikan r
+}
+
+
+fs sin(x: a64) := a64 {
+    k_f: a64 = round(x / 6.283185307179586)
+    xr: a64 = x - k_f * 6.283185307179586
+
+    term: a64 = xr
+    sum: a64 = xr
+    n: b64 = 1
+    selagi n < 12 {
+        div_val: a64 = ((2 * n) * (2 * n + 1)) sebagai a64
+        term = (0.-term) * xr * xr / div_val
+        sum = sum + term
+        n = n + 1
+    }
+
+    kembalikan sum
+}
+
+
+fs cos(x: a64) := a64 {
+    k_f: a64 = round(x / 6.283185307179586)
+    xr: a64 = x - k_f * 6.283185307179586
+
+    term: a64 = 1.0
+    sum: a64 = 1.0
+    n: b64 = 1
+    selagi n < 12 {
+        div_val: a64 = ((2 * n - 1) * (2 * n)) sebagai a64
+        term = (0.-term) * xr * xr / div_val
+        sum = sum + term
+        n = n + 1
+    }
+
+    kembalikan sum
+}
+
+
+fs tan_aman(x: a64, ok: <bensal>) := a64 {
+    c: a64 = cos(x)
+    jika abs(c) < 0.0000000001 {
+        jika ok != nihil {
+            *ok = salah
+        }
+        kembalikan 0.0
+    }
+
+    kembalikan sin(x) / c
+}
+
+
+fs tan(x: a64) := a64 {
+    ok: bensal = benar
+    r: a64 = tan_aman(x, &ok)
+    jika !ok {
+        _error("tan: tak terdefinisi (cos x = 0)")
+    }
+
+    kembalikan r
+}
+
+
+fs asin_aman(x: a64, ok: <bensal>) := a64 {
+    jika ok != nihil {
+        *ok = benar
+    }
+    jika x < -1.0 || x > 1.0 {
+        jika ok != nihil {
+            *ok = salah
+        }
+        kembalikan 0.0
+    }
+    jika x == 1.0 {
+
+        kembalikan 1.5707963267948966
+    }
+    jika x == -1.0 {
+
+        kembalikan 0.-1.5707963267948966
+    }
+
+
+    y: a64 = x
+    i: b64 = 0
+    selagi i < 8 {
+        c: a64 = cos(y)
+        jika c == 0.0 {
+            c = 0.000001
+        }
+        y = y - (sin(y) - x) / c
+        i = i + 1
+    }
+
+    kembalikan y
+}
+
+
+fs asin(x: a64) := a64 {
+    ok: bensal = benar
+    r: a64 = asin_aman(x, &ok)
+    jika !ok {
+        _error("asin: di luar jangkauan [-1, 1]")
+    }
+
+    kembalikan r
+}
+
+
+fs acos(x: a64) := a64 {
+    ok: bensal = benar
+    r: a64 = asin_aman(x, &ok)
+    jika !ok {
+        _error("acos: di luar jangkauan [-1, 1]")
+    }
+
+    kembalikan 1.5707963267948966 - r
+}
+
+
+fs acos_aman(x: a64, ok: <bensal>) := a64 {
+
+    kembalikan 1.5707963267948966 - asin_aman(x, ok)
+}
+
+
+fs atan(x: a64) := a64 {
+    y : a64 = 0.0
+    jika abs(x) <= 1.0 {
+        y = x / (1.0 + 0.28 * x * x)
+    } lainnya {
+        sign_x: a64 = 1.0
+        jika x < 0.0 {
+            sign_x = 0.-1.0
+        }
+        y = sign_x * 1.5707963267948966 - 1.0 / x
+    }
+
+
+    i: b64 = 0
+    selagi i < 8 {
+        cos_y: a64 = cos(y)
+        y = y - (tan(y) - x) * cos_y * cos_y
+        i = i + 1
+    }
+
+    kembalikan y
+}
+
+
+fs atan2(y: a64, x: a64) := a64 {
+    jika x > 0.0 {
+
+        kembalikan atan(y / x)
+    }
+    jika x < 0.0 {
+        jika y >= 0.0 {
+
+            kembalikan atan(y / x) + 3.141592653589793
+        } lainnya {
+
+            kembalikan atan(y / x) - 3.141592653589793
+        }
+    }
+
+
+    jika y > 0.0 {
+
+        kembalikan 1.5707963267948966
+    }
+    jika y < 0.0 {
+
+        kembalikan 0.-1.5707963267948966
+    }
+
+    kembalikan 0.0
+}
+
+
+fs rand_seed(seed: a64) := {
+    _seed = seed sebagai b64
+}
+
+
+fs rand() := a64 {
+
+    _seed = _seed * 1103515245 + 12345
+    jika _seed < 0 {
+        _seed = -_seed
+    }
+    _seed = _seed % 2147483648
+
+    kembalikan (_seed sebagai a64) / 2147483648.0
+}
+
+
+fs rand_range(lo: a64, hi: a64) := a64 {
+
+    kembalikan lo + rand() * (hi - lo)
+}
+
+
+fs sum(arr: [a64], size: b64) := a64 {
+    total: a64 = 0.0
+    kepada |i| di 0..size {
+        total = total + arr[i]
+    }
+
+    kembalikan total
+}
+
+
+fs mean(arr: [a64], size: b64) := a64 {
+    jika size <= 0 {
+        kembalikan 0.0
+    }
+
+    kembalikan sum(arr, size) / (size sebagai a64)
+}
+
+
+fs variance(arr: [a64], size: b64) := a64 {
+    jika size <= 1 {
+        kembalikan 0.0
+    }
+    avg: a64 = mean(arr, size)
+    total: a64 = 0.0
+    kepada |i| di 0..size {
+
+        x: a64 = arr[i]
+        diff: a64 = x - avg
+        total = total + diff * diff
+    }
+
+    kembalikan total / (size sebagai a64)
+}
+
+
+fs stddev(arr: [a64], size: b64) := a64 {
+
+    kembalikan sqrt(variance(arr, size))
+}
+
+
+fs dot(a: [a64], b: [a64], size: b64) := a64 {
+    total: a64 = 0.0
+    kepada |i| di 0..size {
+
+        x: a64 = a[i]
+        y: a64 = b[i]
+        total = total + x * y
+    }
+
+    kembalikan total
+}
+
+
+fs length(vec: [a64], size: b64) := a64 {
+
+    kembalikan sqrt(dot(vec, vec, size))
+}
+
+
+fs normalize(vec: [a64], res: [a64], size: b64) := {
+    len: a64 = length(vec, size)
+    jika len == 0.0 {
+        kepada |i| di 0..size {
+            res[i] = 0.0
+        }
+    } lainnya {
+        kepada |i| di 0..size {
+
+            x: a64 = vec[i]
+            res[i] = x / len
+        }
+    }
+}

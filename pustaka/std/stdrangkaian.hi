@@ -1,0 +1,965 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Manipulasi string UTF-8/byte: panjang, gabung, potong, cari, banding, dan konversi. */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+butuh "std/stdperpus"
+
+
+fs prangkaian(r: rangkaian) := b64 {
+
+    ptr: b64 = r sebagai b64
+    jika ptr == 0 {
+        kembalikan 0
+    }
+
+    kembalikan osport::__prangkaian(r)
+}
+
+
+fs erangkaian(a: rangkaian, b: rangkaian) := bensal {
+    len_a: b64 = a.panjang()
+    len_b: b64 = b.panjang()
+
+    jika len_a != len_b {
+        kembalikan salah
+    }
+
+    jika len_a == 0 {
+        kembalikan benar
+    }
+
+
+    pa: <b8> = nihil sebagai <b8>
+    pb: <b8> = nihil sebagai <b8>
+    riskan {
+        pa = (&a[0]) sebagai <b8>
+        pb = (&b[0]) sebagai <b8>
+    }
+    kembalikan stdmemori::bandingkan_memori(pa, pb, len_a) == 0
+}
+
+
+fs salin_subrangkaian(sumber: rangkaian, start: b64, length: b64) := rangkaian {
+    riskan {
+
+        dest: <b8> = stdmemori::arc_alokasi(length + 1)
+        jika length > 0 {
+            pa: <b8> = (&sumber[start]) sebagai <b8>
+            stdmemori::salin_memori(dest, pa, length)
+        }
+        dest[length sebagai tbmatra] = 0 sebagai b8
+
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs salin_rangkaian(sumber: rangkaian) := rangkaian {
+    len: b64 = sumber.panjang()
+
+    kembalikan salin_subrangkaian(sumber, 0, len)
+}
+
+
+fs indeks_dari(s: rangkaian, sub: rangkaian) := b64 {
+    len_s : b64 = s.panjang()
+    len_sub : b64 = sub.panjang()
+    jika len_sub > len_s {
+
+        kembalikan -1
+    }
+    jika len_sub == 0 {
+
+        kembalikan 0
+    }
+    jalur_simd : bensal = salah
+    pa : <b8> = nihil sebagai <b8>
+    pb : <b8> = nihil sebagai <b8>
+    jika len_sub >= 16 {
+        jalur_simd = benar
+        riskan {
+            pa = (&s[0]) sebagai <b8>
+            pb = (&sub[0]) sebagai <b8>
+        }
+    }
+    i : b64 = 0
+    selagi i <= (len_s - len_sub) {
+        cocok : bensal = salah
+        jika s[i] == sub[0] {
+            cocok = benar
+            jika jalur_simd {
+                jika stdmemori::bandingkan_memori(pa + i, pb, len_sub) != 0 {
+                    cocok = salah
+                }
+            } lainnya {
+                j : b64 = 1
+                selagi j < len_sub {
+                    jika s[i + j] != sub[j] {
+                        cocok = salah
+                        j = len_sub
+                    } lainnya {
+                        j = j + 1
+                    }
+                }
+            }
+        }
+        jika cocok == benar {
+
+            kembalikan i
+        }
+        i = i + 1
+    }
+
+    kembalikan -1
+}
+
+
+fs indeks_dari_ptr(s: <b8>, len_s: b64, sub: rangkaian) := b64 {
+    len_sub: b64 = sub.panjang()
+    jika len_sub > len_s {
+
+        kembalikan -1
+    }
+
+    jika len_sub == 0 {
+
+        kembalikan 0
+    }
+
+
+    jalur_simd: bensal = salah
+    pb: <b8> = nihil sebagai <b8>
+    jika len_sub >= 16 {
+        jalur_simd = benar
+        riskan {
+            pb = (&sub[0]) sebagai <b8>
+        }
+    }
+
+    i: b64 = 0
+    selagi i <= (len_s - len_sub) {
+        cocok: bensal = salah
+        jika s[i] == (sub[0] sebagai b8) {
+            cocok = benar
+            jika jalur_simd {
+                jika stdmemori::bandingkan_memori(s + i, pb, len_sub) != 0 {
+                    cocok = salah
+                }
+            } lainnya {
+                j: b64 = 1
+                selagi j < len_sub {
+                    jika s[i + j] != (sub[j] sebagai b8) {
+                        cocok = salah
+                        j = len_sub
+                    } lainnya {
+                        j = j + 1
+                    }
+                }
+            }
+        }
+        jika cocok == benar {
+
+            kembalikan i
+        }
+        i = i + 1
+    }
+
+    kembalikan -1
+}
+
+
+fs berisi(s: rangkaian, sub: rangkaian) := bensal {
+    idx: b64 = indeks_dari(s, sub)
+
+    kembalikan (idx != -1) sebagai bensal
+}
+
+
+fs ke_b64(s: rangkaian) := b64 {
+    len: b64 = s.panjang()
+    jika len == 0 {
+
+        kembalikan 0
+    }
+    hasil: b64 = 0
+    i: b64 = 0
+    negatif: bensal = salah
+    jika s[0] == '-' {
+        negatif = benar
+        i = 1
+    }
+    selagi i < len {
+        c: karakter = s[i]
+        jika c >= '0' && c <= '9' {
+            hasil = (hasil * 10) + ((c sebagai b64) - 48)
+        }
+        i = i + 1
+    }
+    jika negatif == benar {
+
+        kembalikan -hasil
+    }
+
+    kembalikan hasil
+}
+
+
+fs gabung(a: rangkaian, b: rangkaian) := rangkaian {
+    na: b64 = a.panjang()
+    nb: b64 = b.panjang()
+    riskan {
+        dest: <b8> = stdmemori::arc_alokasi(na + nb + 1)
+
+        pa: <b8> = (&a[0]) sebagai <b8>
+        pb: <b8> = (&b[0]) sebagai <b8>
+        stdmemori::salin_memori(dest, pa, na)
+        stdmemori::salin_memori(dest + na, pb, nb)
+        dest[(na + nb) sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs mulai_dengan(s: rangkaian, pre: rangkaian) := bensal {
+    ns: b64 = s.panjang()
+    np: b64 = pre.panjang()
+    jika np > ns {
+        kembalikan salah
+    }
+    jika np == 0 {
+        kembalikan benar
+    }
+    pa: <b8> = nihil sebagai <b8>
+    pb: <b8> = nihil sebagai <b8>
+    riskan {
+        pa = (&s[0]) sebagai <b8>
+        pb = (&pre[0]) sebagai <b8>
+    }
+    kembalikan stdmemori::bandingkan_memori(pa, pb, np) == 0
+}
+
+
+fs berakhiran(s: rangkaian, suf: rangkaian) := bensal {
+    ns: b64 = s.panjang()
+    nf: b64 = suf.panjang()
+    jika nf > ns {
+        kembalikan salah
+    }
+    jika nf == 0 {
+        kembalikan benar
+    }
+    mulai: b64 = ns - nf
+    pa: <b8> = nihil sebagai <b8>
+    pb: <b8> = nihil sebagai <b8>
+    riskan {
+        pa = (&s[mulai]) sebagai <b8>
+        pb = (&suf[0]) sebagai <b8>
+    }
+    kembalikan stdmemori::bandingkan_memori(pa, pb, nf) == 0
+}
+
+
+fs b64_ke_rangkaian(v: b64, basis: b64) := rangkaian {
+    jika basis < 2 || basis > 36 {
+        kembalikan ""
+    }
+
+    kekal DIGITAS: rangkaian = "0123456789abcdefghijklmnopqrstuvwxyz"
+    negatif: bensal = v < 0
+
+
+    jika v == 0 {
+        kembalikan "0"
+    }
+
+    u: tb64
+    jika v < 0 {
+        m1: b64 = -1 - v
+        u = m1 sebagai tb64
+        u = u + (1 sebagai tb64)
+    } lainnya {
+        u = v sebagai tb64
+    }
+    bs: tb64 = basis sebagai tb64
+
+    dgt: [karakter :> 65]
+    n: b64 = 0
+    lakukan {
+        du: tb64 = u % bs
+        dgt[n] = DIGITAS[du sebagai b64] sebagai karakter
+        n = n + 1
+        u = u / bs
+    } selagi u != 0
+
+    total: b64 = n
+    jika negatif {
+        total = total + 1
+    }
+    riskan {
+        hasil_teks: <b8> = stdmemori::arc_alokasi(total + 1)
+        w: b64 = 0
+        jika negatif {
+            hasil_teks[w sebagai tbmatra] = '-' sebagai b8
+            w = w + 1
+        }
+        r: b64 = n - 1
+        selagi r >= 0 {
+            hasil_teks[w sebagai tbmatra] = dgt[r] sebagai b8
+            w = w + 1
+            r = r - 1
+        }
+        hasil_teks[total sebagai tbmatra] = 0 sebagai b8
+        kembalikan hasil_teks sebagai rangkaian
+    }
+}
+
+
+fs a64_ke_rangkaian(x: a64) := rangkaian {
+
+    kembalikan "%{x}"
+}
+
+
+fs ke_b64_ketat(s: rangkaian, basis: b64, keluar: <b64>) := bensal {
+    jika keluar != nihil {
+        *keluar = 0
+    }
+    jika basis < 2 || basis > 36 {
+        kembalikan salah
+    }
+    len: b64 = s.panjang()
+    jika len == 0 {
+        kembalikan salah
+    }
+
+    i: b64 = 0
+    negatif: bensal = salah
+    jika s[0] == '-' || s[0] == '+' {
+        negatif = s[0] == '-'
+        i = 1
+        jika len == 1 {
+            kembalikan salah
+        }
+    }
+
+
+    kekal BATAS_AMAN: b64 = 9223372036854775807 / 2 + 1
+    akum: b64 = 0
+    berdigit: bensal = salah
+    selagi i < len {
+        d: b64 = stdperpus::digit_nilai(s[i])
+        jika d < 0 || d >= basis {
+            kembalikan salah
+        }
+
+        jika akum < -BATAS_AMAN {
+            kembalikan salah
+        }
+        akum = (akum * basis) - d
+        berdigit = benar
+        i = i + 1
+    }
+    jika !berdigit {
+        kembalikan salah
+    }
+
+    jika !negatif {
+        jika akum == -9223372036854775808 {
+            kembalikan salah
+        }
+        akum = -akum
+    }
+    jika keluar != nihil {
+        *keluar = akum
+    }
+
+    kembalikan benar
+}
+
+
+fs ke_a64(s: rangkaian, keluar: <a64>) := bensal {
+    jika keluar != nihil {
+        *keluar = 0.0
+    }
+    len: b64 = s.panjang()
+    jika len == 0 {
+        kembalikan salah
+    }
+
+    i: b64 = 0
+    tanda: a64 = 1.0
+    jika s[0] == '-' || s[0] == '+' {
+        jika s[0] == '-' {
+            tanda = 0.-1.0
+        }
+        i = 1
+    }
+
+    mantissa: a64 = 0.0
+    ada_digit: bensal = salah
+    selagi i < len && s[i] >= '0' && s[i] <= '9' {
+        mantissa = mantissa * 10.0 + ((stdperpus::digit_nilai(s[i])) sebagai a64)
+        ada_digit = benar
+        i = i + 1
+    }
+    skala: a64 = 1.0
+    jika i < len && s[i] == '.' {
+        i = i + 1
+        selagi i < len && s[i] >= '0' && s[i] <= '9' {
+            mantissa = mantissa * 10.0 + ((stdperpus::digit_nilai(s[i])) sebagai a64)
+            skala = skala * 10.0
+            ada_digit = benar
+            i = i + 1
+        }
+    }
+    jika !ada_digit {
+        kembalikan salah
+    }
+
+    eksponen: b64 = 0
+    jika i < len && (s[i] == 'e' || s[i] == 'E') {
+        i = i + 1
+        tanda_e: b64 = 1
+        jika i < len && (s[i] == '-' || s[i] == '+') {
+            jika s[i] == '-' {
+                tanda_e = -1
+            }
+            i = i + 1
+        }
+        ada_e: bensal = salah
+        e_akum: b64 = 0
+        selagi i < len && s[i] >= '0' && s[i] <= '9' {
+            e_akum = e_akum * 10 + stdperpus::digit_nilai(s[i])
+            jika e_akum > 4096 {
+                e_akum = 4096
+            }
+            ada_e = benar
+            i = i + 1
+        }
+        jika !ada_e {
+            kembalikan salah
+        }
+        eksponen = e_akum * tanda_e
+    }
+    jika i != len {
+        kembalikan salah
+    }
+
+
+    hasil: a64 = mantissa / skala
+    e_sisa: b64 = eksponen
+    faktor: a64 = 1.0
+    basis10: a64 = 10.0
+    sisa_e: b64 = jika e_sisa < 0 { -e_sisa } lainnya { e_sisa }
+    selagi sisa_e > 0 {
+        jika sisa_e % 2 == 1 {
+            faktor = faktor * basis10
+        }
+        basis10 = basis10 * basis10
+        sisa_e = sisa_e / 2
+    }
+    jika eksponen >= 0 {
+        hasil = hasil * faktor
+    } lainnya {
+        hasil = hasil / faktor
+    }
+
+    jika keluar != nihil {
+        *keluar = hasil * tanda
+    }
+
+    kembalikan benar
+}
+
+
+fs huruf_besar(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    riskan {
+        dest: <b8> = stdmemori::arc_alokasi(n + 1)
+        jika n > 0 {
+            src: <b8> = (&s[0]) sebagai <b8>
+            i: b64 = 0
+            selagi i < n {
+                c: b8 = src[i sebagai tbmatra]
+                jika c >= ('a' sebagai b8) && c <= ('z' sebagai b8) {
+                    dest[i sebagai tbmatra] = (c - 32) sebagai b8
+                } lainnya {
+                    dest[i sebagai tbmatra] = c
+                }
+                i = i + 1
+            }
+        }
+        dest[n sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs huruf_kecil(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    riskan {
+        dest: <b8> = stdmemori::arc_alokasi(n + 1)
+        jika n > 0 {
+            src: <b8> = (&s[0]) sebagai <b8>
+            i: b64 = 0
+            selagi i < n {
+                c: b8 = src[i sebagai tbmatra]
+                jika c >= ('A' sebagai b8) && c <= ('Z' sebagai b8) {
+                    dest[i sebagai tbmatra] = (c + 32) sebagai b8
+                } lainnya {
+                    dest[i sebagai tbmatra] = c
+                }
+                i = i + 1
+            }
+        }
+        dest[n sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs potong(s: rangkaian, mulai: b64, panjang: b64) := rangkaian {
+    n: b64 = s.panjang()
+    awal: b64 = mulai
+    jika awal < 0 {
+        awal = 0
+    }
+    jika awal > n {
+        kembalikan ""
+    }
+    pjg: b64 = panjang
+    jika pjg < 0 {
+        pjg = 0
+    }
+    jika awal + pjg > n {
+        pjg = n - awal
+    }
+
+    kembalikan salin_subrangkaian(s, awal, pjg)
+}
+
+
+fs sisa_dari(s: rangkaian, pre: rangkaian) := rangkaian {
+    jika !mulai_dengan(s, pre) {
+        kembalikan ""
+    }
+
+    kembalikan salin_subrangkaian(s, pre.panjang(), s.panjang() - pre.panjang())
+}
+
+
+fs sisa_setelah(s: rangkaian, cari: rangkaian) := rangkaian {
+    nc: b64 = cari.panjang()
+    jika nc == 0 {
+        kembalikan salin_rangkaian(s)
+    }
+    idx: b64 = indeks_dari(s, cari)
+    jika idx < 0 {
+        kembalikan ""
+    }
+
+    kembalikan salin_subrangkaian(s, idx + nc, s.panjang() - idx - nc)
+}
+
+
+fs ganti_semua(s: rangkaian, cari: rangkaian, ganti: rangkaian) := rangkaian {
+    ns: b64 = s.panjang()
+    nc: b64 = cari.panjang()
+    ng: b64 = ganti.panjang()
+    jika nc == 0 {
+        kembalikan salin_rangkaian(s)
+    }
+    jika ns < nc {
+        kembalikan salin_rangkaian(s)
+    }
+
+    c0: karakter = cari[0]
+
+
+    jumlah_cocok: b64 = 0
+    posisi: b64 = 0
+    selagi posisi <= ns - nc {
+        jika s[posisi] == c0 {
+            cocok_disini: bensal = benar
+            j: b64 = 1
+            selagi j < nc {
+                jika s[posisi + j] != cari[j] {
+                    cocok_disini = salah
+                    j = nc
+                } lainnya {
+                    j = j + 1
+                }
+            }
+            jika cocok_disini {
+                jumlah_cocok = jumlah_cocok + 1
+                posisi = posisi + nc
+            } lainnya {
+                posisi = posisi + 1
+            }
+        } lainnya {
+            posisi = posisi + 1
+        }
+    }
+    jika jumlah_cocok == 0 {
+        kembalikan salin_rangkaian(s)
+    }
+
+    total: b64 = ns - (jumlah_cocok * nc) + (jumlah_cocok * ng)
+    riskan {
+        dest: <b8> = stdmemori::arc_alokasi(total + 1)
+        pg: <b8> = nihil sebagai <b8>
+        jika ng > 0 {
+            pg = (&ganti[0]) sebagai <b8>
+        }
+        baca: b64 = 0
+        tulis: b64 = 0
+        selagi baca < ns {
+            cocok: bensal = salah
+            jika baca + nc <= ns && s[baca] == c0 {
+                cocok = benar
+                k: b64 = 1
+                selagi k < nc {
+                    jika s[baca + k] != cari[k] {
+                        cocok = salah
+                        k = nc
+                    } lainnya {
+                        k = k + 1
+                    }
+                }
+            }
+            jika cocok {
+                jika ng > 0 {
+                    stdmemori::salin_memori(dest + tulis, pg, ng)
+                }
+                tulis = tulis + ng
+                baca = baca + nc
+            } lainnya {
+                dest[tulis sebagai tbmatra] = s[baca] sebagai b8
+                tulis = tulis + 1
+                baca = baca + 1
+            }
+        }
+        dest[total sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs hapus_spasi_awal(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    i: b64 = 0
+    selagi i < n && stdperpus::ini_spasi(s[i]) {
+        i = i + 1
+    }
+
+    kembalikan salin_subrangkaian(s, i, n - i)
+}
+
+
+fs hapus_spasi_akhir(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    akhir: b64 = n
+    selagi akhir > 0 && stdperpus::ini_spasi(s[akhir - 1]) {
+        akhir = akhir - 1
+    }
+
+    kembalikan salin_subrangkaian(s, 0, akhir)
+}
+
+
+fs hapus_spasi_ujung(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    awal: b64 = 0
+    selagi awal < n && stdperpus::ini_spasi(s[awal]) {
+        awal = awal + 1
+    }
+    akhir: b64 = n
+    selagi akhir > awal && stdperpus::ini_spasi(s[akhir - 1]) {
+        akhir = akhir - 1
+    }
+
+    kembalikan salin_subrangkaian(s, awal, akhir - awal)
+}
+
+
+fs rata_kiri(s: rangkaian, n: b64, pengisi: karakter) := rangkaian {
+    nlen: b64 = s.panjang()
+    jika nlen >= n {
+        kembalikan salin_rangkaian(s)
+    }
+    riskan {
+        dest: <b8> = stdmemori::arc_alokasi(n + 1)
+        jika nlen > 0 {
+            ps: <b8> = (&s[0]) sebagai <b8>
+            stdmemori::salin_memori(dest, ps, nlen)
+        }
+        stdmemori::isi_memori(dest + nlen, pengisi sebagai b8, n - nlen)
+        dest[n sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs rata_kanan(s: rangkaian, n: b64, pengisi: karakter) := rangkaian {
+    nlen: b64 = s.panjang()
+    jika nlen >= n {
+        kembalikan salin_rangkaian(s)
+    }
+    pad: b64 = n - nlen
+    riskan {
+        dest: <b8> = stdmemori::arc_alokasi(n + 1)
+        stdmemori::isi_memori(dest, pengisi sebagai b8, pad)
+        jika nlen > 0 {
+            ps: <b8> = (&s[0]) sebagai <b8>
+            stdmemori::salin_memori(dest + pad, ps, nlen)
+        }
+        dest[n sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs pisah(
+    s: rangkaian,
+    pemisah: rangkaian,
+    keluar: <rangkaian>,
+    kapasitas: b64,
+    jumlah_keluar: <b64>
+) := b64 {
+    jika jumlah_keluar != nihil {
+        *jumlah_keluar = 0
+    }
+    np: b64 = pemisah.panjang()
+    jika np == 0 {
+        kembalikan -2
+    }
+    ns: b64 = s.panjang()
+
+    p0: karakter = pemisah[0]
+    total: b64 = 0
+    tertulis: b64 = 0
+    mulai: b64 = 0
+    i: b64 = 0
+    selagi i <= ns - np {
+        cocok: bensal = salah
+        jika np == 1 {
+            cocok = s[i] == p0
+        } lainnya {
+            jika s[i] == p0 {
+                cocok = benar
+                j: b64 = 1
+                selagi j < np {
+                    jika s[i + j] != pemisah[j] {
+                        cocok = salah
+                        j = np
+                    } lainnya {
+                        j = j + 1
+                    }
+                }
+            }
+        }
+        jika cocok {
+            jika keluar != nihil && tertulis < kapasitas {
+                keluar[tertulis] = salin_subrangkaian(s, mulai, i - mulai)
+            }
+            tertulis = tertulis + 1
+            total = total + 1
+            i = i + np
+            mulai = i
+        } lainnya {
+            i = i + 1
+        }
+    }
+
+    jika keluar != nihil && tertulis < kapasitas {
+        keluar[tertulis] = salin_subrangkaian(s, mulai, ns - mulai)
+    }
+    tertulis = tertulis + 1
+    total = total + 1
+
+    jika jumlah_keluar != nihil {
+        *jumlah_keluar = total
+    }
+    jika tertulis > kapasitas {
+        kembalikan -1
+    }
+
+    kembalikan tertulis
+}
+
+
+fs gabung_arr(bagian: <rangkaian>, jumlah: b64, pemisah: rangkaian) := rangkaian {
+    jika jumlah <= 0 {
+        kembalikan ""
+    }
+    np: b64 = pemisah.panjang()
+
+    total: b64 = 0
+    i: b64 = 0
+    selagi i < jumlah {
+        total = total + bagian[i].panjang()
+        i = i + 1
+    }
+    total = total + (np * (jumlah - 1))
+
+    riskan {
+        dest: <b8> = stdmemori::arc_alokasi(total + 1)
+        pp: <b8> = nihil sebagai <b8>
+        jika np > 0 {
+            pp = (&pemisah[0]) sebagai <b8>
+        }
+        tulis: b64 = 0
+        i = 0
+        selagi i < jumlah {
+            ni: b64 = bagian[i].panjang()
+            jika ni > 0 {
+                pi: <b8> = (&bagian[i][0]) sebagai <b8>
+                stdmemori::salin_memori(dest + tulis, pi, ni)
+                tulis = tulis + ni
+            }
+            jika i < jumlah - 1 && np > 0 {
+                stdmemori::salin_memori(dest + tulis, pp, np)
+                tulis = tulis + np
+            }
+            i = i + 1
+        }
+        dest[total sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs hitung_karakter(s: rangkaian, c: karakter) := b64 {
+    n: b64 = s.panjang()
+    jumlah: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        jika s[i] == c {
+            jumlah = jumlah + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan jumlah
+}
+
+
+fs balik_rangkaian(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    jika n <= 0 {
+        kembalikan ""
+    }
+    hasil: rangkaian = ""
+    riskan {
+        src: <b8> = s sebagai <b8>
+
+        off: <b64> = stdmemori::alokasi_nol((n + 1) * 8) sebagai <b64>
+        jika off == nihil sebagai <b64> {
+            kembalikan ""
+        }
+        k: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            *(off + k) = i
+            i = i + _lebar_unit(src, i, n)
+            k = k + 1
+        }
+
+        dest: <b8> = stdmemori::arc_alokasi(n + 1)
+        d: b64 = 0
+        j: b64 = k - 1
+        selagi j >= 0 {
+            a0: b64 = *(off + j)
+            a1: b64 = n
+            jika j + 1 < k {
+                a1 = *(off + j + 1)
+            }
+            q: b64 = a0
+            selagi q < a1 {
+                *(dest + d) = *(src + q)
+                d = d + 1
+                q = q + 1
+            }
+            j = j - 1
+        }
+        *(dest + d) = 0 sebagai b8
+        stdmemori::bebaskan(off sebagai <b8>)
+        hasil = dest sebagai rangkaian
+    }
+    kembalikan hasil
+}
+
+
+rahasia fs _lebar_unit(src: <b8>, i: b64, n: b64) := b64 {
+    c0: b64 = (*(src + i)) sebagai b64
+    jika c0 < 0x80 {
+        kembalikan 1
+    }
+    len: b64 = 0
+    jika (c0 & 0xE0) == 0xC0 {
+        len = 2
+    } lain jika (c0 & 0xF0) == 0xE0 {
+        len = 3
+    } lain jika (c0 & 0xF8) == 0xF0 {
+        len = 4
+    } lainnya {
+        kembalikan 1
+    }
+    jika (i + len) > n {
+        kembalikan 1
+    }
+    j: b64 = 1
+    selagi j < len {
+        cj: b64 = (*(src + i + j)) sebagai b64
+        jika (cj & 0xC0) != 0x80 {
+            kembalikan 1
+        }
+        j = j + 1
+    }
+    kembalikan len
+}
+
+
+fs ulang(s: rangkaian, n: b64) := rangkaian {
+    jika n <= 0 {
+        kembalikan ""
+    }
+    len_s: b64 = s.panjang()
+    jika len_s == 0 {
+        kembalikan ""
+    }
+    jika n == 1 {
+        kembalikan salin_rangkaian(s)
+    }
+    total: b64 = len_s * n
+    riskan {
+        dest: <b8> = stdmemori::arc_alokasi(total + 1)
+        ps: <b8> = (&s[0]) sebagai <b8>
+        tulis: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            stdmemori::salin_memori(dest + tulis, ps, len_s)
+            tulis = tulis + len_s
+            i = i + 1
+        }
+        dest[total sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}

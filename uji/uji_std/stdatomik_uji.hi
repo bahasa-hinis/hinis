@@ -1,0 +1,62 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdatomik"
+butuh "std/stdkolam"
+
+fs tambah_seribu(x: b64) := b64 {
+    kembalikan x + 1000
+}
+
+fs utama() := b64 {
+     a: <stdatomik::Atomik> = stdatomik::atomik_baru(10)
+    jika a == (nihil sebagai <stdatomik::Atomik>) { kembalikan 1 }
+    jika stdatomik::atomik_baca(a) != 10 { kembalikan 2 }
+    jika stdatomik::atomik_tambah(a, 5) != 15 { kembalikan 3 }
+    jika stdatomik::atomik_banding_tukar(a, 15, 20) == salah { kembalikan 4 }
+    jika stdatomik::atomik_baca(a) != 20 { kembalikan 5 }
+    jika stdatomik::atomik_banding_tukar(a, 15, 30) == benar { kembalikan 6 }
+    jika stdatomik::atomik_baca(a) != 20 { kembalikan 7 }
+    stdatomik::atomik_tulis(a, 0)
+     p: <stdkolam::Kolam> = stdkolam::kolam_mulai(4)
+    jika p == (nihil sebagai <stdkolam::Kolam>) { kembalikan 8 }
+     i: b64 = 0
+    selagi i < 40 {
+        stdkolam::kolam_kirim(p, i, tambah_seribu, i)
+        i = i + 1
+    }
+     n: b64 = 0
+    selagi n < 40 {
+         id: b64 = 0
+         hasil: b64 = 0
+        jika stdkolam::kolam_ambil(p, &id, &hasil) == salah { kembalikan 9 }
+        jika hasil != id + 1000 { kembalikan 10 }
+        stdatomik::atomik_tambah(a, 1)
+        n = n + 1
+    }
+    jika stdatomik::atomik_baca(a) != 40 { kembalikan 11 }
+    stdkolam::kolam_lepas(p)
+    /* pagar memori: asap (kebenaran oleh manual arsip + kegunaan di
+       saksi penghalang stdsinkron_uji) */
+    stdatomik::atomik_pagar_baca()
+    stdatomik::atomik_pagar_tulis()
+    stdatomik::atomik_pagar_penuh()
+    stdatomik::atomik_lepas(a)
+    stdatomik::atomik_lepas(nihil sebagai <stdatomik::Atomik>)
+    stdio::cetak("atomik: ok\n")
+    kembalikan 0
+}

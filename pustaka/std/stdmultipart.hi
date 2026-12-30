@@ -1,0 +1,205 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai payload HTTP multipart/form-data untuk unggahan berkas. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+kekal MAKS_MEDAN: b64 = 64
+kekal MAKS_TOTAL: b64 = 32 * 1024 * 1024
+kekal MAKS_MEDAN_BYTES: b64 = 16 * 1024 * 1024
+
+struktur MultipartMedan {
+    nama: rangkaian,
+    nama_berkas: rangkaian,
+    tipe: rangkaian,
+    isi: rangkaian
+}
+
+
+fs _cari_batas(badan: rangkaian, batas: rangkaian, dari: b64) := b64 {
+    n: b64 = badan.panjang()
+    penanda: rangkaian = stdrangkaian::gabung("\r\n--", batas)
+    pos: b64 = stdrangkaian::indeks_dari(stdrangkaian::potong(badan, dari, n - dari), penanda)
+    jika pos < 0 {
+        kembalikan -1
+    }
+    kembalikan dari + pos
+}
+
+
+fs _nilai_parameter(kepala: rangkaian, parameter: rangkaian) := rangkaian {
+    cari: rangkaian = stdrangkaian::gabung(parameter, "=\"")
+    pos: b64 = stdrangkaian::indeks_dari(kepala, cari)
+    jika pos < 0 {
+        kembalikan ""
+    }
+    mulai: b64 = pos + cari.panjang()
+    sisa: rangkaian = stdrangkaian::potong(kepala, mulai, kepala.panjang() - mulai)
+
+    selagi sisa.panjang() > 0 && (sisa[0] == ' ' || sisa[0] == '\t') {
+        sisa = stdrangkaian::potong(sisa, 1, sisa.panjang() - 1)
+    }
+    akhir: b64 = stdrangkaian::indeks_dari(sisa, "\"")
+    jika akhir < 0 {
+        kembalikan ""
+    }
+    kembalikan stdrangkaian::potong(sisa, 0, akhir)
+}
+
+
+fs _tipe_dari(kepala: rangkaian) := rangkaian {
+    pos: b64 = stdrangkaian::indeks_dari(kepala, "Content-Type:")
+    jika pos < 0 {
+        pos = stdrangkaian::indeks_dari(kepala, "content-type:")
+    }
+    jika pos < 0 {
+        kembalikan ""
+    }
+    mulai: b64 = pos + 13
+    sisa: rangkaian = stdrangkaian::potong(kepala, mulai, kepala.panjang() - mulai)
+    selagi sisa.panjang() > 0 && (sisa[0] == ' ' || sisa[0] == '\t') {
+        sisa = stdrangkaian::potong(sisa, 1, sisa.panjang() - 1)
+    }
+    akhir: b64 = stdrangkaian::indeks_dari(sisa, "\r\n")
+    jika akhir < 0 {
+        kembalikan stdrangkaian::potong(sisa, 0, sisa.panjang())
+    }
+    kembalikan stdrangkaian::potong(sisa, 0, akhir)
+}
+
+
+fs multipart_urai(badan: rangkaian, batas: rangkaian, medan: [MultipartMedan :> 64], kapasitas: b64) := b64 {
+    n_batas: b64 = batas.panjang()
+    jika n_batas == 0 {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < n_batas {
+        c: karakter = batas[i]
+        jika c == '\r' || c == '\n' || c == 0 {
+            kembalikan -1
+        }
+        i = i + 1
+    }
+
+    n: b64 = badan.panjang()
+    marker: rangkaian = stdrangkaian::gabung("--", batas)
+    tutup_marker: rangkaian = stdrangkaian::gabung(marker, "--")
+    tutup_len: b64 = tutup_marker.panjang()
+    marker_len: b64 = marker.panjang()
+
+    posisi: b64 = stdrangkaian::indeks_dari(badan, marker)
+    jika posisi < 0 {
+        kembalikan -1
+    }
+    jumlah: b64 = 0
+    total: b64 = 0
+
+    selagi posisi < n {
+
+        jika posisi + tutup_len <= n && stdrangkaian::erangkaian(stdrangkaian::potong(badan, posisi, tutup_len), tutup_marker) {
+            hentikan
+        }
+
+
+        posisi = posisi + marker_len
+        jika posisi + 1 < n && badan[posisi] == '\r' && badan[posisi + 1] == '\n' {
+            posisi = posisi + 2
+        }
+
+
+        sisa: rangkaian = stdrangkaian::potong(badan, posisi, n - posisi)
+        kepala_akhir: b64 = stdrangkaian::indeks_dari(sisa, "\r\n\r\n")
+        jika kepala_akhir < 0 {
+            kembalikan -1
+        }
+        kepala: rangkaian = stdrangkaian::potong(sisa, 0, kepala_akhir)
+        posisi = posisi + kepala_akhir + 4
+
+
+        akhir_isi: b64 = _cari_batas(badan, batas, posisi)
+        jika akhir_isi < 0 {
+            kembalikan -1
+        }
+        isi: rangkaian = stdrangkaian::potong(badan, posisi, akhir_isi - posisi)
+
+
+        panjang_isi: b64 = isi.panjang()
+        jika panjang_isi > MAKS_MEDAN_BYTES {
+            kembalikan -1
+        }
+        total = total + panjang_isi
+        jika total > MAKS_TOTAL {
+            kembalikan -1
+        }
+        jika jumlah >= kapasitas {
+            kembalikan -1
+        }
+
+
+        medan[jumlah] = MultipartMedan {
+            nama: _nilai_parameter(kepala, "name"),
+            nama_berkas: _nilai_parameter(kepala, "filename"),
+            tipe: _tipe_dari(kepala),
+            isi: isi
+        }
+        jumlah = jumlah + 1
+
+
+        posisi = akhir_isi + 2
+    }
+
+    kembalikan jumlah
+}
+
+
+fs multipart_ambil(medan: [MultipartMedan :> 64], jumlah: b64, nama: rangkaian) := rangkaian {
+    i: b64 = 0
+    selagi i < jumlah {
+        jika stdrangkaian::erangkaian(medan[i].nama, nama) {
+            kembalikan medan[i].isi
+        }
+        i = i + 1
+    }
+    kembalikan ""
+}
+
+
+fs multipart_nama_berkas(medan: [MultipartMedan :> 64], jumlah: b64, nama: rangkaian) := rangkaian {
+    i: b64 = 0
+    selagi i < jumlah {
+        jika stdrangkaian::erangkaian(medan[i].nama, nama) {
+            kembalikan medan[i].nama_berkas
+        }
+        i = i + 1
+    }
+    kembalikan ""
+}
+
+
+fs multipart_tipe(medan: [MultipartMedan :> 64], jumlah: b64, nama: rangkaian) := rangkaian {
+    i: b64 = 0
+    selagi i < jumlah {
+        jika stdrangkaian::erangkaian(medan[i].nama, nama) {
+            kembalikan medan[i].tipe
+        }
+        i = i + 1
+    }
+    kembalikan ""
+}

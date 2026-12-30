@@ -1,0 +1,48 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * RM-2: regresi bitwise/shift/NOT pada jalur ELF (emitter MachIR → .o).
+ * Kasus: campuran & | ^ << >> (hasil 0), count variabel (hasil 16),
+ * dan rangkaian panjang dengan NOT (hasil low-16 & 0xFFFF = 224).
+ */
+fs utama() := b64 {
+     a: b64 = 10
+     b: b64 = a & 6
+     c: b64 = b | 1
+     d: b64 = c ^ 3
+     e: b64 = d << 2
+     f: b64 = e >> 1
+    jika f != 0 { kembalikan 1 }
+
+     g: b64 = 8
+     e2: b64 = g << 3
+     f2: b64 = e2 >> 2
+    jika f2 != 16 { kembalikan 2 }
+
+     p: b64 = 0xFF00FF00
+     q: b64 = p & 0x0F0F0F0F
+     r: b64 = q | 0x00F000F0
+     s: b64 = r ^ 0x0FF0FF0F
+     t: b64 = s << 4
+     u: b64 = t >> 8
+     v: b64 = ~u
+     w: b64 = v << 1
+     x: b64 = w & 0xFFFF
+    jika (x & 0xFF) != 224 { kembalikan 3 }
+
+    kembalikan 0
+}

@@ -1,0 +1,1250 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Orkestrator backend: seleksi instruksi, alokasi register, emisi asm/objek, dan perakitan via lancah. */
+
+butuh "../ast/token"
+butuh "../ast/ast"
+butuh "../ast/types"
+butuh "../util/util"
+butuh "../diag/diag"
+butuh "../backend/backend"
+butuh "../ir/hinisir_lower"
+butuh "../ir/hinisir_opt"
+butuh "../optimasi/optimasi"
+butuh "../backend/linux/x86_64/machir_isel"
+butuh "../backend/linux/x86_64/machir_ra"
+butuh "../backend/linux/x86_64/machir_emit_asm"
+butuh "../backend/linux/x86_64/machir_emit_elf"
+butuh "./hinis_back_dispatch"
+butuh "../cli/cli"
+butuh "../taut/hinis_link"
+butuh "../cache/codegenk"
+butuh "../cache/semk2"
+butuh "../ir/hinisir"
+butuh "../ir/machir"
+butuh "std/stdlingkungan"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdlarik"
+butuh "std/stdpeta"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+
+
+luar fs __internal_hinis_host_system(cmd: rangkaian) := b32
+
+
+kekal UKURAN_PROGRAM_BYTE: b64 = ukurandari(ast::Program)
+
+
+fs hinis_back_isel_vreg(rm: <hinisir::HinisModul>, target_os: rangkaian, arch: rangkaian) := <machir::MachModul> {
+    jika stdrangkaian::erangkaian(arch, "aarch64") || stdrangkaian::erangkaian(arch, "arm64") {
+
+        kembalikan hinis_back_dispatch::back_dispatch_isel_aarch64(rm, target_os)
+    }
+    jika stdrangkaian::erangkaian(arch, "riscv64") {
+
+        kembalikan hinis_back_dispatch::back_dispatch_isel_riscv64(rm, target_os)
+    }
+
+    kembalikan machir_isel::machir_isel_modul_vreg(rm)
+}
+
+
+fs hinis_back_ra_jalankan(mm: <machir::MachModul>, target_os: rangkaian, arch: rangkaian) := b64 {
+    jika stdrangkaian::erangkaian(arch, "aarch64") || stdrangkaian::erangkaian(arch, "arm64") {
+
+        kembalikan hinis_back_dispatch::back_dispatch_ra_aarch64(mm, target_os)
+    }
+    jika stdrangkaian::erangkaian(arch, "riscv64") {
+
+        kembalikan hinis_back_dispatch::back_dispatch_ra_riscv64(mm, target_os)
+    }
+
+    kembalikan machir_ra::machir_ra_jalankan(mm)
+}
+
+
+fs hinis_back_emit_asm(mm: <machir::MachModul>, berkas: rangkaian, target_os: rangkaian, arch: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(arch, "aarch64") || stdrangkaian::erangkaian(arch, "arm64") {
+
+        kembalikan hinis_back_dispatch::back_dispatch_emit_asm_aarch64(mm, berkas, target_os)
+    }
+    jika stdrangkaian::erangkaian(arch, "riscv64") {
+
+        kembalikan hinis_back_dispatch::back_dispatch_emit_asm_riscv64(mm, berkas, target_os)
+    }
+
+    kembalikan machir_emit_asm::machir_tulis_berkas_asm(mm, berkas)
+}
+
+
+fs hinis_back_emit_obj(mm: <machir::MachModul>, berkas: rangkaian, target_os: rangkaian, arch: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(arch, "aarch64") || stdrangkaian::erangkaian(arch, "arm64") {
+
+        kembalikan hinis_back_dispatch::back_dispatch_emit_obj_aarch64(mm, berkas, target_os)
+    }
+    jika stdrangkaian::erangkaian(arch, "riscv64") {
+
+        kembalikan hinis_back_dispatch::back_dispatch_emit_obj_riscv64(mm, berkas, target_os)
+    }
+
+    kembalikan machir_emit_elf::machir_tulis_berkas_elf(mm, berkas)
+}
+
+
+fs hinis_back_kunci_shell(arg: rangkaian) := rangkaian {
+    hasil: rangkaian = "'"
+    n: b64 = arg.panjang()
+    i: b64 = 0
+    selagi i < n {
+        ch: karakter = arg[i]
+        jika ch == '\'' {
+            hasil = stdrangkaian::gabung(hasil, "'\\''")
+        } lainnya {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(arg, i, 1))
+        }
+        i = i + 1
+    }
+
+    kembalikan stdrangkaian::gabung(hasil, "'")
+}
+
+
+fs hinis_back_rakit_obj_x86(berkas_s: rangkaian, berkas_o: rangkaian, simpan_temps: b64) := b64 {
+    lancah_bin: rangkaian = hinis_link::hinis_resolve_native_linker()
+    jika lancah_bin.panjang() == 0 {
+        stdio::cetak("machir B5: lancah as tidak tersedia; objek x86_64 tidak dapat dirakit")
+
+        kembalikan 1
+    }
+    cmd: rangkaian = hinis_back_kunci_shell(lancah_bin)
+    cmd = stdrangkaian::gabung(cmd, " as ")
+    cmd = stdrangkaian::gabung(cmd, hinis_back_kunci_shell(berkas_s))
+    cmd = stdrangkaian::gabung(cmd, " -o ")
+    cmd = stdrangkaian::gabung(cmd, hinis_back_kunci_shell(berkas_o))
+    cmd = stdrangkaian::gabung(cmd, " --target=x86_64")
+    gnu_env: rangkaian = stdlingkungan::ambil("HINIS_USE_GNU_AS")
+    jika stdrangkaian::erangkaian(gnu_env, "1") {
+        cmd = stdrangkaian::gabung(cmd, " --pakai-gnu-as")
+    }
+    kode: b32 = 1 sebagai b32
+    riskan { kode = __internal_hinis_host_system(cmd) }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("machir B5: gagal merakit objek x86_64 (lancah as)")
+
+        kembalikan 1
+    }
+    jika simpan_temps == 0 {
+        stdberkas::hapusberkas(berkas_s)
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_back_nilai_versi_tool(nama: rangkaian, prefix: rangkaian) := b64 {
+    np: b64 = prefix.panjang()
+    nn: b64 = nama.panjang()
+    jika nn < np {
+
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < np {
+        cocok: bensal = salah
+        jika nama[i] == prefix[i] {
+            cocok = benar
+        }
+        jika cocok == salah {
+
+            kembalikan -1
+        }
+        i = i + 1
+    }
+    jika nn == np {
+
+        kembalikan -2
+    }
+    ada_tanda: bensal = salah
+    jika nama[np] == '-' {
+        ada_tanda = benar
+    }
+    jika ada_tanda == salah {
+
+        kembalikan -1
+    }
+    jika nn == np + 1 {
+
+        kembalikan -1
+    }
+    v: b64 = 0
+    j: b64 = np + 1
+    selagi j < nn {
+        digit: bensal = salah
+        dv: b64 = 0
+        c: karakter = nama[j]
+        jika c >= '0' && c <= '9' {
+            digit = benar
+            dv = (c sebagai b64) - 48
+        }
+        jika digit == salah {
+
+            kembalikan -1
+        }
+        v = (v * 10) + dv
+        j = j + 1
+    }
+
+    kembalikan v
+}
+
+
+fs hinis_back_tool_terbaik_di_dir(dir: rangkaian, prefix: rangkaian) := rangkaian {
+    terbaik_jalur: rangkaian = ""
+    terbaik_versi: b64 = -1
+    polos_jalur: rangkaian = ""
+    kap: b64 = 4096
+    arr_nama: <b8> = stdmemori::alokasi_nol(kap * 8)
+    arr_jenis: <b8> = stdmemori::alokasi_nol(kap * 8)
+    jika arr_nama == nihil || arr_jenis == nihil {
+        jika arr_nama != nihil {
+            stdmemori::bebaskan(arr_nama)
+        }
+        jika arr_jenis != nihil {
+            stdmemori::bebaskan(arr_jenis)
+        }
+
+        kembalikan ""
+    }
+    jml: b64 = 0
+    tulis: b64 = 0
+    ok: bensal = benar
+    coba {
+        riskan {
+            tulis = stdberkas::daftar_folder_tipe(
+                dir,
+                arr_nama sebagai <rangkaian>,
+                arr_jenis sebagai <b64>,
+                kap, &jml)
+        }
+    } tangkap e {
+        ok = salah
+    }
+    jika ok {
+        i: b64 = 0
+        selagi i < tulis {
+            entri: rangkaian = ""
+            jenis: b64 = 0
+            riskan {
+                entri = (arr_nama sebagai <rangkaian>)[i]
+                jenis = (arr_jenis sebagai <b64>)[i]
+            }
+            jika jenis == 1 || jenis == 3 {
+                ver: b64 = hinis_back_nilai_versi_tool(entri, prefix)
+                jika ver >= 0 && ver > terbaik_versi {
+                    cand_v: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(dir, "/"), entri)
+                    jika stdberkas::adaberkas(cand_v) != 0 {
+                        terbaik_jalur = cand_v
+                        terbaik_versi = ver
+                    }
+                } lain jika ver == -2 {
+                    jika polos_jalur.panjang() == 0 {
+                        cand_p: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(dir, "/"), entri)
+                        jika stdberkas::adaberkas(cand_p) != 0 {
+                            polos_jalur = cand_p
+                        }
+                    }
+                }
+            }
+            i = i + 1
+        }
+    }
+    stdmemori::bebaskan(arr_nama)
+    stdmemori::bebaskan(arr_jenis)
+    jika terbaik_jalur.panjang() > 0 {
+
+        kembalikan terbaik_jalur
+    }
+
+    kembalikan polos_jalur
+}
+
+
+fs hinis_back_calon_lebih_baik(cand: rangkaian, prefix: rangkaian, terbaik_saat: rangkaian) := rangkaian {
+    jika cand.panjang() == 0 {
+
+        kembalikan terbaik_saat
+    }
+    jika terbaik_saat.panjang() == 0 {
+
+        kembalikan cand
+    }
+    vc: b64 = hinis_back_nilai_versi_tool(stdberkas::nama_berkas_dari(cand), prefix)
+    vt: b64 = hinis_back_nilai_versi_tool(stdberkas::nama_berkas_dari(terbaik_saat), prefix)
+    jika vc >= 0 && vc > vt {
+
+        kembalikan cand
+    }
+
+    kembalikan terbaik_saat
+}
+
+
+fs hinis_back_cari_tool_di_llvm(induk: rangkaian, prefix: rangkaian) := rangkaian {
+    terbaik: rangkaian = ""
+    kap: b64 = 4096
+    arr_nama: <b8> = stdmemori::alokasi_nol(kap * 8)
+    arr_jenis: <b8> = stdmemori::alokasi_nol(kap * 8)
+    jika arr_nama == nihil || arr_jenis == nihil {
+        jika arr_nama != nihil {
+            stdmemori::bebaskan(arr_nama)
+        }
+        jika arr_jenis != nihil {
+            stdmemori::bebaskan(arr_jenis)
+        }
+
+        kembalikan ""
+    }
+    jml: b64 = 0
+    tulis: b64 = 0
+    ok: bensal = benar
+    coba {
+        riskan {
+            tulis = stdberkas::daftar_folder_tipe(
+                induk,
+                arr_nama sebagai <rangkaian>,
+                arr_jenis sebagai <b64>,
+                kap, &jml)
+        }
+    } tangkap e {
+        ok = salah
+    }
+    jika ok {
+        i: b64 = 0
+        selagi i < tulis {
+            entri: rangkaian = ""
+            jenis: b64 = 0
+            riskan {
+                entri = (arr_nama sebagai <rangkaian>)[i]
+                jenis = (arr_jenis sebagai <b64>)[i]
+            }
+            jika jenis == 2 {
+                vi: b64 = hinis_back_nilai_versi_tool(entri, "llvm")
+                jika vi >= 0 || vi == -2 {
+                    bindir: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(stdrangkaian::gabung(induk, "/"), entri), "/bin")
+                    cand: rangkaian = hinis_back_tool_terbaik_di_dir(bindir, prefix)
+                    terbaik = hinis_back_calon_lebih_baik(cand, prefix, terbaik)
+                }
+            }
+            i = i + 1
+        }
+    }
+    stdmemori::bebaskan(arr_nama)
+    stdmemori::bebaskan(arr_jenis)
+
+    kembalikan terbaik
+}
+
+
+fs hinis_back_cari_tool_versi(prefix: rangkaian) := rangkaian {
+    terbaik: rangkaian = ""
+    path_env: rangkaian = stdlingkungan::ambil("PATH")
+    gab: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(path_env, ":/usr/bin:/usr/local/bin"), "")
+    n: b64 = gab.panjang()
+    mulai: b64 = 0
+    k: b64 = 0
+    selagi k <= n {
+        potong: bensal = salah
+        jika k == n {
+            potong = benar
+        } lainnya {
+            jika gab[k] == ':' {
+                potong = benar
+            }
+        }
+        jika potong {
+            jika k > mulai {
+                dir: rangkaian = stdrangkaian::salin_subrangkaian(gab, mulai, k - mulai)
+                cand: rangkaian = hinis_back_tool_terbaik_di_dir(dir, prefix)
+                terbaik = hinis_back_calon_lebih_baik(cand, prefix, terbaik)
+            }
+            mulai = k + 1
+        }
+        k = k + 1
+    }
+    terbaik = hinis_back_calon_lebih_baik(hinis_back_cari_tool_di_llvm("/usr/lib", prefix), prefix, terbaik)
+    terbaik = hinis_back_calon_lebih_baik(hinis_back_cari_tool_di_llvm("/opt", prefix), prefix, terbaik)
+
+    kembalikan terbaik
+}
+
+
+fs machir_asm_lincah_didukung(tmpl: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(tmpl, "syscall") { kembalikan benar }
+    jika stdrangkaian::erangkaian(tmpl, "pause") { kembalikan benar }
+    jika stdrangkaian::erangkaian(tmpl, "lfence") { kembalikan benar }
+    jika stdrangkaian::erangkaian(tmpl, "sfence") { kembalikan benar }
+    jika stdrangkaian::erangkaian(tmpl, "mfence") { kembalikan benar }
+    jika stdrangkaian::erangkaian(tmpl, "rdtsc") { kembalikan benar }
+    jika stdrangkaian::erangkaian(tmpl, "nop") { kembalikan benar }
+    kembalikan salah
+}
+
+
+fs machir_modul_punya_asm_lincah_tak_didukung(mm: <machir::MachModul>) := bensal {
+    jika mm == (nihil sebagai <machir::MachModul>) { kembalikan salah }
+    n_fn: b64 = (*mm).jumlah_fungsi
+    arr_fn: <b8> = (*mm).fungsi
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada(arr_fn, fi) sebagai <b64>
+        f_ptr: <b8> = (*slot_f) sebagai <b8>
+        jika f_ptr != (nihil sebagai <b8>) {
+            f: <machir::MachFungsi> = f_ptr sebagai <machir::MachFungsi>
+            arr_bl: <b8> = (*f).blok
+            bi: b64 = 0
+            selagi bi < (*f).jumlah_blok {
+                slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+                b_ptr: <b8> = (*slot_b) sebagai <b8>
+                jika b_ptr != (nihil sebagai <b8>) {
+                    bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+                    arr_inst: <b8> = (*bl).inst
+                    ii: b64 = 0
+                    selagi ii < (*bl).jumlah {
+                        slot_i: <b64> = util::slot_pada(arr_inst, ii) sebagai <b64>
+                        i_ptr: <b8> = (*slot_i) sebagai <b8>
+                        jika i_ptr != (nihil sebagai <b8>) {
+                            inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+                            jika (*inst).op == machir::MACH_INST_ASM_LINCAH {
+                                jika machir_asm_lincah_didukung((*inst).etiket) == salah {
+                                    kembalikan benar
+                                }
+                            }
+                        }
+                        ii = ii + 1
+                    }
+                }
+                bi = bi + 1
+            }
+        }
+        fi = fi + 1
+    }
+    kembalikan salah
+}
+
+
+fs hinis_back_emit_obj_driver(mm: <machir::MachModul>, berkas_o: rangkaian, target_os: rangkaian, arch: rangkaian, simpan_temps: b64) := b64 {
+    env_direct: rangkaian = stdlingkungan::ambil("HINIS_DIRECT_ELF")
+    jika (stdrangkaian::erangkaian(arch, "x86_64") || stdrangkaian::erangkaian(arch, "amd64")) {
+        jika stdrangkaian::erangkaian(env_direct, "0") == salah {
+            jika machir_modul_punya_asm_lincah_tak_didukung(mm) == salah {
+                jika machir_emit_elf::machir_tulis_berkas_elf(mm, berkas_o) {
+                    kembalikan 0
+                }
+            }
+        }
+    }
+    jika stdrangkaian::erangkaian(arch, "aarch64") || stdrangkaian::erangkaian(arch, "arm64") || stdrangkaian::erangkaian(arch, "riscv64") {
+        berkas_s: rangkaian = stdrangkaian::gabung(berkas_o, ".s")
+        jika hinis_back_emit_asm(mm, berkas_s, target_os, arch) == salah {
+
+            kembalikan 1
+        }
+        lancah_bin: rangkaian = hinis_link::hinis_resolve_native_linker()
+        jika lancah_bin.panjang() == 0 {
+            stdio::cetak("machir B5: lancah as tidak tersedia; objek asing tidak dapat dirakit (fallback clang dihapus F6.1)")
+
+            kembalikan 1
+        }
+        tarch: rangkaian = "aarch64"
+        jika stdrangkaian::erangkaian(arch, "riscv64") {
+            tarch = "riscv64"
+        }
+        cmd: rangkaian = hinis_back_kunci_shell(lancah_bin)
+        cmd = stdrangkaian::gabung(cmd, " as ")
+        cmd = stdrangkaian::gabung(cmd, hinis_back_kunci_shell(berkas_s))
+        cmd = stdrangkaian::gabung(cmd, " -o ")
+        cmd = stdrangkaian::gabung(cmd, hinis_back_kunci_shell(berkas_o))
+        cmd = stdrangkaian::gabung(cmd, " --target=")
+        cmd = stdrangkaian::gabung(cmd, tarch)
+        kode: b32 = 1 sebagai b32
+        riskan { kode = __internal_hinis_host_system(cmd) }
+        jika kode != (0 sebagai b32) {
+            stdio::cetak("machir B5: gagal merakit objek asing (lancah as)")
+
+            kembalikan 1
+        }
+        jika simpan_temps == 0 {
+            stdberkas::hapusberkas(berkas_s)
+        }
+
+        kembalikan 0
+    }
+    berkas_s: rangkaian = stdrangkaian::gabung(berkas_o, ".s")
+    pakai_fragmen: bensal = salah
+    jika codegenk::cg_aktif() && codegenk::cg_izin() && semk2::semk2_sig_sama() {
+        pakai_fragmen = benar
+    }
+    jika pakai_fragmen {
+        util::cetak_rinci("TIMER back cg_subst: AKTIF (SIG-SAMA)\n")
+        jika hinis_back_tulis_asm_fragmen(mm, berkas_s) == salah {
+
+            kembalikan 1
+        }
+    } lainnya {
+        jika hinis_back_emit_asm(mm, berkas_s, target_os, arch) == salah {
+
+            kembalikan 1
+        }
+    }
+
+    kembalikan hinis_back_rakit_obj_x86(berkas_s, berkas_o, simpan_temps)
+}
+
+
+fs hinis_back_cg_stage_modul(mm: <machir::MachModul>) := kosong {
+    jika mm == (nihil sebagai <machir::MachModul>) {
+        kembalikan
+    }
+    t_c0: b64 = stdwaktu::waktu_monotonik_ms()
+    n_stage: b64 = 0
+    n_fn: b64 = 0
+    riskan { n_fn = (*mm).jumlah_fungsi }
+    arr: <b8> = nihil sebagai <b8>
+    riskan { arr = (*mm).fungsi }
+    fi: b64 = 0
+    selagi fi < n_fn {
+        mf: <machir::MachFungsi> = nihil sebagai <machir::MachFungsi>
+        riskan {
+            slot: <b64> = util::slot_pada(arr, fi) sebagai <b64>
+            mf = (*slot) sebagai <machir::MachFungsi>
+        }
+        jika mf != (nihil sebagai <machir::MachFungsi>) {
+            rendah: rangkaian = ""
+            riskan { rendah = (*mf).nama }
+            jika rendah.panjang() > 0 && stdrangkaian::indeks_dari(rendah, "$") < 0 {
+                mentah: rangkaian = codegenk::cg_mentah_dari_rendah(rendah)
+                jika mentah.panjang() > 0 {
+                    o_kh: b64 = 0
+                    o_bd: b64 = 0
+                    jika codegenk::cg_kunci(mentah, (&o_kh) sebagai <b8>, (&o_bd) sebagai <b8>) {
+                        kh_r: rangkaian = ""
+                        bd_r: rangkaian = ""
+                        kh_r = o_kh sebagai rangkaian
+                        bd_r = o_bd sebagai rangkaian
+                        teks: rangkaian = machir_emit_asm::machir_emit_asm_fungsi(mf)
+                        jika teks.panjang() > 0 {
+                            codegenk::cg_stage(mentah, kh_r, bd_r, teks)
+                            n_stage = n_stage + 1
+                        }
+                    }
+                }
+            }
+        }
+        fi = fi + 1
+    }
+    t_c1: b64 = stdwaktu::waktu_monotonik_ms()
+    util::cetak_rinci(stdrangkaian::gabung("TIMER back cg_stage: ", stdrangkaian::gabung(util::fmt_b64(t_c1 - t_c0), stdrangkaian::gabung(" ms (", stdrangkaian::gabung(util::fmt_b64(n_stage), " fragmen)\n")))))
+}
+
+
+fs hinis_back_tulis_seksi_x86(mm: <machir::MachModul>, fd: b64, arr_nm: stdlarik::Larik<b64>, n_nm: b64) := kosong {
+    buf_sx: <machir_emit_asm::AsmBuf> = machir_emit_asm::asm_buf_baru()
+    n_stat2: b64 = 0
+    riskan { n_stat2 = (*mm).jumlah_stat }
+    jika n_stat2 > 0 {
+        machir_emit_asm::asm_buf_teks(buf_sx, "\n  .data\n  .align 8\n")
+        sti3: b64 = 0
+        selagi sti3 < n_stat2 {
+            riskan {
+                slot_stn2: <b64> = util::slot_pada((*mm).stat_nama, sti3) sebagai <b64>
+                st_nama2: rangkaian = (*slot_stn2) sebagai rangkaian
+                slot_stv2: <b64> = util::slot_pada((*mm).stat_nilai, sti3) sebagai <b64>
+                st_nilai2: b64 = (*slot_stv2)
+                st_mangled2: rangkaian = machir_emit_asm::machir_mangle_nama(st_nama2)
+                machir_emit_asm::asm_buf_teks(buf_sx, "  .globl ")
+                machir_emit_asm::asm_buf_teks(buf_sx, st_mangled2)
+                machir_emit_asm::asm_buf_teks(buf_sx, "\n")
+                machir_emit_asm::asm_buf_teks(buf_sx, st_mangled2)
+                machir_emit_asm::asm_buf_teks(buf_sx, ":\n  .quad ")
+                machir_emit_asm::asm_buf_b64(buf_sx, st_nilai2)
+                machir_emit_asm::asm_buf_teks(buf_sx, "\n")
+            }
+            sti3 = sti3 + 1
+        }
+        stdberkas::tulis(fd, machir_emit_asm::asm_buf_hasil(buf_sx))
+    }
+    n_glob: b64 = 0
+    riskan { n_glob = (*mm).jumlah_global }
+    jika n_glob > 0 {
+        machir_emit_asm::asm_buf_reset(buf_sx)
+        machir_emit_asm::asm_buf_teks(buf_sx, "\n  .bss\n")
+        gi: b64 = 0
+        selagi gi < n_glob {
+            riskan {
+                slot_gl: <b64> = util::slot_pada((*mm).global_nama, gi) sebagai <b64>
+                gl_nama: rangkaian = (*slot_gl) sebagai rangkaian
+                jika stdrangkaian::indeks_dari(gl_nama, "__strlit_") < 0 {
+                    gl_mangled: rangkaian = machir_emit_asm::machir_mangle_nama(gl_nama)
+                    gl_is_fn2: bensal = salah
+                    gk2: b64 = 0
+                    selagi gk2 < n_nm {
+                        gf2_nm: rangkaian = stdlarik::larik_ambil<b64>(arr_nm, gk2) sebagai rangkaian
+                        jika stdrangkaian::erangkaian(gf2_nm, gl_mangled) { gl_is_fn2 = benar }
+                        gk2 = gk2 + 1
+                    }
+                    gl_is_stat2: bensal = salah
+                    sk3: b64 = 0
+                    selagi sk3 < n_stat2 {
+                        slot_sk3: <b64> = util::slot_pada((*mm).stat_nama, sk3) sebagai <b64>
+                        sk3_nm: rangkaian = (*slot_sk3) sebagai rangkaian
+                        jika stdrangkaian::erangkaian(sk3_nm, gl_nama) { gl_is_stat2 = benar }
+                        sk3 = sk3 + 1
+                    }
+                    jika gl_is_fn2 == salah && gl_is_stat2 == salah {
+                        machir_emit_asm::asm_buf_teks(buf_sx, "  .comm ")
+                        machir_emit_asm::asm_buf_teks(buf_sx, gl_mangled)
+                        machir_emit_asm::asm_buf_teks(buf_sx, ", 8, 8\n")
+                    }
+                }
+            }
+            gi = gi + 1
+        }
+        stdberkas::tulis(fd, machir_emit_asm::asm_buf_hasil(buf_sx))
+    }
+    n_ro: b64 = 0
+    riskan { n_ro = (*mm).jumlah_rodata }
+    jika n_ro > 0 {
+        machir_emit_asm::asm_buf_reset(buf_sx)
+        machir_emit_asm::asm_buf_teks(buf_sx, "\n  .section .rodata\n")
+        ri: b64 = 0
+        selagi ri < n_ro {
+            riskan {
+                slot_rn: <b64> = util::slot_pada((*mm).rodata_nama, ri) sebagai <b64>
+                rd_nama: rangkaian = (*slot_rn) sebagai rangkaian
+                slot_rd: <b64> = util::slot_pada((*mm).rodata_data, ri) sebagai <b64>
+                rd_data: <b8> = (*slot_rd) sebagai <b8>
+                slot_ru: <b64> = util::slot_pada((*mm).rodata_ukuran, ri) sebagai <b64>
+                rd_len: b64 = (*slot_ru)
+                m_rd_nama: rangkaian = machir_emit_asm::machir_mangle_nama(rd_nama)
+
+                machir_emit_asm::asm_buf_teks(buf_sx, m_rd_nama)
+                machir_emit_asm::asm_buf_teks(buf_sx, ":\n  .byte ")
+                bi: b64 = 0
+                selagi bi < rd_len {
+                    val_b: b64 = (*(rd_data + bi)) sebagai b64
+                    jika val_b < 0 { val_b = val_b + 256 }
+                    machir_emit_asm::asm_buf_b64(buf_sx, val_b)
+                    machir_emit_asm::asm_buf_teks(buf_sx, ", ")
+                    bi = bi + 1
+                }
+                machir_emit_asm::asm_buf_teks(buf_sx, "0")
+                tot_pad: b64 = (rd_len + 1 + 7) & ~7
+                npad: b64 = rd_len + 1
+                selagi npad < tot_pad {
+                    machir_emit_asm::asm_buf_teks(buf_sx, ", 0")
+                    npad = npad + 1
+                }
+                machir_emit_asm::asm_buf_teks(buf_sx, "\n")
+            }
+            ri = ri + 1
+        }
+        stdberkas::tulis(fd, machir_emit_asm::asm_buf_hasil(buf_sx))
+    }
+    machir_emit_asm::asm_buf_hancurkan(buf_sx)
+}
+
+
+fs hinis_back_tulis_asm_fragmen(mm: <machir::MachModul>, berkas_s: rangkaian) := bensal {
+    jika mm == (nihil sebagai <machir::MachModul>) {
+        kembalikan salah
+    }
+    fd: b64 = stdberkas::buka_tulis(berkas_s)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    stdberkas::tulis(fd, "  .text\n  .file \"")
+    stdberkas::tulis(fd, (*mm).nama)
+    stdberkas::tulis(fd, "\"\n\n")
+
+    n_fn: b64 = (*mm).jumlah_fungsi
+    arr_fn: <b8> = (*mm).fungsi
+    dedup_peta: stdpeta::Peta = stdpeta::buat_peta(n_fn * 2 + 8)
+    n_hit: b64 = 0
+    n_live: b64 = 0
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada(arr_fn, fi) sebagai <b64>
+        f_ptr: <b8> = (*slot_f) sebagai <b8>
+        jika f_ptr != (nihil sebagai <b8>) {
+            fn: <machir::MachFungsi> = f_ptr sebagai <machir::MachFungsi>
+            m_nama: rangkaian = machir_emit_asm::machir_mangle_nama((*fn).nama)
+            sudah_ada: bensal = stdpeta::peta_berisi(&dedup_peta, m_nama)
+            jika sudah_ada == salah {
+                rendah: rangkaian = ""
+                riskan { rendah = (*fn).nama }
+                teks_fn: rangkaian = ""
+                jika rendah.panjang() > 0 && stdrangkaian::indeks_dari(rendah, "$") < 0 {
+                    mentah: rangkaian = codegenk::cg_mentah_dari_rendah(rendah)
+                    jika mentah.panjang() > 0 {
+                        o_kh: b64 = 0
+                        o_bd: b64 = 0
+                        jika codegenk::cg_kunci(mentah, (&o_kh) sebagai <b8>, (&o_bd) sebagai <b8>) {
+                            kh_r: rangkaian = ""
+                            bd_r: rangkaian = ""
+                            kh_r = o_kh sebagai rangkaian
+                            bd_r = o_bd sebagai rangkaian
+                            e_idx: b64 = codegenk::cg_cari(mentah, kh_r, bd_r)
+                            jika e_idx >= 0 {
+                                teks_fn = codegenk::cg_teks(e_idx)
+                                jika codegenk::cg_fragment_aman(teks_fn) == salah {
+                                    teks_fn = ""
+                                }
+                            }
+                        }
+                    }
+                }
+                jika teks_fn.panjang() > 0 {
+                    n_hit = n_hit + 1
+                } lainnya {
+                    teks_fn = machir_emit_asm::machir_emit_asm_fungsi(fn)
+                    n_live = n_live + 1
+                }
+                stdberkas::tulis(fd, teks_fn)
+                stdpeta::peta_sisip(&dedup_peta, stdrangkaian::salin_rangkaian(m_nama), 1)
+            }
+        }
+        fi = fi + 1
+    }
+    util::cetak_rinci(stdrangkaian::gabung("TIMER back cg_rakit: ", stdrangkaian::gabung(util::fmt_b64(n_hit), stdrangkaian::gabung(" fragmen + ", stdrangkaian::gabung(util::fmt_b64(n_live), " live\n")))))
+    arr_nm_f: stdlarik::Larik<b64> = stdlarik::buat_larik<b64>(n_fn + 1)
+    qfi: b64 = 0
+    selagi qfi < n_fn {
+        qmf: <machir::MachFungsi> = nihil sebagai <machir::MachFungsi>
+        riskan {
+            qslot: <b64> = util::slot_pada(arr_fn, qfi) sebagai <b64>
+            qmf = (*qslot) sebagai <machir::MachFungsi>
+        }
+        jika qmf != (nihil sebagai <machir::MachFungsi>) {
+            qnm: b64 = 0
+            riskan { qnm = (*qmf).nama sebagai b64 }
+            stdlarik::larik_tambah<b64>(arr_nm_f, qnm)
+        }
+        qfi = qfi + 1
+    }
+    hinis_back_tulis_seksi_x86(mm, fd, arr_nm_f, stdlarik::larik_panjang<b64>(arr_nm_f))
+    stdberkas::tutup(fd)
+
+    kembalikan benar
+}
+
+
+fs hinis_back_cg_hit(rendah: rangkaian) := b64 {
+    jika rendah.panjang() == 0 {
+        kembalikan -1
+    }
+    jika stdrangkaian::indeks_dari(rendah, "$") >= 0 {
+        kembalikan -1
+    }
+    mentah: rangkaian = codegenk::cg_mentah_dari_rendah(rendah)
+    jika mentah.panjang() == 0 {
+        kembalikan -1
+    }
+    o_kh: b64 = 0
+    o_bd: b64 = 0
+    jika codegenk::cg_kunci(mentah, (&o_kh) sebagai <b8>, (&o_bd) sebagai <b8>) == salah {
+        kembalikan -1
+    }
+    kh_r: rangkaian = ""
+    bd_r: rangkaian = ""
+    kh_r = o_kh sebagai rangkaian
+    bd_r = o_bd sebagai rangkaian
+
+    kembalikan codegenk::cg_cari(mentah, kh_r, bd_r)
+}
+
+
+fs hinis_back_kumpul_global_ree(rm: <hinisir::HinisModul>, mm: <machir::MachModul>) := kosong {
+    jika rm == (nihil sebagai <hinisir::HinisModul>) {
+        kembalikan
+    }
+    jika mm == (nihil sebagai <machir::MachModul>) {
+        kembalikan
+    }
+    n_fn: b64 = 0
+    arr_fn: <b8> = nihil sebagai <b8>
+    riskan {
+        n_fn = (*rm).jumlah_fungsi
+        arr_fn = (*rm).fungsi
+    }
+    fi: b64 = 0
+    selagi fi < n_fn {
+        rf: <hinisir::HinisFungsi> = nihil sebagai <hinisir::HinisFungsi>
+        riskan {
+            slot_f: <b64> = util::slot_pada(arr_fn, fi) sebagai <b64>
+            rf = (*slot_f) sebagai <hinisir::HinisFungsi>
+        }
+        jika rf != (nihil sebagai <hinisir::HinisFungsi>) {
+            n_bl: b64 = 0
+            arr_bl: <b8> = nihil sebagai <b8>
+            riskan {
+                n_bl = (*rf).jumlah_blok
+                arr_bl = (*rf).blok
+            }
+            bi: b64 = 0
+            selagi bi < n_bl {
+                rb: <hinisir::HinisBlok> = nihil sebagai <hinisir::HinisBlok>
+                riskan {
+                    slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+                    rb = (*slot_b) sebagai <hinisir::HinisBlok>
+                }
+                jika rb != (nihil sebagai <hinisir::HinisBlok>) {
+                    n_in: b64 = 0
+                    arr_in: <b8> = nihil sebagai <b8>
+                    riskan {
+                        n_in = (*rb).jumlah
+                        arr_in = (*rb).inst
+                    }
+                    ii: b64 = 0
+                    selagi ii < n_in {
+                        riskan {
+                            slot_i: <b64> = util::slot_pada(arr_in, ii) sebagai <b64>
+                            inst: <hinisir::HinisInst> = (*slot_i) sebagai <hinisir::HinisInst>
+                            jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                                jika (*inst).op == hinisir::HIR_OP_GLOBAL_ADDR {
+                                    machir::machir_tambah_global(mm, (*inst).nama_kal)
+                                }
+                            }
+                        }
+                        ii = ii + 1
+                    }
+                }
+                bi = bi + 1
+            }
+        }
+        fi = fi + 1
+    }
+}
+
+
+fs hinis_back_tulis_asm_lewat(
+    rm: <hinisir::HinisModul>,
+    mm: <machir::MachModul>,
+    arr_teks: stdlarik::Larik<b64>,
+    n_rencana: b64,
+    berkas_s: rangkaian
+) := bensal {
+    jika rm == (nihil sebagai <hinisir::HinisModul>) {
+        kembalikan salah
+    }
+    jika mm == (nihil sebagai <machir::MachModul>) {
+        kembalikan salah
+    }
+    fd: b64 = stdberkas::buka_tulis(berkas_s)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    stdberkas::tulis(fd, "  .text\n  .file \"")
+    stdberkas::tulis(fd, (*mm).nama)
+    stdberkas::tulis(fd, "\"\n\n")
+
+    dedup_peta: stdpeta::Peta = stdpeta::buat_peta(n_rencana * 2 + 8)
+    n_hit: b64 = 0
+    n_live: b64 = 0
+    arr_nm_r: stdlarik::Larik<b64> = stdlarik::buat_larik<b64>(n_rencana + 1)
+    fi: b64 = 0
+    selagi fi < n_rencana {
+        rf: <hinisir::HinisFungsi> = nihil sebagai <hinisir::HinisFungsi>
+        riskan {
+            arr_fn: <b8> = (*rm).fungsi
+            slot_f: <b64> = util::slot_pada(arr_fn, fi) sebagai <b64>
+            rf = (*slot_f) sebagai <hinisir::HinisFungsi>
+        }
+        jika rf != (nihil sebagai <hinisir::HinisFungsi>) {
+            rendah: rangkaian = ""
+            riskan { rendah = (*rf).nama }
+            m_nama: rangkaian = machir_emit_asm::machir_mangle_nama(rendah)
+            jika !stdpeta::peta_berisi(&dedup_peta, m_nama) {
+                teks_fn: rangkaian = stdlarik::larik_ambil<b64>(arr_teks, fi) sebagai rangkaian
+                jika teks_fn.panjang() > 0 {
+                    n_hit = n_hit + 1
+                } lainnya {
+                    n_live = n_live + 1
+                }
+                stdberkas::tulis(fd, teks_fn)
+                stdpeta::peta_sisip(&dedup_peta, stdrangkaian::salin_rangkaian(m_nama), 1)
+                stdlarik::larik_tambah<b64>(arr_nm_r, rendah sebagai b64)
+            }
+        }
+        fi = fi + 1
+    }
+    util::cetak_rinci(stdrangkaian::gabung("TIMER back cg_lewat_tulis: ", stdrangkaian::gabung(util::fmt_b64(n_hit), stdrangkaian::gabung(" isi + ", stdrangkaian::gabung(util::fmt_b64(n_live), " kosong\n")))))
+    hinis_back_tulis_seksi_x86(mm, fd, arr_nm_r, stdlarik::larik_panjang<b64>(arr_nm_r))
+    stdberkas::tutup(fd)
+
+    kembalikan benar
+}
+
+
+fs hinis_back_obj_lewat(
+    rm: <hinisir::HinisModul>,
+    berkas_keluar: rangkaian,
+    target_os: rangkaian,
+    arch: rangkaian,
+    tingkat_opt: b64,
+    simpan_temps: b64
+) := b64 {
+    t_w0: b64 = stdwaktu::waktu_monotonik_ms()
+    n_fn: b64 = 0
+    rm_nama: rangkaian = ""
+    riskan {
+        n_fn = (*rm).jumlah_fungsi
+        rm_nama = (*rm).nama
+    }
+    mm: <machir::MachModul> = machir::machir_modul_baru(rm_nama)
+    jika mm == (nihil sebagai <machir::MachModul>) {
+        kembalikan 1
+    }
+    n_rd: b64 = 0
+    riskan { n_rd = (*rm).jumlah_rodata }
+    ri: b64 = 0
+    selagi ri < n_rd {
+        riskan {
+            slot_rn: <b64> = util::slot_pada((*rm).rodata_nama, ri) sebagai <b64>
+            rd_nama: rangkaian = (*slot_rn) sebagai rangkaian
+            slot_rd: <b64> = util::slot_pada((*rm).rodata_data, ri) sebagai <b64>
+            rd_data: <b8> = (*slot_rd) sebagai <b8>
+            slot_ru: <b64> = util::slot_pada((*rm).rodata_ukuran, ri) sebagai <b64>
+            rd_len: b64 = (*slot_ru)
+            machir::machir_tambah_rodata(mm, rd_nama, rd_data, rd_len)
+        }
+        ri = ri + 1
+    }
+    n_st: b64 = 0
+    riskan { n_st = (*rm).jumlah_stat }
+    sti: b64 = 0
+    selagi sti < n_st {
+        riskan {
+            slot_sn: <b64> = util::slot_pada((*rm).stat_nama, sti) sebagai <b64>
+            st_nama: rangkaian = (*slot_sn) sebagai rangkaian
+            slot_sv: <b64> = util::slot_pada((*rm).stat_nilai, sti) sebagai <b64>
+            st_nilai: b64 = (*slot_sv)
+            machir::machir_tambah_stat(mm, st_nama, st_nilai)
+        }
+        sti = sti + 1
+    }
+    hinis_back_kumpul_global_ree(rm, mm)
+    arr_teks: stdlarik::Larik<b64> = hinisir_opt::hinisir_opt_tabel_nol(n_fn)
+    arr_mf: stdlarik::Larik<b64> = hinisir_opt::hinisir_opt_tabel_nol(n_fn)
+    n_hit_p: b64 = 0
+    n_miss_p: b64 = 0
+    gagal: bensal = salah
+    fi: b64 = 0
+    selagi fi < n_fn && gagal == salah {
+        rf: <hinisir::HinisFungsi> = nihil sebagai <hinisir::HinisFungsi>
+        riskan {
+            arr_rf: <b8> = (*rm).fungsi
+            slot_f: <b64> = util::slot_pada(arr_rf, fi) sebagai <b64>
+            rf = (*slot_f) sebagai <hinisir::HinisFungsi>
+        }
+        jika rf != (nihil sebagai <hinisir::HinisFungsi>) {
+            rendah: rangkaian = ""
+            riskan { rendah = (*rf).nama }
+            e_idx: b64 = hinis_back_cg_hit(rendah)
+            teks_hit: rangkaian = ""
+            jika e_idx >= 0 {
+                teks_hit = codegenk::cg_teks(e_idx)
+                jika codegenk::cg_fragment_aman(teks_hit) == salah {
+                    teks_hit = ""
+                }
+            }
+            jika teks_hit.panjang() > 0 {
+                stdlarik::larik_set<b64>(arr_teks, fi, teks_hit sebagai b64)
+                n_hit_p = n_hit_p + 1
+            } lainnya {
+                mf: <machir::MachFungsi> = machir_isel::machir_isel_fungsi_vreg(mm, rf)
+                jika mf == (nihil sebagai <machir::MachFungsi>) {
+                    gagal = benar
+                } lainnya {
+                    stdlarik::larik_set<b64>(arr_mf, fi, mf sebagai b64)
+                    n_miss_p = n_miss_p + 1
+                }
+            }
+        }
+        fi = fi + 1
+    }
+    jika gagal {
+        machir::machir_modul_bebas(mm)
+
+        kembalikan 1
+    }
+    t_w1: b64 = stdwaktu::waktu_monotonik_ms()
+    util::cetak_rinci(stdrangkaian::gabung("TIMER back cg_partisi: ", stdrangkaian::gabung(util::fmt_b64(t_w1 - t_w0), stdrangkaian::gabung(" ms (", stdrangkaian::gabung(util::fmt_b64(n_hit_p), stdrangkaian::gabung(" hit + ", stdrangkaian::gabung(util::fmt_b64(n_miss_p), " miss)\n")))))))
+    machir_ra::machir_ra_set_tingkat_opt(tingkat_opt)
+    ok_ra: b64 = hinis_back_ra_jalankan(mm, target_os, arch)
+    t_w2: b64 = stdwaktu::waktu_monotonik_ms()
+    util::cetak_rinci(stdrangkaian::gabung("TIMER back ra_parsial: ", stdrangkaian::gabung(util::fmt_b64(t_w2 - t_w1), " ms\n")))
+    jika ok_ra != 0 {
+        machir::machir_modul_bebas(mm)
+
+        kembalikan 1
+    }
+    si: b64 = 0
+    selagi si < n_fn {
+        mf_s: <machir::MachFungsi> = stdlarik::larik_ambil<b64>(arr_mf, si) sebagai <machir::MachFungsi>
+        jika mf_s != (nihil sebagai <machir::MachFungsi>) {
+            rendah_s: rangkaian = ""
+            riskan { rendah_s = (*mf_s).nama }
+            teks_s: rangkaian = machir_emit_asm::machir_emit_asm_fungsi(mf_s)
+            jika teks_s.panjang() > 0 {
+                mentah_s: rangkaian = codegenk::cg_mentah_dari_rendah(rendah_s)
+                jika mentah_s.panjang() > 0 {
+                    sk_h: b64 = 0
+                    sk_b: b64 = 0
+                    jika codegenk::cg_kunci(mentah_s, (&sk_h) sebagai <b8>, (&sk_b) sebagai <b8>) {
+                        kh_s: rangkaian = ""
+                        bd_s: rangkaian = ""
+                        kh_s = sk_h sebagai rangkaian
+                        bd_s = sk_b sebagai rangkaian
+                        codegenk::cg_stage(mentah_s, kh_s, bd_s, teks_s)
+                    }
+                }
+                stdlarik::larik_set<b64>(arr_teks, si, teks_s sebagai b64)
+            }
+        }
+        si = si + 1
+    }
+    berkas_s: rangkaian = stdrangkaian::gabung(berkas_keluar, ".s")
+    ok_tulis: bensal = hinis_back_tulis_asm_lewat(rm, mm, arr_teks, n_fn, berkas_s)
+    jika ok_tulis == salah {
+        machir::machir_modul_bebas(mm)
+
+        kembalikan 1
+    }
+    rc_rakit: b64 = hinis_back_rakit_obj_x86(berkas_s, berkas_keluar, simpan_temps)
+    machir::machir_modul_bebas(mm)
+    jika rc_rakit != 0 {
+        kembalikan 1
+    }
+    t_w3: b64 = stdwaktu::waktu_monotonik_ms()
+    util::cetak_rinci(stdrangkaian::gabung("TIMER back cg_lewat_total: ", stdrangkaian::gabung(util::fmt_b64(t_w3 - t_w0), " ms\n")))
+    jika util::rinci_aktif() {
+        stdio::cetak(stdrangkaian::gabung("machir B5-lewat: assembly → obj file -> ", berkas_keluar))
+        stdio::cetak("\n")
+    }
+
+    kembalikan 0
+}
+
+
+fs tahap_codegen_from_program_paths(
+    prog:          <b8>,
+    berkas_keluar: rangkaian,
+    verbose:       b64,
+    tingkat_opt:   b64,
+    mode_keluaran: b64,
+    simpan_temps:  b64
+) := b64 {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan 1
+    }
+
+    jika diag::diag_ada_galat() {
+
+        kembalikan 1
+    }
+
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+
+
+    jika mode_keluaran == 7 {
+
+        kembalikan hinisir_lower::hinisir_lower_emit_rir(prog, berkas_keluar, tingkat_opt)
+    }
+
+    jika mode_keluaran == 9 {
+        t_a0: b64 = stdwaktu::waktu_monotonik_ms()
+        rm9: <hinisir::HinisModul> = hinisir_lower::hinisir_lower_program(prog)
+        t_a1: b64 = stdwaktu::waktu_monotonik_ms()
+        util::cetak_rinci(stdrangkaian::gabung("TIMER back hinisir_lower: ", stdrangkaian::gabung(util::fmt_b64(t_a1 - t_a0), " ms\n")))
+        jika optimasi::optimasi_pakai_hinisir(tingkat_opt) {
+            jika hinisir_opt::hinisir_opt_jalankan(rm9, tingkat_opt) == salah {
+                stdio::cetak("hinisir_opt: verifier gagal\n")
+                hinisir::hinisir_modul_bebas(rm9)
+
+                kembalikan 1
+            }
+        }
+        t_a2: b64 = stdwaktu::waktu_monotonik_ms()
+        util::cetak_rinci(stdrangkaian::gabung("TIMER back hinisir_opt: ", stdrangkaian::gabung(util::fmt_b64(t_a2 - t_a1), " ms\n")))
+        jika rm9 == (nihil sebagai <hinisir::HinisModul>) {
+            stdio::cetak("hinisir_isel: gagal lower AST ke HinisIR\n")
+
+            kembalikan 1
+        }
+        target_os9: rangkaian = cli::opsi_target_os(o)
+        arch9: rangkaian = cli::cli_efektif_arch_nama(o)
+        pakai_ra: b64 = cli::opsi_pakai_ra(o)
+        mm9: <machir::MachModul> = nihil sebagai <machir::MachModul>
+        jika pakai_ra != 0 {
+            mm9 = hinis_back_isel_vreg(rm9, target_os9, arch9)
+            t_a3: b64 = stdwaktu::waktu_monotonik_ms()
+            util::cetak_rinci(stdrangkaian::gabung("TIMER back isel_vreg: ", stdrangkaian::gabung(util::fmt_b64(t_a3 - t_a2), " ms\n")))
+            jika mm9 != (nihil sebagai <machir::MachModul>) {
+                machir_ra::machir_ra_set_tingkat_opt(tingkat_opt)
+                ok_ra: b64 = hinis_back_ra_jalankan(mm9, target_os9, arch9)
+                t_a4: b64 = stdwaktu::waktu_monotonik_ms()
+                util::cetak_rinci(stdrangkaian::gabung("TIMER back ra_jalankan: ", stdrangkaian::gabung(util::fmt_b64(t_a4 - t_a3), " ms\n")))
+                jika ok_ra != 0 {
+                    stdio::cetak("machir_ra B5: verifier RA gagal\n")
+                    machir::machir_modul_bebas(mm9)
+                    hinisir::hinisir_modul_bebas(rm9)
+
+                    kembalikan 1
+                }
+            }
+        } lainnya {
+            mm9 = machir_isel::machir_isel_modul(rm9)
+        }
+        jika mm9 == (nihil sebagai <machir::MachModul>) {
+            stdio::cetak("machir_isel: gagal ISel HinisIR ke MachIR\n")
+            hinisir::hinisir_modul_bebas(rm9)
+
+            kembalikan 1
+        }
+        t_a5: b64 = stdwaktu::waktu_monotonik_ms()
+        ok_b4: bensal = hinis_back_emit_asm(mm9, berkas_keluar, target_os9, arch9)
+        t_a6: b64 = stdwaktu::waktu_monotonik_ms()
+        util::cetak_rinci(stdrangkaian::gabung("TIMER back emit_asm: ", stdrangkaian::gabung(util::fmt_b64(t_a6 - t_a5), " ms\n")))
+        jika ok_b4 == salah {
+            stdio::cetak("machir_emit_asm: gagal tulis file .s\n")
+            machir::machir_modul_bebas(mm9)
+            hinisir::hinisir_modul_bebas(rm9)
+
+            kembalikan 1
+        }
+        jika util::rinci_aktif() {
+            stdio::cetak(stdrangkaian::gabung("machir B4/B5: Assembly .s file -> ", berkas_keluar))
+            stdio::cetak("\n")
+        }
+        machir::machir_modul_bebas(mm9)
+        hinisir::hinisir_modul_bebas(rm9)
+
+        kembalikan 0
+    }
+
+    jika mode_keluaran == 10 || mode_keluaran == 11 || mode_keluaran == 4 || mode_keluaran == 6 {
+        t_r0: b64 = stdwaktu::waktu_monotonik_ms()
+        rm10: <hinisir::HinisModul> = hinisir_lower::hinisir_lower_program(prog)
+        t_r1: b64 = stdwaktu::waktu_monotonik_ms()
+        util::cetak_rinci(stdrangkaian::gabung("TIMER back hinisir_lower: ", stdrangkaian::gabung(util::fmt_b64(t_r1 - t_r0), " ms\n")))
+        jika hinisir_lower::hinisir_lower_dipindah_galat() != 0 {
+            stdio::cetak("KESALAHAN: variabel abadi dipakai setelah dipindah (D14) — gunakan variabel baru\n")
+            hinisir::hinisir_modul_bebas(rm10)
+
+            kembalikan 1
+        }
+        jika hinisir_lower::hinisir_lower_galat_keras_ada() != 0 {
+            hinisir::hinisir_modul_bebas(rm10)
+
+            kembalikan 1
+        }
+        jika optimasi::optimasi_pakai_hinisir(tingkat_opt) {
+            jika hinisir_opt::hinisir_opt_jalankan(rm10, tingkat_opt) == salah {
+                stdio::cetak("hinisir_opt: verifier gagal\n")
+                hinisir::hinisir_modul_bebas(rm10)
+
+                kembalikan 1
+            }
+        }
+        t_r2: b64 = stdwaktu::waktu_monotonik_ms()
+        util::cetak_rinci(stdrangkaian::gabung("TIMER back hinisir_opt: ", stdrangkaian::gabung(util::fmt_b64(t_r2 - t_r1), " ms\n")))
+        jika rm10 == (nihil sebagai <hinisir::HinisModul>) {
+            stdio::cetak("hinisir_isel: gagal lower AST ke HinisIR\n")
+
+            kembalikan 1
+        }
+        pakai_ra: b64 = cli::opsi_pakai_ra(o)
+        jika pakai_ra == 0 {
+            stdio::cetak("B6: .o hanya jalur RA (--no-ra tidak didukung untuk obj emit)\n")
+            hinisir::hinisir_modul_bebas(rm10)
+
+            kembalikan 1
+        }
+        target_os10: rangkaian = cli::opsi_target_os(o)
+        arch10: rangkaian = cli::cli_efektif_arch_nama(o)
+        jika stdrangkaian::erangkaian(arch10, "x86_64") && codegenk::cg_aktif() && codegenk::cg_izin() && semk2::semk2_sig_sama() {
+            rc_lewat: b64 = hinis_back_obj_lewat(rm10, berkas_keluar, target_os10, arch10, tingkat_opt, simpan_temps)
+            jika rc_lewat == 0 {
+                hinisir::hinisir_modul_bebas(rm10)
+
+                kembalikan 0
+            }
+            util::cetak_rinci("TIMER back cg_lewat: fallback jalur penuh\n")
+        }
+        mm10: <machir::MachModul> = hinis_back_isel_vreg(rm10, target_os10, arch10)
+        t_r3: b64 = stdwaktu::waktu_monotonik_ms()
+        util::cetak_rinci(stdrangkaian::gabung("TIMER back isel_vreg: ", stdrangkaian::gabung(util::fmt_b64(t_r3 - t_r2), " ms\n")))
+        jika mm10 != (nihil sebagai <machir::MachModul>) {
+            machir_ra::machir_ra_set_tingkat_opt(tingkat_opt)
+            ok_ra: b64 = hinis_back_ra_jalankan(mm10, target_os10, arch10)
+            jika ok_ra != 0 {
+                stdio::cetak("machir_ra B5: verifier RA gagal\n")
+                machir::machir_modul_bebas(mm10)
+                hinisir::hinisir_modul_bebas(rm10)
+
+                kembalikan 1
+            }
+        }
+        t_r4: b64 = stdwaktu::waktu_monotonik_ms()
+        util::cetak_rinci(stdrangkaian::gabung("TIMER back ra_jalankan: ", stdrangkaian::gabung(util::fmt_b64(t_r4 - t_r3), " ms\n")))
+        jika mm10 == (nihil sebagai <machir::MachModul>) {
+            hinisir::hinisir_modul_bebas(rm10)
+            stdio::cetak("machir_isel: gagal ISel HinisIR ke MachIR\n")
+
+            kembalikan 1
+        }
+        jika codegenk::cg_aktif() && codegenk::cg_izin() {
+            jika stdrangkaian::erangkaian(arch10, "x86_64") {
+                hinis_back_cg_stage_modul(mm10)
+            }
+        }
+        ok_elf: b64 = hinis_back_emit_obj_driver(mm10, berkas_keluar, target_os10, arch10, simpan_temps)
+        t_r5: b64 = stdwaktu::waktu_monotonik_ms()
+        util::cetak_rinci(stdrangkaian::gabung("TIMER back emit_obj_driver: ", stdrangkaian::gabung(util::fmt_b64(t_r5 - t_r4), " ms\n")))
+        machir::machir_modul_bebas(mm10)
+        hinisir::hinisir_modul_bebas(rm10)
+        jika ok_elf != 0 {
+            stdio::cetak("machir_emit: gagal tulis file .o\n")
+
+            kembalikan 1
+        }
+        jika util::rinci_aktif() {
+            stdio::cetak(stdrangkaian::gabung("machir B5: assembly → obj file -> ", berkas_keluar))
+            stdio::cetak("\n")
+        }
+
+        kembalikan 0
+    }
+
+    stdio::cetak("hinis_back: mode keluaran tidak didukung (hanya native)\n")
+
+    kembalikan 1
+}

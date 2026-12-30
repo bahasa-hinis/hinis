@@ -1,0 +1,216 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/perilaku.hi — cakupan tip perilaku (mixin Ruby-style):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Kontrak koma (wajib di harness ini; selaras DIAG_GRAMMAR § struktur/perilaku):
+ *   struktur:
+ *     - setelah field (sebelum anggota berikutnya)     → WAJIB `,`
+ *     - setelah `fs … { … }` bila ada metode berikutnya → WAJIB `,`
+ *     - setelah baris adopsi `perilaku Nama`           → DILARANG `,`
+ *   perilaku (definisi):
+ *     - antar `fs` di tubuh perilaku                   → DILARANG `,`
+ *
+ * Status tip: STABIL (types::PERILAKU) — residual tip: —
+ * Meliputi:
+ *   - definisi `perilaku Nama { fs … { … } }` (default → Perilaku__metode)
+ *   - adopsi eksplisit di tubuh struktur: `perilaku Nama` (tanpa koma)
+ *   - panggilan metode pada pengadopsi tanpa override lokal
+ *   - override lokal di struktur menang atas default
+ *   - beberapa metode / beberapa pengadopsi; param ekstra; akses field via diri
+ *   - kekal pengadopsi + panggil metode (baca)
+ *
+ * Non-goal (bukan residual tip):
+ *   - kontrak abstrak tanpa tubuh (`fs m() := T` saja) — grammar wajib `{`
+ *   - trait object / vtable / cast `fana h: Perilaku = struct`
+ *   - `diri: NamaPerilaku` (anotasi nilai tip perilaku ditolak)
+ *
+ * Lebur dari: uji/perilaku_mixin.hi, uji/perilaku_unique.hi (subset),
+ *   uji/bootstrap/pxd/perilaku.hi, uji/bootstrap/grammar_perilaku_ok.hi.
+ *
+ * Smoke grammar: uji/bootstrap/grammar_perilaku_*.hi
+ * Neg: uji/bootstrap/perilaku_{tidak_ada,bentrok,nilai}.hi
+ */
+
+/* --- 1. Default mixin; receiver cocok dengan pengadopsi --- */
+perilaku BisaNilai {
+    fs nilai(diri: Kotak) := b64 {
+        kembalikan 42
+    }
+}
+
+struktur Kotak {
+    perilaku BisaNilai
+}
+
+/* --- 2. Override lokal menang --- */
+perilaku BisaTerbang {
+    fs terbang(diri: Burung) := b32 {
+        kembalikan 42 sebagai b32
+    }
+}
+
+struktur Burung {
+    kecepatan: b32,
+
+    fs terbang(diri: Burung) := b32 {
+        kembalikan diri.kecepatan
+    }
+}
+
+struktur Pesawat {
+    perilaku BisaTerbang
+}
+
+/* --- 3. Multi-method + dua pengadopsi dengan override --- */
+perilaku Bentuk {
+    fs luas(diri: Persegi) := b64 {
+        kembalikan 0
+    }
+    fs skala(diri: Persegi) := b64 {
+        kembalikan 1
+    }
+}
+
+struktur Persegi {
+    perilaku Bentuk
+    sisi: b64,
+
+    fs luas(diri: Persegi) := b64 {
+        kembalikan diri.sisi * diri.sisi
+    },
+
+    fs skala(diri: Persegi) := b64 {
+        kembalikan diri.sisi
+    }
+}
+
+struktur PersegiPanjang {
+    panjang: b64,
+    lebar: b64,
+
+    fs luas(diri: PersegiPanjang) := b64 {
+        kembalikan diri.panjang * diri.lebar
+    }
+}
+
+/* --- 4. Definisi perilaku tanpa adopsi (harus compile) --- */
+perilaku Kosong {
+    fs nol(diri: b64) := b64 {
+        kembalikan 0
+    }
+}
+
+/* --- 5. Field via diri + param ekstra --- */
+perilaku BacaX {
+    fs baca(diri: Pemakai) := b64 {
+        kembalikan diri.x
+    }
+    fs plus(diri: Pemakai, n: b64) := b64 {
+        kembalikan diri.x + n
+    }
+}
+
+struktur Pemakai {
+    x: b64,
+    perilaku BacaX
+}
+
+/* --- 6. Dua pengadopsi, satu perilaku (diri tip = salah satu) --- */
+perilaku Hitungan {
+    fs satu(diri: Alpha) := b64 {
+        kembalikan 1
+    }
+}
+
+struktur Alpha {
+    perilaku Hitungan
+}
+
+struktur Beta {
+    perilaku Hitungan
+}
+
+fs utama() := b64 {
+    /* Default pull: Kotak.nilai → BisaNilai__nilai */
+     k: Kotak = Kotak { }
+    jika k.nilai() != 42 {
+        kembalikan 1
+    }
+
+    /* Override lokal Burung */
+     b: Burung = Burung { kecepatan: 100 sebagai b32 }
+    jika b.terbang() != 100 sebagai b32 {
+        kembalikan 10
+    }
+
+    /* Default pull Pesawat → BisaTerbang__terbang (= 42) */
+     p: Pesawat = Pesawat { }
+    jika p.terbang() != 42 sebagai b32 {
+        kembalikan 11
+    }
+
+    /* Override multi-method */
+     sq: Persegi = Persegi { sisi: 5 }
+    jika sq.luas() != 25 {
+        kembalikan 20
+    }
+    jika sq.skala() != 5 {
+        kembalikan 21
+    }
+
+    /* Method lokal tanpa adopsi perilaku */
+     pp: PersegiPanjang = PersegiPanjang { panjang: 10, lebar: 4 }
+    jika pp.luas() != 40 {
+        kembalikan 30
+    }
+
+    /* Agregat klasik mixin.hi: 100 + 42 */
+     jumlah: b64 = (b.terbang() sebagai b64) + (p.terbang() sebagai b64)
+    jika jumlah != 142 {
+        kembalikan 40
+    }
+
+    /* Field + param ekstra */
+     u: Pemakai = Pemakai { x: 7 }
+    jika u.baca() != 7 {
+        kembalikan 50
+    }
+    jika u.plus(3) != 10 {
+        kembalikan 51
+    }
+    kekal uk: Pemakai = Pemakai { x: 9 }
+    jika uk.baca() != 9 {
+        kembalikan 52
+    }
+
+    /* Multi-adopsi */
+     a: Alpha = Alpha { }
+     be: Beta = Beta { }
+    jika a.satu() != 1 {
+        kembalikan 60
+    }
+    jika be.satu() != 1 {
+        kembalikan 61
+    }
+
+    stdio::cetak("perilaku: ok")
+    kembalikan 0
+}

@@ -1,0 +1,64 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+
+fs utama() := b64 {
+    // Operator aritmatika tidak terbatas hanya 1 atau 2 operator saja.
+    // Bisa mendukung berapapun jumlahnya sesuai kebutuhan (lihat contoh).
+    stdio::cetak("Halo, ini adalah operasi aritmatika dasar.")
+    kekal a : b64 = 3 + 3
+    stdio::cetak("%{a}") // 6 (benar)
+
+    kekal b : b64 = 3 * 2
+    stdio::cetak("%{b}") // 6 (benar)
+
+    kekal c : b64 = 8 - 2
+    stdio::cetak("%{c}") // 6 (benar)
+
+    kekal d : b64 = 12 / 2
+    stdio::cetak("%{d}") // 6 (benar)
+
+    kekal e : b64 = 2 + 2 * 2 // 2 + (2 * 2)
+    stdio::cetak("%{e}") // 6 (benar)
+
+    kekal f : b64 = 10 - 2 / 2 // 10 - (2 / 2)
+    stdio::cetak("%{f}") // 9 (benar)
+
+    // Pola ini (tanpa tanda kurung):
+    // kekal g = 1 + 2 + 2 * 5 - 1 + 100 / 2 * 9 // -> 462
+    // Sama dengan pola ini (dengan tanda kurung):
+    kekal g : b64 = 1 + 2 + (2 * 5) - 1 + ((100 / 2) * 9)
+    stdio::cetak("%{g}") // 462 (benar)
+
+     h : b64 = 1 * 4 + 10 - 5 / 2
+    stdio::cetak("%{h}") // 12 (benar)
+
+     z2 : b64 = 3 ** 2
+    stdio::cetak("%{z2}") // 9 (benar)
+
+    // Operasi dengan tanda kurung (prioritas)
+    kekal i : b64 = (2 + 3) * 4
+    stdio::cetak("%{i}") // 20 (benar)
+
+    kekal j : b64 = 100 / (2 + 3)
+    stdio::cetak("%{j}") // 20 (benar)
+
+    kekal k : b64 = (10 - 2) / (2 * 2)
+    stdio::cetak("%{k}") // 2 (benar)
+    kembalikan 0
+}

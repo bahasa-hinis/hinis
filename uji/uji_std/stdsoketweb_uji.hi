@@ -1,0 +1,114 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdsoketweb: vektor Accept RFC 6455 + bingkai pulang-pergi. */
+butuh "std/stdio"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdsoketweb"
+
+fs utama() := b64 {
+    /* RFC 6455 §1.3 */
+     acc: rangkaian = stdsoketweb::ws_kunci_terima("dGhlIHNhbXBsZSBub25jZQ==")
+    jika acc != "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" { kembalikan 1 }
+
+    /* bingkai teks "Hi" topeng tetap → urai kembali */
+     hi_p: <b8> = "Hi" sebagai <b8>
+     flen: b64 = 0
+     fr: rangkaian = stdsoketweb::ws_bingkai(1, hi_p, 2, 287454020, &flen)
+    jika flen != 8 { kembalikan 2 }
+     fp: <b8> = fr sebagai <b8>
+     op: b64 = 0
+     m: <b8> = nihil sebagai <b8>
+     mn: b64 = 0
+     tot: b64 = 0
+    jika stdsoketweb::ws_urai(fp, 8, &op, &m, &mn, &tot) != 0 { kembalikan 3 }
+    jika op != 1 { kembalikan 4 }
+    jika mn != 2 || tot != 8 { kembalikan 5 }
+     c0: b64 = 0
+     c1: b64 = 0
+    riskan {
+        c0 = ((*m) sebagai b64)
+        c1 = ((*((m sebagai b64 + 1) sebagai <b8>)) sebagai b64)
+        stdmemori::bebaskan(m)
+    }
+    jika c0 != 72 || c1 != 105 { kembalikan 6 }
+
+    /* bingkai server tanpa topeng rakitan tangan: 81 02 48 69 */
+     mentah: <b8> = nihil sebagai <b8>
+    riskan {
+        mentah = stdmemori::alokasi_nol(4)
+    }
+    jika mentah == (nihil sebagai <b8>) { kembalikan 7 }
+    riskan {
+        *mentah = 129 sebagai b8
+        *((mentah sebagai b64 + 1) sebagai <b8>) = 2 sebagai b8
+        *((mentah sebagai b64 + 2) sebagai <b8>) = 72 sebagai b8
+        *((mentah sebagai b64 + 3) sebagai <b8>) = 105 sebagai b8
+    }
+     op2: b64 = 0
+     m2: <b8> = nihil sebagai <b8>
+     mn2: b64 = 0
+     tot2: b64 = 0
+    jika stdsoketweb::ws_urai(mentah, 4, &op2, &m2, &mn2, &tot2) != 0 { kembalikan 8 }
+    riskan {
+        stdmemori::bebaskan(mentah)
+    }
+    jika op2 != 1 || mn2 != 2 || tot2 != 4 { kembalikan 9 }
+    riskan {
+        jika ((*m2) sebagai b64) != 72 { kembalikan 10 }
+        stdmemori::bebaskan(m2)
+    }
+
+    /* tak lengkap → -1 ; RSV menyala → -2 */
+     oo: b64 = 0
+     mm: <b8> = nihil sebagai <b8>
+     nn: b64 = 0
+     tt: b64 = 0
+    jika stdsoketweb::ws_urai(fp, 1, &oo, &mm, &nn, &tt) != (0 - 1) { kembalikan 11 }
+     rsv: <b8> = nihil sebagai <b8>
+    riskan {
+        rsv = stdmemori::alokasi_nol(2)
+        *rsv = 209 sebagai b8
+        *((rsv sebagai b64 + 1) sebagai <b8>) = 0 sebagai b8
+    }
+    jika stdsoketweb::ws_urai(rsv, 2, &oo, &mm, &nn, &tt) != (0 - 2) { kembalikan 12 }
+    riskan {
+        stdmemori::bebaskan(rsv)
+    }
+
+    /* muatan 200 byte → header 126 + u16 (4+4+200 = 208) */
+     besar: <b8> = nihil sebagai <b8>
+    riskan {
+        besar = stdmemori::alokasi_nol(200)
+    }
+     zi: b64 = 0
+    selagi zi < 200 {
+        riskan {
+            *((besar sebagai b64 + zi) sebagai <b8>) = 65 sebagai b8
+        }
+        zi = zi + 1
+    }
+     flen2: b64 = 0
+     fr2: rangkaian = stdsoketweb::ws_bingkai(2, besar, 200, 1, &flen2)
+    riskan {
+        stdmemori::bebaskan(besar)
+    }
+    jika flen2 != 208 { kembalikan 13 }
+
+    stdio::cetak("soketweb: ok\n")
+    kembalikan 0
+}

@@ -1,0 +1,168 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji unit L2-alt-SIMD: salin_subrangkaian isi via salin_memori
+   (rep movsb L0) — paritas vs implementasi referensi byte-loop lama
+   di sweep start x length, panjang + NUL eksplisit di [len],
+   kepemilikan ARC (deep copy dua arah), salin_rangkaian sebagai
+   konsumen utama, dan bench banding 20MB. */
+butuh "std/stdio"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+
+/* Implementasi referensi (byte-loop lama, disalin setia). */
+fs referensi_salin(sumber: rangkaian, start: b64, length: b64) := rangkaian {
+    riskan {
+         dest: <b8> = stdmemori::arc_alokasi(length + 1)
+         i: b64 = 0
+        selagi i < length {
+            dest[i sebagai tbmatra] = sumber[start + i] sebagai b8
+            i = i + 1
+        }
+        dest[length sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+fs utama() := b64 {
+    riskan {
+         n_s: b64 = 256
+         bhs: <b8> = stdmemori::arc_alokasi(n_s + 1)
+         x: b64 = 424242
+         i: b64 = 0
+        selagi i < n_s {
+            x = x * 1103515245 + 12345
+            *(bhs + i) = ((((x >> 16) & 0x7FFFFFFF) % 94) + 33) sebagai b8
+            i = i + 1
+        }
+        *(bhs + n_s) = 0 sebagai b8
+         teks: rangkaian = bhs sebagai rangkaian
+
+         gagal: b64 = 0
+
+        /* Sweep start 0..30 x length 0..60: paritas isi + panjang + NUL. */
+         start: b64 = 0
+        selagi start <= 30 {
+             len: b64 = 0
+            selagi len <= 60 {
+                 hasil: rangkaian = stdrangkaian::salin_subrangkaian(teks, start, len)
+                 ref: rangkaian = referensi_salin(teks, start, len)
+                jika stdrangkaian::prangkaian(hasil) != len {
+                    gagal = gagal + 1
+                    stdio::cetak("GAGAL panjang start=%{start} len=%{len}\n")
+                }
+                jika stdrangkaian::erangkaian(hasil, ref) == salah {
+                    gagal = gagal + 1
+                    stdio::cetak("GAGAL isi start=%{start} len=%{len}\n")
+                }
+                 ph: <b8> = (&hasil[0]) sebagai <b8>
+                jika (*(ph + len)) != (0 sebagai b8) {
+                    gagal = gagal + 1
+                    stdio::cetak("GAGAL nul start=%{start} len=%{len}\n")
+                }
+                stdmemori::arc_bebaskan(ph)
+                stdmemori::arc_bebaskan((&ref[0]) sebagai <b8>)
+                len = len + 1
+            }
+            start = start + 1
+        }
+
+        /* Konsumen utama: salin_rangkaian penuh. */
+         penuh: rangkaian = stdrangkaian::salin_rangkaian(teks)
+        jika stdrangkaian::prangkaian(penuh) != n_s {
+            gagal = gagal + 1
+            stdio::cetak("GAGAL salin_rangkaian panjang\n")
+        }
+        jika stdrangkaian::erangkaian(penuh, teks) == salah {
+            gagal = gagal + 1
+            stdio::cetak("GAGAL salin_rangkaian isi\n")
+        }
+
+        /* Kepemilikan ARC dua arah (deep copy, tanpa aliasing). */
+         pp: <b8> = (&penuh[0]) sebagai <b8>
+         v_asli5: b8 = *(bhs + 5)
+        *(bhs + 5) = 88 sebagai b8
+         byte5: b64 = (*(pp + 5)) sebagai b64
+        jika byte5 != (v_asli5 sebagai b64) {
+            gagal = gagal + 1
+            stdio::cetak("GAGAL alias sumber->salinan\n")
+        }
+        *(bhs + 5) = v_asli5
+        *(pp + 7) = 99 sebagai b8
+        jika (*(bhs + 7)) == (99 sebagai b8) {
+            gagal = gagal + 1
+            stdio::cetak("GAGAL alias salinan->sumber\n")
+        }
+
+        /* Sub-rangkaian di ujung: start = n_s - 10, len 10. */
+         ekor: rangkaian = stdrangkaian::salin_subrangkaian(teks, n_s - 10, 10)
+         ref_ekor: rangkaian = referensi_salin(teks, n_s - 10, 10)
+        jika stdrangkaian::erangkaian(ekor, ref_ekor) == salah {
+            gagal = gagal + 1
+            stdio::cetak("GAGAL ekor\n")
+        }
+
+        stdmemori::arc_bebaskan(pp)
+        stdmemori::arc_bebaskan((&ekor[0]) sebagai <b8>)
+        stdmemori::arc_bebaskan((&ref_ekor[0]) sebagai <b8>)
+
+        /* Bench banding: 20 x salin 1MB — baru (rep movsb) vs referensi. */
+         n_b: b64 = 1048576
+         bbb: <b8> = stdmemori::arc_alokasi(n_b + 1)
+         xb: b64 = 777
+         k: b64 = 0
+        selagi k < n_b {
+            xb = xb * 1103515245 + 12345
+            *(bbb + k) = ((((xb >> 16) & 0x7FFFFFFF) % 94) + 33) sebagai b8
+            k = k + 1
+        }
+        *(bbb + n_b) = 0 sebagai b8
+         teks_b: rangkaian = bbb sebagai rangkaian
+
+         t0: b64 = stdwaktu::waktu_monotonik_ms()
+         jumlah: b64 = 0
+        k = 0
+        selagi k < 20 {
+             sb: rangkaian = stdrangkaian::salin_rangkaian(teks_b)
+            jumlah = jumlah + stdrangkaian::prangkaian(sb)
+            stdmemori::arc_bebaskan((&sb[0]) sebagai <b8>)
+            k = k + 1
+        }
+         t1: b64 = stdwaktu::waktu_monotonik_ms()
+        k = 0
+        selagi k < 20 {
+             sr: rangkaian = referensi_salin(teks_b, 0, n_b)
+            jumlah = jumlah + stdrangkaian::prangkaian(sr)
+            stdmemori::arc_bebaskan((&sr[0]) sebagai <b8>)
+            k = k + 1
+        }
+         t2: b64 = stdwaktu::waktu_monotonik_ms()
+         d_baru: b64 = t1 - t0
+         d_lama: b64 = t2 - t1
+        stdio::cetak("salin 20MB baru=%{d_baru}ms lama=%{d_lama}ms (cek %{jumlah})\n")
+
+        stdmemori::arc_bebaskan(bbb)
+        stdmemori::arc_bebaskan(bhs)
+
+        jika gagal != 0 {
+            stdio::cetak("salin GAGAL %{gagal}\n")
+            kembalikan 1
+        }
+    }
+    stdio::cetak("salin-paritas: ok\n")
+    kembalikan 0
+}

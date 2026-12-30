@@ -1,0 +1,70 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+
+fs utama() := b64 {
+     p: <b8> = nihil sebagai <b8>
+    riskan { p = stdmemori::mmap_anon(4096) }
+    jika p == (nihil sebagai <b8>) { kembalikan 1 }
+     i: b64 = 0
+    selagi i < 4096 {
+        riskan {
+            *(p + i) = (i & 255) sebagai b8
+        }
+        i = i + 1
+    }
+     buruk: bensal = salah
+    i = 0
+    selagi i < 4096 {
+         v: b64 = 0
+        riskan {
+            v = ((*(p + i)) sebagai b64) & 255
+        }
+        jika v != (i & 255) {
+            buruk = benar
+        }
+        i = i + 1
+    }
+    jika buruk { kembalikan 2 }
+     r_unmap: b64 = 0
+    riskan { r_unmap = stdmemori::munmap_buf(p, 4096) }
+    jika r_unmap != 0 { kembalikan 3 }
+     jalur: rangkaian = "/tmp/hinis-mmap-uji.bin"
+    stdberkas::hapusberkas(jalur)
+    jika stdberkas::tulisberkas(jalur, "0123456789ABCDEF") < 0 { kembalikan 4 }
+     fd: b64 = stdberkas::buka_baca(jalur)
+    jika fd < 0 { kembalikan 5 }
+     m: <b8> = nihil sebagai <b8>
+    riskan { m = stdmemori::mmap_berkas(fd, 16, salah) }
+    stdberkas::tutup(fd)
+    jika m == (nihil sebagai <b8>) { kembalikan 6 }
+     v0: b64 = 0
+     vf: b64 = 0
+    riskan {
+        v0 = ((*m) sebagai b64) & 255
+        vf = ((*(m + 15)) sebagai b64) & 255
+    }
+    jika v0 != 48 || vf != 70 { kembalikan 7 }
+     r_unmap2: b64 = 0
+    riskan { r_unmap2 = stdmemori::munmap_buf(m, 16) }
+    jika r_unmap2 != 0 { kembalikan 8 }
+    stdberkas::hapusberkas(jalur)
+    stdio::cetak("mmap: ok\n")
+    kembalikan 0
+}

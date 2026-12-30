@@ -1,0 +1,94 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdirisan (Fase F3.2 & F3.4):
+ * - Irisan<b64>, Irisan<b8>, Irisan<rangkaian>
+ * - irisan_dari_larik, irisan_dari_larik_rentang, irisan_ambil, irisan_set,
+ *   irisan_ambil_atau, irisan_coba_set, irisan_potong
+ * - mutasi melalui Irisan terlihat di Larik sumber (view pinjaman)
+ * - bebas otomatis deskriptor Irisan tanpa membebaskan buffer Larik sumber. */
+
+butuh "std/stdlarik"
+butuh "std/stdirisan"
+butuh "std/stdrangkaian"
+
+fs jumlahkan_irisan(s: stdirisan::Irisan<b64>) := b64 {
+     total: b64 = 0
+     i: b64 = 0
+     n: b64 = stdirisan::irisan_panjang<b64>(s)
+    selagi i < n {
+        total = total + stdirisan::irisan_ambil<b64>(s, i)
+        i = i + 1
+    }
+    kembalikan total
+}
+
+fs utama() := b64 {
+     d: stdlarik::Larik<b64> = stdlarik::buat_larik<b64>(8)
+     i: b64 = 0
+    selagi i < 6 {
+        stdlarik::larik_tambah<b64>(d, (i + 1) * 10)
+        i = i + 1
+    }
+    /* isi d: [10, 20, 30, 40, 50, 60] */
+
+    /* 1. Pandangan penuh dari Larik */
+     penuh: stdirisan::Irisan<b64> = stdirisan::irisan_dari_larik<b64>(d)
+    jika stdirisan::irisan_panjang<b64>(penuh) != 6 { kembalikan 1 }
+    jika stdirisan::irisan_kosong<b64>(penuh) { kembalikan 2 }
+    jika jumlahkan_irisan(penuh) != 210 { kembalikan 3 }
+
+    /* 2. Sub-irisan via irisan_potong: [1..4) -> [20, 30, 40] */
+     tengah: stdirisan::Irisan<b64> = stdirisan::irisan_potong<b64>(penuh, 1, 4)
+    jika stdirisan::irisan_panjang<b64>(tengah) != 3 { kembalikan 4 }
+    jika stdirisan::irisan_ambil<b64>(tengah, 0) != 20 { kembalikan 5 }
+    jika stdirisan::irisan_ambil<b64>(tengah, 2) != 40 { kembalikan 6 }
+    jika jumlahkan_irisan(tengah) != 90 { kembalikan 7 }
+
+    /* 3. Mutasi via Irisan menembus ke Larik sumber */
+    stdirisan::irisan_set<b64>(tengah, 1, 333)
+    jika stdlarik::larik_ambil<b64>(d, 2) != 333 { kembalikan 8 }
+
+    /* 4. irisan_dari_larik_rentang langsung */
+     ekor: stdirisan::Irisan<b64> = stdirisan::irisan_dari_larik_rentang<b64>(d, 4, 6)
+    jika stdirisan::irisan_panjang<b64>(ekor) != 2 { kembalikan 9 }
+    jika stdirisan::irisan_ambil<b64>(ekor, 0) != 50 { kembalikan 10 }
+    jika stdirisan::irisan_ambil<b64>(ekor, 1) != 60 { kembalikan 11 }
+
+    /* 5. Varian non-panic: irisan_ambil_atau & irisan_coba_set */
+    jika stdirisan::irisan_ambil_atau<b64>(ekor, 0 - 1, 999) != 999 { kembalikan 12 }
+    jika stdirisan::irisan_ambil_atau<b64>(ekor, 2, 888) != 888 { kembalikan 13 }
+    jika stdirisan::irisan_coba_set<b64>(ekor, 5, 111) { kembalikan 14 }
+    jika !stdirisan::irisan_coba_set<b64>(ekor, 1, 666) { kembalikan 15 }
+    jika stdlarik::larik_ambil<b64>(d, 5) != 666 { kembalikan 16 }
+
+    /* 6. Irisan kosong dari potong [2..2) */
+     kosong_ir: stdirisan::Irisan<b64> = stdirisan::irisan_potong<b64>(penuh, 2, 2)
+    jika !stdirisan::irisan_kosong<b64>(kosong_ir) { kembalikan 17 }
+    jika stdirisan::irisan_panjang<b64>(kosong_ir) != 0 { kembalikan 18 }
+
+    /* 7. Irisan<rangkaian> */
+     ds: stdlarik::Larik<rangkaian> = stdlarik::buat_larik<rangkaian>(4)
+    stdlarik::larik_tambah<rangkaian>(ds, "satu")
+    stdlarik::larik_tambah<rangkaian>(ds, "dua")
+    stdlarik::larik_tambah<rangkaian>(ds, "tiga")
+     irs: stdirisan::Irisan<rangkaian> = stdirisan::irisan_dari_larik_rentang<rangkaian>(ds, 1, 3)
+    jika stdirisan::irisan_panjang<rangkaian>(irs) != 2 { kembalikan 19 }
+    jika !stdrangkaian::erangkaian(stdirisan::irisan_ambil<rangkaian>(irs, 0), "dua") { kembalikan 20 }
+    jika !stdrangkaian::erangkaian(stdirisan::irisan_ambil<rangkaian>(irs, 1), "tiga") { kembalikan 21 }
+
+    kembalikan 0
+}

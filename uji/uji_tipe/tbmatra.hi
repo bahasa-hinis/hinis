@@ -1,0 +1,286 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* rapih/tbmatra.hi — cakupan menyeluruh tipe tbmatra.
+ *
+ * Kode balik != 0 = gagal (nomor = urutan pemeriksaan).
+ */
+butuh "std/stdio"
+butuh "std/stdvektor"
+
+ g_tbmatra: tbmatra = 0
+kekal K_TBMATRA: tbmatra = 42
+
+// Susunan statis tanpa nilai inisialisasi
+arr1da: [tbmatra :> 1]
+arr2da: [[tbmatra :> 2] :> 2]
+arr3da: [[[tbmatra :> 3] :> 3] :> 3]
+arr4da: [[[[tbmatra :> 4] :> 4] :> 4] :> 4]
+
+// Susunan statis dengan nilai inisialisasi
+arr1db: [tbmatra :> 1] = [1]
+arr2db: [[tbmatra :> 2] :> 2] = [[1, 2], [1, 2]]
+arr3db: [[[tbmatra :> 3] :> 3] :> 3] = [[[1, 2, 3], [1, 2, 3], [1, 2, 3]], [[1, 2, 3], [1, 2, 3], [1, 2, 3]], [[1, 2, 3], [1, 2, 3], [1, 2, 3]]]
+arr4db: [[[[tbmatra :> 4] :> 4] :> 4] :> 4] = [[[[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]], [[[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]], [[[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]], [[[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]]]
+
+// Tupel tanpa nilai inisialisasi, isi tipe file
+t0a: (tbmatra)
+t1a: (tbmatra, tbmatra)
+t2a: (tbmatra, tbmatra, tbmatra)
+t3a: (tbmatra, tbmatra, tbmatra, tbmatra)
+t4a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t5a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t6a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t7a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t8a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t9a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t10a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t11a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t12a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t13a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t14a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+t15a: (tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra, tbmatra)
+
+// Tupel tanpa nilai inisialisasi, isi susunan statis
+t0b: ([tbmatra :> 1])
+t1b: ([tbmatra :> 1], [tbmatra :> 1])
+t2b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t3b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t4b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t5b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t6b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t7b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t8b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t9b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t10b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t11b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t12b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t13b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t14b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+t15b: ([tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1], [tbmatra :> 1])
+
+// Tupel tanpa nilai inisialisasi, isi susunan penunjuk statis
+t0c: ([<tbmatra> :> 1])
+t1c: ([<tbmatra> :> 1], [<tbmatra> :> 1])
+t2c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t3c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t4c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t5c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t6c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t7c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t8c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t9c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t10c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t11c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t12c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t13c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t14c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+t15c: ([<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1], [<tbmatra> :> 1])
+
+// Tupel tanpa nilai inisialisasi, isi susunan dinamis
+t0d: ([tbmatra])
+t1d: ([tbmatra], [tbmatra])
+t2d: ([tbmatra], [tbmatra], [tbmatra])
+t3d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t4d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t5d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t6d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t7d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t8d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t9d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t10d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t11d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t12d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t13d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t14d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+t15d: ([tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra], [tbmatra])
+
+
+perilaku PunyaTBMATRA {
+    fs nilai_ganda(diri: WadahTBMATRA) := tbmatra {
+        kembalikan diri.nilai * 2
+    }
+}
+
+struktur WadahTBMATRA {
+    nilai: tbmatra,
+    tag: b64,
+    perilaku PunyaTBMATRA
+
+    fs ambil(diri: WadahTBMATRA) := tbmatra {
+        kembalikan diri.nilai
+    }
+}
+
+gabungan PilihanTBMATRA {
+    Angka | tbmatra
+    Teks | rangkaian
+}
+
+fs ganda_tbmatra(x: tbmatra) := tbmatra {
+    kembalikan x * 2
+}
+
+fs pakai_tbmatra(f: fs(tbmatra) -> tbmatra, x: tbmatra) := tbmatra {
+    kembalikan f(x)
+}
+
+struktur KotakTBMATRA<U> {
+    isi: U,
+    n: b64
+}
+
+fs bungkus_tbmatra<U>(x: U) := KotakTBMATRA<U> {
+     k: KotakTBMATRA<U> = KotakTBMATRA<U> { isi: x, n: 1 }
+    kembalikan k
+}
+
+fs utama() := b64 {
+    /* 1. lokal + global + konstanta + batas */
+     a: tbmatra = 7
+    jika a != 7 { kembalikan 1 }
+    g_tbmatra = 9
+    jika g_tbmatra != 9 { kembalikan 2 }
+    jika K_TBMATRA != 42 { kembalikan 3 }
+
+    /* 2. aritmetika + banding */
+    jika a + a != 14 { kembalikan 4 }
+    jika a * 2 != 14 { kembalikan 5 }
+    jika a / 2 != 3 { kembalikan 6 }
+    jika a % 2 != 1 { kembalikan 7 }
+    jika (a < 10) == salah { kembalikan 9 }
+    jika (a == 7) == salah { kembalikan 11 }
+
+    /* 3. param + kembali + HOF + lambda */
+    jika ganda_tbmatra(21) != 42 { kembalikan 12 }
+    jika pakai_tbmatra(ganda_tbmatra, 21) != 42 { kembalikan 13 }
+    jika pakai_tbmatra((x: tbmatra) -> x + 1, 21) != 22 { kembalikan 14 }
+
+    /* 4. struktur + metode + perilaku */
+     w: WadahTBMATRA = WadahTBMATRA { nilai: 7, tag: 1 }
+    jika w.nilai != 7 { kembalikan 15 }
+    jika w.ambil() != 7 { kembalikan 16 }
+    jika w.nilai_ganda() != 14 { kembalikan 17 }
+
+    /* 5. gabungan */
+     p: PilihanTBMATRA = PilihanTBMATRA { Angka: 7 }
+    singkap p {
+        ketika Angka {
+             v: tbmatra = p.Angka
+            jika v != 7 { kembalikan 19 }
+        }
+        lainnya {
+            kembalikan 18
+        }
+    }
+
+    /* 6. generik */
+     kb: KotakTBMATRA<tbmatra> = bungkus_tbmatra<tbmatra>(7)
+    jika kb.isi != 7 { kembalikan 21 }
+
+    /* 7. susunan */
+     arr: [tbmatra :> 3] = [7, 9, 11]
+    jika arr[1] != 9 { kembalikan 22 }
+    arr[1] = 19
+    jika arr[1] != 19 { kembalikan 23 }
+
+    /* 8. irisan */
+     ir: irisan[tbmatra] = arr[0..2]
+    jika ir[0] != 7 { kembalikan 24 }
+
+    /* 9. penunjuk */
+     pv: tbmatra = 7
+     pp: <tbmatra> = &pv
+    riskan {
+        jika *pp != 7 { kembalikan 25 }
+        *pp = 9
+    }
+    jika pv != 9 { kembalikan 26 }
+
+    /* 10. tupel */
+     tp: (tbmatra, tbmatra) = (7, 9)
+    jika tp.0 != 7 { kembalikan 27 }
+
+    /* 11. vektor */
+     vv: <vektor[2 <: tbmatra]> = stdvektor::alokasi_tbmatra()
+    stdvektor::tetapkan_tbmatra(vv, 0, 7)
+    stdvektor::tetapkan_tbmatra(vv, 1, 9)
+    jika stdvektor::ambil_tbmatra(vv, 0) != 7 { kembalikan 28 }
+    jika stdvektor::ambil_tbmatra(vv, 1) != 9 { kembalikan 33 }
+
+
+    /* 12. kontrol alir */
+     s: b64 = 0
+    jika a == 7 {
+        s = 1
+    } lainnya {
+        s = 0 - 1
+    }
+    jika s != 1 { kembalikan 29 }
+
+     t: b64 = 0
+    selagi t < 3 {
+        t = t + 1
+    }
+    jika t != 3 { kembalikan 30 }
+
+     u: b64 = 0
+    lakukan {
+        u = u + 1
+    } selagi u < 2
+    jika u != 2 { kembalikan 31 }
+
+     v: b64 = 0
+    kepada |i| di 0..3 {
+        v = v + i
+    }
+    jika v != 3 { kembalikan 32 }
+
+    /* 13. bitwise + shift */
+     bw_a: tbmatra = 12
+     bw_b: tbmatra = 10
+    jika (bw_a & bw_b) != 8 { kembalikan 34 }
+    jika (bw_a | bw_b) != 14 { kembalikan 35 }
+    jika (bw_a ^ bw_b) != 6 { kembalikan 36 }
+    jika (~bw_a) != 18446744073709551603 { kembalikan 37 }
+    jika (bw_a << 2) != 48 { kembalikan 38 }
+    jika (bw_a >> 2) != 3 { kembalikan 39 }
+
+    /* 14. compound bitwise */
+     bw_c: tbmatra = 12
+    bw_c &= 10
+    jika bw_c != 8 { kembalikan 40 }
+    bw_c |= 7
+    jika bw_c != 15 { kembalikan 41 }
+    bw_c ^= 15
+    jika bw_c != 0 { kembalikan 42 }
+    bw_c = 3
+    bw_c <<= 2
+    jika bw_c != 12 { kembalikan 43 }
+    bw_c >>= 1
+    jika bw_c != 6 { kembalikan 44 }
+
+    /* 15. konversi (batas min/maks sengaja tak dipatok — lebar platform) */
+    jika (bw_a sebagai b64) != 12 { kembalikan 45 }
+
+    /* 16. susunan multidimensi */
+    jika arr1db[0] != 1 { kembalikan 48 }
+    jika arr2db[1][1] != 2 { kembalikan 49 }
+    jika arr3db[2][2][2] != 3 { kembalikan 50 }
+    jika arr4db[3][3][3][3] != 4 { kembalikan 51 }
+    stdio::cetak("rapih/tbmatra: ok\n")
+    kembalikan 0
+}

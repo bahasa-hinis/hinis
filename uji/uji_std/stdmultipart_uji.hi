@@ -1,0 +1,63 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji unit pustaka standar stdmultipart.hi */
+butuh "std/stdio"
+butuh "std/stdmultipart"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    body: rangkaian = "--BATAS\r\n"
+    body = body + "Content-Disposition: form-data; name=\"nama\"\r\n"
+    body = body + "\r\n"
+    body = body + "hinis\r\n"
+    body = body + "--BATAS\r\n"
+    body = body + "Content-Disposition: form-data; name=\"berkas\"; filename=\"a.hi\"\r\n"
+    body = body + "Content-Type: application/octet-stream\r\n"
+    body = body + "\r\n"
+    body = body + "ISI-BERKAS\r\n"
+    body = body + "--BATAS--\r\n"
+
+    medan: [stdmultipart::MultipartMedan :> 8]
+    jml: b64 = stdmultipart::multipart_urai(body, "BATAS", medan, 8)
+
+    jika jml != 2 {
+        kembalikan 1
+    }
+    jika !stdrangkaian::erangkaian(stdmultipart::multipart_ambil(medan, jml, "nama"), "hinis") {
+        kembalikan 2
+    }
+    jika !stdrangkaian::erangkaian(stdmultipart::multipart_ambil(medan, jml, "berkas"), "ISI-BERKAS") {
+        kembalikan 3
+    }
+    jika !stdrangkaian::erangkaian(stdmultipart::multipart_nama_berkas(medan, jml, "berkas"), "a.hi") {
+        kembalikan 4
+    }
+    jika !stdrangkaian::erangkaian(stdmultipart::multipart_tipe(medan, jml, "berkas"), "application/octet-stream") {
+        kembalikan 5
+    }
+
+    /* Kasus batas kosong ditolak */
+    jika stdmultipart::multipart_urai(body, "", medan, 8) != (0 - 1) {
+        kembalikan 6
+    }
+    /* Kasus batas tidak cocok ditolak */
+    jika stdmultipart::multipart_urai(body, "SALAH", medan, 8) != (0 - 1) {
+        kembalikan 7
+    }
+
+    kembalikan 0
+}

@@ -1,0 +1,181 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Kolam pekerja (thread pool) untuk menjalankan tugas konkuren. */
+
+butuh "std/stdkanal"
+butuh "std/stdmemori"
+butuh "std/stddaftar"
+
+sebutan AktorRef = <kosong>
+
+struktur Kolam {
+    pekerja: <stddaftar::Daftar>,
+    berikut: b64,
+    hasil: <stdkanal::Kanal>
+}
+
+rahasia fs _kolam_pekerja(saluran: b64) := kosong {
+    h: <stdkanal::Kanal> = saluran sebagai <stdkanal::Kanal>
+    jalan: bensal = benar
+    selagi jalan {
+        terima |pesan: b64| {
+            jika pesan == 0 {
+                jalan = salah
+            } lainnya {
+                p: <b8> = pesan sebagai <b8>
+                id: b64 = 0
+                fnv: b64 = 0
+                arg: b64 = 0
+                riskan {
+                    id = (*(p sebagai <b64>))
+                    fnv = (*((p sebagai b64 + 8) sebagai <b64>))
+                    arg = (*((p sebagai b64 + 16) sebagai <b64>))
+                }
+                riskan {
+                    stdmemori::bebaskan(p)
+                }
+
+
+                f: fs(b64) -> b64 = fnv sebagai fs(b64) -> b64
+                r: b64 = f(arg)
+                keluar: <b8> = nihil sebagai <b8>
+                riskan {
+                    keluar = stdmemori::alokasi_nol(16)
+                }
+                jika keluar != (nihil sebagai <b8>) {
+                    riskan {
+                        *(keluar sebagai <b64>) = id
+                        *((keluar sebagai b64 + 8) sebagai <b64>) = r
+                    }
+                    stdkanal::kanal_kirim(h, keluar)
+                    riskan {
+                        stdmemori::bebaskan(keluar)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fs kolam_mulai(jumlah: b64) := <Kolam> {
+    jika jumlah <= 0 || jumlah > 64 {
+        kembalikan nihil sebagai <Kolam>
+    }
+    p: <Kolam> = nihil sebagai <Kolam>
+    riskan {
+        p = stdmemori::alokasi_nol(24) sebagai <Kolam>
+    }
+    jika p == (nihil sebagai <Kolam>) {
+        kembalikan nihil sebagai <Kolam>
+    }
+    (*p).hasil = stdkanal::kanal_baru(16, 128)
+    (*p).berikut = 0
+    (*p).pekerja = stddaftar::daftar_baru(8)
+    jika (*p).hasil == (nihil sebagai <stdkanal::Kanal>) {
+        riskan {
+            stdmemori::bebaskan(p sebagai <b8>)
+        }
+        kembalikan nihil sebagai <Kolam>
+    }
+    jika (*p).pekerja == (nihil sebagai <stddaftar::Daftar>) {
+        stdkanal::kanal_lepas((*p).hasil)
+        riskan {
+            stdmemori::bebaskan(p sebagai <b8>)
+        }
+        kembalikan nihil sebagai <Kolam>
+    }
+    i: b64 = 0
+    selagi i < jumlah {
+        w: AktorRef = semai _kolam_pekerja((*p).hasil sebagai b64)
+        stddaftar::daftar_tambah((*p).pekerja, w sebagai b64)
+        i = i + 1
+    }
+    kembalikan p
+}
+
+fs kolam_lepas(p: <Kolam>) := kosong {
+    jika p == (nihil sebagai <Kolam>) {
+        kembalikan
+    }
+    kolam_tutup(p)
+    stdkanal::kanal_lepas((*p).hasil)
+    stddaftar::daftar_lepas((*p).pekerja)
+    riskan {
+        stdmemori::bebaskan(p sebagai <b8>)
+    }
+}
+
+fs kolam_tutup(p: <Kolam>) := kosong {
+    jika p == (nihil sebagai <Kolam>) {
+        kembalikan
+    }
+    i: b64 = 0
+    n: b64 = stddaftar::daftar_jumlah((*p).pekerja)
+    selagi i < n {
+        w: b64 = 0
+        jika stddaftar::daftar_ambil((*p).pekerja, i, &w) == (1 sebagai b8) {
+            a: AktorRef = w sebagai AktorRef
+            a <- 0
+        }
+        i = i + 1
+    }
+    stdkanal::kanal_tutup((*p).hasil)
+}
+
+fs kolam_kirim(p: <Kolam>, id: b64, tugas: fs(b64) -> b64, arg: b64) := bensal {
+    jika p == (nihil sebagai <Kolam>) {
+        kembalikan salah
+    }
+    n: b64 = stddaftar::daftar_jumlah((*p).pekerja)
+    jika n <= 0 {
+        kembalikan salah
+    }
+    tugas_ptr: <b8> = nihil sebagai <b8>
+    riskan {
+        tugas_ptr = stdmemori::alokasi_nol(24)
+    }
+    jika tugas_ptr == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    riskan {
+        *(tugas_ptr sebagai <b64>) = id
+        *((tugas_ptr sebagai b64 + 8) sebagai <b64>) = tugas sebagai b64
+        *((tugas_ptr sebagai b64 + 16) sebagai <b64>) = arg
+    }
+    w: b64 = 0
+    stddaftar::daftar_ambil((*p).pekerja, (*p).berikut % n, &w)
+    (*p).berikut = (*p).berikut + 1
+    a: AktorRef = w sebagai AktorRef
+    a <- (tugas_ptr sebagai b64)
+    kembalikan benar
+}
+
+fs kolam_ambil(p: <Kolam>, id_keluar: <b64>, hasil_keluar: <b64>) := bensal {
+    jika p == (nihil sebagai <Kolam>) {
+        kembalikan salah
+    }
+    buf: [b8 :> 16]
+    jika stdkanal::kanal_terima((*p).hasil, (&buf) sebagai <b8>) == salah {
+        kembalikan salah
+    }
+    bp: <b8> = (&buf) sebagai <b8>
+    riskan {
+        *id_keluar = (*(bp sebagai <b64>))
+        *hasil_keluar = (*(((bp sebagai b64) + 8) sebagai <b64>))
+    }
+    kembalikan benar
+}

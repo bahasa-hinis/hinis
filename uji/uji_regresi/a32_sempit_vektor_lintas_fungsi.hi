@@ -1,0 +1,85 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdvektor"
+
+/*
+ * uji/uji_campur/a32_sempit_vektor_lintas_fungsi.hi — regresi untuk cacat
+ * backend x86_64 yang ditemukan 10-10-2026 (lihat 8501c61).
+ *
+ * MACH_INST_FCVT_F32_TO_F64 / F64_TO_F32 didefinisikan di machir.hi dan sudah
+ * diimplementasi untuk aarch64 + riscv64, tetapi backend x86_64 nol
+ * referensi: instruction kind-nya tak pernah diemitted dari isel maupun
+ * di-register-alokasikan. Akibatnya konversi f32 <-> f64 tidak pernah
+ * terjadi, dan apa pun yang menyimpan/memuat a32 lewat memori akan
+ * mengembalikan pola bit mentah — 2.08e-317 untuk 7.5, bukan 7.5.
+ *
+ * Jejak ini tidak terlihat pada skalar yang dikembalikan fungsi
+ * sederhana, karena register turnepat kebetulan tidak tersentuh; ia hanya
+ * muncul begitu nilai a32 melewati batas fungsi lalu vektor. Karena itu
+ * regresi ini dipisah dari a32_sempit_operand_bulat.hi.
+ *
+ * Yang diuji: muat dari vektor (load_mem.b32 + fcvt), simpan ke vektor
+ * (fcvt + store_mem.b32), dan bolak-balik keduanya lintas fungsi.
+ * Putaran f32->f64->f32 diperiksa berulang, agar penyempitan tidak hanya
+ * benar pada arah pertama.
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ */
+
+fs vektor_isi() := <vektor[4 <: a32]> {
+     v: <vektor[4 <: a32]> = stdvektor::alokasi_a32()
+    stdvektor::tetapkan_a32(v, 0, 7.5 sebagai a32)
+    stdvektor::tetapkan_a32(v, 1, -2.25 sebagai a32)
+    stdvektor::tetapkan_a32(v, 2, 0.0 sebagai a32)
+    stdvektor::tetapkan_a32(v, 3, 128.125 sebagai a32)
+
+    kembalikan v
+}
+
+fs utama() := b64 {
+     v: <vektor[4 <: a32]> = vektor_isi()
+
+    /* muat dari vektor: dulu mengembalikan pola bit f32 mentah */
+    jika (stdvektor::ambil_a32(v, 0) != (7.5 sebagai a32)) { kembalikan 1 }
+    jika (stdvektor::ambil_a32(v, 1) != (-2.25 sebagai a32)) { kembalikan 2 }
+    jika (stdvektor::ambil_a32(v, 2) != (0.0 sebagai a32)) { kembalikan 3 }
+    jika (stdvektor::ambil_a32(v, 3) != (128.125 sebagai a32)) { kembalikan 4 }
+
+    /* bolak-balik f32 -> f64 -> f32 pada satu slot, 13 putaran; nilai
+     * ditulis lalu diambil harus identik (tidak ada drift penyempitan). */
+     putar: a32 = 0.125 sebagai a32
+    selagi putar < (1024.0 sebagai a32) {
+        stdvektor::tetapkan_a32(v, 0, putar)
+        jika (stdvektor::ambil_a32(v, 0) != putar) { kembalikan 5 }
+        putar = putar * 2.0 sebagai a32
+    }
+    /* setelah putaran terakhir slot 0 berisi 512.0 (2^9); slot 1 tidak
+     * tersentuh dan harus masih -2.25 — sekaligus membuktikan ptr v
+     * tidak bergeser di antara dua pemanggilan stdvektor. */
+    jika (stdvektor::ambil_a32(v, 0) != (512.0 sebagai a32)) { kembalikan 6 }
+    jika (stdvektor::ambil_a32(v, 1) != (-2.25 sebagai a32)) { kembalikan 7 }
+
+    /* nilai a32 yang dimuat dari vektor harus bisa dipakai ulang di
+     * aritmetika: 512.0 + (-2.25) = 509.75 */
+     jumlah: a32 = stdvektor::ambil_a32(v, 0) + stdvektor::ambil_a32(v, 1)
+    jika (jumlah != (509.75 sebagai a32)) { kembalikan 8 }
+
+    stdvektor::bebaskan(v)
+    stdio::cetak("a32 sempit vektor lintas fungsi: ok\n")
+    kembalikan 0
+}

@@ -1,0 +1,274 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai dan pembangun URL (skema, host, port, jalur, kueri, fragmen). */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdformat"
+butuh "std/stdmemori"
+
+kekal DIGITAS: rangkaian = "0123456789ABCDEF"
+kekal UNRESERVED: rangkaian = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+kekal AMAN_PATH: rangkaian = "!$&'()*+,;=:@"
+
+
+fs _dalam(s: rangkaian, c: karakter) := bensal {
+    i: b64 = 0
+    n: b64 = s.panjang()
+    selagi i < n {
+        jika s[i] == c {
+            kembalikan benar
+        }
+        i = i + 1
+    }
+    kembalikan salah
+}
+
+
+fs _nilai_hex(c: karakter) := b64 {
+    jika c >= '0' && c <= '9' {
+        kembalikan (c sebagai b64) - 48
+    }
+    jika c >= 'a' && c <= 'f' {
+        kembalikan (c sebagai b64) - 87
+    }
+    jika c >= 'A' && c <= 'F' {
+        kembalikan (c sebagai b64) - 55
+    }
+    kembalikan -1
+}
+
+
+fs _tulis_persen(dst: <b8>, p: b64, c: karakter) := b64 {
+    nilai: b64 = c sebagai b64
+    dst[p] = 37 sebagai b8
+    dst[p + 1] = (DIGITAS[(nilai >> 4) & 15]) sebagai b8
+    dst[p + 2] = (DIGITAS[nilai & 15]) sebagai b8
+    kembalikan p + 3
+}
+
+
+fs url_enkod(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    riskan {
+        dst: <b8> = stdmemori::arc_alokasi(n * 3 + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        p: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            c: karakter = s[i]
+            jika _dalam(UNRESERVED, c) {
+                dst[p] = c sebagai b8
+                p = p + 1
+            } lainnya {
+                p = _tulis_persen(dst, p, c)
+            }
+            i = i + 1
+        }
+        dst[p] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs url_enkod_path(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    riskan {
+        dst: <b8> = stdmemori::arc_alokasi(n * 3 + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        p: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            c: karakter = s[i]
+            jika _dalam(UNRESERVED, c) || _dalam(AMAN_PATH, c) || c == '/' {
+                dst[p] = c sebagai b8
+                p = p + 1
+            } lainnya {
+                p = _tulis_persen(dst, p, c)
+            }
+            i = i + 1
+        }
+        dst[p] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs url_enkod_segmen(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    riskan {
+        dst: <b8> = stdmemori::arc_alokasi(n * 3 + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        p: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            c: karakter = s[i]
+            jika _dalam(UNRESERVED, c) || _dalam(AMAN_PATH, c) {
+                dst[p] = c sebagai b8
+                p = p + 1
+            } lainnya {
+                p = _tulis_persen(dst, p, c)
+            }
+            i = i + 1
+        }
+        dst[p] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs url_enkod_nilai(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    riskan {
+        dst: <b8> = stdmemori::arc_alokasi(n * 3 + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        p: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            c: karakter = s[i]
+            jika _dalam(UNRESERVED, c) {
+                dst[p] = c sebagai b8
+                p = p + 1
+            } lainnya {
+                p = _tulis_persen(dst, p, c)
+            }
+            i = i + 1
+        }
+        dst[p] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs url_dekod(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    riskan {
+        dst: <b8> = stdmemori::arc_alokasi(n + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        p: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            c: karakter = s[i]
+            jika c == '%' && i + 2 < n {
+                h1: b64 = _nilai_hex(s[i + 1])
+                h2: b64 = _nilai_hex(s[i + 2])
+                jika h1 >= 0 && h2 >= 0 {
+                    dst[p] = ((h1 * 16 + h2) sebagai karakter) sebagai b8
+                    p = p + 1
+                    i = i + 3
+                    lanjutkan
+                }
+            }
+            dst[p] = c sebagai b8
+            p = p + 1
+            i = i + 1
+        }
+        dst[p] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs url_bangun_query(nama: [rangkaian], nilai: [rangkaian], jumlah: b64) := rangkaian {
+    jika jumlah <= 0 {
+        kembalikan ""
+    }
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(64)
+    i: b64 = 0
+    selagi i < jumlah {
+        jika i > 0 {
+            stdformat::pembangun_tambah_b8(&pb, '&' sebagai b8)
+        }
+        stdformat::pembangun_tambah_rangkaian(&pb, url_enkod_segmen(nama[i]))
+        stdformat::pembangun_tambah_b8(&pb, '=' sebagai b8)
+        stdformat::pembangun_tambah_rangkaian(&pb, url_enkod_nilai(nilai[i]))
+        i = i + 1
+    }
+    hasil: rangkaian = stdformat::pembangun_ke_rangkaian(&pb)
+    stdformat::Pembangun_lepas(&pb)
+    kembalikan hasil
+}
+
+
+fs _pasang(kueri: rangkaian, dari: b64, sampai: b64, nama_keluar: [rangkaian], nilai_keluar: [rangkaian], indeks: b64) := kosong {
+    bagian: rangkaian = stdrangkaian::potong(kueri, dari, sampai - dari)
+    sama: b64 = stdrangkaian::indeks_dari(bagian, "=")
+    jika sama < 0 {
+        nama_keluar[indeks] = url_dekod(bagian)
+        nilai_keluar[indeks] = ""
+        kembalikan
+    }
+    nama_keluar[indeks] = url_dekod(stdrangkaian::potong(bagian, 0, sama))
+    nama_len: b64 = bagian.panjang()
+    nilai_keluar[indeks] = url_dekod(stdrangkaian::potong(bagian, sama + 1, nama_len - sama - 1))
+}
+
+
+fs url_urai_query(kueri: rangkaian, nama_keluar: [rangkaian], nilai_keluar: [rangkaian], kapasitas: b64) := b64 {
+    n: b64 = kueri.panjang()
+    mulai: b64 = 0
+    jika n > 0 && kueri[0] == '?' {
+        mulai = 1
+    }
+    jumlah: b64 = 0
+    posisi: b64 = mulai
+    i: b64 = mulai
+    selagi i < n {
+        jika kueri[i] == '&' {
+            jika jumlah >= kapasitas {
+                kembalikan -1
+            }
+            _pasang(kueri, posisi, i, nama_keluar, nilai_keluar, jumlah)
+            jumlah = jumlah + 1
+            posisi = i + 1
+        }
+        i = i + 1
+    }
+    jika posisi < n {
+        jika jumlah >= kapasitas {
+            kembalikan -1
+        }
+        _pasang(kueri, posisi, n, nama_keluar, nilai_keluar, jumlah)
+        jumlah = jumlah + 1
+    }
+    kembalikan jumlah
+}

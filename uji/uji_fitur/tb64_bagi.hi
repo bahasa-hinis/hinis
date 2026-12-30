@@ -1,0 +1,57 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * uji/x86_64/tb64_bagi.hi — pembagian/modulo TAK-BERTANDA (tb64) nilai besar.
+ *
+ * Mengunci fix P0-4 (17-Agu-2026): HIR_OP_DIV/MOD selalu di-lower sebagai
+ * CQO+IDIV (signed) tanpa membedakan tb* — idivq pada nilai ≥ 2^63 salah.
+ * Dampak nyata (miscompile self-host): machir_fmt_tb64 memformat INT64_MIN
+ * jadi "-0000000000000000000" (=0) → negasi float (flip sign-bit via XOR
+ * INT64_MIN) rusak → uji `apung` & `operator_numerik` (f_neg) gagal hanya
+ * pada binary self-host (fork_b). Fix: HIR_OP_UDIV/UMOD → xorq %rdx,%rdx +
+ * divq (unsigned); dipilih di lowering untuk tb8/tb16/tb32/tb64.
+ *
+ * Cakupan:
+ *   - tb64 `/` besar: 0xFFFFFFFFFFFFFFFF / 10 = 1844674407370955161
+ *   - tb64 `%` besar: 0xFFFFFFFFFFFFFFFF % 10 = 5
+ *   - compound `/=`, `%=` tb64
+ *   - regresi signed (b64 tetap idivq): -17 / 5 = -3, -17 % 5 = -2
+ */
+
+fs utama() := b64 {
+    /* tb64 div/mod besar (akar miscompile self-host) */
+     x: tb64 = (0 - 1) sebagai tb64
+     q: tb64 = x / 10
+     r: tb64 = x % 10
+    jika q != 1844674407370955161 { kembalikan 1 }
+    jika r != 5 { kembalikan 2 }
+
+    /* compound /= %= tb64 */
+     y: tb64 = (0 - 1) sebagai tb64
+    y /= 10
+    jika y != 1844674407370955161 { kembalikan 3 }
+     z: tb64 = (0 - 1) sebagai tb64
+    z %= 10
+    jika z != 5 { kembalikan 4 }
+
+    /* regresi signed: tetap idivq (hasil negatif benar) */
+     s: b64 = 0 - 17
+    jika s / 5 != 0 - 3 { kembalikan 5 }
+    jika s % 5 != 0 - 2 { kembalikan 6 }
+
+    kembalikan 0
+}

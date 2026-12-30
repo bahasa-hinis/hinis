@@ -1,0 +1,38 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdjadwal"
+butuh "std/stdwaktu"
+
+fs utama() := b64 {
+     kini: b64 = 1790261838
+    jika stdjadwal::cron_berikutnya("* * * * *", kini) != 1790261880 { kembalikan 1 }
+    jika stdjadwal::cron_berikutnya("0 15 * * *", kini) != 1790262000 { kembalikan 2 }
+    jika stdjadwal::cron_berikutnya("*/15 * * * *", kini) != 1790262000 { kembalikan 3 }
+    jika stdjadwal::cron_berikutnya("0 0 * * 0", kini) != 1790467200 { kembalikan 4 }
+    jika stdjadwal::cron_berikutnya("salah", kini) != (0 - 1) { kembalikan 5 }
+    jika stdjadwal::cron_berikutnya("61 * * * *", kini) != (0 - 1) { kembalikan 6 }
+     tg: b64 = stdwaktu::tenggat_ms(50)
+    jika stdwaktu::tenggat_lewat(tg) != salah { kembalikan 7 }
+    jika stdwaktu::tenggat_sisa(tg) <= 0 { kembalikan 8 }
+    jika stdwaktu::tenggat_lewat(1) != benar { kembalikan 9 }
+    jika stdwaktu::tenggat_sisa(1) != 0 { kembalikan 10 }
+    stdwaktu::tidur_sampai(tg)
+    jika stdwaktu::tenggat_lewat(tg) != benar { kembalikan 11 }
+    stdio::cetak("jadwal: ok\n")
+    kembalikan 0
+}

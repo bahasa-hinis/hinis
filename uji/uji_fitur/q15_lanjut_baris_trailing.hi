@@ -1,0 +1,35 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* FC4/Q15: bentuk lanjut-baris KANONIK = operator di AKHIR baris (didukung).
+ * Bentuk leading-operator menghasilkan diagnostik terarah (diverifikasi
+ * manual); regresi ini mengunci bentuk yang didukung agar tak patah. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+fs utama() := b64 {
+     a: b64 = 10
+     b: b64 = a +
+        5
+     c: rangkaian = "gabung " +
+        "baris"
+     d: bensal = a < b &&
+        b > 5
+    jika b != 15 || !stdrangkaian::erangkaian(c, "gabung baris") || !d {
+        kembalikan 1
+    }
+    stdio::cetak("q15 ok")
+    kembalikan 0
+}

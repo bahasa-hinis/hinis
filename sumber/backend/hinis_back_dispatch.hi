@@ -1,0 +1,326 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengiriman panggilan backend sesuai target arsitektur serta pencatat profil alokasi register. */
+
+butuh "../util/util"
+butuh "../ir/machir"
+butuh "../ir/hinisir"
+butuh "../backend/linux/x86_64/abi_sysv"
+butuh "../backend/linux/x86_64/machir_isel"
+butuh "../backend/linux/x86_64/machir_ra"
+butuh "../backend/linux/x86_64/machir_emit_asm"
+butuh "../backend/linux/x86_64/machir_emit_elf"
+butuh "../backend/linux/aarch64/abi_aapcs64"
+butuh "../backend/linux/aarch64/machir_isel_aarch64"
+butuh "../backend/linux/aarch64/machir_ra_aarch64"
+butuh "../backend/linux/aarch64/machir_emit_asm_aarch64"
+butuh "../backend/linux/aarch64/machir_emit_elf_aarch64"
+butuh "../backend/linux/riscv64/abi_riscv64"
+butuh "../backend/linux/riscv64/machir_isel_riscv64"
+butuh "../backend/linux/riscv64/machir_ra_riscv64"
+butuh "../backend/linux/riscv64/machir_emit_asm_riscv64"
+butuh "../backend/linux/riscv64/machir_emit_elf_riscv64"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+butuh "std/stdlingkungan"
+butuh "std/stdwaktu"
+
+
+g_back_trace: b64 = 0
+g_ra_prof: b64 = 0
+g_ra_stat_fungsi: b64 = 0
+g_ra_stat_ns: b64 = 0
+g_ra_stat_max_ns: b64 = 0
+g_ra_stat_vreg: b64 = 0
+g_ra_stat_inst: b64 = 0
+
+
+fs back_ra_prof_aktif() := bensal {
+    jika g_ra_prof == 0 {
+        v_ra: rangkaian = stdlingkungan::ambil("HINIS_RA_PROF")
+        jika v_ra.panjang() > 0 { g_ra_prof = 2 } lainnya { g_ra_prof = 1 }
+    }
+
+    kembalikan g_ra_prof == 2
+}
+
+
+fs back_ra_stat_reset() := kosong {
+    g_ra_stat_fungsi = 0
+    g_ra_stat_ns = 0
+    g_ra_stat_max_ns = 0
+    g_ra_stat_vreg = 0
+    g_ra_stat_inst = 0
+}
+
+
+fs back_ra_hitung_inst(f: <machir::MachFungsi>) := b64 {
+    jika f == (nihil sebagai <machir::MachFungsi>) { kembalikan 0 }
+    n: b64 = 0
+    i: b64 = 0
+    selagi i < (*f).jumlah_blok {
+        slot: <b64> = util::slot_pada((*f).blok, i) sebagai <b64>
+        p: <b8> = (*slot) sebagai <b8>
+        jika p != (nihil sebagai <b8>) {
+            b: <machir::MachBlok> = p sebagai <machir::MachBlok>
+            n = n + (*b).jumlah
+        }
+        i = i + 1
+    }
+
+    kembalikan n
+}
+
+
+fs back_ra_stat_fungsi(arch: rangkaian, idx: b64, f: <machir::MachFungsi>, ns: b64, ok: b64) := kosong {
+    g_ra_stat_fungsi = g_ra_stat_fungsi + 1
+    g_ra_stat_ns = g_ra_stat_ns + ns
+    jika ns > g_ra_stat_max_ns { g_ra_stat_max_ns = ns }
+    n_inst: b64 = back_ra_hitung_inst(f)
+    g_ra_stat_inst = g_ra_stat_inst + n_inst
+    n_vreg: b64 = 0
+    n_frame: b64 = 0
+    nama: rangkaian = ""
+    riskan {
+        n_vreg = (*f).vreg_maks
+        n_frame = (*f).ukuran_frame
+        nama = (*f).nama
+    }
+    g_ra_stat_vreg = g_ra_stat_vreg + n_vreg
+    msg: rangkaian = "[RA-FN "
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(arch, " i="))
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(util::fmt_b64(idx), stdrangkaian::gabung(" fn=", nama)))
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(" vreg=", stdrangkaian::gabung(util::fmt_b64(n_vreg), stdrangkaian::gabung(" blok=", util::fmt_b64((*f).jumlah_blok)))))
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(" inst=", stdrangkaian::gabung(util::fmt_b64(n_inst), stdrangkaian::gabung(" frame=", util::fmt_b64(n_frame)))))
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(" ns=", stdrangkaian::gabung(util::fmt_b64(ns), stdrangkaian::gabung(" ok=", util::fmt_b64(ok)))))
+    stdio::cetak(msg)
+}
+
+
+fs back_ra_stat_laporan(arch: rangkaian) := kosong {
+    msg: rangkaian = "[RA-SUM "
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(arch, " fn="))
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(util::fmt_b64(g_ra_stat_fungsi), " total_ns="))
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(util::fmt_b64(g_ra_stat_ns), " max_ns="))
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(util::fmt_b64(g_ra_stat_max_ns), " vreg="))
+    msg = stdrangkaian::gabung(msg, stdrangkaian::gabung(util::fmt_b64(g_ra_stat_vreg), " inst="))
+    msg = stdrangkaian::gabung(msg, util::fmt_b64(g_ra_stat_inst))
+    stdio::cetak(msg)
+}
+
+
+fs back_trace_aktif() := bensal {
+    jika g_back_trace == 0 {
+        v_t: rangkaian = stdlingkungan::ambil("HINIS_TRACE_BACK")
+        jika v_t.panjang() > 0 { g_back_trace = 2 } lainnya { g_back_trace = 1 }
+    }
+
+    kembalikan g_back_trace == 2
+}
+
+
+fs back_trace_fungsi(tahap: rangkaian, i: b64, nama_f: rangkaian) := kosong {
+    brk: b64 = i % 50
+    jika brk == 0 {
+        pesan: rangkaian = stdrangkaian::gabung(tahap, stdrangkaian::gabung(" ", stdrangkaian::gabung(util::fmt_b64(i), stdrangkaian::gabung(" ", nama_f))))
+        stdio::cetak(stdrangkaian::gabung(pesan, "\n"))
+    }
+}
+
+
+fs back_dispatch_isel_aarch64(rm: <hinisir::HinisModul>, target_os: rangkaian) := <machir::MachModul> {
+    target_os = target_os
+    mm: <machir::MachModul> = machir::machir_modul_baru((*rm).nama)
+    i: b64 = 0
+    selagi i < (*rm).jumlah_fungsi {
+        slot: <b64> = util::slot_pada((*rm).fungsi, i) sebagai <b64>
+        f_ssa: <hinisir::HinisFungsi> = (*slot) sebagai <hinisir::HinisFungsi>
+        jika f_ssa != (nihil sebagai <hinisir::HinisFungsi>) {
+            jika back_trace_aktif() {
+                nm_t: rangkaian = ""
+                riskan { nm_t = (*f_ssa).nama }
+                back_trace_fungsi("ISEL", i, nm_t)
+            }
+            machir_isel_aarch64::machir_isel_aarch64_fungsi(mm, f_ssa)
+        }
+        i = i + 1
+    }
+    n_rd: b64 = 0
+    riskan { n_rd = (*rm).jumlah_rodata }
+    ri: b64 = 0
+    selagi ri < n_rd {
+        riskan {
+            slot_rn: <b64> = util::slot_pada((*rm).rodata_nama, ri) sebagai <b64>
+            rd_nama: rangkaian = (*slot_rn) sebagai rangkaian
+            slot_rd: <b64> = util::slot_pada((*rm).rodata_data, ri) sebagai <b64>
+            rd_data: <b8> = (*slot_rd) sebagai <b8>
+            slot_ru: <b64> = util::slot_pada((*rm).rodata_ukuran, ri) sebagai <b64>
+            rd_len: b64 = (*slot_ru)
+            machir::machir_tambah_rodata(mm, rd_nama, rd_data, rd_len)
+        }
+        ri = ri + 1
+    }
+    n_st: b64 = 0
+    riskan { n_st = (*rm).jumlah_stat }
+    si: b64 = 0
+    selagi si < n_st {
+        riskan {
+            slot_sn: <b64> = util::slot_pada((*rm).stat_nama, si) sebagai <b64>
+            st_nama: rangkaian = (*slot_sn) sebagai rangkaian
+            slot_sv: <b64> = util::slot_pada((*rm).stat_nilai, si) sebagai <b64>
+            st_nilai: b64 = (*slot_sv)
+            machir::machir_tambah_stat(mm, st_nama, st_nilai)
+        }
+        si = si + 1
+    }
+
+    kembalikan mm
+}
+
+
+fs back_dispatch_ra_aarch64(mm: <machir::MachModul>, target_os: rangkaian) := b64 {
+    target_os = target_os
+    prof: bensal = back_ra_prof_aktif()
+    jika prof { back_ra_stat_reset() }
+    i: b64 = 0
+    selagi i < (*mm).jumlah_fungsi {
+        slot: <b64> = util::slot_pada((*mm).fungsi, i) sebagai <b64>
+        mf: <machir::MachFungsi> = (*slot) sebagai <machir::MachFungsi>
+        jika mf != (nihil sebagai <machir::MachFungsi>) {
+            jika back_trace_aktif() {
+                nm_r: rangkaian = ""
+                riskan { nm_r = (*mf).nama }
+                back_trace_fungsi("RA", i, nm_r)
+            }
+            t0: b64 = 0
+            jika prof { t0 = stdwaktu::waktu_monotonik_ns() }
+            ok: b64 = machir_ra_aarch64::machir_ra_aarch64_alokasi_fungsi(mf)
+            jika prof {
+                t1: b64 = stdwaktu::waktu_monotonik_ns()
+                back_ra_stat_fungsi("aarch64", i, mf, t1 - t0, ok)
+            }
+        }
+        i = i + 1
+    }
+    jika prof { back_ra_stat_laporan("aarch64") }
+
+    kembalikan 0
+}
+
+
+fs back_dispatch_emit_asm_aarch64(mm: <machir::MachModul>, berkas: rangkaian, target_os: rangkaian) := bensal {
+    target_os = target_os
+
+    kembalikan machir_emit_asm_aarch64::machir_emit_aarch64_modul_asm(mm, berkas)
+}
+
+
+fs back_dispatch_emit_obj_aarch64(mm: <machir::MachModul>, berkas: rangkaian, target_os: rangkaian) := bensal {
+    target_os = target_os
+
+    kembalikan machir_emit_elf_aarch64::machir_tulis_berkas_elf_aarch64(mm, berkas)
+}
+
+
+fs back_dispatch_isel_riscv64(rm: <hinisir::HinisModul>, target_os: rangkaian) := <machir::MachModul> {
+    target_os = target_os
+    mm: <machir::MachModul> = machir::machir_modul_baru((*rm).nama)
+    i: b64 = 0
+    selagi i < (*rm).jumlah_fungsi {
+        slot: <b64> = util::slot_pada((*rm).fungsi, i) sebagai <b64>
+        f_ssa: <hinisir::HinisFungsi> = (*slot) sebagai <hinisir::HinisFungsi>
+        jika f_ssa != (nihil sebagai <hinisir::HinisFungsi>) {
+            jika back_trace_aktif() {
+                nm_t: rangkaian = ""
+                riskan { nm_t = (*f_ssa).nama }
+                back_trace_fungsi("ISEL-rv64", i, nm_t)
+            }
+            machir_isel_riscv64::machir_isel_riscv64_fungsi(mm, f_ssa)
+        }
+        i = i + 1
+    }
+    n_rd: b64 = 0
+    riskan { n_rd = (*rm).jumlah_rodata }
+    ri: b64 = 0
+    selagi ri < n_rd {
+        riskan {
+            slot_rn: <b64> = util::slot_pada((*rm).rodata_nama, ri) sebagai <b64>
+            rd_nama: rangkaian = (*slot_rn) sebagai rangkaian
+            slot_rd: <b64> = util::slot_pada((*rm).rodata_data, ri) sebagai <b64>
+            rd_data: <b8> = (*slot_rd) sebagai <b8>
+            slot_ru: <b64> = util::slot_pada((*rm).rodata_ukuran, ri) sebagai <b64>
+            rd_len: b64 = (*slot_ru)
+            machir::machir_tambah_rodata(mm, rd_nama, rd_data, rd_len)
+        }
+        ri = ri + 1
+    }
+    n_st: b64 = 0
+    riskan { n_st = (*rm).jumlah_stat }
+    si: b64 = 0
+    selagi si < n_st {
+        riskan {
+            slot_sn: <b64> = util::slot_pada((*rm).stat_nama, si) sebagai <b64>
+            st_nama: rangkaian = (*slot_sn) sebagai rangkaian
+            slot_sv: <b64> = util::slot_pada((*rm).stat_nilai, si) sebagai <b64>
+            st_nilai: b64 = (*slot_sv)
+            machir::machir_tambah_stat(mm, st_nama, st_nilai)
+        }
+        si = si + 1
+    }
+
+    kembalikan mm
+}
+
+
+fs back_dispatch_ra_riscv64(mm: <machir::MachModul>, target_os: rangkaian) := b64 {
+    target_os = target_os
+    prof: bensal = back_ra_prof_aktif()
+    jika prof { back_ra_stat_reset() }
+    i: b64 = 0
+    n: b64 = (*mm).jumlah_fungsi
+    selagi i < n {
+        slot: <b64> = util::slot_pada((*mm).fungsi, i) sebagai <b64>
+        f: <machir::MachFungsi> = (*slot) sebagai <machir::MachFungsi>
+        jika f != (nihil sebagai <machir::MachFungsi>) {
+            t0: b64 = 0
+            jika prof { t0 = stdwaktu::waktu_monotonik_ns() }
+            ok: b64 = machir_ra_riscv64::machir_ra_riscv64_alokasi_fungsi(f)
+            jika prof {
+                t1: b64 = stdwaktu::waktu_monotonik_ns()
+                back_ra_stat_fungsi("riscv64", i, f, t1 - t0, ok)
+            }
+        }
+        i = i + 1
+    }
+    jika prof { back_ra_stat_laporan("riscv64") }
+
+    kembalikan 0
+}
+
+
+fs back_dispatch_emit_asm_riscv64(mm: <machir::MachModul>, berkas: rangkaian, target_os: rangkaian) := bensal {
+    target_os = target_os
+
+    kembalikan machir_emit_asm_riscv64::machir_emit_riscv64_modul_asm(mm, berkas)
+}
+
+
+fs back_dispatch_emit_obj_riscv64(mm: <machir::MachModul>, berkas: rangkaian, target_os: rangkaian) := bensal {
+    target_os = target_os
+
+    kembalikan machir_emit_elf_riscv64::machir_tulis_berkas_elf_riscv64(mm, berkas)
+}

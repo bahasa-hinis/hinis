@@ -1,0 +1,255 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/bertanda.hi — cakupan lengkap tipe integer bertanda (signed):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *   b8, b16, b32, b64, b128, bmatra
+ *
+ * Meliputi (positif + negatif):
+ *   - parameter fungsi tiap tip
+ *   - tipe kembalian fungsi tiap tip
+ *   - susunan[T :> N] untuk tiap tip
+ *   - field struktur untuk tiap tip
+ *   - batas min/max (termasuk b128 penuh)
+ */
+
+struktur AngkaBertanda {
+    a: b8,
+    b: b16,
+    c: b32,
+    d: b64,
+    e: b128,
+    f: bmatra
+}
+
+fs terima_bertanda(
+    a: b8,
+    b: b16,
+    c: b32,
+    d: b64,
+    e: b128,
+    f: bmatra
+) := kosong {
+     xa: b8 = a
+     xb: b16 = b
+     xc: b32 = c
+     xd: b64 = d
+     xe: b128 = e
+     xf: bmatra = f
+}
+
+fs ambil_b8() := b8 { kembalikan 127 sebagai b8 }
+fs ambil_b16() := b16 { kembalikan 32767 sebagai b16 }
+fs ambil_b32() := b32 { kembalikan 2147483647 sebagai b32 }
+fs ambil_b64() := b64 { kembalikan 9223372036854775807 }
+fs ambil_b128() := b128 { kembalikan 42 sebagai b128 }
+fs ambil_bmatra() := bmatra { kembalikan 9223372036854775807 sebagai bmatra }
+
+fs ambil_b8_neg() := b8 { kembalikan -128 sebagai b8 }
+fs ambil_b16_neg() := b16 { kembalikan -32768 sebagai b16 }
+fs ambil_b32_neg() := b32 { kembalikan -2147483648 sebagai b32 }
+fs ambil_b64_neg() := b64 { kembalikan -9223372036854775807 }
+fs ambil_b128_neg() := b128 { kembalikan -42 sebagai b128 }
+fs ambil_bmatra_neg() := bmatra { kembalikan -9223372036854775807 sebagai bmatra }
+
+fs jumlah_tiga(s: [b64 :> 3]) := b64 {
+    kembalikan s[0] + s[1] + s[2]
+}
+
+fs buat_tiga() := [b64 :> 3] {
+    kembalikan [10, 20, 30]
+}
+
+fs buat_tiga_neg() := [b64 :> 3] {
+    kembalikan [-10, -20, -30]
+}
+
+fs utama() := b64 {
+    /* Parameter positif + negatif. */
+    terima_bertanda(1 sebagai b8, 2 sebagai b16, 3 sebagai b32, 4, 5 sebagai b128, 6 sebagai bmatra)
+    terima_bertanda(-1 sebagai b8, -2 sebagai b16, -3 sebagai b32, -4, -5 sebagai b128, -6 sebagai bmatra)
+
+    /* Batas max / min (b128 = ±(2^127−1)). */
+    kekal i8: b8 = 127
+    kekal i16: b16 = 32767
+    kekal i32: b32 = 2_147_483_647
+    kekal i64: b64 = 9_223_372_036_854_775_807
+    kekal i128: b128 = 170_141_183_460_469_231_731_687_303_715_884_105_727 sebagai b128
+     isize: bmatra = 9_223_372_036_854_775_807
+
+    kekal i8_min: b8 = -128
+    kekal i16_min: b16 = -32_768
+    kekal i32_min: b32 = -2_147_483_648
+    kekal i64_min: b64 = -9_223_372_036_854_775_807
+    kekal i128_min: b128 = -170_141_183_460_469_231_731_687_303_715_884_105_727 sebagai b128
+     isize_min: bmatra = -9_223_372_036_854_775_807
+
+    jika i8 != 127 { kembalikan 100 }
+    jika i8_min != -128 { kembalikan 101 }
+    jika i16_min != -32768 { kembalikan 102 }
+    jika i32_min != -2147483648 { kembalikan 103 }
+    jika i64_min != -9223372036854775807 { kembalikan 104 }
+    jika isize_min != -9223372036854775807 { kembalikan 105 }
+     expect_i128: b128 = 170141183460469231731687303715884105727 sebagai b128
+    jika i128 != expect_i128 { kembalikan 106 }
+     expect_i128_min: b128 = -170141183460469231731687303715884105727 sebagai b128
+    jika i128_min != expect_i128_min { kembalikan 107 }
+
+    /* Kembalian positif. */
+     r8: b8 = ambil_b8()
+     r16: b16 = ambil_b16()
+     r32: b32 = ambil_b32()
+     r64: b64 = ambil_b64()
+     r128: b128 = ambil_b128()
+     rm: bmatra = ambil_bmatra()
+
+    jika r8 != 127 { kembalikan 1 }
+    jika r16 != 32767 { kembalikan 2 }
+    jika r32 != 2147483647 { kembalikan 3 }
+    jika r64 != 9223372036854775807 { kembalikan 4 }
+     expect_r128: b128 = 42 sebagai b128
+    jika r128 != expect_r128 { kembalikan 5 }
+    jika rm != 9223372036854775807 { kembalikan 6 }
+
+    /* Kembalian negatif. */
+     n8: b8 = ambil_b8_neg()
+     n16: b16 = ambil_b16_neg()
+     n32: b32 = ambil_b32_neg()
+     n64: b64 = ambil_b64_neg()
+     n128: b128 = ambil_b128_neg()
+     nm: bmatra = ambil_bmatra_neg()
+
+    jika n8 != -128 { kembalikan 50 }
+    jika n16 != -32768 { kembalikan 51 }
+    jika n32 != -2147483648 { kembalikan 52 }
+    jika n64 != -9223372036854775807 { kembalikan 53 }
+     expect_n128: b128 = -42 sebagai b128
+    jika n128 != expect_n128 { kembalikan 54 }
+    jika nm != -9223372036854775807 { kembalikan 55 }
+
+    /* Susunan campuran positif/negatif. */
+     s8: [b8 :> 3] = [1 sebagai b8, -2 sebagai b8, 127 sebagai b8]
+     s16: [b16 :> 3] = [10 sebagai b16, -20 sebagai b16, 32767 sebagai b16]
+     s32: [b32 :> 3] = [100 sebagai b32, -200 sebagai b32, 2147483647 sebagai b32]
+     s64: [b64 :> 3] = [1000, -2000, 3000]
+     s128: [b128 :> 3] = [1 sebagai b128, -2 sebagai b128, 3 sebagai b128]
+     sm: [bmatra :> 3] = [7 sebagai bmatra, -8 sebagai bmatra, 9 sebagai bmatra]
+
+    jika s8[0] != 1 { kembalikan 10 }
+    jika s8[2] != 127 { kembalikan 11 }
+    jika s16[1] != -20 { kembalikan 12 }
+    jika s32[0] != 100 { kembalikan 13 }
+    jika s64[2] != 3000 { kembalikan 14 }
+     expect_s128: b128 = -2 sebagai b128
+    jika s128[1] != expect_s128 { kembalikan 15 }
+    jika sm[0] != 7 { kembalikan 16 }
+
+    /* Susunan seluruhnya negatif. */
+     sn8: [b8 :> 3] = [-1 sebagai b8, -2 sebagai b8, -128 sebagai b8]
+     sn16: [b16 :> 3] = [-10 sebagai b16, -20 sebagai b16, -32768 sebagai b16]
+     sn32: [b32 :> 3] = [-100 sebagai b32, -200 sebagai b32, -2147483648 sebagai b32]
+     sn64: [b64 :> 3] = [-1000, -2000, -3000]
+     sn128: [b128 :> 3] = [-1 sebagai b128, -2 sebagai b128, -3 sebagai b128]
+     snm: [bmatra :> 3] = [-7 sebagai bmatra, -8 sebagai bmatra, -9 sebagai bmatra]
+
+    jika sn8[0] != -1 { kembalikan 60 }
+    jika sn8[2] != -128 { kembalikan 61 }
+    jika sn16[1] != -20 { kembalikan 62 }
+    jika sn32[0] != -100 { kembalikan 63 }
+    jika sn64[2] != -3000 { kembalikan 64 }
+     expect_sn128: b128 = -2 sebagai b128
+    jika sn128[1] != expect_sn128 { kembalikan 65 }
+    jika snm[0] != -7 { kembalikan 66 }
+
+    /* Susunan argumen/kembalian positif + negatif. */
+     tiga: [b64 :> 3] = buat_tiga()
+    jika tiga[0] != 10 { kembalikan 20 }
+    jika jumlah_tiga(tiga) != 60 { kembalikan 23 }
+
+     tiga_n: [b64 :> 3] = buat_tiga_neg()
+    jika tiga_n[0] != -10 { kembalikan 70 }
+    jika tiga_n[2] != -30 { kembalikan 72 }
+    jika jumlah_tiga(tiga_n) != -60 { kembalikan 73 }
+
+    /* Struktur field positif (termasuk e:b128). */
+     p_pos: AngkaBertanda = AngkaBertanda{
+        a: 1 sebagai b8,
+        b: 2 sebagai b16,
+        c: 3 sebagai b32,
+        d: 4,
+        e: 5 sebagai b128,
+        f: 6 sebagai bmatra
+    }
+    jika p_pos.a != 1 { kembalikan 80 }
+    jika p_pos.b != 2 { kembalikan 81 }
+    jika p_pos.c != 3 { kembalikan 82 }
+    jika p_pos.d != 4 { kembalikan 83 }
+     expect_pe: b128 = 5 sebagai b128
+    jika p_pos.e != expect_pe { kembalikan 84 }
+    jika p_pos.f != 6 { kembalikan 85 }
+
+    /* Struktur field negatif. */
+     p: AngkaBertanda = AngkaBertanda{
+        a: -1 sebagai b8,
+        b: -2 sebagai b16,
+        c: -3 sebagai b32,
+        d: -4,
+        e: -5 sebagai b128,
+        f: -6 sebagai bmatra
+    }
+    jika p.a != -1 { kembalikan 30 }
+    jika p.b != -2 { kembalikan 31 }
+    jika p.c != -3 { kembalikan 32 }
+    jika p.d != -4 { kembalikan 33 }
+     expect_ne: b128 = -5 sebagai b128
+    jika p.e != expect_ne { kembalikan 34 }
+    jika p.f != -6 { kembalikan 35 }
+
+    /* Susunan struktur: positif + negatif. */
+     paket: [AngkaBertanda :> 2] = [
+        AngkaBertanda{
+            a: 11 sebagai b8,
+            b: 22 sebagai b16,
+            c: 33 sebagai b32,
+            d: 44,
+            e: 55 sebagai b128,
+            f: 66 sebagai bmatra
+        },
+        AngkaBertanda{
+            a: -11 sebagai b8,
+            b: -22 sebagai b16,
+            c: -33 sebagai b32,
+            d: -44,
+            e: -55 sebagai b128,
+            f: -66 sebagai bmatra
+        }
+    ]
+    jika paket[0].d != 44 { kembalikan 40 }
+    jika paket[1].a != -11 { kembalikan 41 }
+    jika paket[1].f != -66 { kembalikan 42 }
+    jika paket[0].b != 22 { kembalikan 43 }
+    jika paket[1].c != -33 { kembalikan 44 }
+     expect_p0e: b128 = 55 sebagai b128
+    jika paket[0].e != expect_p0e { kembalikan 45 }
+     expect_p1e: b128 = -55 sebagai b128
+    jika paket[1].e != expect_p1e { kembalikan 46 }
+
+    stdio::cetak("bertanda: ok")
+    kembalikan 0
+}

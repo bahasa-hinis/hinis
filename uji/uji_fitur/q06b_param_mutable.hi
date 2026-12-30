@@ -1,0 +1,83 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Q6b — penugasan-ulang parameter mutable (default).
+ * fs nama(a: rangkaian) — a mutable; `kekal a` immutable (ditolak semantic,
+ * diverifikasi terpisah via _q6b_param_kekal).
+ *
+ * Regresi: assignment param dulu masuk jalur global (simbol param
+ * `apakah_global` default benar) → STORE_MEM ke alamat sampah → nilai
+ * param tidak berubah. Kini store langsung ke vreg param.
+ */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+fs ganda(x: b64) := b64 {
+    x = x * 2
+    kembalikan x
+}
+
+fs akumulasi(n: b64) := b64 {
+     total: b64 = 0
+     i: b64 = 0
+    selagi i < n {
+        total = total + i
+        i = i + 1
+    }
+    kembalikan total
+}
+
+fs rubah_nilai(x: b64) := b64 {
+    jika x > 10 {
+        x = 100
+    } lainnya {
+        x = 200
+    }
+    kembalikan x
+}
+
+fs ganti_teks(s: rangkaian) := b64 {
+    s = "baru"
+    jika stdrangkaian::erangkaian(s, "baru") == salah {
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    jika ganda(21) != 42 {
+        stdio::cetak("FAIL ganda=%{ganda(21)}\n")
+        kembalikan 1
+    }
+    jika akumulasi(5) != 10 {
+        stdio::cetak("FAIL akumulasi\n")
+        kembalikan 2
+    }
+    jika rubah_nilai(20) != 100 {
+        stdio::cetak("FAIL rubah>10\n")
+        kembalikan 3
+    }
+    jika rubah_nilai(5) != 200 {
+        stdio::cetak("FAIL rubah<=10\n")
+        kembalikan 4
+    }
+    jika ganti_teks("lama") != 0 {
+        stdio::cetak("FAIL ganti_teks\n")
+        kembalikan 5
+    }
+    kembalikan 0
+}

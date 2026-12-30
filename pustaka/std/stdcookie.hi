@@ -1,0 +1,135 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai dan penyimpan cookie HTTP (CookieJar). */
+
+butuh "std/stdacak"
+butuh "std/stdkode"
+butuh "std/stdkonfig"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+struktur CookieJar {
+    isi: <stdkonfig::Konfig>
+}
+
+fs cookie_jar_baru() := <CookieJar> {
+    j: <CookieJar> = nihil sebagai <CookieJar>
+    riskan {
+        j = stdmemori::alokasi_nol(8) sebagai <CookieJar>
+    }
+    jika j == (nihil sebagai <CookieJar>) {
+        kembalikan nihil sebagai <CookieJar>
+    }
+    (*j).isi = stdkonfig::konfig_baru()
+    jika (*j).isi == (nihil sebagai <stdkonfig::Konfig>) {
+        riskan {
+            stdmemori::bebaskan(j sebagai <b8>)
+        }
+        kembalikan nihil sebagai <CookieJar>
+    }
+    kembalikan j
+}
+
+fs cookie_jar_lepas(j: <CookieJar>) := kosong {
+    jika j == (nihil sebagai <CookieJar>) {
+        kembalikan
+    }
+    stdkonfig::konfig_lepas((*j).isi)
+    riskan {
+        stdmemori::bebaskan(j sebagai <b8>)
+    }
+}
+
+fs cookie_pasang(j: <CookieJar>, nama: rangkaian, nilai: rangkaian) := kosong {
+    jika j == (nihil sebagai <CookieJar>) {
+        kembalikan
+    }
+    jika nama.panjang() == 0 {
+        kembalikan
+    }
+    stdkonfig::konfig_taruh((*j).isi, nama, nilai)
+}
+
+fs cookie_ambil(j: <CookieJar>, nama: rangkaian) := rangkaian {
+    jika j == (nihil sebagai <CookieJar>) {
+        kembalikan ""
+    }
+    kembalikan stdkonfig::konfig_ambil((*j).isi, "", nama)
+}
+
+fs cookie_simpan_respons(j: <CookieJar>, set_cookie: rangkaian) := kosong {
+    jika j == (nihil sebagai <CookieJar>) {
+        kembalikan
+    }
+    ps: b64 = stdrangkaian::indeks_dari(set_cookie, ";")
+    pasang: rangkaian = set_cookie
+    jika ps >= 0 {
+        pasang = stdrangkaian::salin_subrangkaian(set_cookie, 0, ps)
+    }
+    sama: b64 = stdrangkaian::indeks_dari(pasang, "=")
+    jika sama <= 0 {
+        kembalikan
+    }
+    nama: rangkaian = stdrangkaian::hapus_spasi_ujung(stdrangkaian::salin_subrangkaian(pasang, 0, sama))
+    nilai: rangkaian = stdrangkaian::hapus_spasi_ujung(stdrangkaian::salin_subrangkaian(pasang, sama + 1, pasang.panjang() - sama - 1))
+    cookie_pasang(j, nama, nilai)
+}
+
+fs cookie_kepala(j: <CookieJar>) := rangkaian {
+    jika j == (nihil sebagai <CookieJar>) {
+        kembalikan ""
+    }
+    k: <stdkonfig::Konfig> = (*j).isi
+    hasil: rangkaian = ""
+    i: b64 = 0
+    n: b64 = stdkonfig::konfig_jumlah(k)
+    selagi i < n {
+        kn: rangkaian = ""
+        vn: rangkaian = ""
+        riskan {
+            kn = (*k).kunci[i]
+            vn = (*k).nilai[i]
+        }
+        jika i > 0 {
+            hasil = stdrangkaian::gabung(hasil, "; ")
+        }
+        hasil = stdrangkaian::gabung(hasil, kn)
+        hasil = stdrangkaian::gabung(hasil, "=")
+        hasil = stdrangkaian::gabung(hasil, vn)
+        i = i + 1
+    }
+    kembalikan hasil
+}
+
+fs csrf_token(n_bajt: b64) := rangkaian {
+    jika n_bajt <= 0 || n_bajt > 64 {
+        kembalikan ""
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(n_bajt)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    stdacak::acak_isi(buf, n_bajt)
+    hasil: rangkaian = stdkode::heksa_enkod(buf, n_bajt)
+    riskan {
+        stdmemori::bebaskan(buf)
+    }
+    kembalikan hasil
+}

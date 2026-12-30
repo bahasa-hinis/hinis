@@ -1,0 +1,101 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdhasil: Hasil<T,E> nilai-atau-galat + Maybe<T>.
+ *
+ * Regression kunci modul ini: generic LINTAS MODUL. `struktur Hasil<T,E>`
+ * dideklarasikan di modul std, dipakai dari program penguji -- hanya
+ * mungkin kalau registry nama generic di parser bertahan lintas berkas.
+ * Bentuk instansiasi generik juga diuji di sini karena keduanya hilang
+ * bersamaan kalau registrynya per-berkas.
+ *
+ * Kode balik != 0 berarti ada yang gagal. */
+butuh "std/stdio"
+butuh "std/stdhasil"
+
+fs utama() := b64 {
+    /* ---- Pembuat + pelindung non-generik ---- */
+     a: Hasil<b64, b64> = stdhasil::ok_b64(7)
+    jika stdhasil::hasil_ada_b64(a) != 1 { kembalikan 1 }
+    jika stdhasil::hasil_gagal_b64(a) != 0 { kembalikan 2 }
+    jika stdhasil::hasil_nilai_b64(a) != 7 { kembalikan 3 }
+
+     b: Hasil<b64, b64> = stdhasil::gagal_b64(9)
+    jika stdhasil::hasil_ada_b64(b) != 0 { kembalikan 4 }
+    jika stdhasil::hasil_gagal_b64(b) != 1 { kembalikan 5 }
+    jika stdhasil::hasil_galat_b64(b) != 9 { kembalikan 6 }
+
+    /* fallback dihitung dari tanda, bukan dari nilai/galat */
+     minus_satu: b64 = -1
+    jika stdhasil::hasil_nilai_b64_atau(b, minus_satu) != minus_satu { kembalikan 7 }
+    jika stdhasil::hasil_nilai_b64_atau(a, minus_satu) != 7 { kembalikan 8 }
+     nol: b64 = 0
+    jika stdhasil::hasil_galat_b64_atau(a, nol) != nol { kembalikan 9 }
+    jika stdhasil::hasil_galat_b64_atau(b, nol) != 9 { kembalikan 10 }
+
+    /* ---- Bentuk generic: instansiasi eksplisit wajib ---- */
+     g: Hasil<b64, b64> = stdhasil::ok<b64, b64>(11)
+    jika stdhasil::hasil_nilai<b64, b64>(g) != 11 { kembalikan 11 }
+    jika stdhasil::hasil_ada<b64, b64>(g) != 1 { kembalikan 12 }
+
+     h: Hasil<rangkaian, b64> = stdhasil::gagal<rangkaian, b64>(3)
+    jika stdhasil::hasil_galat<rangkaian, b64>(h) != 3 { kembalikan 13 }
+
+    /* ---- Rantai: h1 sukses -> h2; h1 gagal -> galat h1 ---- */
+     c1: Hasil<b64, b64> = stdhasil::ok_b64(1)
+     c2: Hasil<b64, b64> = stdhasil::ok_b64(2)
+     c3: Hasil<b64, b64> = stdhasil::gagal_b64(77)
+    jika stdhasil::hasil_nilai_b64(stdhasil::hasil_lanjut_b64<b64>(c1, c2)) != 2 { kembalikan 14 }
+    jika stdhasil::hasil_nilai_b64(stdhasil::hasil_lanjut_b64<b64>(c3, c2)) != 0 { kembalikan 15 }
+    jika stdhasil::hasil_galat_b64(stdhasil::hasil_lanjut_b64<b64>(c3, c2)) != 77 { kembalikan 16 }
+
+    jika stdhasil::hasil_galat_b64_atau(stdhasil::hasil_lanjut_b64<b64>(c3, c2), nol) != 77 { kembalikan 17 }
+
+    /* bentuk rangkaian dari rantai b64: nilai ikut dikonversi */
+     s1: Hasil<rangkaian, b64> = stdhasil::hasil_desimal_b64<b64>(c1)
+     s2: Hasil<rangkaian, b64> = stdhasil::hasil_desimal_b64<b64>(c2)
+     s3: Hasil<rangkaian, b64> = stdhasil::hasil_desimal_b64<b64>(c3)
+    jika stdhasil::hasil_nilai<rangkaian, b64>(stdhasil::hasil_lanjut_rangkaian<b64>(s1, s2)) != "2" { kembalikan 17 }
+    jika stdhasil::hasil_galat<rangkaian, b64>(stdhasil::hasil_lanjut_rangkaian<b64>(s3, s2)) != 77 { kembalikan 18 }
+
+    /* ---- Konversi ke teks: nilai berubah, galat dibawa ---- */
+     d: Hasil<rangkaian, b64> = stdhasil::hasil_desimal_b64<b64>(a)
+    jika stdhasil::hasil_nilai<rangkaian, b64>(d) != "7" { kembalikan 28 }
+     d2: Hasil<rangkaian, b64> = stdhasil::hasil_desimal_b64<b64>(b)
+    jika stdhasil::hasil_galat<rangkaian, b64>(d2) != 9 { kembalikan 29 }
+
+     e: Hasil<rangkaian, b64> = stdhasil::hasil_teks_b64<b64>(a)
+    jika stdhasil::hasil_nilai<rangkaian, b64>(e) != "7" { kembalikan 30 }
+
+    /* ---- Buang nilai: hasil gagal tetap gagal, nilai jadi nol ---- */
+     j: Hasil<b64, b64> = stdhasil::hasil_buang_nilai<b64, b64>(b)
+    jika stdhasil::hasil_galat_b64(j) != 9 { kembalikan 31 }
+    jika stdhasil::hasil_nilai_b64(j) != 0 { kembalikan 32 }
+
+    /* ---- Maybe ---- */
+     m: Maybe<rangkaian> = stdhasil::mungkin<rangkaian>("hai")
+    jika stdhasil::mungkin_ada<rangkaian>(m) != 1 { kembalikan 33 }
+    jika stdhasil::mungkin_nilai<rangkaian>(m) != "hai" { kembalikan 34 }
+
+     t: Maybe<b64> = stdhasil::tak_mungkin<b64>()
+    jika stdhasil::mungkin_ada<b64>(t) != 0 { kembalikan 35 }
+     lima: b64 = 5
+    jika stdhasil::mungkin_nilai_atau<b64>(t, lima) != 5 { kembalikan 26 }
+    jika stdhasil::mungkin_nilai_atau<rangkaian>(m, "lain") != "hai" { kembalikan 27 }
+
+    stdio::cetak("stdhasil: ok\n")
+    kembalikan 0
+}

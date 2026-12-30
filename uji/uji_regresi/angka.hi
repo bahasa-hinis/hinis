@@ -1,0 +1,97 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+
+fs utama() := b64 {
+    /* biner */
+     a: b32 = 0b1010_1100
+    stdio::cetak("%{a}") // 172 dalam desimal
+    
+    /* biner */
+     a2: b64 = 0b1010_1100
+    stdio::cetak("%{a2}") // 172 dalam desimal
+    
+    /* biner */
+     b: b32 = 0b0110_0111
+    stdio::cetak("%{b}") // 103 dalam desimal
+    
+    /* oktal */
+     c: b32 = 0o777
+    stdio::cetak("%{c}") // 511
+    
+    /* oktal */
+     c2: b32 = 0o137
+    stdio::cetak("%{c2}") // 95
+    
+    /* heks */
+     d: b64 = 0xFF_FF
+    stdio::cetak("%{d}") // 65535
+    
+     d2: b64 = 0xFF
+    stdio::cetak("%{d2}") // 255
+    
+     d3: b64 = 0x00002
+    stdio::cetak("%{d3}") // 2
+    
+    /* litle endian dari 0x901F */
+     d4: b64 = 0x1F90
+    stdio::cetak("%{d4}") // 8080
+    
+    /* big endian dari 0x1F90 */
+     d5: b64 = 0x901F
+    stdio::cetak("%{d5}") // 36895
+    
+     d6: b64 = 0x7F000001
+    stdio::cetak("%{d6}") // 2130706433
+
+     d7: b64 = 0x41
+    stdio::cetak("%{d7}") // 65
+
+     d8: b64 = 0x42
+    stdio::cetak("%{d8}") // 66
+
+     d9: b64 = 0x43
+    stdio::cetak("%{d9}") // 67
+    
+    /* biner */
+     e: b64 = -0b1010_1100
+    stdio::cetak("%{e}") // -172
+    
+    // Bitwise OR → menggabungkan bit (set bit jika salah satu atau keduanya 1)
+     gabung2: b32 = a | b        // hasil: 0b1110_1111 (239)
+    stdio::cetak("%{gabung2}") // 239
+    
+    // Bitwise XOR → toggle bit (1 jika bit berbeda, 0 jika bit sama)
+     toggle: b32 = a ^ b        // hasil: 0b1100_1011 (203)
+    stdio::cetak("%{toggle}") // 203
+    
+    // Left shift → geser bit ke kiri (kalikan dengan 2^n)
+     kali_4: b64 = a2 << 2       // 0b1010_1100 << 2 = 0b101011_0000 (688)
+    stdio::cetak("%{kali_4}") // 688
+
+    // Right shift → geser bit ke kanan (bagi dengan 2^n)
+     bagi_8: b64 = a2 >> 3       // 0b1010_1100 >> 3 = 0b0001_0101 (21)
+    stdio::cetak("%{bagi_8}") // 21
+
+    // Bitwise NOT → balik semua bit (one's complement)
+    //fana balik = \~a            // \~0b1010_1100 = 0b...0101_0011 (tergantung lebar tipe)
+    
+     p: b64 = 0x1F90 >> 8 & 0xFF | 8080 & 0xFF << 8
+    stdio::cetak("%{p}") // 7967
+    kembalikan 0
+}

@@ -1,0 +1,124 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stduji: kerangka asersi (meta-uji) + mikro-benchmark + mock jam + fuzz. */
+butuh "std/stduji"
+butuh "std/stdio"
+
+ fuzz_hitung: b64 = 0
+ fuzz_pertama: b64 = 0
+
+fs tugas_kosong() := kosong {
+     x: b64 = 42
+    x = x + 0
+}
+
+fs target_hitung(data: <b8>, n: b64) := kosong {
+    fuzz_hitung = fuzz_hitung + 1
+    jika fuzz_hitung == 1 {
+        fuzz_pertama = n
+    }
+}
+
+ tabel_lihat: b64 = 0
+
+fs kasus_ganda(i: b64) := b64 {
+     masuk: [b64 :> 4] = [3, 7, 0, 11]
+     harap: [b64 :> 4] = [6, 14, 0, 22]
+    tabel_lihat = tabel_lihat + 1
+    jika masuk[i] * 2 != harap[i] {
+        kembalikan 100 + i
+    }
+    kembalikan 0
+}
+
+fs kasus_gagal(i: b64) := b64 {
+    jika i == 2 {
+        kembalikan 42
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    stduji::reset()
+    stduji::asersi(benar, "selalu-benar")
+    stduji::asersi(1 == 1, "sama")
+    stduji::asersi(salah, "sementara-gagal") // sengaja
+     g: b64 = stduji::lapor("stduji")
+    jika g != 1 { kembalikan 1 }
+    jika stduji::total() != 3 { kembalikan 2 }
+
+    /* reset membersihkan */
+    stduji::reset()
+    jika stduji::gagal() != 0 || stduji::total() != 0 { kembalikan 3 }
+    stduji::asersi(benar, "pasca-reset")
+     g2: b64 = stduji::lapor("reset")
+    jika g2 != 0 { kembalikan 4 }
+
+    /* benchmark tidak boleh crash & menghasilkan angka */
+     fn: fs() -> kosong = tugas_kosong
+    stduji::ukur_kosong("noop", 100, fn)
+
+    stduji::subuji("subuji-ok", benar)
+    stduji::subuji("subuji-ok-2", benar)
+    jika stduji::jumlah_subuji() != 2 { kembalikan 30 }
+     buf_a: [b8 :> 3]
+     buf_b: [b8 :> 3]
+    buf_a[0] = 1
+    buf_a[1] = 2
+    buf_a[2] = 3
+    buf_b[0] = 1
+    buf_b[1] = 2
+    buf_b[2] = 3
+    stduji::asersi_sama_byte(7, 7, "byte")
+    stduji::asersi_sama_bufer((&buf_a) sebagai <b8>, 3, (&buf_b) sebagai <b8>, 3, "bufer")
+
+    /* mock jam: beku, maju, lepas */
+    stduji::jam_bekukan(1000)
+    jika stduji::jam_sekarang() != 1000 { kembalikan 10 }
+    stduji::jam_majukan(500)
+    jika stduji::jam_sekarang() != 1500 { kembalikan 11 }
+    stduji::jam_bebaskan()
+    jika stduji::jam_sekarang() < 1500 { kembalikan 12 }
+
+    /* fuzz: argumen tak sah */
+     ft: fs(<b8>, b64) -> kosong = target_hitung
+    jika stduji::fuzz_jalankan("kosong", 0, 42, 16, ft) != (0 - 1) { kembalikan 20 }
+    /* fuzz: deterministik — benih sama → hitungan & panjang pertama sama */
+    fuzz_hitung = 0
+    fuzz_pertama = 0
+    jika stduji::fuzz_jalankan("det", 50, 12345, 32, ft) != 50 { kembalikan 21 }
+    jika fuzz_hitung != 50 { kembalikan 22 }
+     simpan_pertama: b64 = fuzz_pertama
+    fuzz_hitung = 0
+    fuzz_pertama = 0
+    jika stduji::fuzz_jalankan("det", 50, 12345, 32, ft) != 50 { kembalikan 23 }
+    jika fuzz_pertama != simpan_pertama { kembalikan 24 }
+    /* acak_rentang dalam batas */
+     rr: b64 = stduji::acak_rentang(10)
+    jika rr < 0 || rr >= 10 { kembalikan 25 }
+    jika stduji::acak_rentang(0) != 0 { kembalikan 26 }
+
+    /* tabel-driven: semua lolos + gagal-tepat + kosong + negatif */
+    tabel_lihat = 0
+    jika stduji::tabel_jalankan("ganda", 4, kasus_ganda) != 0 { kembalikan 27 }
+    jika tabel_lihat != 4 { kembalikan 28 }
+    jika stduji::tabel_jalankan("gagal", 4, kasus_gagal) != 42 { kembalikan 29 }
+    jika stduji::tabel_jalankan("kosong", 0, kasus_ganda) != 0 { kembalikan 31 }
+    jika stduji::tabel_jalankan("negatif", 0 - 1, kasus_ganda) != (0 - 1) { kembalikan 32 }
+
+    kembalikan 0
+}

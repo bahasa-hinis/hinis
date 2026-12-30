@@ -1,0 +1,182 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* ============================================================
+     * KATEGORI 1: PERBANDINGAN LITERAL RELASIONAL DASAR
+     * ============================================================ */
+    jika ("apel" < "jeruk") == salah {
+        stdio::cetak("T1.1 GAGAL: apel harus lebih kecil dari jeruk")
+        kembalikan 1
+    }
+    jika ("jeruk" > "apel") == salah {
+        stdio::cetak("T1.2 GAGAL: jeruk harus lebih besar dari apel")
+        kembalikan 2
+    }
+    jika ("apel" <= "jeruk") == salah {
+        stdio::cetak("T1.3 GAGAL: apel <= jeruk")
+        kembalikan 3
+    }
+    jika ("jeruk" >= "apel") == salah {
+        stdio::cetak("T1.4 GAGAL: jeruk >= apel")
+        kembalikan 4
+    }
+    stdio::cetak("T1 OK: literal relasional dasar")
+
+    /* ============================================================
+     * KATEGORI 2: STRING IDENTIK (<, <=, >, >=)
+     * ============================================================ */
+     s1: rangkaian = "hinis"
+     s2: rangkaian = "hinis"
+    jika (s1 < s2) == benar {
+        stdio::cetak("T2.1 GAGAL: string identik tidak boleh <")
+        kembalikan 5
+    }
+    jika (s1 > s2) == benar {
+        stdio::cetak("T2.2 GAGAL: string identik tidak boleh >")
+        kembalikan 6
+    }
+    jika (s1 <= s2) == salah {
+        stdio::cetak("T2.3 GAGAL: string identik harus <=")
+        kembalikan 7
+    }
+    jika (s1 >= s2) == salah {
+        stdio::cetak("T2.4 GAGAL: string identik harus >=")
+        kembalikan 8
+    }
+    /* Fast-path identitas register (s1 vs s1) */
+    jika (s1 < s1) == benar {
+        stdio::cetak("T2.5 GAGAL: fast-path s1 < s1")
+        kembalikan 9
+    }
+    jika (s1 <= s1) == salah {
+        stdio::cetak("T2.6 GAGAL: fast-path s1 <= s1")
+        kembalikan 10
+    }
+    stdio::cetak("T2 OK: string identik dan fast-path register")
+
+    /* ============================================================
+     * KATEGORI 3: STRING KOSONG DAN PANJANG PREFIX
+     * ============================================================ */
+     kosong_str: rangkaian = ""
+     a_str: rangkaian = "a"
+     ab_str: rangkaian = "ab"
+    jika (kosong_str < a_str) == salah {
+        stdio::cetak("T3.1 GAGAL: '' harus lebih kecil dari 'a'")
+        kembalikan 11
+    }
+    jika (a_str > kosong_str) == salah {
+        stdio::cetak("T3.2 GAGAL: 'a' harus lebih besar dari ''")
+        kembalikan 12
+    }
+    jika (a_str < ab_str) == salah {
+        stdio::cetak("T3.3 GAGAL: 'a' harus lebih kecil dari 'ab'")
+        kembalikan 13
+    }
+    jika (ab_str > a_str) == salah {
+        stdio::cetak("T3.4 GAGAL: 'ab' harus lebih besar dari 'a'")
+        kembalikan 14
+    }
+    stdio::cetak("T3 OK: string kosong dan panjang prefix")
+
+    /* ============================================================
+     * KATEGORI 4: KARAKTER ASCII & ANGKA
+     * ============================================================ */
+    jika ("10" < "2") == salah {
+        /* Dalam perbandingan leksikografis, '1' < '2' */
+        stdio::cetak("T4.1 GAGAL: '10' < '2' secara leksikografis")
+        kembalikan 15
+    }
+    jika ("A" < "a") == salah {
+        /* ASCII 'A' (65) < 'a' (97) */
+        stdio::cetak("T4.2 GAGAL: 'A' < 'a'")
+        kembalikan 16
+    }
+    jika ("Z" < "a") == salah {
+        stdio::cetak("T4.3 GAGAL: 'Z' < 'a'")
+        kembalikan 17
+    }
+    stdio::cetak("T4 OK: ASCII dan angka leksikografis")
+
+    /* ============================================================
+     * KATEGORI 5: PENGURUTAN SUSUNAN MENGGUNAKAN RELASIONAL STRING
+     * ============================================================ */
+     daftar: [rangkaian :> 4] = ["zebra", "kucing", "ayam", "bebek"]
+     idx_i: b64 = 0
+    selagi idx_i < 4 {
+         idx_j: b64 = idx_i + 1
+        selagi idx_j < 4 {
+            jika daftar[idx_i] > daftar[idx_j] {
+                 tmp: rangkaian = daftar[idx_i]
+                daftar[idx_i] = daftar[idx_j]
+                daftar[idx_j] = tmp
+            }
+            idx_j = idx_j + 1
+        }
+        idx_i = idx_i + 1
+    }
+    jika (daftar[0] == "ayam") == salah {
+        stdio::cetak("T5.1 GAGAL: urutan 0 bukan ayam")
+        kembalikan 18
+    }
+    jika (daftar[1] == "bebek") == salah {
+        stdio::cetak("T5.2 GAGAL: urutan 1 bukan bebek")
+        kembalikan 19
+    }
+    jika (daftar[2] == "kucing") == salah {
+        stdio::cetak("T5.3 GAGAL: urutan 2 bukan kucing")
+        kembalikan 20
+    }
+    jika (daftar[3] == "zebra") == salah {
+        stdio::cetak("T5.4 GAGAL: urutan 3 bukan zebra")
+        kembalikan 21
+    }
+    stdio::cetak("T5 OK: sorting susunan string via operator >")
+
+    /* ============================================================
+     * KATEGORI 6: OPTIMASI CONCATENATION BERTINGKAT (>= 3 STRING)
+     * ============================================================ */
+     p1: rangkaian = "satu"
+     p2: rangkaian = "dua"
+     p3: rangkaian = "tiga"
+     c3: rangkaian = p1 + "-" + p2 + "-" + p3
+    jika (c3 == "satu-dua-tiga") == salah {
+        stdio::cetak("T6.1 GAGAL: concat 5 bagian tidak cocok")
+        kembalikan 22
+    }
+
+     c_multi: rangkaian = "A" + "B" + "C" + "D" + "E" + "F"
+    jika (c_multi == "ABCDEF") == salah {
+        stdio::cetak("T6.2 GAGAL: concat multi literal tidak cocok")
+        kembalikan 23
+    }
+
+     prefix: rangkaian = "http://"
+     host: rangkaian = "hinis.org"
+     port: rangkaian = ":8080"
+     path: rangkaian = "/dokumen/index.html"
+     url_lengkap: rangkaian = prefix + host + port + path
+    jika (url_lengkap == "http://hinis.org:8080/dokumen/index.html") == salah {
+        stdio::cetak("T6.3 GAGAL: concat url 4 bagian")
+        kembalikan 24
+    }
+    stdio::cetak("T6 OK: optimasi concat bertingkat pre-alokasi")
+
+    stdio::cetak("SELURUH PENGUJIAN RELASIONAL & CONCAT LENGKAP LULUS 100%")
+    kembalikan 0
+}

@@ -1,0 +1,132 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Kanal pengiriman pesan sinkron/buffer antar utas. */
+
+butuh "std/stdbejana"
+butuh "std/stdmemori"
+butuh "std/stdwaktu"
+
+struktur Kanal {
+    bejana: <stdbejana::Bejana>,
+    lebar: b64
+}
+
+fs kanal_baru(lebar_elemen: b64, kapasitas: b64) := <Kanal> {
+    jika lebar_elemen <= 0 || lebar_elemen > 4096 || kapasitas <= 0 {
+        kembalikan nihil sebagai <Kanal>
+    }
+    k: <Kanal> = nihil sebagai <Kanal>
+    riskan {
+        k = stdmemori::alokasi_nol(16) sebagai <Kanal>
+    }
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan nihil sebagai <Kanal>
+    }
+    b: <stdbejana::Bejana> = nihil sebagai <stdbejana::Bejana>
+    riskan {
+        b = stdmemori::alokasi_nol(72) sebagai <stdbejana::Bejana>
+    }
+    jika b == (nihil sebagai <stdbejana::Bejana>) {
+        riskan {
+            stdmemori::bebaskan(k sebagai <b8>)
+        }
+        kembalikan nihil sebagai <Kanal>
+    }
+    jika stdbejana::siap(b, lebar_elemen, kapasitas) == salah {
+        riskan {
+            stdmemori::bebaskan(b sebagai <b8>)
+            stdmemori::bebaskan(k sebagai <b8>)
+        }
+        kembalikan nihil sebagai <Kanal>
+    }
+    (*k).bejana = b
+    (*k).lebar = lebar_elemen
+    kembalikan k
+}
+
+fs kanal_lepas(k: <Kanal>) := kosong {
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan
+    }
+    stdbejana::matikan((*k).bejana)
+    riskan {
+        stdmemori::bebaskan((*k).bejana sebagai <b8>)
+        stdmemori::bebaskan(k sebagai <b8>)
+    }
+}
+
+fs kanal_tutup(k: <Kanal>) := kosong {
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan
+    }
+    stdbejana::matikan((*k).bejana)
+}
+
+fs kanal_isi(k: <Kanal>) := b64 {
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan -1
+    }
+    kembalikan stdbejana::terisi((*k).bejana)
+}
+
+fs kanal_kirim(k: <Kanal>, data: <b8>) := bensal {
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan salah
+    }
+    kembalikan stdbejana::taruh((*k).bejana, data)
+}
+
+fs kanal_terima(k: <Kanal>, keluar: <b8>) := bensal {
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan salah
+    }
+    kembalikan stdbejana::ambil((*k).bejana, keluar)
+}
+
+fs kanal_coba_kirim(k: <Kanal>, data: <b8>) := bensal {
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan salah
+    }
+    kembalikan stdbejana::taruh_seketika((*k).bejana, data)
+}
+
+fs kanal_coba_terima(k: <Kanal>, keluar: <b8>) := bensal {
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan salah
+    }
+    kembalikan stdbejana::ambil_seketika((*k).bejana, keluar)
+}
+
+fs kanal_terima_batas(k: <Kanal>, keluar: <b8>, ms: b64) := b64 {
+    jika k == (nihil sebagai <Kanal>) {
+        kembalikan -1
+    }
+    tenggat: b64 = stdwaktu::tenggat_ms(ms)
+    selagi benar {
+        jika stdbejana::ambil_seketika((*k).bejana, keluar) {
+            kembalikan 1
+        }
+        jika stdbejana::tertutup((*k).bejana) {
+            kembalikan -1
+        }
+        jika stdwaktu::tenggat_lewat(tenggat) {
+            kembalikan 0
+        }
+        stdwaktu::tidurmilidetik(1)
+    }
+    kembalikan -1
+}

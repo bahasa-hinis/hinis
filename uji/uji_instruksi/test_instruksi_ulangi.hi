@@ -1,0 +1,80 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * test_instruksi_ulangi.hi — bukti nyata INSTRUKSI_ULANGI (loop tak hingga)
+ * + HENTIKAN + LANJUTKAN.
+ * Gate: exit 0 + cetak OK_ULANGI.
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* 1. ulangi + hentikan. */
+     i: b64 = 0
+    ulangi {
+        i = i + 1
+        jika i == 7 {
+            hentikan
+        }
+    }
+    jika i != 7 { kembalikan 1 }
+
+    /* 2. ulangi + lanjutkan (lewati genap). */
+     j: b64 = 0
+     ganjil: b64 = 0
+    ulangi {
+        j = j + 1
+        jika j >= 10 {
+            hentikan
+        }
+        jika j % 2 == 0 {
+            lanjutkan
+        }
+        ganjil = ganjil + 1
+    }
+    jika ganjil != 5 { kembalikan 2 }
+
+    /* 3. ulangi bersarang: hentikan hanya loop dalam. */
+     luar_hit: b64 = 0
+     k: b64 = 0
+    ulangi {
+         n: b64 = 0
+        ulangi {
+            n = n + 1
+            jika n == 3 {
+                hentikan
+            }
+        }
+        jika n != 3 { kembalikan 3 }
+        luar_hit = luar_hit + 1
+        k = k + 1
+        jika k == 4 {
+            hentikan
+        }
+    }
+    jika luar_hit != 4 { kembalikan 4 }
+
+    /* 4. ulangi dengan hentikan di awal (tidak pernah jalan). */
+     m: b64 = 0
+    ulangi {
+        hentikan
+        m = 99
+    }
+    jika m != 0 { kembalikan 5 }
+
+    stdio::cetak("OK_ULANGI\n")
+    kembalikan 0
+}

@@ -1,0 +1,183 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+/*
+ * uji/x86_64/irisan.hi — tip irisan[T] (slice view) STABIL.
+ * Host: Linux x86_64. Setelah hijau, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Cakupan:
+ *   - anotasi irisan[T] → encode irisan_T
+ *   - sintaks rentang:
+ *       sus[..]    seluruh array
+ *       sus[a..b]  a .. b-1 (eksklusif)
+ *       sus[a..=b] a .. b   (inklusif)
+ *       sus[..b]   0 .. b-1
+ *       sus[a..]   a .. akhir
+ *       sus[..=b]  0 .. b   (inklusif dari awal)
+ *       sus[a..a]  panjang 0
+ *   - .panjang(), indeks baca-tulis (view ke basis)
+ *   - param irisan[T] + arg lokal / rentang
+ *   - ret by-value dari param susunan[T :> N] dan dari irisan
+ *   - global kekal irisan (jalur irisan_konstan)
+ *   - field struktur bertipe irisan[T]
+ *   - elemen non-b64 (rangkaian)
+ *
+ * Non-goal (bukan residual tip irisan):
+ *   - kepada |x| di irisan — residual tip `kepada` (butuh susunan/pasangan)
+ *   - grow/resize view — bukan model slice
+ * Smoke: uji/bootstrap/smoke_slice.hi · legacy: uji/slice.hi
+ */
+
+struktur WadahIris {
+    data: irisan[b64]
+}
+
+kekal G_ARR: [b64 :> 4] = [10, 20, 30, 40]
+kekal G_IRIS: irisan[b64] = G_ARR[1..3]
+
+fs panjang_iris(s: irisan[b64]) := b64 {
+    kembalikan s.panjang()
+}
+
+fs ambil_iris(s: irisan[b64], i: b64) := b64 {
+    kembalikan s[i]
+}
+
+fs potong_arr(a: [b64 :> 5]) := irisan[b64] {
+    kembalikan a[1..3]
+}
+
+fs semua_arr(a: [b64 :> 3]) := irisan[b64] {
+    kembalikan a[..]
+}
+
+fs ekor_arr(a: [b64 :> 6]) := irisan[b64] {
+    kembalikan a[2..]
+}
+
+fs potong_iris(s: irisan[b64], a: b64, b: b64) := irisan[b64] {
+    kembalikan s[a..b]
+}
+
+fs utama() := b64 {
+     arr: [b64 :> 5] = [10, 20, 30, 40, 50]
+
+    /* --- sus[..] --- */
+     semua: irisan[b64] = arr[..]
+    jika semua.panjang() != 5 { kembalikan 1 }
+    jika semua[0] != 10 { kembalikan 2 }
+    jika semua[4] != 50 { kembalikan 3 }
+
+    /* --- sus[a..b] eksklusif --- */
+     potong: irisan[b64] = arr[1..3]
+    jika potong.panjang() != 2 { kembalikan 10 }
+    jika potong[0] != 20 { kembalikan 11 }
+    jika potong[1] != 30 { kembalikan 12 }
+
+    /* --- sus[a..=b] inklusif --- */
+     inkl: irisan[b64] = arr[1..=3]
+    jika inkl.panjang() != 3 { kembalikan 20 }
+    jika inkl[0] != 20 { kembalikan 21 }
+    jika inkl[2] != 40 { kembalikan 22 }
+
+    /* --- sus[..b] --- */
+     awal: irisan[b64] = arr[..3]
+    jika awal.panjang() != 3 { kembalikan 30 }
+    jika awal[0] != 10 { kembalikan 31 }
+    jika awal[2] != 30 { kembalikan 32 }
+
+    /* --- sus[a..] --- */
+     ekor: irisan[b64] = arr[2..]
+    jika ekor.panjang() != 3 { kembalikan 40 }
+    jika ekor[0] != 30 { kembalikan 41 }
+    jika ekor[2] != 50 { kembalikan 42 }
+
+    /* --- sus[..=b] --- */
+     hingga: irisan[b64] = arr[..=2]
+    jika hingga.panjang() != 3 { kembalikan 50 }
+    jika hingga[2] != 30 { kembalikan 51 }
+
+    /* --- panjang 0: a..a --- */
+     nol: irisan[b64] = arr[2..2]
+    jika nol.panjang() != 0 { kembalikan 55 }
+
+    /* --- Mutasi lewat view mengubah basis --- */
+    potong[0] = 99
+    jika arr[1] != 99 { kembalikan 60 }
+    jika potong[0] != 99 { kembalikan 61 }
+    arr[1] = 20
+
+    /* --- Param + arg lokal / rentang --- */
+    jika panjang_iris(potong) != 2 { kembalikan 70 }
+    jika ambil_iris(potong, 1) != 30 { kembalikan 71 }
+    jika panjang_iris(arr[2..4]) != 2 { kembalikan 72 }
+    jika ambil_iris(arr[2..4], 0) != 30 { kembalikan 73 }
+    jika panjang_iris(arr[..]) != 5 { kembalikan 74 }
+    jika panjang_iris(arr[1..=2]) != 2 { kembalikan 75 }
+
+    /* --- kekal lokal slice --- */
+    kekal nilai: [b64 :> 4] = [1, 2, 3, 4]
+    kekal pot: irisan[b64] = nilai[0..2]
+    jika pot.panjang() != 2 { kembalikan 80 }
+    jika pot[1] != 2 { kembalikan 81 }
+
+    /* --- ret by-value dari param susunan --- */
+     r1: irisan[b64] = potong_arr(arr)
+    jika r1.panjang() != 2 { kembalikan 90 }
+    jika r1[0] != 20 { kembalikan 91 }
+    jika r1[1] != 30 { kembalikan 92 }
+
+     tiga: [b64 :> 3] = [7, 8, 9]
+     r2: irisan[b64] = semua_arr(tiga)
+    jika r2.panjang() != 3 { kembalikan 93 }
+    jika r2[2] != 9 { kembalikan 94 }
+
+    /* --- ret nested: susunan → iris → sub-iris; mutasi menembus basis --- */
+     enam: [b64 :> 6] = [1, 2, 3, 4, 5, 6]
+     e6: irisan[b64] = ekor_arr(enam)
+    jika e6.panjang() != 4 { kembalikan 100 }
+    jika e6[0] != 3 { kembalikan 101 }
+     sub: irisan[b64] = potong_iris(e6, 1, 3)
+    jika sub.panjang() != 2 { kembalikan 102 }
+    jika sub[0] != 4 { kembalikan 103 }
+    sub[0] = 99
+    jika enam[3] != 99 { kembalikan 104 }
+    enam[3] = 4
+
+    /* --- global kekal --- */
+    jika G_IRIS.panjang() != 2 { kembalikan 110 }
+    jika G_IRIS[0] != 20 { kembalikan 111 }
+    jika G_IRIS[1] != 30 { kembalikan 112 }
+
+    /* --- field struktur --- */
+     w: WadahIris = WadahIris { data: arr[1..=3] }
+    jika w.data.panjang() != 3 { kembalikan 120 }
+    jika w.data[0] != 20 { kembalikan 121 }
+    jika w.data[2] != 40 { kembalikan 122 }
+
+    /* --- elemen rangkaian --- */
+     teks: [rangkaian :> 3] = ["a", "bb", "ccc"]
+     st: irisan[rangkaian] = teks[1..]
+    jika st.panjang() != 2 { kembalikan 130 }
+    jika stdrangkaian::erangkaian(st[0], "bb") == salah { kembalikan 131 }
+    jika stdrangkaian::erangkaian(st[1], "ccc") == salah { kembalikan 132 }
+
+    stdio::cetak("irisan: ok")
+    kembalikan 0
+}

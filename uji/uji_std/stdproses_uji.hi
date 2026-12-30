@@ -1,0 +1,148 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdproses: fork/wait (anak keluar kode 7), pipa tulis-baca,
+ * dup3, dan jalankan_status lewat /bin/sh. */
+butuh "std/stdio"
+butuh "std/stdproses"
+butuh "std/stdberkas"
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+
+fs utama() := b64 {
+    /* --- fork + wait: anak keluar 7 --- */
+     pid: b64 = stdproses::proses_cabang()
+    jika pid < 0 { kembalikan 1 }
+    jika pid == 0 {
+        /* anak */
+        stdio::keluar_kode(7)
+    }
+     st: b64 = stdproses::tunggu_proses(pid)
+    jika st < 0 { kembalikan 2 }
+    jika stdproses::kode_keluar(st) != 7 { kembalikan 3 }
+
+    /* --- pipa: tulis lalu baca --- */
+     fds: [b64 :> 2]
+    jika stdproses::pipa_buat((&fds) sebagai <b64>) != 0 { kembalikan 4 }
+
+     pesan: rangkaian = "hai"
+    riskan {
+        stdberkas::tulis_buffer(fds[1], pesan sebagai <b8>, 3)
+    }
+
+     buf: [b8 :> 8]
+     pbuf: <b8> = (&buf) sebagai <b8>
+    riskan {
+        buf[0] = 0 sebagai b8
+    }
+     nr: b64 = stdberkas::baca(fds[0], pbuf, 8)
+    jika nr != 3 { kembalikan 5 }
+    riskan {
+        jika (*(pbuf)) != (104 sebagai b8) { kembalikan 6 } // 'h'
+    }
+    stdberkas::tutup(fds[0])
+    stdberkas::tutup(fds[1])
+
+    /* --- dup3: salin fd berkas, tutup asli, tulis via salinan --- */
+     jalur: rangkaian = "/tmp/p2_dup_uji.txt"
+    stdberkas::hapusberkas(jalur)
+     fdv: b64 = stdberkas::buka_tulis(jalur)
+    jika fdv < 0 { kembalikan 7 }
+     fd2: b64 = stdproses::salin_fd(fdv, 100)
+    jika fd2 != 100 { kembalikan 8 }
+    stdio_tulis_aman(fd2, "z")
+    stdberkas::tutup(fdv)
+    stdberkas::tutup(fd2)
+    jika !stdrangkaian_sama(stdberkas::bacaberkas(jalur), "z") { kembalikan 9 }
+    stdberkas::hapusberkas(jalur)
+
+    /* --- jalankan_status via sh (argv[0] path lengkap) --- */
+     argv: [rangkaian] = ["/bin/sh", "-c", "exit 7"]
+     envp: [rangkaian] = ["PATH=/usr/bin:/bin"]
+     kode: b64 = stdproses::jalankan_status("/bin/sh", argv, 3, envp, 1)
+    jika kode != 7 { kembalikan 10 }
+
+    /* --- pid, ppid, kill, wait nonblokir --- */
+    jika stdproses::proses_id() <= 0 { kembalikan 11 }
+    jika stdproses::proses_id_orangtua() <= 0 { kembalikan 12 }
+     pid_s: b64 = stdproses::proses_cabang()
+    jika pid_s < 0 { kembalikan 13 }
+    jika pid_s == 0 {
+        stdwaktu::tidurmilidetik(30000)
+        stdio::keluar_kode(3)
+    }
+     st_nb: b64 = 0
+    jika stdproses::tunggu_takblokir(pid_s, &st_nb) != 0 { kembalikan 14 }
+    jika stdproses::kirim_sinyal(pid_s, 9) != 0 { kembalikan 15 }
+     st2: b64 = stdproses::tunggu_proses(pid_s)
+    jika st2 < 0 { kembalikan 16 }
+     pid_c: b64 = stdproses::proses_cabang()
+    jika pid_c < 0 { kembalikan 17 }
+    jika pid_c == 0 {
+        stdwaktu::tidurmilidetik(200)
+        stdio::keluar_kode(5)
+    }
+    stdwaktu::tidurmilidetik(600)
+     st_cc: b64 = 0
+    jika stdproses::tunggu_takblokir(pid_c, &st_cc) != 1 { kembalikan 18 }
+    jika stdproses::kode_keluar(st_cc) != 5 { kembalikan 19 }
+
+    /* --- jalankan_tangkap: echo + stdin via cat --- */
+     argv_e: [rangkaian] = ["/bin/echo", "halo-hinis"]
+     keluar: rangkaian = ""
+     rc_e: b64 = stdproses::jalankan_tangkap("/bin/echo", argv_e, 2, envp, 1, "", &keluar, 5000)
+    jika rc_e != 11 { kembalikan 20 }
+    jika !stdrangkaian_sama(keluar, "halo-hinis\n") { kembalikan 21 }
+     argv_c: [rangkaian] = ["/bin/cat"]
+     keluar2: rangkaian = ""
+     rc_c: b64 = stdproses::jalankan_tangkap("/bin/cat", argv_c, 1, envp, 1, "masuk", &keluar2, 5000)
+    jika rc_c != 5 { kembalikan 22 }
+    jika !stdrangkaian_sama(keluar2, "masuk") { kembalikan 23 }
+
+    /* --- timeout: sleep 30, batas 300ms --- */
+     argv_s: [rangkaian] = ["/bin/sleep", "30"]
+     keluar3: rangkaian = ""
+    jika stdproses::jalankan_tangkap("/bin/sleep", argv_s, 2, envp, 1, "", &keluar3, 300) != (0 - 110) { kembalikan 24 }
+
+    /* --- jalankan_tangkap_di: cwd anak terpisah, orang tua utuh --- */
+     cwd0: rangkaian = stdberkas::direktori_kini()
+     argv_p: [rangkaian] = ["/bin/pwd"]
+     keluar4: rangkaian = ""
+     rc_p: b64 = stdproses::jalankan_tangkap_di("/bin/pwd", argv_p, 1, envp, 1, "", &keluar4, 5000, "/tmp")
+    jika rc_p != 5 { kembalikan 25 }
+    jika !stdrangkaian_sama(keluar4, "/tmp\n") { kembalikan 26 }
+    jika !stdrangkaian_sama(stdberkas::direktori_kini(), cwd0) { kembalikan 27 }
+     keluar5: rangkaian = ""
+     rc_b: b64 = stdproses::jalankan_tangkap_di("/bin/pwd", argv_p, 1, envp, 1, "", &keluar5, 5000, "/tak-ada-jalur-hinis")
+    jika !stdrangkaian_sama(keluar5, "jalankan: chdir gagal\n") { kembalikan 28 }
+    jika rc_b < 0 { kembalikan 29 }
+
+    kembalikan 0
+}
+
+fs stdio_tulis_aman(fd: b64, s: rangkaian) := kosong {
+    riskan {
+        stdberkas::tulis_buffer(fd, s sebagai <b8>, stdrangkaian_panjang(s))
+    }
+}
+
+fs stdrangkaian_panjang(s: rangkaian) := b64 {
+    kembalikan stdrangkaian::prangkaian(s)
+}
+
+fs stdrangkaian_sama(a: rangkaian, b: rangkaian) := bensal {
+    kembalikan stdrangkaian::erangkaian(a, b)
+}

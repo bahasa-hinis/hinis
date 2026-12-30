@@ -1,0 +1,1870 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Tabel metadata tipe bentukan (struktur, enum, gabungan, dan bidangnya). */
+
+butuh "./types"
+butuh "./types_kind"
+butuh "../util/util"
+butuh "../parser/helpers_parser"
+butuh "../parser/parse_decl"
+butuh "std/stdio"
+butuh "std/stdmemori"
+butuh "std/stdpeta"
+butuh "std/stdrangkaian"
+
+
+kekal KAPASITAS_TABEL_TIPE_AWAL: b64 = 8
+kekal UKURAN_INFO_TIPE_BYTE: b64     = ukurandari(InfoTipe)
+kekal UKURAN_INFO_FIELD_BYTE: b64    = ukurandari(InfoField)
+kekal UKURAN_TABEL_TIPE_BYTE: b64    = ukurandari(TabelTipe)
+kekal MAKS_ALIAS_HOP: b64            = 8
+kekal MAKS_PAYLOAD_GABUNGAN: b64     = 256
+kekal MAKS_FIELD_STRUKTUR: b64       = 128
+kekal INDEKS_FIELD_TIDAK_ADA: b64    = 999999
+
+
+struktur InfoField {
+    nama:                       rangkaian,
+    nama_tipe:                  rangkaian,
+    jenis:                      b64,
+    offset:                     b64,
+    apakah_susunan:             bensal,
+    apakah_susunan_dinamis:     bensal,
+    ukuran_susunan:             b64,
+    nama_tipe_elemen_susunan:   rangkaian,
+    tipe_elemen_susunan:        b64
+}
+
+
+struktur InfoStruktur {
+    ukuran_byte:    b64,
+    penjajaran:     b64
+}
+
+
+struktur InfoEnum {
+    nama_varian:    <b8>,
+    tipe_varian:    <b8>,
+    jumlah_varian:  b64
+}
+
+
+struktur InfoGabungan {
+    ukuran_payload_maks: b64,
+    nama_varian:         <b8>,
+    tipe_varian:         <b8>
+}
+
+
+struktur InfoTipeData {
+    apakah_buram:   bensal,
+    alias_target:   <b8>
+}
+
+
+struktur InfoSusunan {
+    nama_elemen_susunan: rangkaian,
+    jenis_elemen:        b64,
+    panjang:             b64
+}
+
+
+struktur InfoPenunjuk {
+    tipe_dalam: <b8>
+}
+
+
+struktur InfoPerilaku {
+    perilaku_def: <b8>
+}
+
+
+struktur InfoTipe {
+    nama:                   rangkaian,
+    nama_alias:             rangkaian,
+    jenis:                  b64,
+    n_field:                b64,
+    jenis_elemen:           b64,
+    panjang:                b64,
+    jenis_field:            <b8>,
+
+    field_info:             <b8>,
+
+    apakah_generik:         bensal,
+    jumlah_param_generik:   b64,
+    nama_param_generik:     <b8>,
+    apakah_instansiasi:     bensal,
+    templat_dasar:          <b8>,
+    argumen_generik:        <b8>,
+
+    ukuran_byte:            b64,
+    penjajaran:             b64,
+    nama_varian:            <b8>,
+    tipe_varian:            <b8>,
+    jumlah_varian:          b64,
+    ukuran_payload_maks:    b64,
+    apakah_buram:           bensal,
+    alias_target:           <b8>,
+    nama_elemen_susunan:    rangkaian,
+    perilaku_def:           <b8>,
+    info_per_kind:          <b8>
+}
+
+
+struktur TabelTipe {
+    entri:          <b8>,
+    jumlah:         b64,
+    kapasitas:      b64,
+    peta:           stdpeta::Peta
+}
+
+
+fs tabel_tipe_baru() := <b8> {
+    sz_tt: b64 = util::ukuran_wajib(UKURAN_TABEL_TIPE_BYTE, "TabelTipe")
+    slot: <b8> = stdmemori::alokasi_nol(sz_tt)
+    riskan {
+        t: <TabelTipe> = slot sebagai <TabelTipe>
+        (*t).jumlah = 0
+        (*t).kapasitas = KAPASITAS_TABEL_TIPE_AWAL
+        (*t).entri = stdmemori::alokasi_nol(KAPASITAS_TABEL_TIPE_AWAL * 8)
+        (*t).peta = stdpeta::buat_peta(64)
+    }
+
+    kembalikan slot
+}
+
+
+fs tabel_tipe_cari(tabel: <b8>, nama: rangkaian) := <b8> {
+    jika tabel == (nihil sebagai <b8>) || nama.panjang() == 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        t: <TabelTipe> = tabel sebagai <TabelTipe>
+        jika (*t).peta.kapasitas > 0 {
+            kotak: [b64 :> 1]
+            jika stdpeta::peta_ambil(&((*t).peta), nama, kotak) == (1 sebagai b8) {
+                kembalikan kotak[0] sebagai <b8>
+            }
+        }
+    }
+    len: b64 = nama.panjang()
+    pos_akhir: b64 = -1
+    depth_sd: b64 = 0
+    qq: b64 = 0
+    selagi qq + 1 < len {
+        cc: b64 = 0
+        riskan {
+            ps_sd: <b8> = nama sebagai <b8>
+            cc = (*(ps_sd + qq)) sebagai b64
+        }
+        jika cc == ('<' sebagai b64) {
+            depth_sd = depth_sd + 1
+        } lain jika cc == ('>' sebagai b64) {
+            jika depth_sd > 0 {
+                depth_sd = depth_sd - 1
+            }
+        } lain jika cc == (':' sebagai b64) {
+            jika depth_sd == 0 {
+                cc2: b64 = 0
+                riskan {
+                    ps_sd2: <b8> = nama sebagai <b8>
+                    cc2 = (*(ps_sd2 + qq + 1)) sebagai b64
+                }
+                jika cc2 == (':' sebagai b64) {
+                    pos_akhir = qq
+                }
+            }
+        }
+        qq = qq + 1
+    }
+    jika pos_akhir >= 0 {
+        lokal: rangkaian = stdrangkaian::salin_subrangkaian(nama, pos_akhir + 2, len - pos_akhir - 2)
+        jika stdrangkaian::erangkaian(lokal, nama) == salah {
+            r2: <b8> = tabel_tipe_cari(tabel, lokal)
+            jika r2 == (nihil sebagai <b8>) {
+            } lainnya {
+                riskan {
+                    i2: <InfoTipe> = r2 sebagai <InfoTipe>
+                    sz2: b64 = (*i2).ukuran_byte
+                    jika sz2 == 0 {
+                    } lainnya {
+                    }
+                }
+            }
+            kembalikan r2
+        }
+    }
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs tabel_tipe_sisip_info(tabel: <b8>, info: <b8>) := kosong {
+    jika tabel == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    jika info == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        t: <TabelTipe> = tabel sebagai <TabelTipe>
+        jika (*t).jumlah >= (*t).kapasitas {
+            kap: b64 = (*t).kapasitas * 2
+            jika kap < 2 {
+                kap = 2
+            }
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap * 8)
+            jika (*t).jumlah > 0 {
+                stdmemori::salin_memori(arr_baru, (*t).entri, (*t).jumlah * 8)
+            }
+            jika (*t).entri != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*t).entri)
+            }
+            (*t).entri = arr_baru
+            (*t).kapasitas = kap
+        }
+        slot: <b64> = util::slot_pada((*t).entri, (*t).jumlah) sebagai <b64>
+        (*slot) = info sebagai b64
+        (*t).jumlah = (*t).jumlah + 1
+        inf_n: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*t).peta.kapasitas == 0 {
+            (*t).peta = stdpeta::buat_peta(64)
+        }
+        stdpeta::peta_sisip(&((*t).peta), (*inf_n).nama, info sebagai b64)
+        nm_ins: rangkaian = (*inf_n).nama
+        len_ins: b64 = nm_ins.panjang()
+        pos_ins: b64 = -1
+        qi_ins: b64 = 0
+        selagi qi_ins + 1 < len_ins {
+            ci_ins: b64 = nm_ins[qi_ins] sebagai b64
+            jika ci_ins == ('<' sebagai b64) {
+                hentikan
+            }
+            jika ci_ins == (':' sebagai b64) && (nm_ins[qi_ins + 1] sebagai b64) == (':' sebagai b64) {
+                pos_ins = qi_ins
+            }
+            qi_ins = qi_ins + 1
+        }
+        jika pos_ins >= 0 {
+            lok_ins: rangkaian = stdrangkaian::salin_subrangkaian(nm_ins, pos_ins + 2, len_ins - pos_ins - 2)
+            jika lok_ins.panjang() > 0 && stdpeta::peta_ada(&((*t).peta), lok_ins) == (0 sebagai b8) {
+                stdpeta::peta_sisip(&((*t).peta), lok_ins, info sebagai b64)
+            }
+        }
+    }
+}
+
+
+fs tabel_tipe_sisip_penuh(tabel: <b8>, info: <b8>) := kosong {
+    jika tabel == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    jika info == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        nama: rangkaian = (*inf).nama
+        existing: <b8> = tabel_tipe_cari(tabel, nama)
+        jika existing != nihil sebagai <b8> {
+            ex: <InfoTipe> = existing sebagai <InfoTipe>
+            jika (*inf).jenis != 0 {
+                (*ex).jenis = (*inf).jenis
+            }
+            jika (*inf).ukuran_byte != 0 {
+                (*ex).ukuran_byte = (*inf).ukuran_byte
+            }
+            jika (*inf).penjajaran != 0 {
+                (*ex).penjajaran = (*inf).penjajaran
+            }
+            jika (*inf).n_field != 0 {
+                (*ex).n_field = (*inf).n_field
+            }
+            jika (*inf).field_info != nihil sebagai <b8> {
+                (*ex).field_info = (*inf).field_info
+            }
+            jika (*inf).jenis_field != nihil sebagai <b8> {
+                (*ex).jenis_field = (*inf).jenis_field
+            }
+            jika (*inf).apakah_generik == benar {
+                (*ex).apakah_generik = benar
+                (*ex).jumlah_param_generik = (*inf).jumlah_param_generik
+                (*ex).nama_param_generik = (*inf).nama_param_generik
+            }
+
+            kembalikan
+        }
+        tabel_tipe_sisip_info(tabel, info)
+    }
+}
+
+
+fs tabel_tipe_hancurkan(tabel: <b8>) := kosong {
+    jika tabel == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        t: <TabelTipe> = tabel sebagai <TabelTipe>
+
+        i: b64 = 0
+        selagi i < (*t).jumlah {
+            slot: <b64> = util::slot_pada((*t).entri, i) sebagai <b64>
+            info: <b8> = (*slot) sebagai <b8>
+            jika info != nihil sebagai <b8> {
+
+                riskan {
+                    inf: <InfoTipe> = info sebagai <InfoTipe>
+                    jika (*inf).field_info != nihil sebagai <b8> {
+
+                        fi: b64 = 0
+                        selagi fi < (*inf).n_field {
+                            p: <b64> = util::slot_pada((*inf).field_info, fi) sebagai <b64>
+                            fi_ptr: <b8> = (*p) sebagai <b8>
+                            jika fi_ptr != nihil sebagai <b8> {
+                                stdmemori::bebaskan(fi_ptr)
+                            }
+                            fi = fi + 1
+                        }
+                        stdmemori::bebaskan((*inf).field_info)
+                    }
+                    jika (*inf).jenis_field != nihil sebagai <b8> {
+                        stdmemori::bebaskan((*inf).jenis_field)
+                    }
+                }
+                stdmemori::bebaskan(info)
+            }
+            i = i + 1
+        }
+
+        stdpeta::peta_lepas_isi(&((*t).peta))
+        jika (*t).entri != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*t).entri)
+        }
+        (*t).entri = nihil sebagai <b8>
+        (*t).jumlah = 0
+        (*t).kapasitas = 0
+    }
+}
+
+
+fs info_tipe_p4_nol(inf: <InfoTipe>) := kosong {
+    riskan {
+        (*inf).field_info = nihil sebagai <b8>
+        (*inf).apakah_generik = salah
+        (*inf).jumlah_param_generik = 0
+        (*inf).nama_param_generik = nihil sebagai <b8>
+        (*inf).apakah_instansiasi = salah
+        (*inf).templat_dasar = nihil sebagai <b8>
+        (*inf).argumen_generik = nihil sebagai <b8>
+        (*inf).ukuran_byte = 0
+        (*inf).penjajaran = 0
+        (*inf).nama_varian = nihil sebagai <b8>
+        (*inf).tipe_varian = nihil sebagai <b8>
+        (*inf).jumlah_varian = 0
+        (*inf).ukuran_payload_maks = 0
+        (*inf).apakah_buram = salah
+        (*inf).alias_target = nihil sebagai <b8>
+        (*inf).nama_elemen_susunan = ""
+        (*inf).perilaku_def = nihil sebagai <b8>
+        (*inf).info_per_kind = nihil sebagai <b8>
+    }
+}
+
+
+fs tabel_tipe_nama_bare_generik(nama: rangkaian) := rangkaian {
+    pos_lt: b64 = stdrangkaian::indeks_dari(nama, "<")
+    jika pos_lt == ((0 sebagai b64) - 1) {
+
+        kembalikan ""
+    }
+    jika pos_lt == 0 {
+
+        kembalikan ""
+    }
+
+    kembalikan stdrangkaian::salin_subrangkaian(nama, 0, pos_lt)
+}
+
+
+fs tabel_tipe_isi_sudut_generik(nama: rangkaian) := rangkaian {
+    pos_lt: b64 = stdrangkaian::indeks_dari(nama, "<")
+    jika pos_lt == ((0 sebagai b64) - 1) {
+
+        kembalikan ""
+    }
+    n: b64 = nama.panjang()
+    depth: b64 = 0
+    i: b64 = pos_lt
+    selagi i < n {
+        jika nama[i] == '<' {
+            depth = depth + 1
+        } lain jika nama[i] == '>' {
+            jika depth > 0 {
+                depth = depth - 1
+            }
+            jika depth == 0 {
+                jika i > pos_lt + 1 {
+
+                    kembalikan stdrangkaian::salin_subrangkaian(
+                        nama, pos_lt + 1, i - pos_lt - 1
+                    )
+                }
+
+                kembalikan ""
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs tabel_tipe_cari_templat_generik(
+    tabel: <b8>,
+    bare:  rangkaian
+) := <b8> {
+    jika tabel == nihil sebagai <b8> {
+
+        kembalikan nihil sebagai <b8>
+    }
+    jika bare.panjang() == 0 {
+
+        kembalikan nihil sebagai <b8>
+    }
+    pref: rangkaian = stdrangkaian::gabung(bare, "<")
+    n: b64 = 0
+    riskan {
+        t: <TabelTipe> = tabel sebagai <TabelTipe>
+        n = (*t).jumlah
+    }
+    i: b64 = 0
+    selagi i < n {
+        riskan {
+            t: <TabelTipe> = tabel sebagai <TabelTipe>
+            slot: <b64> = util::slot_pada((*t).entri, i) sebagai <b64>
+            info: <b8> = (*slot) sebagai <b8>
+            inf: <InfoTipe> = info sebagai <InfoTipe>
+            jika (*inf).apakah_generik {
+                jika stdrangkaian::mulai_dengan((*inf).nama, pref) {
+
+                    kembalikan info
+                }
+            }
+        }
+        i = i + 1
+    }
+    bare_info: <b8> = tabel_tipe_cari(tabel, bare)
+    jika bare_info != nihil sebagai <b8> {
+        riskan {
+            bi: <InfoTipe> = bare_info sebagai <InfoTipe>
+            jika (*bi).apakah_generik {
+
+                kembalikan bare_info
+            }
+        }
+    }
+    pos_kual: b64 = stdrangkaian::indeks_dari(bare, "::")
+    jika pos_kual >= 0 {
+        n_b: b64 = bare.panjang()
+        pos_akhir_b: b64 = pos_kual
+        qb: b64 = 0
+        selagi qb + 1 < n_b {
+            jika bare[qb] == ':' && bare[qb + 1] == ':' {
+                pos_akhir_b = qb
+            }
+            qb = qb + 1
+        }
+        bare_lokal: rangkaian = stdrangkaian::salin_subrangkaian(bare, pos_akhir_b + 2, n_b - pos_akhir_b - 2)
+        jika bare_lokal.panjang() > 0 && stdrangkaian::erangkaian(bare_lokal, bare) == salah {
+
+            kembalikan tabel_tipe_cari_templat_generik(tabel, bare_lokal)
+        }
+    }
+
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs tabel_tipe_substitusi_param_generik(
+    teks:   rangkaian,
+    tmpl:   <b8>,
+    args:   rangkaian,
+    n_arg:  b64
+) := rangkaian {
+    jika tmpl == nihil sebagai <b8> {
+
+        kembalikan teks
+    }
+    jika teks.panjang() == 0 {
+
+        kembalikan teks
+    }
+    riskan {
+        t: <InfoTipe> = tmpl sebagai <InfoTipe>
+        jika (*t).nama_param_generik == nihil sebagai <b8> {
+
+            kembalikan teks
+        }
+        ip: b64 = 0
+        selagi ip < (*t).jumlah_param_generik {
+            jika ip >= n_arg {
+                hentikan
+            }
+            pslot: <b64> = util::slot_pada((*t).nama_param_generik, ip) sebagai <b64>
+            pn: rangkaian = (*pslot) sebagai rangkaian
+            an: rangkaian = helpers_parser::elemen_koma_dalam(args, ip)
+            jika pn.panjang() > 0 {
+                jika stdrangkaian::erangkaian(teks, pn) {
+
+                    kembalikan stdrangkaian::salin_rangkaian(an)
+                }
+                jika stdrangkaian::mulai_dengan(teks, "penunjuk<") {
+                    nteks: b64 = teks.panjang()
+                    jika nteks >= 10 {
+                        jika teks[nteks - 1] == '>' {
+                            isi_penunjuk: rangkaian = stdrangkaian::salin_subrangkaian(
+                                teks, 9, nteks - 10
+                            )
+                            jika stdrangkaian::erangkaian(isi_penunjuk, pn) {
+                                out_p: rangkaian = stdrangkaian::gabung("penunjuk<", an)
+                                out_p = stdrangkaian::gabung(out_p, ">")
+
+                                kembalikan out_p
+                            }
+                        }
+                    }
+                }
+            }
+            ip = ip + 1
+        }
+    }
+
+    kembalikan teks
+}
+
+
+fs tabel_tipe_buat_instansiasi_generik(
+    tabel:         <b8>,
+    nama_inst:     rangkaian,
+    nama_template: rangkaian,
+    arg_tipe:      <b8>,
+    n_arg:         b64
+) := <b8> {
+    tmpl: <b8> = tabel_tipe_cari_templat_generik(tabel, nama_template)
+    jika tmpl == nihil sebagai <b8> {
+        tmpl = tabel_tipe_cari(tabel, nama_template)
+    }
+    jika tmpl == nihil sebagai <b8> {
+
+        kembalikan nihil sebagai <b8>
+    }
+    ada: <b8> = tabel_tipe_cari(tabel, nama_inst)
+    jika ada != nihil sebagai <b8> {
+
+        kembalikan ada
+    }
+
+    args_isi: rangkaian = tabel_tipe_isi_sudut_generik(nama_inst)
+    n_dari_nama: b64 = 0
+    jika args_isi.panjang() > 0 {
+        n_dari_nama = helpers_parser::hitung_elemen_koma_dalam(args_isi)
+    }
+    n_pakai: b64 = n_arg
+    jika n_dari_nama > 0 {
+        n_pakai = n_dari_nama
+    }
+
+    sz_it: b64 = util::ukuran_wajib(UKURAN_INFO_TIPE_BYTE, "InfoTipe")
+    slot: <b8> = stdmemori::alokasi_nol(sz_it)
+    riskan {
+        inf: <InfoTipe> = slot sebagai <InfoTipe>
+        t: <InfoTipe> = tmpl sebagai <InfoTipe>
+        (*inf).nama = stdrangkaian::salin_rangkaian(nama_inst)
+        (*inf).nama_alias = ""
+        (*inf).jenis = (*t).jenis
+        (*inf).n_field = (*t).n_field
+        (*inf).jenis_elemen = (*t).jenis_elemen
+        (*inf).panjang = (*t).panjang
+        (*inf).field_info = nihil sebagai <b8>
+        (*inf).apakah_generik = salah
+        (*inf).jumlah_param_generik = 0
+        (*inf).nama_param_generik = nihil sebagai <b8>
+        (*inf).apakah_instansiasi = benar
+        (*inf).templat_dasar = tmpl
+        (*inf).argumen_generik = arg_tipe
+        (*inf).ukuran_byte = 0
+        (*inf).penjajaran = 0
+        (*inf).nama_varian = (*t).nama_varian
+        (*inf).tipe_varian = (*t).tipe_varian
+        (*inf).jumlah_varian = (*t).jumlah_varian
+        (*inf).ukuran_payload_maks = (*t).ukuran_payload_maks
+        (*inf).apakah_buram = (*t).apakah_buram
+        (*inf).alias_target = (*t).alias_target
+        (*inf).nama_elemen_susunan = (*t).nama_elemen_susunan
+        (*inf).perilaku_def = (*t).perilaku_def
+        (*inf).info_per_kind = nihil sebagai <b8>
+
+        jika (*t).n_field > 0 {
+            arr_jk: <b8> = stdmemori::alokasi_nol((*t).n_field * 8)
+            ij: b64 = 0
+            selagi ij < (*t).n_field {
+                pj: <b64> = util::slot_pada(arr_jk, ij) sebagai <b64>
+                (*pj) = types::TIDAK_DIKETAHUI sebagai b64
+                ij = ij + 1
+            }
+            (*inf).jenis_field = arr_jk
+        } lainnya {
+            (*inf).jenis_field = nihil sebagai <b8>
+        }
+
+        jika (*t).n_field > 0 {
+            jika (*t).field_info != nihil sebagai <b8> {
+                fi: b64 = 0
+                selagi fi < (*t).n_field {
+                    p: <b64> = util::slot_pada((*t).field_info, fi) sebagai <b64>
+                    src_p: <b8> = (*p) sebagai <b8>
+                    jika src_p != nihil sebagai <b8> {
+                        src: <InfoField> = src_p sebagai <InfoField>
+                        nt: rangkaian = tabel_tipe_substitusi_param_generik(
+                            (*src).nama_tipe, tmpl, args_isi, n_pakai
+                        )
+                        jk: b64 = types_kind::teks_ke_tipe(nt) sebagai b64
+                        jika jk == (types::TIDAK_DIKETAHUI sebagai b64) {
+                            jika stdrangkaian::mulai_dengan(nt, "penunjuk<") || stdrangkaian::mulai_dengan(nt, "<") {
+                                jk = types::PENUNJUK sebagai b64
+                            } lain jika nt.panjang() > 0 {
+                                jk = types::STRUKTUR sebagai b64
+                            }
+                        }
+                        tabel_tipe_isi_field(slot, fi, jk)
+                        tabel_tipe_isi_field_info(slot, fi, (*src).nama, nt, jk)
+                    }
+                    fi = fi + 1
+                }
+            }
+        }
+    }
+    tabel_tipe_sisip_info(tabel, slot)
+    hitung_ukuran_struktur_dari_info(tabel, slot)
+
+    kembalikan slot
+}
+
+
+fs tabel_tipe_pastikan_instansiasi_dari_nama(
+    tabel: <b8>,
+    nama:  rangkaian
+) := <b8> {
+    jika tabel == nihil sebagai <b8> {
+
+        kembalikan nihil sebagai <b8>
+    }
+    ada: <b8> = tabel_tipe_cari(tabel, nama)
+    jika ada != nihil sebagai <b8> {
+
+        kembalikan ada
+    }
+    bare: rangkaian = tabel_tipe_nama_bare_generik(nama)
+    jika bare.panjang() == 0 {
+
+        kembalikan nihil sebagai <b8>
+    }
+    isi: rangkaian = tabel_tipe_isi_sudut_generik(nama)
+    jika isi.panjang() == 0 {
+
+        kembalikan nihil sebagai <b8>
+    }
+    tmpl: <b8> = tabel_tipe_cari_templat_generik(tabel, bare)
+    jika tmpl == nihil sebagai <b8> {
+
+        kembalikan nihil sebagai <b8>
+    }
+    n_arg: b64 = helpers_parser::hitung_elemen_koma_dalam(isi)
+    riskan {
+        t: <InfoTipe> = tmpl sebagai <InfoTipe>
+        jika (*t).jumlah_param_generik > 0 {
+            jika n_arg != (*t).jumlah_param_generik {
+
+                kembalikan nihil sebagai <b8>
+            }
+        }
+    }
+
+    kembalikan tabel_tipe_buat_instansiasi_generik(
+        tabel, nama, bare, nihil sebagai <b8>, n_arg
+    )
+}
+
+
+fs tabel_tipe_sisip_struktur(tabel: <b8>, nama: rangkaian, n_field: b64) := <b8> {
+    ada: <b8> = tabel_tipe_cari(tabel, nama)
+    jika ada != nihil sebagai <b8> {
+
+        kembalikan ada
+    }
+    sz_it: b64 = util::ukuran_wajib(UKURAN_INFO_TIPE_BYTE, "InfoTipe")
+    slot: <b8> = stdmemori::alokasi_nol(sz_it)
+    riskan {
+        inf: <InfoTipe> = slot sebagai <InfoTipe>
+        (*inf).nama = stdrangkaian::salin_rangkaian(nama)
+        (*inf).nama_alias = ""
+        (*inf).jenis = types::STRUKTUR sebagai b64
+        (*inf).n_field = n_field
+        (*inf).jenis_elemen = 0
+        (*inf).panjang = 0
+        (*inf).jenis_field = nihil sebagai <b8>
+        info_tipe_p4_nol(inf)
+    }
+    tabel_tipe_sisip_info(tabel, slot)
+
+    kembalikan slot
+}
+
+
+fs tabel_tipe_sisip_struktur_field(tabel: <b8>, nama: rangkaian, n_field: b64) := <b8> {
+    ada: <b8> = tabel_tipe_cari(tabel, nama)
+    jika ada != nihil sebagai <b8> {
+
+        kembalikan ada
+    }
+    nf: b64 = n_field
+    jika nf < 1 {
+        nf = 1
+    }
+    jika nf > MAKS_FIELD_STRUKTUR {
+
+        kembalikan nihil sebagai <b8>
+    }
+    sz_it2: b64 = util::ukuran_wajib(UKURAN_INFO_TIPE_BYTE, "InfoTipe")
+    slot: <b8> = stdmemori::alokasi_nol(sz_it2)
+    arr: <b8> = stdmemori::alokasi_nol(nf * 8)
+    i: b64 = 0
+    selagi i < nf {
+        riskan {
+            p: <b64> = util::slot_pada(arr, i) sebagai <b64>
+            (*p) = types::B64 sebagai b64
+        }
+        i = i + 1
+    }
+    riskan {
+        inf: <InfoTipe> = slot sebagai <InfoTipe>
+        (*inf).nama = stdrangkaian::salin_rangkaian(nama)
+        (*inf).nama_alias = ""
+        (*inf).jenis = types::STRUKTUR sebagai b64
+        (*inf).n_field = nf
+        (*inf).jenis_elemen = 0
+        (*inf).panjang = 0
+        (*inf).jenis_field = arr
+        info_tipe_p4_nol(inf)
+    }
+    tabel_tipe_sisip_info(tabel, slot)
+
+    kembalikan slot
+}
+
+
+fs tabel_tipe_isi_field(info: <b8>, idx: b64, jenis_kode: b64) := kosong {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).jenis_field == nihil sebagai <b8> {
+
+            kembalikan
+        }
+        jika idx >= (*inf).n_field {
+
+            kembalikan
+        }
+        p: <b64> = util::slot_pada((*inf).jenis_field, idx) sebagai <b64>
+        (*p) = jenis_kode
+    }
+}
+
+
+fs tabel_tipe_isi_field_info(info: <b8>, idx: b64, nama: rangkaian, nama_tipe: rangkaian, jenis: b64) := kosong {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).field_info == nihil sebagai <b8> {
+            nf: b64 = (*inf).n_field
+            jika nf < 1 {
+
+                kembalikan
+            }
+            arr: <b8> = stdmemori::alokasi_nol(nf * 8)
+            k: b64 = 0
+            selagi k < nf {
+                pk: <b64> = util::slot_pada(arr, k) sebagai <b64>
+                (*pk) = 0
+                k = k + 1
+            }
+            (*inf).field_info = arr
+        }
+        jika (*inf).field_info == nihil sebagai <b8> {
+
+            kembalikan
+        }
+        jika idx >= (*inf).n_field {
+
+            kembalikan
+        }
+        pslot: <b64> = util::slot_pada((*inf).field_info, idx) sebagai <b64>
+        sz_if: b64 = util::ukuran_wajib(parse_decl::UKURAN_INFO_FIELD_BYTE, "InfoField")
+        fslot: <b8> = stdmemori::alokasi_nol(sz_if)
+        riskan {
+            fi: <InfoField> = fslot sebagai <InfoField>
+            (*fi).nama = stdrangkaian::salin_rangkaian(nama)
+            (*fi).nama_tipe = stdrangkaian::salin_rangkaian(nama_tipe)
+            (*fi).jenis = jenis
+            (*fi).offset = 0
+            (*fi).apakah_susunan = salah
+            (*fi).apakah_susunan_dinamis = salah
+            (*fi).ukuran_susunan = 0
+            (*fi).nama_tipe_elemen_susunan = ""
+            (*fi).tipe_elemen_susunan = 0
+            jika types_kind::adalah_nama_susunan(nama_tipe) {
+                (*fi).apakah_susunan = benar
+                (*fi).jenis = types::SUSUNAN sebagai b64
+                uk: b64 = types_kind::susunan_ukuran_dari_nama(nama_tipe)
+                (*fi).ukuran_susunan = uk
+                jika uk == 0 {
+                    (*fi).apakah_susunan_dinamis = benar
+                }
+                se: rangkaian = types_kind::susunan_nama_elemen_dari_nama(nama_tipe)
+                jika se.panjang() > 0 {
+                    (*fi).nama_tipe_elemen_susunan = stdrangkaian::salin_rangkaian(se)
+                }
+                (*fi).tipe_elemen_susunan = types_kind::susunan_tipe_elemen_dari_nama(nama_tipe) sebagai b64
+            }
+        }
+        (*pslot) = fslot sebagai b64
+    }
+}
+
+
+fs indeks_field_dari_info(info: <b8>, nama_field: rangkaian) := b64 {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan INDEKS_FIELD_TIDAK_ADA
+    }
+    jika nama_field.panjang() == 0 {
+
+        kembalikan INDEKS_FIELD_TIDAK_ADA
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).field_info == nihil sebagai <b8> {
+
+            kembalikan INDEKS_FIELD_TIDAK_ADA
+        }
+        i: b64 = 0
+        selagi i < (*inf).n_field {
+            p: <b64> = util::slot_pada((*inf).field_info, i) sebagai <b64>
+            fi_ptr: <b8> = (*p) sebagai <b8>
+            jika fi_ptr != nihil sebagai <b8> {
+                fi: <InfoField> = fi_ptr sebagai <InfoField>
+                jika stdrangkaian::erangkaian((*fi).nama, nama_field) {
+
+                    kembalikan i
+                }
+            }
+            i = i + 1
+        }
+    }
+
+    kembalikan INDEKS_FIELD_TIDAK_ADA
+}
+
+
+fs info_tipe_siap_layout(info: <b8>) := bensal {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan salah
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).n_field < 1 {
+
+            kembalikan benar
+        }
+        jika (*inf).field_info != nihil sebagai <b8> {
+
+            kembalikan benar
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs jalur_nama_field_dari_info(info: <b8>) := rangkaian {
+    hasil: rangkaian = ""
+    jika info == nihil sebagai <b8> {
+
+        kembalikan hasil
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).field_info == nihil sebagai <b8> {
+
+            kembalikan hasil
+        }
+        i: b64 = 0
+        selagi i < (*inf).n_field {
+            p: <b64> = util::slot_pada((*inf).field_info, i) sebagai <b64>
+            fi_ptr: <b8> = (*p) sebagai <b8>
+            jika fi_ptr != nihil sebagai <b8> {
+                fi: <InfoField> = fi_ptr sebagai <InfoField>
+                pot: rangkaian = (*fi).nama
+                jika (*fi).nama_tipe.panjang() > 0 {
+                    pot = stdrangkaian::gabung(pot, ":")
+                    pot = stdrangkaian::gabung(pot, (*fi).nama_tipe)
+                }
+                jika hasil.panjang() == 0 {
+                    hasil = stdrangkaian::salin_rangkaian(pot)
+                } lainnya {
+                    hasil = helpers_parser::gabung_koma(hasil, pot)
+                }
+            }
+            i = i + 1
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs field_nama_dari_info(info: <b8>, idx: b64) := rangkaian {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan ""
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).field_info == nihil sebagai <b8> {
+
+            kembalikan ""
+        }
+        jika idx >= (*inf).n_field {
+
+            kembalikan ""
+        }
+        p: <b64> = util::slot_pada((*inf).field_info, idx) sebagai <b64>
+        fi_ptr: <b8> = (*p) sebagai <b8>
+        jika fi_ptr == nihil sebagai <b8> {
+
+            kembalikan ""
+        }
+        fi: <InfoField> = fi_ptr sebagai <InfoField>
+
+        kembalikan (*fi).nama
+    }
+
+    kembalikan ""
+}
+
+
+fs field_nama_tipe_dari_info(info: <b8>, idx: b64) := rangkaian {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan ""
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).field_info == nihil sebagai <b8> {
+
+            kembalikan ""
+        }
+        jika idx >= (*inf).n_field {
+
+            kembalikan ""
+        }
+        p: <b64> = util::slot_pada((*inf).field_info, idx) sebagai <b64>
+        fi_ptr: <b8> = (*p) sebagai <b8>
+        jika fi_ptr == nihil sebagai <b8> {
+
+            kembalikan ""
+        }
+        fi: <InfoField> = fi_ptr sebagai <InfoField>
+
+        kembalikan (*fi).nama_tipe
+    }
+
+    kembalikan ""
+}
+
+
+fs field_kode_tipe_dari_info(info: <b8>, idx: b64) := b64 {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan types::TIDAK_DIKETAHUI sebagai b64
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).field_info == nihil sebagai <b8> {
+
+            kembalikan types::TIDAK_DIKETAHUI sebagai b64
+        }
+        jika idx >= (*inf).n_field {
+
+            kembalikan types::TIDAK_DIKETAHUI sebagai b64
+        }
+        p: <b64> = util::slot_pada((*inf).field_info, idx) sebagai <b64>
+        fi_ptr: <b8> = (*p) sebagai <b8>
+        jika fi_ptr == nihil sebagai <b8> {
+
+            kembalikan types::TIDAK_DIKETAHUI sebagai b64
+        }
+        fi: <InfoField> = fi_ptr sebagai <InfoField>
+
+        kembalikan (*fi).jenis
+    }
+
+    kembalikan types::TIDAK_DIKETAHUI sebagai b64
+}
+
+
+fs hitung_field_csv(jalur: rangkaian) := b64 {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+
+        kembalikan 0
+    }
+    jumlah: b64 = 1
+    i: b64 = 0
+    depth_h: b64 = 0
+    selagi i < n {
+        riskan {
+            ch_h: karakter = jalur[i]
+            jika ch_h == '(' || ch_h == '[' {
+                depth_h = depth_h + 1
+            } lain jika ch_h == ')' || ch_h == ']' {
+                jika depth_h > 0 {
+                    depth_h = depth_h - 1
+                }
+            } lain jika ch_h == ',' {
+                jika depth_h == 0 {
+                    jumlah = jumlah + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan jumlah
+}
+
+
+fs field_kode_tipe_dari_jalur(jalur: rangkaian, idx: b64) := b64 {
+    jika jalur.panjang() == 0 {
+
+        kembalikan types::TIDAK_DIKETAHUI sebagai b64
+    }
+    n: b64 = jalur.panjang()
+    cur: b64 = 0
+    i: b64 = 0
+    start: b64 = 0
+    depth_k: b64 = 0
+    selagi i <= n {
+        batas: bensal = salah
+        jika i == n {
+            batas = benar
+        } lainnya {
+            riskan {
+                ch_k: karakter = jalur[i]
+                jika ch_k == '(' || ch_k == '[' {
+                    depth_k = depth_k + 1
+                } lain jika ch_k == ')' || ch_k == ']' {
+                    jika depth_k > 0 {
+                        depth_k = depth_k - 1
+                    }
+                } lain jika ch_k == ',' {
+                    jika depth_k == 0 {
+                        batas = benar
+                    }
+                }
+            }
+        }
+        jika batas {
+            jika cur == idx {
+                j: b64 = start
+                selagi j < i {
+                    riskan {
+                        jika jalur[j] == ':' {
+                            nama_tipe: rangkaian = stdrangkaian::salin_subrangkaian(jalur, j + 1, i - j - 1)
+                            td: types::JenisTipeData = types_kind::teks_ke_tipe(nama_tipe)
+                            jika td != types::TIDAK_DIKETAHUI {
+
+                                kembalikan td sebagai b64
+                            }
+                            jika nama_tipe.panjang() > 0 {
+
+                                kembalikan types::STRUKTUR sebagai b64
+                            }
+
+                            kembalikan types::TIDAK_DIKETAHUI sebagai b64
+                        }
+                    }
+                    j = j + 1
+                }
+
+                kembalikan types::TIDAK_DIKETAHUI sebagai b64
+            }
+            cur = cur + 1
+            start = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan types::TIDAK_DIKETAHUI sebagai b64
+}
+
+
+fs field_nama_dari_jalur_csv(jalur: rangkaian, idx: b64) := rangkaian {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+
+        kembalikan ""
+    }
+    cur: b64 = 0
+    i: b64 = 0
+    start: b64 = 0
+    depth_n: b64 = 0
+    selagi i <= n {
+        batas: bensal = salah
+        jika i == n {
+            batas = benar
+        } lainnya {
+            riskan {
+                ch_n: karakter = jalur[i]
+                jika ch_n == '(' || ch_n == '[' {
+                    depth_n = depth_n + 1
+                } lain jika ch_n == ')' || ch_n == ']' {
+                    jika depth_n > 0 {
+                        depth_n = depth_n - 1
+                    }
+                } lain jika ch_n == ',' {
+                    jika depth_n == 0 {
+                        batas = benar
+                    }
+                }
+            }
+        }
+        jika batas {
+            jika cur == idx {
+                j: b64 = start
+                selagi j < i {
+                    riskan {
+                        jika jalur[j] == ':' {
+
+                            kembalikan stdrangkaian::salin_subrangkaian(jalur, start, j - start)
+                        }
+                    }
+                    j = j + 1
+                }
+
+                kembalikan stdrangkaian::salin_subrangkaian(jalur, start, i - start)
+            }
+            cur = cur + 1
+            start = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs field_nama_tipe_dari_jalur_csv(jalur: rangkaian, idx: b64) := rangkaian {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+
+        kembalikan ""
+    }
+    cur: b64 = 0
+    i: b64 = 0
+    start: b64 = 0
+    depth_t: b64 = 0
+    selagi i <= n {
+        batas: bensal = salah
+        jika i == n {
+            batas = benar
+        } lainnya {
+            riskan {
+                ch_t: karakter = jalur[i]
+                jika ch_t == '(' || ch_t == '[' {
+                    depth_t = depth_t + 1
+                } lain jika ch_t == ')' || ch_t == ']' {
+                    jika depth_t > 0 {
+                        depth_t = depth_t - 1
+                    }
+                } lain jika ch_t == ',' {
+                    jika depth_t == 0 {
+                        batas = benar
+                    }
+                }
+            }
+        }
+        jika batas {
+            jika cur == idx {
+                j: b64 = start
+                selagi j < i {
+                    riskan {
+                        jika jalur[j] == ':' {
+
+                            kembalikan stdrangkaian::salin_subrangkaian(jalur, j + 1, i - j - 1)
+                        }
+                    }
+                    j = j + 1
+                }
+
+                kembalikan ""
+            }
+            cur = cur + 1
+            start = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs tabel_tipe_daftar_struktur_jalur(
+    tabel: <b8>,
+    nama:  rangkaian,
+    jalur: rangkaian
+) := b64 {
+    jika tabel == nihil sebagai <b8> {
+
+        kembalikan 2
+    }
+    jika nama.panjang() == 0 {
+
+        kembalikan 2
+    }
+    nf: b64 = hitung_field_csv(jalur)
+    jika nf > MAKS_FIELD_STRUKTUR {
+
+        kembalikan 2
+    }
+    ada: <b8> = tabel_tipe_cari(tabel, nama)
+    jika ada != nihil sebagai <b8> {
+        perlu_isi: bensal = salah
+        riskan {
+            inf_a: <InfoTipe> = ada sebagai <InfoTipe>
+            jika nf > 0 {
+                jika (*inf_a).n_field < nf {
+                    perlu_isi = benar
+                }
+                jika info_tipe_siap_layout(ada) == salah {
+                    perlu_isi = benar
+                }
+                jika (*inf_a).n_field == 0 {
+                    perlu_isi = benar
+                }
+            }
+        }
+        jika perlu_isi {
+            jika nf > 0 {
+                riskan {
+                    inf_b: <InfoTipe> = ada sebagai <InfoTipe>
+                    (*inf_b).n_field = nf
+                }
+                fi0: b64 = 0
+                selagi fi0 < nf {
+                    jk0: b64 = field_kode_tipe_dari_jalur(jalur, fi0)
+                    tabel_tipe_isi_field(ada, fi0, jk0)
+                    fn0: rangkaian = field_nama_dari_jalur_csv(jalur, fi0)
+                    ft0: rangkaian = field_nama_tipe_dari_jalur_csv(jalur, fi0)
+                    tabel_tipe_isi_field_info(ada, fi0, fn0, ft0, jk0)
+                    fi0 = fi0 + 1
+                }
+                hitung_ukuran_struktur_dari_info(tabel, ada)
+            }
+        }
+        tabel_tipe_tandai_generik_dari_nama(ada, nama)
+        bare_ada: rangkaian = tabel_tipe_nama_bare_generik(nama)
+        jika bare_ada.panjang() > 0 {
+            jika tabel_tipe_cari(tabel, bare_ada) == nihil sebagai <b8> {
+                _kba: b64 = tabel_tipe_daftar_struktur_jalur(tabel, bare_ada, jalur)
+            }
+        }
+
+        kembalikan 1
+    }
+    info: <b8> = nihil sebagai <b8>
+    jika nf == 0 {
+        info = tabel_tipe_sisip_struktur(tabel, nama, 0)
+    } lainnya {
+        info = tabel_tipe_sisip_struktur_field(tabel, nama, nf)
+        fi: b64 = 0
+        selagi fi < nf {
+            jk: b64 = field_kode_tipe_dari_jalur(jalur, fi)
+            tabel_tipe_isi_field(info, fi, jk)
+            fnama: rangkaian = field_nama_dari_jalur_csv(jalur, fi)
+            fnama_tipe: rangkaian = field_nama_tipe_dari_jalur_csv(jalur, fi)
+            tabel_tipe_isi_field_info(info, fi, fnama, fnama_tipe, jk)
+            fi = fi + 1
+        }
+        hitung_ukuran_struktur_dari_info(tabel, info)
+    }
+    jika info == nihil sebagai <b8> {
+
+        kembalikan 2
+    }
+    tabel_tipe_tandai_generik_dari_nama(info, nama)
+    bare_twin: rangkaian = tabel_tipe_nama_bare_generik(nama)
+    jika bare_twin.panjang() > 0 {
+        ada_bare: <b8> = tabel_tipe_cari(tabel, bare_twin)
+        jika ada_bare == nihil sebagai <b8> {
+            _kb: b64 = tabel_tipe_daftar_struktur_jalur(tabel, bare_twin, jalur)
+        }
+    }
+
+    kembalikan 0
+}
+
+
+fs tabel_tipe_tandai_generik_dari_nama(info: <b8>, nama: rangkaian) := kosong {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    pos_lt: b64 = stdrangkaian::indeks_dari(nama, "<")
+    jika pos_lt == ((0 sebagai b64) - 1) {
+
+        kembalikan
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        (*inf).apakah_generik = benar
+        pos_gt: b64 = stdrangkaian::indeks_dari(nama, ">")
+        jika pos_gt > pos_lt + 1 {
+            isi_generik: rangkaian = stdrangkaian::salin_subrangkaian(
+                nama, pos_lt + 1, pos_gt - pos_lt - 1
+            )
+            n_param: b64 = helpers_parser::hitung_elemen_koma(isi_generik)
+            (*inf).jumlah_param_generik = n_param
+            jika n_param > 0 {
+                arr_nama: <b8> = stdmemori::alokasi_nol(n_param * 8)
+                ip: b64 = 0
+                selagi ip < n_param {
+                    param: rangkaian = helpers_parser::elemen_koma(isi_generik, ip)
+                    dest: <b64> = util::slot_pada(arr_nama, ip) sebagai <b64>
+                    (*dest) = stdrangkaian::salin_rangkaian(param) sebagai b64
+                    ip = ip + 1
+                }
+                (*inf).nama_param_generik = arr_nama
+            }
+        }
+    }
+}
+
+
+fs tabel_tipe_daftar_jenis_bernama(
+    tabel: <b8>,
+    nama:  rangkaian,
+    jenis: b64
+) := b64 {
+    jika tabel == nihil sebagai <b8> {
+
+        kembalikan 2
+    }
+    jika nama.panjang() == 0 {
+
+        kembalikan 2
+    }
+    ada: <b8> = tabel_tipe_cari(tabel, nama)
+    jika ada != nihil sebagai <b8> {
+
+        kembalikan 1
+    }
+    jika jenis == (types::GABUNGAN sebagai b64) {
+        g: <b8> = tabel_tipe_sisip_gabungan(tabel, nama, 8)
+        jika g == nihil sebagai <b8> {
+
+            kembalikan 2
+        }
+
+        kembalikan 0
+    }
+    info: <b8> = tabel_tipe_sisip_struktur(tabel, nama, 0)
+    jika info == nihil sebagai <b8> {
+
+        kembalikan 2
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        (*inf).jenis = jenis
+        jika jenis == (types::BURAM sebagai b64) {
+            (*inf).apakah_buram = benar
+        }
+    }
+
+    kembalikan 0
+}
+
+
+fs tabel_tipe_sisip_susunan(tabel: <b8>, nama: rangkaian, jenis_elemen: b64, panjang: b64) := <b8> {
+    sz_it: b64 = util::ukuran_wajib(UKURAN_INFO_TIPE_BYTE, "InfoTipe")
+    slot: <b8> = stdmemori::alokasi_nol(sz_it)
+    riskan {
+        inf: <InfoTipe> = slot sebagai <InfoTipe>
+        (*inf).nama = stdrangkaian::salin_rangkaian(nama)
+        (*inf).nama_alias = ""
+        (*inf).jenis = types::SUSUNAN sebagai b64
+        (*inf).n_field = 0
+        (*inf).jenis_elemen = jenis_elemen
+        (*inf).panjang = panjang
+        (*inf).jenis_field = nihil sebagai <b8>
+        info_tipe_p4_nol(inf)
+    }
+    tabel_tipe_sisip_info(tabel, slot)
+
+    kembalikan slot
+}
+
+
+fs tabel_tipe_sisip_alias(tabel: <b8>, nama: rangkaian, nama_alias: rangkaian) := <b8> {
+    ada: <b8> = tabel_tipe_cari(tabel, nama)
+    jika ada != nihil sebagai <b8> {
+
+        kembalikan ada
+    }
+    sz_it: b64 = util::ukuran_wajib(UKURAN_INFO_TIPE_BYTE, "InfoTipe")
+    slot: <b8> = stdmemori::alokasi_nol(sz_it)
+    riskan {
+        inf: <InfoTipe> = slot sebagai <InfoTipe>
+        (*inf).nama = stdrangkaian::salin_rangkaian(nama)
+        (*inf).nama_alias = stdrangkaian::salin_rangkaian(nama_alias)
+        (*inf).jenis = types::STRUKTUR sebagai b64
+        (*inf).n_field = 0
+        (*inf).jenis_elemen = 0
+        (*inf).panjang = 0
+        (*inf).jenis_field = nihil sebagai <b8>
+        info_tipe_p4_nol(inf)
+    }
+    tabel_tipe_sisip_info(tabel, slot)
+
+    kembalikan slot
+}
+
+
+fs tabel_tipe_sisip_gabungan(tabel: <b8>, nama: rangkaian, max_payload: b64) := <b8> {
+    ada: <b8> = tabel_tipe_cari(tabel, nama)
+    jika ada != nihil sebagai <b8> {
+
+        kembalikan ada
+    }
+    sz_it: b64 = util::ukuran_wajib(UKURAN_INFO_TIPE_BYTE, "InfoTipe")
+    slot: <b8> = stdmemori::alokasi_nol(sz_it)
+    riskan {
+        inf: <InfoTipe> = slot sebagai <InfoTipe>
+        (*inf).nama = stdrangkaian::salin_rangkaian(nama)
+        (*inf).nama_alias = ""
+        (*inf).jenis = types::GABUNGAN sebagai b64
+        (*inf).n_field = 0
+        (*inf).jenis_elemen = 0
+        (*inf).panjang = max_payload
+        (*inf).jenis_field = nihil sebagai <b8>
+        info_tipe_p4_nol(inf)
+        (*inf).ukuran_payload_maks = max_payload
+    }
+    tabel_tipe_sisip_info(tabel, slot)
+
+    kembalikan slot
+}
+
+
+fs tabel_tipe_sisip_tupel(tabel: <b8>, nama: rangkaian, n_elem: b64) := <b8> {
+    sz_it: b64 = util::ukuran_wajib(UKURAN_INFO_TIPE_BYTE, "InfoTipe")
+    slot: <b8> = stdmemori::alokasi_nol(sz_it)
+    riskan {
+        inf: <InfoTipe> = slot sebagai <InfoTipe>
+        (*inf).nama = stdrangkaian::salin_rangkaian(nama)
+        (*inf).nama_alias = ""
+        (*inf).jenis = types::TUPEL sebagai b64
+        (*inf).n_field = n_elem
+        (*inf).jenis_elemen = 0
+        (*inf).panjang = 0
+        (*inf).jenis_field = nihil sebagai <b8>
+        tot_sz: b64 = 0
+        tot_n: b64 = codegen_types_hitung_elemen_tupel(nama)
+        jika tot_n > 0 {
+            tot_k: b64 = 0
+            selagi tot_k < tot_n {
+                tot_en: rangkaian = codegen_types_elem_tupel_nama(nama, tot_k)
+                tot_td: b64 = types_kind::teks_ke_tipe(tot_en) sebagai b64
+                tot_s: b64 = util::util_ukuran_tipe(tot_td)
+                jika tot_s < 1 { tot_s = 8 }
+                tot_sz = tot_sz + tot_s
+                tot_k = tot_k + 1
+            }
+        }
+        jika tot_sz < 1 { tot_sz = n_elem * 8 }
+        (*inf).ukuran_byte = tot_sz
+        (*inf).penjajaran = 8
+        info_tipe_p4_nol(inf)
+    }
+    tabel_tipe_sisip_info(tabel, slot)
+
+    kembalikan slot
+}
+
+
+fs codegen_types_adalah_nama_tupel(nama: rangkaian) := bensal {
+    n: b64 = nama.panjang()
+    jika n < 6 {
+
+        kembalikan salah
+    }
+    riskan {
+        jika nama[0] == 't' {
+            jika nama[1] == 'u' {
+                jika nama[2] == 'p' {
+                    jika nama[3] == 'e' {
+                        jika nama[4] == 'l' {
+                            jika nama[5] == '(' {
+
+                                kembalikan benar
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs codegen_types_hitung_elemen_tupel(nama: rangkaian) := b64 {
+    jika !codegen_types_adalah_nama_tupel(nama) {
+
+        kembalikan 0
+    }
+    n: b64 = nama.panjang()
+    i: b64 = 6
+    depth: b64 = 0
+    koma: b64 = 0
+    ada: bensal = salah
+    selagi i < n {
+        riskan {
+            ch: karakter = nama[i]
+            jika ch == '(' {
+                depth = depth + 1
+            } lain jika ch == '<' {
+                depth = depth + 1
+            } lain jika ch == ')' {
+                jika depth == 0 {
+                    jika ada {
+
+                        kembalikan koma + 1
+                    }
+
+                    kembalikan 0
+                }
+                depth = depth - 1
+            } lain jika ch == '>' {
+                jika depth > 0 {
+                    depth = depth - 1
+                }
+            } lain jika ch == ',' {
+                jika depth == 0 {
+                    koma = koma + 1
+                    ada = benar
+                }
+            } lainnya {
+                cb: b64 = ch sebagai b64
+                jika cb != 32 {
+                    jika cb != 9 {
+                        ada = benar
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    jika ada {
+
+        kembalikan koma + 1
+    }
+
+    kembalikan 0
+}
+
+
+fs codegen_types_elem_tupel_nama(nama: rangkaian, idx: b64) := rangkaian {
+    jika !codegen_types_adalah_nama_tupel(nama) {
+
+        kembalikan ""
+    }
+    n: b64 = nama.panjang()
+    i: b64 = 6
+    depth: b64 = 0
+    cur: b64 = 0
+    start: b64 = 6
+    selagi i < n {
+        riskan {
+            ch: karakter = nama[i]
+            jika ch == '(' {
+                depth = depth + 1
+            } lain jika ch == ')' {
+                jika depth == 0 {
+                    jika cur == idx {
+
+                        kembalikan stdrangkaian::salin_subrangkaian(nama, start, i - start)
+                    }
+
+                    kembalikan ""
+                }
+                depth = depth - 1
+            } lain jika ch == ',' {
+                jika depth == 0 {
+                    jika cur == idx {
+
+                        kembalikan stdrangkaian::salin_subrangkaian(nama, start, i - start)
+                    }
+                    cur = cur + 1
+                    start = i + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs tipe_ukuran_dari_jenis(j: b64) := b64 {
+
+    kembalikan util::util_ukuran_tipe(j)
+}
+
+
+fs tipe_penjajaran_dari_jenis(j: b64) := b64 {
+
+    kembalikan util::util_sejajar_tipe(j)
+}
+
+
+fs hitung_ukuran_struktur_dari_info(tabel: <b8>, info: <b8>) := kosong {
+    jika info == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        inf: <InfoTipe> = info sebagai <InfoTipe>
+        jika (*inf).field_info == nihil sebagai <b8> {
+
+            kembalikan
+        }
+        cur_off: b64 = 0
+        max_align: b64 = 1
+        fi: b64 = 0
+        selagi fi < (*inf).n_field {
+            p: <b64> = util::slot_pada((*inf).field_info, fi) sebagai <b64>
+            fi_ptr: <b8> = (*p) sebagai <b8>
+            jika fi_ptr != nihil sebagai <b8> {
+                fld: <InfoField> = fi_ptr sebagai <InfoField>
+                falign: b64 = tipe_penjajaran_dari_jenis((*fld).jenis)
+                jika falign < 1 { falign = 1 }
+                fsize: b64 = tipe_ukuran_dari_jenis((*fld).jenis)
+                jika (*fld).jenis == (types::STRUKTUR sebagai b64) {
+                    jika tabel != nihil sebagai <b8> {
+                        jika (*fld).nama_tipe.panjang() > 0 {
+                            nested: <b8> = tabel_tipe_cari(tabel, (*fld).nama_tipe)
+                            jika nested != nihil sebagai <b8> {
+                                riskan {
+                                    ninf: <InfoTipe> = nested sebagai <InfoTipe>
+                                    jika (*ninf).ukuran_byte > 0 {
+                                        fsize = (*ninf).ukuran_byte
+                                    }
+                                    jika (*ninf).penjajaran > 0 {
+                                        falign = (*ninf).penjajaran
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    jika fsize < 1 { fsize = 8 }
+                } lain jika tabel != nihil sebagai <b8> {
+                    jika (*fld).nama_tipe.panjang() > 0 {
+                        named: <b8> = tabel_tipe_cari(tabel, (*fld).nama_tipe)
+                        jika named != nihil sebagai <b8> {
+                            riskan {
+                                ninf2: <InfoTipe> = named sebagai <InfoTipe>
+                                jika (*ninf2).jenis == (types::STRUKTUR sebagai b64) {
+                                    jika (*ninf2).ukuran_byte > 0 {
+                                        fsize = (*ninf2).ukuran_byte
+                                    }
+                                    jika (*ninf2).penjajaran > 0 {
+                                        falign = (*ninf2).penjajaran
+                                    }
+                                    jika fsize < 1 { fsize = 8 }
+                                }
+                            }
+                        }
+                    }
+                }
+                jika (*fld).apakah_susunan {
+                    esz: b64 = tipe_ukuran_dari_jenis((*fld).tipe_elemen_susunan)
+                    te_nm0: rangkaian = (*fld).nama_tipe_elemen_susunan
+                    jika te_nm0.panjang() == 0 {
+                        te_nm0 = types_kind::susunan_nama_elemen_dari_nama((*fld).nama_tipe)
+                    }
+                    te_is_tupel: bensal = (*fld).tipe_elemen_susunan == (types::TUPEL sebagai b64)
+                    jika te_is_tupel == salah && te_nm0.panjang() > 0 {
+                        te_is_tupel = codegen_types_adalah_nama_tupel(te_nm0)
+                    }
+                    jika te_is_tupel {
+                        te_nm: rangkaian = te_nm0
+                        te_n: b64 = codegen_types_hitung_elemen_tupel(te_nm)
+                        jika te_n > 0 {
+                            te_tot: b64 = 0
+                            te_k: b64 = 0
+                            selagi te_k < te_n {
+                                te_en: rangkaian = codegen_types_elem_tupel_nama(te_nm, te_k)
+                                te_td: b64 = types_kind::teks_ke_tipe(te_en) sebagai b64
+                                te_sz: b64 = tipe_ukuran_dari_jenis(te_td)
+                                jika te_sz < 1 { te_sz = 8 }
+                                te_tot = te_tot + te_sz
+                                te_k = te_k + 1
+                            }
+                            jika te_tot > 0 { esz = te_tot }
+                        }
+                    } lain jika (*fld).tipe_elemen_susunan == (types::STRUKTUR sebagai b64) {
+                        jika tabel != nihil sebagai <b8> {
+                            se_nm: rangkaian = (*fld).nama_tipe_elemen_susunan
+                            jika se_nm.panjang() == 0 {
+                                se_nm = types_kind::susunan_nama_elemen_dari_nama((*fld).nama_tipe)
+                            }
+                            jika se_nm.panjang() > 0 {
+                                einfo: <b8> = tabel_tipe_cari(tabel, se_nm)
+                                jika einfo != nihil sebagai <b8> {
+                                    riskan {
+                                        einf: <InfoTipe> = einfo sebagai <InfoTipe>
+                                        jika (*einf).ukuran_byte > 0 {
+                                            esz = (*einf).ukuran_byte
+                                        }
+                                        jika (*einf).penjajaran > falign {
+                                            falign = (*einf).penjajaran
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    jika esz < 1 { esz = 8 }
+                    jika (*fld).ukuran_susunan > 0 {
+                        fsize = (*fld).ukuran_susunan * esz
+                    } lainnya {
+                        fsize = 8
+                        falign = 8
+                    }
+                    jika esz > falign {
+                        falign = esz
+                    }
+                }
+                pad: b64 = cur_off % falign
+                jika pad != 0 {
+                    cur_off = cur_off + (falign - pad)
+                }
+                (*fld).offset = cur_off
+                cur_off = cur_off + fsize
+                jika falign > max_align {
+                    max_align = falign
+                }
+            }
+            fi = fi + 1
+        }
+        tail_pad: b64 = cur_off % max_align
+        jika tail_pad != 0 {
+            cur_off = cur_off + (max_align - tail_pad)
+        }
+        (*inf).ukuran_byte = cur_off
+        (*inf).penjajaran = max_align
+    }
+}
+
+
+fs tabel_tipe_hitung_ukuran_stabil_satu(tabel: <b8>, info: <b8>) := bensal {
+
+    berubah: bensal = salah
+    riskan {
+        inf38: <InfoTipe> = info sebagai <InfoTipe>
+        jika ((*inf38).jenis == (types::STRUKTUR sebagai b64) || (*inf38).jenis == (types::GABUNGAN sebagai b64)) && (*inf38).field_info != nihil sebagai <b8> {
+            lama: b64 = (*inf38).ukuran_byte
+            alama: b64 = (*inf38).penjajaran
+            hitung_ukuran_struktur_dari_info(tabel, info)
+            jika (*inf38).ukuran_byte != lama || (*inf38).penjajaran != alama {
+                berubah = benar
+            }
+        }
+    }
+
+    kembalikan berubah
+}
+
+
+fs tabel_tipe_hitung_ukuran_stabil(tabel: <b8>) := kosong {
+    jika tabel == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    t: <TabelTipe> = tabel sebagai <TabelTipe>
+    jika (*t).entri == nihil sebagai <b8> || (*t).jumlah <= 0 {
+
+        kembalikan
+    }
+    n_e: b64 = (*t).jumlah
+    e_arr: <b8> = (*t).entri
+    pass: b64 = 0
+    maks_pass: b64 = n_e + 2
+    selagi pass < maks_pass {
+        berubah: b64 = 0
+        i: b64 = 0
+        selagi i < n_e {
+            sl: <b64> = (e_arr sebagai b64 + i * 8) sebagai <b64>
+            ip: <b8> = (*sl) sebagai <b8>
+            jika ip != nihil sebagai <b8> {
+                jika tabel_tipe_hitung_ukuran_stabil_satu(tabel, ip) {
+                    berubah = berubah + 1
+                }
+            }
+            i = i + 1
+        }
+        jika berubah == 0 {
+            pass = maks_pass
+        }
+        pass = pass + 1
+    }
+}

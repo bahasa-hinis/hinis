@@ -1,0 +1,323 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/gabungan.hi — cakupan tip gabungan (tagged union):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Status Gen2: STABIL — residual tip: —
+ * Kind: types::GABUNGAN.
+ *
+ * Kontrak (DIAG_GRAMMAR §6 + ADR_GABUNGAN_TAGGED_UNION):
+ *   - tubuh: varian bernama; payload opsional lewat `| Tipe`
+ *   - pemisah antar varian: baris baru (bukan field `nama: tipe`)
+ *   - literal: `Nama { Varian: nilai }` · tanpa payload: `Nama { Varian: nihil }`
+ *   - pencocokan: `singkap` / `ketika` pada diskriminan
+ *   - layout ABI: `{ i8 tag, [N x i8] payload }` by-value (ret/param lokal)
+ *
+ * Meliputi:
+ *   - varian payload (b64 / rangkaian / a64 / struktur / penunjuk<>) + tag-only
+ *   - trailing comma antar varian
+ *   - literal + akses payload langsung (`.Varian`)
+ *   - `singkap` / `ketika` (termasuk `kembalikan` di arm)
+ *   - param gabungan + helper yang mengembalikan skalar
+ *   - ret by-value tip gabungan dari `fs`
+ *   - field struktur bertipe gabungan + rantai `.kode.Ok`
+ *   - gabungan bersarang sebagai payload (literal + lewat lokal)
+ *   - `susunan[gabungan]` literal + indeks
+ *   - payload struktur + akses field setelah ekstrak lokal
+ *   - varian se-nama lintas gabungan (`Hasil.Kosong` vs `Opsi.Kosong`)
+ *   - global / salin lokal / `penunjuk<gabungan>`
+ *
+ * Non-goal (bukan residual tip):
+ *   - `*h.P` tanpa kurung — pakai `*(h.P)` / ekstrak lokal (precedensi unary)
+ *
+ * Exhaustiveness `singkap`: tanpa `lainnya` semua varian wajib; dengan `lainnya` catch-all OK.
+ *
+ * Lebur dari: uji/gabungan_basic.hi, uji/gabungan_test.hi, uji/gabungan_lanjut.hi,
+ *   uji/tipe/gabungan.hi.
+ * Smoke grammar: uji/bootstrap/grammar_gabungan_*.hi
+ */
+
+/* --- 1. Result-like + tag-only --- */
+gabungan Hasil {
+    Ok | b64
+    Err | rangkaian
+    Kosong
+}
+
+/* --- 2. Trailing comma antar varian --- */
+gabungan Opsi {
+    Ada | b64,
+    Kosong,
+}
+
+/* --- 3. Payload struktur --- */
+struktur Konfigurasi {
+    host: rangkaian,
+    port: b64
+}
+
+gabungan Koneksi {
+    Terhubung | Konfigurasi
+    Terputus
+    Menunggu | b64
+}
+
+/* --- 4. Campuran skalar --- */
+gabungan Nilai {
+    Bulat | b64
+    Pecahan | a64
+    Teks | rangkaian
+    TidakAda
+}
+
+/* --- 5. Field struktur + rantai --- */
+gabungan Kode {
+    Ok | b64
+    Gagal | b64
+}
+
+struktur Paket {
+    kode: Kode,
+    n: b64
+}
+
+/* --- 6. Nested gabungan --- */
+gabungan Dalam {
+    A | b64
+    B
+}
+
+gabungan Luar {
+    Isi | Dalam
+    Kosong
+}
+
+/* --- 7. Payload penunjuk --- */
+gabungan Pegangan {
+    P | <b64>
+    Kosong
+}
+
+/* --- 8. Untuk susunan --- */
+gabungan Sel {
+    Ok | b64
+    Kosong
+}
+
+ g_hasil: Hasil = Hasil { Ok: 11 }
+
+fs nilai_ok(h: Hasil) := b64 {
+     out: b64 = 0
+    singkap h {
+        ketika Ok { out = h.Ok }
+        ketika Err { out = 0 }
+        ketika Kosong { out = 7 }
+        lainnya { out = 99 }
+    }
+    kembalikan out
+}
+
+fs dari_arm(h: Hasil) := b64 {
+    singkap h {
+        ketika Ok { kembalikan h.Ok }
+        ketika Err { kembalikan 0 }
+        ketika Kosong { kembalikan 7 }
+        lainnya { kembalikan 99 }
+    }
+    kembalikan 99
+}
+
+fs buat_hasil(n: b64) := Hasil {
+    kembalikan Hasil { Ok: n }
+}
+
+fs utama() := b64 {
+    /* 1. Literal + akses payload */
+     h1: Hasil = Hasil { Ok: 42 }
+    jika h1.Ok != 42 { kembalikan 10 }
+     h2: Hasil = Hasil { Err: "Ada kesalahan sistem" }
+    jika h2.Err != "Ada kesalahan sistem" { kembalikan 11 }
+     h3: Hasil = Hasil { Kosong: nihil }
+
+    /* 2. singkap */
+     cabang: b64 = 0
+    singkap h1 {
+        ketika Ok {
+             v: b64 = h1.Ok
+            jika v != 42 { cabang = 1 }
+        }
+        ketika Err { cabang = 2 }
+        ketika Kosong { cabang = 3 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 0 { kembalikan 20 }
+
+    cabang = 0
+    singkap h2 {
+        ketika Ok { cabang = 1 }
+        ketika Err {
+             msg: rangkaian = h2.Err
+            jika msg != "Ada kesalahan sistem" { cabang = 2 }
+        }
+        ketika Kosong { cabang = 3 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 0 { kembalikan 21 }
+
+    cabang = 0
+    singkap h3 {
+        ketika Ok { cabang = 1 }
+        ketika Err { cabang = 2 }
+        ketika Kosong { cabang = 0 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 0 { kembalikan 22 }
+
+    /* 3. Param + return skalar */
+    jika nilai_ok(h1) != 42 { kembalikan 30 }
+    jika nilai_ok(h3) != 7 { kembalikan 31 }
+    jika dari_arm(h1) != 42 { kembalikan 32 }
+    jika dari_arm(h3) != 7 { kembalikan 33 }
+
+    /* 4. Trailing-comma Opsi */
+     o1: Opsi = Opsi { Ada: 9 }
+    jika o1.Ada != 9 { kembalikan 40 }
+     o2: Opsi = Opsi { Kosong: nihil }
+    singkap o2 {
+        ketika Ada { kembalikan 41 }
+        ketika Kosong { }
+        lainnya { }
+    }
+
+    /* 5. Payload struktur */
+     k1: Koneksi = Koneksi {
+        Terhubung: Konfigurasi {
+            host: "localhost",
+            port: 8080
+        }
+    }
+     k2: Koneksi = Koneksi { Terputus: nihil }
+     k3: Koneksi = Koneksi { Menunggu: 30 }
+
+    cabang = 0
+    singkap k1 {
+        ketika Terhubung {
+             cfg: Konfigurasi = k1.Terhubung
+            jika cfg.host != "localhost" { cabang = 1 }
+            jika cfg.port != 8080 { cabang = 2 }
+        }
+        ketika Terputus { cabang = 3 }
+        ketika Menunggu { cabang = 4 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 0 { kembalikan 50 }
+
+    cabang = 1
+    singkap k2 {
+        ketika Terhubung { cabang = 2 }
+        ketika Terputus { cabang = 0 }
+        ketika Menunggu { cabang = 3 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 0 { kembalikan 51 }
+
+    jika k3.Menunggu != 30 { kembalikan 52 }
+
+    /* 6. Campuran b64 / a64 / rangkaian / tag-only */
+     v1: Nilai = Nilai { Bulat: 42 }
+     v2: Nilai = Nilai { Pecahan: 3.14 }
+     v3: Nilai = Nilai { Teks: "contoh" }
+     v4: Nilai = Nilai { TidakAda: nihil }
+
+    jika v1.Bulat != 42 { kembalikan 60 }
+    jika v2.Pecahan != 3.14 { kembalikan 61 }
+    jika v3.Teks != "contoh" { kembalikan 62 }
+
+    cabang = 1
+    singkap v4 {
+        ketika Bulat { cabang = 2 }
+        ketika Pecahan { cabang = 3 }
+        ketika Teks { cabang = 4 }
+        ketika TidakAda { cabang = 0 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 0 { kembalikan 63 }
+
+    /* 7. Ret by-value */
+     hr: Hasil = buat_hasil(42)
+    jika hr.Ok != 42 { kembalikan 70 }
+     hv: b64 = 0
+    singkap hr {
+        ketika Ok { hv = hr.Ok }
+        ketika Err { hv = 0 }
+        ketika Kosong { hv = 7 }
+        lainnya { hv = 9 }
+    }
+    jika hv != 42 { kembalikan 71 }
+
+    /* 8. Field struktur + rantai */
+     pk: Paket = Paket { kode: Kode { Ok: 7 }, n: 1 }
+     kd: Kode = pk.kode
+    jika kd.Ok != 7 { kembalikan 80 }
+    jika pk.kode.Ok != 7 { kembalikan 81 }
+    jika pk.n != 1 { kembalikan 82 }
+
+    /* 9. Nested payload */
+     dn: Dalam = Dalam { A: 5 }
+     ln: Luar = Luar { Isi: dn }
+     xn: Dalam = ln.Isi
+    jika xn.A != 5 { kembalikan 90 }
+     li: Luar = Luar { Isi: Dalam { A: 8 } }
+     xi: Dalam = li.Isi
+    jika xi.A != 8 { kembalikan 91 }
+
+    /* 10. susunan[gabungan] */
+     arr: [Sel :> 2] = [Sel { Ok: 1 }, Sel { Kosong: nihil }]
+    jika arr[0].Ok != 1 { kembalikan 100 }
+     s1: Sel = arr[1]
+    cabang = 1
+    singkap s1 {
+        ketika Ok { cabang = 2 }
+        ketika Kosong { cabang = 0 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 0 { kembalikan 101 }
+
+    /* 11. Payload penunjuk<> (akses lewat ekstrak / *(…)) */
+     xv: b64 = 9
+     pg: Pegangan = Pegangan { P: &xv }
+     pp: <b64> = pg.P
+    riskan {
+        jika (*pp) != 9 { kembalikan 110 }
+        jika (*(pg.P)) != 9 { kembalikan 111 }
+    }
+
+    /* 12. Global + salin + penunjuk<gabungan> */
+    jika g_hasil.Ok != 11 { kembalikan 120 }
+     hs: Hasil = h1
+    jika hs.Ok != 42 { kembalikan 121 }
+     ph: <Hasil> = &h1
+    riskan {
+        jika (*ph).Ok != 42 { kembalikan 122 }
+    }
+
+    stdio::cetak("gabungan: ok")
+    kembalikan 0
+}

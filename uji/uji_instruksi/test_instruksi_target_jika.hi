@@ -1,0 +1,148 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Modular multi-arch: @@jika literal + target.arch/os/abi/endian/pointer_width.
+ *
+ * Harapan (harap) dihitung dari @@jika yang SAMA → uji konsistensi
+ * compile-time: nilai target.* yang dipilih cabang harus sama dengan
+ * nilai yang dievaluasi langsung. Dengan ini test lulus di SEMUA
+ * arch/OS yang didukung (x86_64, aarch64, ...), bukan hardcoded x86.
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+     lit: b64 = 0
+    @@jika (1) {
+        lit = 10
+    } @@lainjika (0) {
+        lit = 20
+    } @@lainnya {
+        lit = 30
+    }
+    jika lit != 10 {
+        stdio::cetak("FAIL literal lit=%{lit}")
+        kembalikan 1
+    }
+
+     arch: b64 = 0
+    @@jika (target.arch == __x86_64__) {
+        arch = 1
+    } @@lainjika (target.arch == __aarch64__) {
+        arch = 2
+    } @@lainnya {
+        arch = 3
+    }
+     arch_harap: b64 = 0
+    @@jika (target.arch == __x86_64__) {
+        arch_harap = 1
+    } @@lainjika (target.arch == __aarch64__) {
+        arch_harap = 2
+    } @@lainnya {
+        arch_harap = 3
+    }
+    jika arch != arch_harap {
+        stdio::cetak("FAIL arch=%{arch} harap=%{arch_harap}")
+        kembalikan 2
+    }
+
+    /* Cabang mati tidak diparse. */
+     skip: b64 = 0
+    @@jika (1) {
+        skip = 7
+    } @@lainjika (0) {
+        skip = RUSAK_TIDAK_BOLEH_DIPARSE !!!
+    }
+    jika skip != 7 {
+        stdio::cetak("FAIL skip=%{skip}")
+        kembalikan 3
+    }
+
+     os: b64 = 0
+    @@jika (target.os == __os_linux__) {
+        os = 1
+    } @@lainnya {
+        os = 2
+    }
+     os_harap: b64 = 0
+    @@jika (target.os == __os_linux__) {
+        os_harap = 1
+    } @@lainnya {
+        os_harap = 2
+    }
+    jika os != os_harap {
+        stdio::cetak("FAIL os=%{os}")
+        kembalikan 4
+    }
+
+     pw: b64 = 0
+    @@jika (target.pointer_width == 64) {
+        pw = 1
+    } @@lainnya {
+        pw = 2
+    }
+     pw_harap: b64 = 0
+    @@jika (target.pointer_width == 64) {
+        pw_harap = 1
+    } @@lainnya {
+        pw_harap = 2
+    }
+    jika pw != pw_harap {
+        stdio::cetak("FAIL pw=%{pw}")
+        kembalikan 5
+    }
+
+     endn: b64 = 0
+    @@jika (target.endian == __little__) {
+        endn = 1
+    } @@lainnya {
+        endn = 2
+    }
+     endn_harap: b64 = 0
+    @@jika (target.endian == __little__) {
+        endn_harap = 1
+    } @@lainnya {
+        endn_harap = 2
+    }
+    jika endn != endn_harap {
+        stdio::cetak("FAIL endian=%{endn}")
+        kembalikan 6
+    }
+
+     abi: b64 = 0
+    @@jika (target.abi == __gnu__) {
+        abi = 1
+    } @@lainjika (target.abi == __musl__) {
+        abi = 2
+    } @@lainnya {
+        abi = 3
+    }
+     abi_harap: b64 = 0
+    @@jika (target.abi == __gnu__) {
+        abi_harap = 1
+    } @@lainjika (target.abi == __musl__) {
+        abi_harap = 2
+    } @@lainnya {
+        abi_harap = 3
+    }
+    jika abi != abi_harap {
+        stdio::cetak("FAIL abi=%{abi} harap=%{abi_harap}")
+        kembalikan 7
+    }
+
+    stdio::cetak("OK_TARGET_JIKA")
+    kembalikan 0
+}

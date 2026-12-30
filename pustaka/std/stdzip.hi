@@ -1,0 +1,1518 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembaca dan penulis arsip terkompresi ZIP. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdungkit"
+butuh "std/stdhash"
+butuh "std/stdwaktu"
+butuh "std/stdformat"
+
+
+kekal ZIP_SIG_LOKAL:   b64 = 67324752
+kekal ZIP_SIG_PUSAT:   b64 = 33639248
+kekal ZIP_SIG_AKHIR:   b64 = 101010256
+kekal ZIP_METODE_SIMPAN: b64 = 0
+kekal ZIP_METODE_KEMPIS: b64 = 8
+kekal ZIP_JENIS_BERKAS:  b64 = 0
+kekal ZIP_JENIS_DIR:     b64 = 1
+kekal ZIP_JENIS_TAUT:    b64 = 2
+kekal ZIP_MODE_BERKAS: b64 = 33188
+kekal ZIP_MODE_DIR:    b64 = 16877
+kekal ZIP_MODE_TAUT:   b64 = 41471
+kekal ZIP_VERSI_BUAT:  b64 = 63
+kekal ZIP_VERSI_BUTUH: b64 = 20
+
+
+struktur ZipInfo {
+    metode:        b64,
+    ukuran:        b64,
+    ukuran_mampat: b64,
+    crc:           b64,
+    mode:          b64,
+    mtime:         b64,
+    jenis:         b64
+}
+
+
+rahasia fs zip_baca_u16(p: <b8>, off: b64) := b64 {
+    a: b64 = 0
+    b: b64 = 0
+    riskan {
+        a = (*(p + off)) sebagai b64
+        b = (*(p + off + 1)) sebagai b64
+    }
+
+    kembalikan (a & 255) | ((b & 255) << 8)
+}
+
+
+rahasia fs zip_baca_u32(p: <b8>, off: b64) := b64 {
+    a: b64 = 0
+    b: b64 = 0
+    c: b64 = 0
+    d: b64 = 0
+    riskan {
+        a = (*(p + off)) sebagai b64
+        b = (*(p + off + 1)) sebagai b64
+        c = (*(p + off + 2)) sebagai b64
+        d = (*(p + off + 3)) sebagai b64
+    }
+
+    kembalikan (a & 255) | ((b & 255) << 8) | ((c & 255) << 16) | ((d & 255) << 24)
+}
+
+
+rahasia fs zip_tulis_u16(p: <b8>, off: b64, v: b64) := kosong {
+    riskan {
+        *(p + off) = (v & 255) sebagai b8
+        *(p + off + 1) = ((v >> 8) & 255) sebagai b8
+    }
+}
+
+
+rahasia fs zip_tulis_u32(p: <b8>, off: b64, v: b64) := kosong {
+    riskan {
+        *(p + off) = (v & 255) sebagai b8
+        *(p + off + 1) = ((v >> 8) & 255) sebagai b8
+        *(p + off + 2) = ((v >> 16) & 255) sebagai b8
+        *(p + off + 3) = ((v >> 24) & 255) sebagai b8
+    }
+}
+
+
+rahasia fs zip_salin(p: <b8>, off: b64, teks: rangkaian) := kosong {
+    n: b64 = teks.panjang()
+    jika n > 0 {
+        riskan {
+            stdmemori::salin_memori(p + off, teks sebagai <b8>, n)
+        }
+    }
+}
+
+
+rahasia fs zip_ada_non_ascii(nama: rangkaian) := bensal {
+    n: b64 = nama.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = (nama[i] sebagai b64) & 255
+        }
+        jika c > 127 {
+            kembalikan benar
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs zip_epoch_ke_dos(epoch: b64) := b64 {
+    tg: stdwaktu::Tanggal = stdwaktu::urai_tanggal(epoch, "utc")
+    th: b64 = tg.tahun
+    bl: b64 = tg.bulan
+    hr: b64 = tg.hari
+    jm: b64 = tg.jam
+    mn: b64 = tg.menit
+    dt: b64 = tg.detik
+    jika th < 1980 {
+        th = 1980
+        bl = 1
+        hr = 1
+        jm = 0
+        mn = 0
+        dt = 0
+    }
+    jika th > 2107 {
+        th = 2107
+        bl = 12
+        hr = 31
+        jm = 23
+        mn = 59
+        dt = 58
+    }
+    waktu: b64 = (jm << 11) | (mn << 5) | (dt / 2)
+    tanggal: b64 = ((th - 1980) << 9) | (bl << 5) | hr
+
+    kembalikan (tanggal << 16) | waktu
+}
+
+
+rahasia fs zip_hari_sejak_epoch(th: b64, bl: b64, hr: b64) := b64 {
+    y: b64 = th
+    m: b64 = bl
+    jika m <= 2 {
+        y = y - 1
+    }
+    era: b64 = y / 400
+    jika y < 0 {
+        era = (y - 399) / 400
+    }
+    yoe: b64 = y - era * 400
+    mp: b64 = m + 9
+    jika m > 2 {
+        mp = m - 3
+    }
+    doy: b64 = (153 * mp + 2) / 5 + hr - 1
+    doe: b64 = yoe * 365 + yoe / 4 - yoe / 100 + doy
+
+    kembalikan era * 146097 + doe - 719468
+}
+
+
+rahasia fs zip_dos_ke_epoch(dos: b64) := b64 {
+    waktu: b64 = dos & 65535
+    tanggal: b64 = (dos >> 16) & 65535
+    th: b64 = ((tanggal >> 9) & 127) + 1980
+    bl: b64 = (tanggal >> 5) & 15
+    hr: b64 = tanggal & 31
+    jm: b64 = (waktu >> 11) & 31
+    mn: b64 = (waktu >> 5) & 63
+    dt: b64 = (waktu & 31) * 2
+    jika bl < 1 || bl > 12 || hr < 1 || hr > 31 || jm > 23 || mn > 59 || dt > 60 {
+        kembalikan 0
+    }
+
+    kembalikan zip_hari_sejak_epoch(th, bl, hr) * 86400 + jm * 3600 + mn * 60 + dt
+}
+
+
+rahasia fs zip_jenis_dari_mode(mode: b64, nama: rangkaian) := b64 {
+    tip: b64 = (mode >> 12) & 15
+    jika tip == 10 {
+        kembalikan ZIP_JENIS_TAUT
+    }
+    jika tip == 4 {
+        kembalikan ZIP_JENIS_DIR
+    }
+    jika tip == 8 {
+        kembalikan ZIP_JENIS_BERKAS
+    }
+    n: b64 = nama.panjang()
+    jika n > 0 {
+        akhir: b64 = 0
+        riskan {
+            akhir = (nama[n - 1] sebagai b64) & 255
+        }
+        jika akhir == 47 {
+            kembalikan ZIP_JENIS_DIR
+        }
+    }
+
+    kembalikan ZIP_JENIS_BERKAS
+}
+
+
+rahasia fs zip_cari_akhir(arsip: <b8>, n: b64) := b64 {
+    jika arsip == (nihil sebagai <b8>) || n < 22 {
+        kembalikan -1
+    }
+    mulai: b64 = n - 22
+    batas: b64 = n - 22 - 65535
+    jika batas < 0 {
+        batas = 0
+    }
+    i: b64 = mulai
+    selagi i >= batas {
+        jika zip_baca_u32(arsip, i) == ZIP_SIG_AKHIR {
+            kembalikan i
+        }
+        i = i - 1
+    }
+
+    kembalikan -1
+}
+
+
+fs zip_valid(arsip: <b8>, n: b64) := bensal {
+    jika arsip == (nihil sebagai <b8>) || n < 22 {
+        kembalikan salah
+    }
+    eocd: b64 = zip_cari_akhir(arsip, n)
+    jika eocd < 0 {
+        kembalikan salah
+    }
+    jml: b64 = zip_baca_u16(arsip, eocd + 10)
+    jml_total: b64 = zip_baca_u16(arsip, eocd + 8)
+    ukuran_pusat: b64 = zip_baca_u32(arsip, eocd + 12)
+    off_pusat: b64 = zip_baca_u32(arsip, eocd + 16)
+    jika jml != jml_total || jml < 0 {
+        kembalikan salah
+    }
+    jika off_pusat < 0 || ukuran_pusat < 0 || off_pusat + ukuran_pusat > n {
+        kembalikan salah
+    }
+    pos: b64 = off_pusat
+    i: b64 = 0
+    selagi i < jml {
+        jika pos + 46 > n {
+            kembalikan salah
+        }
+        jika zip_baca_u32(arsip, pos) != ZIP_SIG_PUSAT {
+            kembalikan salah
+        }
+        bendera: b64 = zip_baca_u16(arsip, pos + 8)
+        metode: b64 = zip_baca_u16(arsip, pos + 10)
+        mampat: b64 = zip_baca_u32(arsip, pos + 20)
+        asli: b64 = zip_baca_u32(arsip, pos + 24)
+        pn: b64 = zip_baca_u16(arsip, pos + 28)
+        px: b64 = zip_baca_u16(arsip, pos + 30)
+        pk: b64 = zip_baca_u16(arsip, pos + 32)
+        off_lokal: b64 = zip_baca_u32(arsip, pos + 42)
+        jika (bendera & 1) != 0 || (bendera & 8) != 0 {
+            kembalikan salah
+        }
+        jika metode != ZIP_METODE_SIMPAN && metode != ZIP_METODE_KEMPIS {
+            kembalikan salah
+        }
+        jika pn <= 0 || off_lokal < 0 || off_lokal + 30 > n {
+            kembalikan salah
+        }
+
+        jika mampat < 0 || asli < 0 || mampat > n {
+            kembalikan salah
+        }
+        pos = pos + 46 + pn + px + pk
+        i = i + 1
+    }
+    jika pos != off_pusat + ukuran_pusat {
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs zip_jumlah(arsip: <b8>, n: b64) := b64 {
+    jika zip_valid(arsip, n) == salah {
+        kembalikan 0
+    }
+    eocd: b64 = zip_cari_akhir(arsip, n)
+
+    kembalikan zip_baca_u16(arsip, eocd + 10)
+}
+
+
+fs zip_nama_ke(arsip: <b8>, n: b64, indeks: b64, tuju: <rangkaian>) := bensal {
+    jika zip_valid(arsip, n) == salah || tuju == (nihil sebagai <rangkaian>) {
+        kembalikan salah
+    }
+    eocd: b64 = zip_cari_akhir(arsip, n)
+    jika indeks < 0 || indeks >= zip_baca_u16(arsip, eocd + 10) {
+        kembalikan salah
+    }
+    pos: b64 = zip_baca_u32(arsip, eocd + 16)
+    i: b64 = 0
+    selagi i < indeks {
+        pos = pos + 46 + zip_baca_u16(arsip, pos + 28) + zip_baca_u16(arsip, pos + 30) + zip_baca_u16(arsip, pos + 32)
+        i = i + 1
+    }
+    pn: b64 = zip_baca_u16(arsip, pos + 28)
+    jika pn <= 0 {
+        riskan {
+            *tuju = ""
+        }
+        kembalikan benar
+    }
+    buf_nm: <b8> = stdmemori::arc_alokasi(pn + 1)
+    jika buf_nm == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    stdmemori::salin_memori(buf_nm, (arsip + pos + 46), pn)
+    riskan {
+        *(buf_nm + pn) = 0 sebagai b8
+        *tuju = buf_nm sebagai rangkaian
+    }
+
+    kembalikan benar
+}
+
+
+fs zip_info_ke(arsip: <b8>, n: b64, indeks: b64, info: <ZipInfo>) := bensal {
+    jika zip_valid(arsip, n) == salah || info == (nihil sebagai <ZipInfo>) {
+        kembalikan salah
+    }
+    eocd: b64 = zip_cari_akhir(arsip, n)
+    jika indeks < 0 || indeks >= zip_baca_u16(arsip, eocd + 10) {
+        kembalikan salah
+    }
+    pos: b64 = zip_baca_u32(arsip, eocd + 16)
+    i: b64 = 0
+    selagi i < indeks {
+        pos = pos + 46 + zip_baca_u16(arsip, pos + 28) + zip_baca_u16(arsip, pos + 30) + zip_baca_u16(arsip, pos + 32)
+        i = i + 1
+    }
+    nm: rangkaian = ""
+    jika zip_nama_ke(arsip, n, indeks, &nm) == salah {
+        kembalikan salah
+    }
+    riskan {
+        (*info).metode = zip_baca_u16(arsip, pos + 10)
+        (*info).ukuran = zip_baca_u32(arsip, pos + 24)
+        (*info).ukuran_mampat = zip_baca_u32(arsip, pos + 20)
+        (*info).crc = zip_baca_u32(arsip, pos + 16)
+        (*info).mode = (zip_baca_u32(arsip, pos + 38) >> 16) & 65535
+        (*info).mtime = zip_dos_ke_epoch(zip_baca_u32(arsip, pos + 12))
+        (*info).jenis = zip_jenis_dari_mode((*info).mode, nm)
+    }
+
+    kembalikan benar
+}
+
+
+fs zip_jenis_ke(arsip: <b8>, n: b64, indeks: b64) := b64 {
+    info: ZipInfo
+    info.metode = 0
+    info.ukuran = 0
+    info.ukuran_mampat = 0
+    info.mode = 0
+    info.mtime = 0
+    info.jenis = -1
+    jika zip_info_ke(arsip, n, indeks, &info) == salah {
+        kembalikan -1
+    }
+
+    kembalikan info.jenis
+}
+
+
+fs zip_baca_ke(arsip: <b8>, n: b64, indeks: b64, keluar: <b8>, kapasitas: b64) := b64 {
+    jika arsip == (nihil sebagai <b8>) || keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    info: ZipInfo
+    info.metode = 0
+    info.ukuran = 0
+    info.ukuran_mampat = 0
+    info.mode = 0
+    info.mtime = 0
+    info.jenis = 0
+    jika zip_info_ke(arsip, n, indeks, &info) == salah {
+        kembalikan -1
+    }
+    jika info.ukuran > kapasitas {
+        kembalikan -2
+    }
+
+    eocd: b64 = zip_cari_akhir(arsip, n)
+    pos: b64 = zip_baca_u32(arsip, eocd + 16)
+    i: b64 = 0
+    selagi i < indeks {
+        pos = pos + 46 + zip_baca_u16(arsip, pos + 28) + zip_baca_u16(arsip, pos + 30) + zip_baca_u16(arsip, pos + 32)
+        i = i + 1
+    }
+    off_lokal: b64 = zip_baca_u32(arsip, pos + 42)
+    jika zip_baca_u32(arsip, off_lokal) != ZIP_SIG_LOKAL {
+        kembalikan -1
+    }
+    pn_l: b64 = zip_baca_u16(arsip, off_lokal + 26)
+    px_l: b64 = zip_baca_u16(arsip, off_lokal + 28)
+    awal_data: b64 = off_lokal + 30 + pn_l + px_l
+    jika awal_data < 0 || awal_data + info.ukuran_mampat > n {
+        kembalikan -1
+    }
+    jika info.metode == ZIP_METODE_SIMPAN {
+        riskan {
+            stdmemori::salin_memori(keluar, arsip + awal_data, info.ukuran)
+        }
+    } lainnya {
+        hsl: b64 = -3
+        coba {
+            hsl = stdungkit::kuncup(arsip + awal_data, info.ukuran_mampat, keluar, kapasitas)
+        } tangkap e {
+            kembalikan -3
+        }
+        jika hsl != info.ukuran {
+            kembalikan -3
+        }
+    }
+    jika stdhash::crc32_buf(keluar, info.ukuran) != info.crc {
+        kembalikan -4
+    }
+
+    kembalikan info.ukuran
+}
+
+
+fs zip_baca_ke_pembangun(arsip: <b8>, n: b64, indeks: b64, pb: <stdformat::Pembangun>) := b64 {
+    jika arsip == (nihil sebagai <b8>) || pb == (nihil sebagai <stdformat::Pembangun>) {
+        kembalikan -1
+    }
+    info: ZipInfo
+    info.metode = 0
+    info.ukuran = 0
+    info.ukuran_mampat = 0
+    info.mode = 0
+    info.mtime = 0
+    info.jenis = 0
+    jika zip_info_ke(arsip, n, indeks, &info) == salah {
+        kembalikan -1
+    }
+    pj_awal: b64 = stdformat::pembangun_panjang(pb)
+    jika stdformat::pembangun_pastikan_kapasitas(pb, pj_awal + info.ukuran + 1) == salah {
+        kembalikan -2
+    }
+    ptr_out: <b8> = nihil sebagai <b8>
+    riskan {
+        ptr_out = ((*pb).buf sebagai b64 + pj_awal) sebagai <b8>
+    }
+    baca_n: b64 = zip_baca_ke(arsip, n, indeks, ptr_out, info.ukuran + 1)
+    jika baca_n < 0 {
+        kembalikan baca_n
+    }
+    riskan {
+        (*pb).panjang = pj_awal + baca_n
+        p_nul: <b8> = ((*pb).buf sebagai b64 + pj_awal + baca_n) sebagai <b8>
+        *p_nul = 0 sebagai b8
+    }
+    kembalikan baca_n
+}
+
+
+struktur ZipTulisEntri {
+    nama:   rangkaian,
+    data:   <b8>,
+    n:      b64,
+    metode: b64,
+    mode:   b64,
+    mtime:  b64
+}
+
+
+struktur ZipTulis {
+    entri:     <b8>,
+    jumlah:    b64,
+    kapasitas: b64
+}
+
+
+fs zip_tulis_baru(maks_entri: b64) := <ZipTulis> {
+    jika maks_entri <= 0 {
+        kembalikan nihil sebagai <ZipTulis>
+    }
+    w: <ZipTulis> = nihil sebagai <ZipTulis>
+    riskan {
+        w = stdmemori::ec_alokasi(ukurandari(ZipTulis)) sebagai <ZipTulis>
+    }
+    jika w == (nihil sebagai <ZipTulis>) {
+        kembalikan nihil sebagai <ZipTulis>
+    }
+    riskan {
+        (*w).entri = stdmemori::alokasi_nol(maks_entri * 8)
+        (*w).jumlah = 0
+        (*w).kapasitas = maks_entri
+    }
+    jika (*w).entri == (nihil sebagai <b8>) {
+        riskan {
+            stdmemori::ec_bebaskan(w sebagai <b8>)
+        }
+        kembalikan nihil sebagai <ZipTulis>
+    }
+
+    kembalikan w
+}
+
+
+fs buat_zip_tulis(maks_entri: b64) := ZipTulis {
+    kap: b64 = maks_entri
+    jika kap <= 0 {
+        kembalikan ZipTulis { entri: nihil sebagai <b8>, jumlah: 0, kapasitas: 0 }
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(kap * 8)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan ZipTulis { entri: nihil sebagai <b8>, jumlah: 0, kapasitas: 0 }
+    }
+
+    kembalikan ZipTulis { entri: buf, jumlah: 0, kapasitas: kap }
+}
+
+
+fs zip_tulis_tambah(w: <ZipTulis>, nama: rangkaian, data: <b8>, n: b64, metode: b64, mode: b64, mtime: b64) := b64 {
+    jika w == (nihil sebagai <ZipTulis>) {
+        kembalikan -1
+    }
+    jika nama.panjang() == 0 {
+        kembalikan -1
+    }
+    jika n < 0 || n > 4294967295 {
+        kembalikan -1
+    }
+    jika n > 0 && data == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika metode != ZIP_METODE_SIMPAN && metode != ZIP_METODE_KEMPIS {
+        kembalikan -1
+    }
+    jml: b64 = 0
+    kap: b64 = 0
+    riskan {
+        jml = (*w).jumlah
+        kap = (*w).kapasitas
+    }
+    jika jml >= kap {
+        kembalikan -2
+    }
+    jn: b64 = zip_jenis_dari_mode(mode, nama)
+    md: b64 = mode
+    jika md == 0 {
+        md = ZIP_MODE_BERKAS
+        jika jn == ZIP_JENIS_DIR {
+            md = ZIP_MODE_DIR
+        }
+    }
+    nm: rangkaian = nama
+    jika jn == ZIP_JENIS_DIR {
+        pn: b64 = nm.panjang()
+        akhir: b64 = 0
+        riskan {
+            akhir = (nm[pn - 1] sebagai b64) & 255
+        }
+        jika akhir != 47 {
+            nm = stdrangkaian::gabung(nm, "/")
+        }
+    }
+    jika jn == ZIP_JENIS_DIR && n != 0 {
+        kembalikan -1
+    }
+    mt: b64 = mtime
+    jika mt <= 0 {
+        mt = stdwaktu::waktuepoch()
+    }
+    met: b64 = metode
+    jika n == 0 {
+        met = ZIP_METODE_SIMPAN
+    }
+    e: <ZipTulisEntri> = nihil sebagai <ZipTulisEntri>
+    riskan {
+        e = stdmemori::alokasi_nol(ukurandari(ZipTulisEntri)) sebagai <ZipTulisEntri>
+    }
+    jika e == (nihil sebagai <ZipTulisEntri>) {
+        kembalikan -3
+    }
+    riskan {
+        (*e).nama = stdrangkaian::salin_rangkaian(nm)
+        (*e).data = nihil sebagai <b8>
+        (*e).n = n
+        (*e).metode = met
+        (*e).mode = md
+        (*e).mtime = mt
+        jika n > 0 {
+            (*e).data = stdmemori::alokasi_nol(n)
+        }
+    }
+    jika n > 0 && (*e).data == (nihil sebagai <b8>) {
+        riskan {
+            stdmemori::bebaskan(e sebagai <b8>)
+        }
+        kembalikan -3
+    }
+    riskan {
+        stdmemori::salin_memori((*e).data, data, n)
+        slot: <b64> = ((*w).entri sebagai b64 + jml * 8) sebagai <b64>
+        (*slot) = e sebagai b64
+        (*w).jumlah = jml + 1
+    }
+
+    kembalikan 0
+}
+
+
+fs ZipTulis_lepas(w: <ZipTulis>) := kosong {
+    jika w == (nihil sebagai <ZipTulis>) {
+        kembalikan
+    }
+    riskan {
+        i: b64 = 0
+        selagi i < (*w).jumlah {
+            slot: <b64> = ((*w).entri sebagai b64 + i * 8) sebagai <b64>
+            e: <ZipTulisEntri> = (*slot) sebagai <ZipTulisEntri>
+            jika e != (nihil sebagai <ZipTulisEntri>) {
+                stdmemori::arc_bebaskan((*e).nama sebagai <b8>)
+                jika (*e).data != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*e).data)
+                }
+                stdmemori::bebaskan(e sebagai <b8>)
+            }
+            i = i + 1
+        }
+        stdmemori::bebaskan((*w).entri)
+        stdmemori::ec_bebaskan(w sebagai <b8>)
+    }
+}
+
+
+fs zip_tulis_lepas(w: <ZipTulis>) := kosong {
+    ZipTulis_lepas(w)
+}
+
+
+fs ZipTulis_klon(s: <ZipTulis>) := <ZipTulis> {
+    jika s == (nihil sebagai <ZipTulis>) {
+        kembalikan nihil sebagai <ZipTulis>
+    }
+    riskan {
+        kap: b64 = (*s).kapasitas
+        jml: b64 = (*s).jumlah
+        jika kap <= 0 {
+            kembalikan nihil sebagai <ZipTulis>
+        }
+        jika jml > kap {
+            jml = kap
+        }
+        dd: <ZipTulis> = stdmemori::ec_alokasi(ukurandari(ZipTulis)) sebagai <ZipTulis>
+        jika dd == (nihil sebagai <ZipTulis>) {
+            kembalikan nihil sebagai <ZipTulis>
+        }
+        ne: <b8> = stdmemori::alokasi_nol(kap * 8)
+        jika ne == (nihil sebagai <b8>) {
+            stdmemori::ec_bebaskan(dd sebagai <b8>)
+            kembalikan nihil sebagai <ZipTulis>
+        }
+        (*dd).entri = ne
+        (*dd).jumlah = 0
+        (*dd).kapasitas = kap
+        i: b64 = 0
+        gagal: b64 = 0
+        selagi i < jml && gagal == 0 {
+            slot: <b64> = ((*s).entri sebagai b64 + i * 8) sebagai <b64>
+            se: <ZipTulisEntri> = (*slot) sebagai <ZipTulisEntri>
+            de: <ZipTulisEntri> = nihil sebagai <ZipTulisEntri>
+            riskan {
+                de = stdmemori::alokasi_nol(ukurandari(ZipTulisEntri)) sebagai <ZipTulisEntri>
+            }
+            jika de == (nihil sebagai <ZipTulisEntri>) {
+                gagal = 1
+            } lainnya {
+                kn: rangkaian = (*se).nama
+                pj: b64 = kn.panjang()
+                nb: <b8> = stdmemori::arc_alokasi(pj + 1)
+                jika nb == (nihil sebagai <b8>) {
+                    riskan {
+                        stdmemori::bebaskan(de sebagai <b8>)
+                    }
+                    gagal = 1
+                } lainnya {
+                    riskan {
+                        stdmemori::salin_memori(nb, kn sebagai <b8>, pj)
+                        *(nb + pj) = 0 sebagai b8
+                        (*de).nama = nb sebagai rangkaian
+                        (*de).n = (*se).n
+                        (*de).metode = (*se).metode
+                        (*de).mode = (*se).mode
+                        (*de).mtime = (*se).mtime
+                        (*de).data = nihil sebagai <b8>
+                        sn: b64 = (*se).n
+                        jika sn > 0 && (*se).data != (nihil sebagai <b8>) {
+                            (*de).data = stdmemori::alokasi_nol(sn)
+                            jika (*de).data == (nihil sebagai <b8>) {
+                                stdmemori::arc_bebaskan(nb)
+                                stdmemori::bebaskan(de sebagai <b8>)
+                                gagal = 1
+                            } lainnya {
+                                stdmemori::salin_memori((*de).data, (*se).data, sn)
+                            }
+                        }
+                        jika gagal == 0 {
+                            dslot: <b64> = (ne sebagai b64 + (*dd).jumlah * 8) sebagai <b64>
+                            (*dslot) = de sebagai b64
+                            (*dd).jumlah = (*dd).jumlah + 1
+                        }
+                    }
+                }
+            }
+            i = i + 1
+        }
+        jika gagal != 0 {
+            ZipTulis_lepas(dd)
+            kembalikan nihil sebagai <ZipTulis>
+        }
+        kembalikan dd
+    }
+    kembalikan nihil sebagai <ZipTulis>
+}
+
+
+rahasia fs zip_mampatkan(data: <b8>, n: b64, scratch: <b8>, kap: b64) := b64 {
+    hsl: b64 = -4
+    coba {
+        hsl = stdungkit::kembang(data, n, scratch, kap)
+    } tangkap e {
+        kembalikan -4
+    }
+    jika hsl <= 0 {
+        kembalikan -4
+    }
+
+    kembalikan hsl
+}
+
+
+fs zip_tulis_selesai(w: <ZipTulis>, keluar: <b8>, kapasitas: b64) := b64 {
+    jika w == (nihil sebagai <ZipTulis>) || keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jml: b64 = 0
+    riskan {
+        jml = (*w).jumlah
+    }
+
+    mampat: <b8> = nihil sebagai <b8>
+    kap_mampat: b64 = 0
+    off_lokal: <b64> = nihil sebagai <b64>
+    riskan {
+        jika jml > 0 {
+            off_lokal = stdmemori::alokasi_nol(jml * 8) sebagai <b64>
+        }
+    }
+    jika jml > 0 && off_lokal == (nihil sebagai <b64>) {
+        kembalikan -1
+    }
+    perlu: b64 = 22
+    i: b64 = 0
+    selagi i < jml {
+        e: <ZipTulisEntri> = nihil sebagai <ZipTulisEntri>
+        riskan {
+            slot: <b64> = ((*w).entri sebagai b64 + i * 8) sebagai <b64>
+            e = (*slot) sebagai <ZipTulisEntri>
+        }
+        en: b64 = 0
+        emet: b64 = 0
+        edata: <b8> = nihil sebagai <b8>
+        enama: rangkaian = ""
+        riskan {
+            en = (*e).n
+            emet = (*e).metode
+            edata = (*e).data
+            enama = (*e).nama
+        }
+        pn: b64 = enama.panjang()
+        guna: b64 = en
+        pdata: <b8> = edata
+        jika emet == ZIP_METODE_KEMPIS && en > 0 {
+            perlu: b64 = en + en / 8 + 256
+            jika perlu > kap_mampat {
+                riskan {
+                    jika mampat != (nihil sebagai <b8>) {
+                        stdmemori::bebaskan(mampat)
+                    }
+                    mampat = stdmemori::alokasi_nol(perlu)
+                    kap_mampat = perlu
+                }
+                jika mampat == (nihil sebagai <b8>) {
+                    riskan {
+                        stdmemori::bebaskan(off_lokal sebagai <b8>)
+                    }
+                    kembalikan -1
+                }
+            }
+            guna = zip_mampatkan(edata, en, mampat, kap_mampat)
+            jika guna < 0 {
+                riskan {
+                    jika mampat != (nihil sebagai <b8>) {
+                        stdmemori::bebaskan(mampat)
+                    }
+                    stdmemori::bebaskan(off_lokal sebagai <b8>)
+                }
+                kembalikan guna
+            }
+            pdata = mampat
+        }
+        perlu = perlu + 30 + pn + guna + 46 + pn
+        i = i + 1
+    }
+    jika perlu > kapasitas {
+        riskan {
+            jika mampat != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(mampat)
+            }
+            jika off_lokal != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(off_lokal sebagai <b8>)
+            }
+        }
+        kembalikan -2
+    }
+
+    pos: b64 = 0
+    i = 0
+    selagi i < jml {
+        e2b: <ZipTulisEntri> = nihil sebagai <ZipTulisEntri>
+        riskan {
+            slot2: <b64> = ((*w).entri sebagai b64 + i * 8) sebagai <b64>
+            e2b = (*slot2) sebagai <ZipTulisEntri>
+        }
+        en2: b64 = 0
+        em2: b64 = 0
+        emet2: b64 = 0
+        emt2: b64 = 0
+        edata2: <b8> = nihil sebagai <b8>
+        enama2: rangkaian = ""
+        riskan {
+            en2 = (*e2b).n
+            em2 = (*e2b).mode
+            emet2 = (*e2b).metode
+            emt2 = (*e2b).mtime
+            edata2 = (*e2b).data
+            enama2 = (*e2b).nama
+        }
+        pn2: b64 = enama2.panjang()
+        crc2: b64 = 0
+        jika en2 > 0 {
+            crc2 = stdhash::crc32_buf(edata2, en2)
+        }
+        guna2: b64 = en2
+        pdata2: <b8> = edata2
+        jika emet2 == ZIP_METODE_KEMPIS && en2 > 0 {
+            guna2 = zip_mampatkan(edata2, en2, mampat, kap_mampat)
+            pdata2 = mampat
+        }
+        bendera2: b64 = 0
+        jika zip_ada_non_ascii(enama2) {
+            bendera2 = 2048
+        }
+        dos2: b64 = zip_epoch_ke_dos(emt2)
+        riskan {
+            off_lokal[i] = pos
+        }
+        zip_tulis_u32(keluar, pos, ZIP_SIG_LOKAL)
+        zip_tulis_u16(keluar, pos + 4, ZIP_VERSI_BUTUH)
+        zip_tulis_u16(keluar, pos + 6, bendera2)
+        zip_tulis_u16(keluar, pos + 8, emet2)
+        zip_tulis_u16(keluar, pos + 10, dos2 & 65535)
+        zip_tulis_u16(keluar, pos + 12, (dos2 >> 16) & 65535)
+        zip_tulis_u32(keluar, pos + 14, crc2)
+        zip_tulis_u32(keluar, pos + 18, guna2)
+        zip_tulis_u32(keluar, pos + 22, en2)
+        zip_tulis_u16(keluar, pos + 26, pn2)
+        zip_tulis_u16(keluar, pos + 28, 0)
+        zip_salin(keluar, pos + 30, enama2)
+        riskan {
+            stdmemori::salin_memori(keluar + pos + 30 + pn2, pdata2, guna2)
+        }
+        pos = pos + 30 + pn2 + guna2
+        i = i + 1
+    }
+
+    off_pusat: b64 = pos
+    i = 0
+    selagi i < jml {
+        e3b: <ZipTulisEntri> = nihil sebagai <ZipTulisEntri>
+        riskan {
+            slot3: <b64> = ((*w).entri sebagai b64 + i * 8) sebagai <b64>
+            e3b = (*slot3) sebagai <ZipTulisEntri>
+        }
+        en3: b64 = 0
+        em3: b64 = 0
+        emet3: b64 = 0
+        emt3: b64 = 0
+        edata3: <b8> = nihil sebagai <b8>
+        enama3: rangkaian = ""
+        riskan {
+            en3 = (*e3b).n
+            em3 = (*e3b).mode
+            emet3 = (*e3b).metode
+            emt3 = (*e3b).mtime
+            edata3 = (*e3b).data
+            enama3 = (*e3b).nama
+        }
+        pn3: b64 = enama3.panjang()
+        crc3: b64 = 0
+        jika en3 > 0 {
+            crc3 = stdhash::crc32_buf(edata3, en3)
+        }
+        guna3: b64 = en3
+        jika emet3 == ZIP_METODE_KEMPIS && en3 > 0 {
+            guna3 = zip_mampatkan(edata3, en3, mampat, kap_mampat)
+        }
+        bendera3: b64 = 0
+        jika zip_ada_non_ascii(enama3) {
+            bendera3 = 2048
+        }
+        dos3: b64 = zip_epoch_ke_dos(emt3)
+        ol3: b64 = 0
+        riskan {
+            ol3 = off_lokal[i]
+        }
+        zip_tulis_u32(keluar, pos, ZIP_SIG_PUSAT)
+        zip_tulis_u16(keluar, pos + 4, (3 << 8) | ZIP_VERSI_BUAT)
+        zip_tulis_u16(keluar, pos + 6, ZIP_VERSI_BUTUH)
+        zip_tulis_u16(keluar, pos + 8, bendera3)
+        zip_tulis_u16(keluar, pos + 10, emet3)
+        zip_tulis_u16(keluar, pos + 12, dos3 & 65535)
+        zip_tulis_u16(keluar, pos + 14, (dos3 >> 16) & 65535)
+        zip_tulis_u32(keluar, pos + 16, crc3)
+        zip_tulis_u32(keluar, pos + 20, guna3)
+        zip_tulis_u32(keluar, pos + 24, en3)
+        zip_tulis_u16(keluar, pos + 28, pn3)
+        zip_tulis_u16(keluar, pos + 30, 0)
+        zip_tulis_u16(keluar, pos + 32, 0)
+        zip_tulis_u16(keluar, pos + 34, 0)
+        zip_tulis_u16(keluar, pos + 36, 0)
+        zip_tulis_u32(keluar, pos + 38, em3 << 16)
+        zip_tulis_u32(keluar, pos + 42, ol3)
+        zip_salin(keluar, pos + 46, enama3)
+        pos = pos + 46 + pn3
+        i = i + 1
+    }
+    ukuran_pusat: b64 = pos - off_pusat
+    zip_tulis_u32(keluar, pos, ZIP_SIG_AKHIR)
+    zip_tulis_u16(keluar, pos + 4, 0)
+    zip_tulis_u16(keluar, pos + 6, 0)
+    zip_tulis_u16(keluar, pos + 8, jml)
+    zip_tulis_u16(keluar, pos + 10, jml)
+    zip_tulis_u32(keluar, pos + 12, ukuran_pusat)
+    zip_tulis_u32(keluar, pos + 16, off_pusat)
+    zip_tulis_u16(keluar, pos + 20, 0)
+    pos = pos + 22
+    riskan {
+        jika mampat != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(mampat)
+        }
+        jika off_lokal != (nihil sebagai <b64>) {
+            stdmemori::bebaskan(off_lokal sebagai <b8>)
+        }
+    }
+
+    kembalikan pos
+}
+
+
+fs zip_tulis_ke_pembangun(w: <ZipTulis>, pb: <stdformat::Pembangun>) := b64 {
+    jika w == (nihil sebagai <ZipTulis>) || pb == (nihil sebagai <stdformat::Pembangun>) {
+        kembalikan -1
+    }
+    pj_awal: b64 = stdformat::pembangun_panjang(pb)
+    kap_sisa: b64 = 0
+    riskan {
+        kap_sisa = (*pb).kapasitas - pj_awal
+    }
+    ptr_out: <b8> = nihil sebagai <b8>
+    riskan {
+        ptr_out = ((*pb).buf sebagai b64 + pj_awal) sebagai <b8>
+    }
+    tulis_n: b64 = zip_tulis_selesai(w, ptr_out, kap_sisa)
+    jika tulis_n < 0 {
+        butuh_kap: b64 = -tulis_n
+        jika stdformat::pembangun_pastikan_kapasitas(pb, pj_awal + butuh_kap) == salah {
+            kembalikan -1
+        }
+        riskan {
+            ptr_out = ((*pb).buf sebagai b64 + pj_awal) sebagai <b8>
+        }
+        tulis_n = zip_tulis_selesai(w, ptr_out, butuh_kap)
+        jika tulis_n < 0 {
+            kembalikan tulis_n
+        }
+    }
+    riskan {
+        (*pb).panjang = pj_awal + tulis_n
+        p_nul: <b8> = ((*pb).buf sebagai b64 + pj_awal + tulis_n) sebagai <b8>
+        *p_nul = 0 sebagai b8
+    }
+    kembalikan tulis_n
+}
+
+
+butuh "std/stdberkas"
+
+
+struktur ZipBerkasEntri {
+    nama:   rangkaian,
+    metode: b64,
+    mode:   b64,
+    mtime:  b64,
+    crc:    b64,
+    ukuran: b64,
+    mampat: b64,
+    off:    b64
+}
+
+
+struktur ZipBerkas {
+    fd:       b64,
+    jalur:    rangkaian,
+    entri:    <b8>,
+    jumlah:   b64,
+    kapasitas: b64,
+    pos:      b64
+}
+
+
+fs zip_berkas_baru(jalur_keluar: rangkaian, maks_entri: b64) := <ZipBerkas> {
+    jika jalur_keluar.panjang() == 0 || maks_entri <= 0 {
+        kembalikan nihil sebagai <ZipBerkas>
+    }
+    fd: b64 = stdberkas::buka_tulis(jalur_keluar)
+    jika fd < 0 {
+        kembalikan nihil sebagai <ZipBerkas>
+    }
+    w: <ZipBerkas> = nihil sebagai <ZipBerkas>
+    riskan {
+        w = stdmemori::alokasi_nol(ukurandari(ZipBerkas)) sebagai <ZipBerkas>
+    }
+    jika w == (nihil sebagai <ZipBerkas>) {
+        stdberkas::tutup(fd)
+        kembalikan nihil sebagai <ZipBerkas>
+    }
+    riskan {
+        (*w).fd = fd
+        (*w).jalur = stdrangkaian::salin_rangkaian(jalur_keluar)
+        (*w).entri = stdmemori::alokasi_nol(maks_entri * 64)
+        (*w).jumlah = 0
+        (*w).kapasitas = maks_entri
+        (*w).pos = 0
+    }
+    jika (*w).entri == (nihil sebagai <b8>) {
+        riskan {
+            stdmemori::bebaskan(w sebagai <b8>)
+        }
+        stdberkas::tutup(fd)
+        kembalikan nihil sebagai <ZipBerkas>
+    }
+
+    kembalikan w
+}
+
+
+rahasia fs zip_berkas_tulis_lokal(fd: b64, nama: rangkaian, metode: b64, dos: b64, crc: b64, guna: b64, n: b64) := b64 {
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(30 + 512)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    zip_tulis_u32(buf, 0, ZIP_SIG_LOKAL)
+    zip_tulis_u16(buf, 4, ZIP_VERSI_BUTUH)
+    bendera: b64 = 0
+    jika zip_ada_non_ascii(nama) {
+        bendera = 2048
+    }
+    zip_tulis_u16(buf, 6, bendera)
+    zip_tulis_u16(buf, 8, metode)
+    zip_tulis_u16(buf, 10, dos & 65535)
+    zip_tulis_u16(buf, 12, (dos >> 16) & 65535)
+    zip_tulis_u32(buf, 14, crc)
+    zip_tulis_u32(buf, 18, guna)
+    zip_tulis_u32(buf, 22, n)
+    pn: b64 = nama.panjang()
+    zip_tulis_u16(buf, 26, pn)
+    zip_tulis_u16(buf, 28, 0)
+    zip_salin(buf, 30, nama)
+    hsl: b64 = stdberkas::tulis_penuh(fd, buf, 30 + pn)
+    riskan {
+        stdmemori::bebaskan(buf)
+    }
+    jika hsl != 30 + pn {
+        kembalikan -1
+    }
+
+    kembalikan 0
+}
+
+
+rahasia fs zip_berkas_catat(w: <ZipBerkas>, nama: rangkaian, metode: b64, mode: b64, mtime: b64, crc: b64, n: b64, guna: b64, off: b64) := b64 {
+    jml: b64 = 0
+    kap: b64 = 0
+    riskan {
+        jml = (*w).jumlah
+        kap = (*w).kapasitas
+    }
+    jika jml >= kap {
+        kembalikan -1
+    }
+    e: <ZipBerkasEntri> = nihil sebagai <ZipBerkasEntri>
+    riskan {
+        e = stdmemori::alokasi_nol(ukurandari(ZipBerkasEntri)) sebagai <ZipBerkasEntri>
+    }
+    jika e == (nihil sebagai <ZipBerkasEntri>) {
+        kembalikan -1
+    }
+    riskan {
+        (*e).nama = stdrangkaian::salin_rangkaian(nama)
+        (*e).metode = metode
+        (*e).mode = mode
+        (*e).mtime = mtime
+        (*e).crc = crc
+        (*e).ukuran = n
+        (*e).mampat = guna
+        (*e).off = off
+        slot: <b64> = ((*w).entri sebagai b64 + jml * 8) sebagai <b64>
+        (*slot) = e sebagai b64
+        (*w).jumlah = jml + 1
+    }
+
+    kembalikan 0
+}
+
+
+fs zip_berkas_tambah_data(w: <ZipBerkas>, nama: rangkaian, data: <b8>, n: b64, metode: b64, mode: b64, mtime: b64) := b64 {
+    jika w == (nihil sebagai <ZipBerkas>) {
+        kembalikan -1
+    }
+    jika nama.panjang() == 0 {
+        kembalikan -1
+    }
+    jika n < 0 || n > 4294967295 {
+        kembalikan -1
+    }
+    jika n > 0 && data == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika metode != ZIP_METODE_SIMPAN && metode != ZIP_METODE_KEMPIS {
+        kembalikan -1
+    }
+    md: b64 = mode
+    jn: b64 = zip_jenis_dari_mode(mode, nama)
+    jika md == 0 {
+        md = ZIP_MODE_BERKAS
+        jika jn == ZIP_JENIS_DIR {
+            md = ZIP_MODE_DIR
+        }
+    }
+    nm: rangkaian = nama
+    jika jn == ZIP_JENIS_DIR {
+        pn: b64 = nm.panjang()
+        akhir: b64 = 0
+        riskan {
+            akhir = (nm[pn - 1] sebagai b64) & 255
+        }
+        jika akhir != 47 {
+            nm = stdrangkaian::gabung(nm, "/")
+        }
+    }
+    jika jn == ZIP_JENIS_DIR && n != 0 {
+        kembalikan -1
+    }
+    mt: b64 = mtime
+    jika mt <= 0 {
+        mt = stdwaktu::waktuepoch()
+    }
+    met: b64 = metode
+    jika n == 0 {
+        met = ZIP_METODE_SIMPAN
+    }
+    crc: b64 = 0
+    jika n > 0 {
+        crc = stdhash::crc32_buf(data, n)
+    }
+    guna: b64 = n
+    pdata: <b8> = data
+    mampat: <b8> = nihil sebagai <b8>
+    jika met == ZIP_METODE_KEMPIS && n > 0 {
+        perlu: b64 = n + n / 8 + 256
+        riskan {
+            mampat = stdmemori::alokasi_nol(perlu)
+        }
+        jika mampat == (nihil sebagai <b8>) {
+            kembalikan -3
+        }
+        guna = zip_mampatkan(data, n, mampat, perlu)
+        jika guna < 0 {
+            riskan {
+                stdmemori::bebaskan(mampat)
+            }
+            kembalikan guna
+        }
+        pdata = mampat
+    }
+    fd: b64 = -1
+    pos: b64 = 0
+    riskan {
+        fd = (*w).fd
+        pos = (*w).pos
+    }
+    dos: b64 = zip_epoch_ke_dos(mt)
+    jika zip_berkas_tulis_lokal(fd, nm, met, dos, crc, guna, n) != 0 {
+        riskan {
+            jika mampat != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(mampat)
+            }
+        }
+        kembalikan -3
+    }
+    jika guna > 0 {
+        jika stdberkas::tulis_penuh(fd, pdata, guna) != guna {
+            riskan {
+                jika mampat != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan(mampat)
+                }
+            }
+            kembalikan -3
+        }
+    }
+    riskan {
+        jika mampat != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(mampat)
+        }
+    }
+    rc: b64 = zip_berkas_catat(w, nm, met, md, mt, crc, n, guna, pos)
+    jika rc != 0 {
+        kembalikan -2
+    }
+    riskan {
+        (*w).pos = pos + 30 + nm.panjang() + guna
+    }
+
+    kembalikan 0
+}
+
+
+fs zip_berkas_tambah_berkas(w: <ZipBerkas>, nama_arsip: rangkaian, jalur: rangkaian, metode: b64) := b64 {
+    jika w == (nihil sebagai <ZipBerkas>) {
+        kembalikan -1
+    }
+    info: stdberkas::InfoStat = stdberkas::info_stat(jalur, benar)
+    jika info.ada == 0 {
+        kembalikan -1
+    }
+    jika info.folder != 0 {
+        md: b64 = 16384 + (info.izin & 4095)
+        kembalikan zip_berkas_tambah_data(w, nama_arsip, nihil sebagai <b8>, 0, 0, md, info.mtime_detik)
+    }
+    jika info.berkas == 0 {
+        kembalikan -1
+    }
+    n: b64 = info.ukuran
+    data: <b8> = nihil sebagai <b8>
+    riskan {
+        jika n > 0 {
+            data = stdmemori::alokasi_nol(n)
+        }
+    }
+    jika n > 0 && data == (nihil sebagai <b8>) {
+        kembalikan -3
+    }
+    r: b64 = 0
+    jika n > 0 {
+        r = stdberkas::baca_buffer(jalur, data, n)
+    }
+    jika r != n {
+        riskan {
+            jika data != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(data)
+            }
+        }
+        kembalikan -3
+    }
+    md2: b64 = 32768 + (info.izin & 4095)
+    rc: b64 = zip_berkas_tambah_data(w, nama_arsip, data, n, metode, md2, info.mtime_detik)
+    riskan {
+        jika data != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(data)
+        }
+    }
+
+    kembalikan rc
+}
+
+
+fs zip_berkas_tambah_tautan(w: <ZipBerkas>, nama: rangkaian, tujuan: rangkaian, mtime: b64) := b64 {
+    n: b64 = tujuan.panjang()
+    mt: b64 = mtime
+    jika mt <= 0 {
+        mt = stdwaktu::waktuepoch()
+    }
+
+    kembalikan zip_berkas_tambah_data(w, nama, tujuan sebagai <b8>, n, 0, 41471, mt)
+}
+
+
+fs zip_berkas_selesai(w: <ZipBerkas>) := b64 {
+    jika w == (nihil sebagai <ZipBerkas>) {
+        kembalikan -1
+    }
+    fd: b64 = -1
+    jml: b64 = 0
+    pos: b64 = 0
+    riskan {
+        fd = (*w).fd
+        jml = (*w).jumlah
+        pos = (*w).pos
+    }
+    off_pusat: b64 = pos
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(46 + 512)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < jml {
+        e: <ZipBerkasEntri> = nihil sebagai <ZipBerkasEntri>
+        riskan {
+            slot: <b64> = ((*w).entri sebagai b64 + i * 8) sebagai <b64>
+            e = (*slot) sebagai <ZipBerkasEntri>
+        }
+        enama: rangkaian = ""
+        emet: b64 = 0
+        em: b64 = 0
+        emt: b64 = 0
+        ecrc: b64 = 0
+        en: b64 = 0
+        eguna: b64 = 0
+        eoff: b64 = 0
+        riskan {
+            enama = (*e).nama
+            emet = (*e).metode
+            em = (*e).mode
+            emt = (*e).mtime
+            ecrc = (*e).crc
+            en = (*e).ukuran
+            eguna = (*e).mampat
+            eoff = (*e).off
+        }
+        pn: b64 = enama.panjang()
+        bendera: b64 = 0
+        jika zip_ada_non_ascii(enama) {
+            bendera = 2048
+        }
+        dos: b64 = zip_epoch_ke_dos(emt)
+        zip_tulis_u32(buf, 0, ZIP_SIG_PUSAT)
+        zip_tulis_u16(buf, 4, (3 << 8) | ZIP_VERSI_BUAT)
+        zip_tulis_u16(buf, 6, ZIP_VERSI_BUTUH)
+        zip_tulis_u16(buf, 8, bendera)
+        zip_tulis_u16(buf, 10, emet)
+        zip_tulis_u16(buf, 12, dos & 65535)
+        zip_tulis_u16(buf, 14, (dos >> 16) & 65535)
+        zip_tulis_u32(buf, 16, ecrc)
+        zip_tulis_u32(buf, 20, eguna)
+        zip_tulis_u32(buf, 24, en)
+        zip_tulis_u16(buf, 28, pn)
+        zip_tulis_u16(buf, 30, 0)
+        zip_tulis_u16(buf, 32, 0)
+        zip_tulis_u16(buf, 34, 0)
+        zip_tulis_u16(buf, 36, 0)
+        zip_tulis_u32(buf, 38, em << 16)
+        zip_tulis_u32(buf, 42, eoff)
+        jika stdberkas::tulis_penuh(fd, buf, 46) != 46 {
+            riskan {
+                stdmemori::bebaskan(buf)
+            }
+            kembalikan -3
+        }
+        pn2: b64 = enama.panjang()
+        nbuf: <b8> = nihil sebagai <b8>
+        riskan {
+            jika pn2 > 0 {
+                nbuf = stdmemori::alokasi_nol(pn2)
+            }
+        }
+        jika pn2 > 0 && nbuf == (nihil sebagai <b8>) {
+            riskan {
+                stdmemori::bebaskan(buf)
+            }
+            kembalikan -3
+        }
+        riskan {
+            jika pn2 > 0 {
+                stdmemori::salin_memori(nbuf, enama sebagai <b8>, pn2)
+            }
+        }
+        jika pn2 > 0 && stdberkas::tulis_penuh(fd, nbuf, pn2) != pn2 {
+            riskan {
+                stdmemori::bebaskan(nbuf)
+                stdmemori::bebaskan(buf)
+            }
+            kembalikan -3
+        }
+        riskan {
+            jika nbuf != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(nbuf)
+            }
+        }
+        pos = pos + 46 + pn
+        i = i + 1
+    }
+    ukuran_pusat: b64 = pos - off_pusat
+    zip_tulis_u32(buf, 0, ZIP_SIG_AKHIR)
+    zip_tulis_u16(buf, 4, 0)
+    zip_tulis_u16(buf, 6, 0)
+    zip_tulis_u16(buf, 8, jml)
+    zip_tulis_u16(buf, 10, jml)
+    zip_tulis_u32(buf, 12, ukuran_pusat)
+    zip_tulis_u32(buf, 16, off_pusat)
+    zip_tulis_u16(buf, 20, 0)
+    jika stdberkas::tulis_penuh(fd, buf, 22) != 22 {
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+        kembalikan -3
+    }
+    pos = pos + 22
+    riskan {
+        stdmemori::bebaskan(buf)
+    }
+    zip_berkas_bebas(w)
+
+    kembalikan pos
+}
+
+
+fs zip_berkas_bebas(w: <ZipBerkas>) := kosong {
+    jika w == (nihil sebagai <ZipBerkas>) {
+        kembalikan
+    }
+    riskan {
+        jika (*w).fd >= 0 {
+            stdberkas::tutup((*w).fd)
+        }
+        i: b64 = 0
+        selagi i < (*w).jumlah {
+            slot: <b64> = ((*w).entri sebagai b64 + i * 8) sebagai <b64>
+            e: <ZipBerkasEntri> = (*slot) sebagai <ZipBerkasEntri>
+            jika e != (nihil sebagai <ZipBerkasEntri>) {
+                stdmemori::arc_bebaskan((*e).nama sebagai <b8>)
+                stdmemori::bebaskan(e sebagai <b8>)
+            }
+            i = i + 1
+        }
+        stdmemori::bebaskan((*w).entri)
+        stdmemori::arc_bebaskan((*w).jalur sebagai <b8>)
+        stdmemori::bebaskan(w sebagai <b8>)
+    }
+}
+
+
+fs zip_berkas_batal(w: <ZipBerkas>) := kosong {
+    jika w == (nihil sebagai <ZipBerkas>) {
+        kembalikan
+    }
+    fd: b64 = -1
+    jalur: rangkaian = ""
+    riskan {
+        fd = (*w).fd
+        jalur = (*w).jalur
+    }
+    jika fd >= 0 {
+        stdberkas::tutup(fd)
+    }
+    jika jalur.panjang() > 0 {
+        stdberkas::hapusberkas(jalur)
+    }
+    riskan {
+        (*w).fd = -1
+    }
+    zip_berkas_bebas(w)
+}

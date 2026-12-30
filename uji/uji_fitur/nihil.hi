@@ -1,0 +1,120 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/nihil.hi — cakupan nilai / tip nihilan pada penunjuk:
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Kontrak:
+ *   - literal `nihil` cocok dengan `penunjuk<T>`
+ *   - banding `==` / `!=` (kiri/kanan)
+ *   - argumen / return / lokal = nihil
+ *   - nest tip penunjuk boleh diisi nihil
+ *
+ * Meliputi (jalur STABIL — residual tip: —):
+ *   - assign + banding simetris
+ *   - param / helper yang menolak atau menerima nihil
+ *   - sebutan alias ke `penunjuk<…>` + nihil
+ *   - nest 8 lapis = nihil
+ *
+ * Catatan: `rangkaian = nihil` → uji/x86_64/rangkaian.hi;
+ *   payload kosong gabungan → uji/x86_64/gabungan.hi;
+ *   tipedata opaque + nihil → uji/x86_64/tipedata.hi.
+ *
+ * Lebur dari: uji/tipe/nihil.hi (subset penunjuk).
+ * Residual Gen2: —
+ * Deferred (bukan residual tip nihilan): null-safety P5 / tip `opsi<T>`
+ *   ditunda ke rilis publik berikutnya; emulasi lewat `gabungan`.
+ */
+
+sebutan PtrB64 = <b64>
+
+fs apakah_nihil(p: <b64>) := bensal {
+    riskan {
+        kembalikan p == nihil
+    }
+}
+
+fs apakah_bukan_nihil(p: <b8>) := bensal {
+    riskan {
+        kembalikan p != nihil
+    }
+}
+
+fs terima_opsional(p: <b64>) := b64 {
+    riskan {
+        jika p == nihil {
+            kembalikan 0
+        }
+        kembalikan 1
+    }
+}
+
+fs kembalikan_nihil() := <b64> {
+    kembalikan nihil
+}
+
+fs terima_alias(p: PtrB64) := b64 {
+    riskan {
+        jika p == nihil {
+            kembalikan 0
+        }
+        kembalikan p sebagai b64
+    }
+}
+
+fs utama() := b64 {
+    riskan {
+        /* --- 1. Assign + banding --- */
+         p: <b64> = nihil
+        jika p != nihil { kembalikan 10 }
+        jika apakah_nihil(p) == salah { kembalikan 11 }
+        jika nihil != p { kembalikan 12 }
+        jika p == nihil {
+            /* ok */
+        } lainnya {
+            kembalikan 13
+        }
+
+        /* --- 2. Non-nihil --- */
+         n: b64 = 1
+         q: <b64> = &n
+        jika q == nihil { kembalikan 20 }
+        jika apakah_nihil(q) == benar { kembalikan 21 }
+        jika apakah_bukan_nihil(q sebagai <b8>) == salah { kembalikan 22 }
+
+        /* --- 3. Param / return --- */
+        jika terima_opsional(nihil) != 0 { kembalikan 30 }
+        jika terima_opsional(q) != 1 { kembalikan 31 }
+         z: <b64> = kembalikan_nihil()
+        jika z != nihil { kembalikan 32 }
+
+        /* --- 4. Alias sebutan --- */
+         a: PtrB64 = nihil
+        jika terima_alias(a) != 0 { kembalikan 40 }
+
+        /* --- 5. Nest tip + nihil --- */
+         p2: <<b64>> = nihil
+        jika p2 != nihil { kembalikan 50 }
+         p8: <<<<<<<<b64>>>>>>>> = nihil
+        jika p8 != nihil { kembalikan 51 }
+
+        stdio::cetak("nihil: ok")
+        kembalikan 0
+    }
+}

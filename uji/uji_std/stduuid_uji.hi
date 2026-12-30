@@ -1,0 +1,76 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stduuid: pola kanonik v4 8-4-4-4-12, heksa kecil, keunikan, jalur buffer. */
+butuh "std/stdrangkaian"
+butuh "std/stduuid"
+
+rahasia fs cek_pola(u: rangkaian) := b64 {
+    jika stdrangkaian::prangkaian(u) != 36 {
+        kembalikan 1
+    }
+     i: b64 = 0
+    selagi i < 36 {
+         c: karakter = u[i]
+        jika i == 8 || i == 13 || i == 18 || i == 23 {
+            jika c != '-' {
+                kembalikan 2
+            }
+        } lainnya {
+            jika !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+                kembalikan 3
+            }
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     u1: rangkaian = stduuid::baru_teks()
+     r: b64 = cek_pola(u1)
+    jika r != 0 {
+        kembalikan r
+    }
+     u2: rangkaian = stduuid::baru_teks()
+    jika cek_pola(u2) != 0 {
+        kembalikan 4
+    }
+    jika stdrangkaian::erangkaian(u1, u2) {
+        kembalikan 5
+    }
+    /* nibble versi = '4' (indeks output 14) */
+     v: karakter = u2[14]
+    jika v != '4' {
+        kembalikan 6
+    }
+    /* dua bit tinggi variant oktet 8 → nibble indeks 19 ∈ {8,9,a,b} */
+     w: karakter = u2[19]
+    jika !(w == '8' || w == '9' || w == 'a' || w == 'b') {
+        kembalikan 7
+    }
+    /* jalur buffer eksplisit */
+     buf: [b8 :> 37]
+     p: <b8> = (&buf) sebagai <b8>
+    jika stduuid::baru(p) == salah {
+        kembalikan 8
+    }
+     s: rangkaian = stdrangkaian::salin_subrangkaian(p sebagai rangkaian, 0, 36)
+    jika cek_pola(s) != 0 {
+        kembalikan 9
+    }
+    kembalikan 0
+}

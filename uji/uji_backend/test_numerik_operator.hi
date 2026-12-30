@@ -1,0 +1,78 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Uji operator numerik (bitwise, shift, compound assignment) pada b64.
+ * Konvensi: kembalikan 0 = lulus; kembalikan !=0 = kode kegagalan tahap.
+ */
+
+fs utama() := b64 {
+     a: b64 = 100
+     b: b64 = 7
+
+    /* ── Aritmetika ── */
+    jika a / b != 14 { kembalikan 1 }
+    jika a % b != 2 { kembalikan 2 }
+
+    /* ── Bitwise ── */
+    jika (a & 3) != 0 { kembalikan 3 }
+    jika (a | 15) != 111 { kembalikan 4 }
+    jika (a ^ 99) != 7 { kembalikan 5 }
+     m1: b64 = 0 - 1
+    jika (m1 & 255) != 255 { kembalikan 6 }
+     not_a: b64 = ~a
+    jika not_a != (0 - 101) { kembalikan 7 }
+
+    /* ── Shift (nilai mod 256 via kembalian, jadi bandingkan penuh) ── */
+     shl: b64 = a << 2
+    jika shl != 400 { kembalikan 8 }
+     shr: b64 = a >> 2
+    jika shr != 25 { kembalikan 9 }
+
+    /* ── Compound assignment ── */
+     c: b64 = 100
+    c += 5
+    jika c != 105 { kembalikan 10 }
+    c -= 5
+    jika c != 100 { kembalikan 11 }
+    c *= 2
+    jika c != 200 { kembalikan 12 }
+    c /= 2
+    jika c != 100 { kembalikan 13 }
+    c %= 7
+    jika c != 2 { kembalikan 14 }
+    c = 5
+    c <<= 3
+    jika c != 40 { kembalikan 15 }
+    c >>= 2
+    jika c != 10 { kembalikan 16 }
+    c &= 6
+    jika c != 2 { kembalikan 17 }
+    c |= 8
+    jika c != 10 { kembalikan 18 }
+    c ^= 12
+    jika c != 6 { kembalikan 19 }
+
+    /* ── Perbandingan ── */
+    jika 5 < 7 == salah { kembalikan 20 }
+    jika 7 <= 7 == salah { kembalikan 21 }
+    jika 9 > 4 == salah { kembalikan 22 }
+    jika 9 >= 9 == salah { kembalikan 23 }
+    jika 3 == 3 == salah { kembalikan 24 }
+    jika 3 != 4 == salah { kembalikan 25 }
+
+    kembalikan 0
+}

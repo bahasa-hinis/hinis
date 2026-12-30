@@ -1,0 +1,551 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Waktu dinding (Tanggal), waktu monotonik, dan perhitungan durasi. */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdperpus"
+
+
+struktur Tanggal {
+    tahun:  b64,
+    bulan:  b64,
+    hari:   b64,
+    jam:    b64,
+    menit:  b64,
+    detik:  b64,
+    zona:   rangkaian
+}
+
+
+fs waktuepoch() := b64 {
+
+    kembalikan osport::__epochtime()
+}
+
+
+rahasia struktur WaktuMonotonik {
+    tv_sec:  b64,
+    tv_nsec: b64
+}
+
+
+fs waktu_monotonik_ms() := b64 {
+    kekal CLOCK_MONOTONIC: b64 = 1
+    ts: <WaktuMonotonik> = stdmemori::alokasi_nol(16) sebagai <WaktuMonotonik>
+    jika ts == (nihil sebagai <WaktuMonotonik>) {
+        kembalikan 0
+    }
+    r: b64 = 0
+    riskan {
+        osport::__clock_gettime(CLOCK_MONOTONIC, ts sebagai <b8>)
+        r = ((*ts).tv_sec * 1000) + ((*ts).tv_nsec / 1000000)
+    }
+    stdmemori::bebaskan(ts sebagai <b8>)
+
+    kembalikan r
+}
+
+
+fs waktu_monotonik_ns() := b64 {
+    kekal CLOCK_MONOTONIC: b64 = 1
+    ts: <WaktuMonotonik> = stdmemori::alokasi_nol(16) sebagai <WaktuMonotonik>
+    jika ts == (nihil sebagai <WaktuMonotonik>) {
+        kembalikan 0
+    }
+    r: b64 = 0
+    riskan {
+        osport::__clock_gettime(CLOCK_MONOTONIC, ts sebagai <b8>)
+        r = ((*ts).tv_sec * 1000000000) + (*ts).tv_nsec
+    }
+    stdmemori::bebaskan(ts sebagai <b8>)
+
+    kembalikan r
+}
+
+
+fs tidurdetik(detik: b64) := {
+    jika detik <= 0 {
+        kembalikan
+    }
+    osport::__tidurdetik(detik)
+}
+
+
+fs tidurmilidetik(milidetik: b64) := {
+    jika milidetik <= 0 {
+        kembalikan
+    }
+    osport::__tidurmilidetik(milidetik)
+}
+
+
+fs tidurmikrodetik(mikrodetik: b64) := {
+    jika mikrodetik <= 0 {
+        kembalikan
+    }
+    mili: b64 = mikrodetik / 1000
+    jika mili <= 0 {
+        mili = 1
+    }
+    osport::__tidurmilidetik(mili)
+}
+
+
+rahasia fs adalah_kabisat(tahun: b64) := bensal {
+    jika tahun % 400 == 0 {
+        kembalikan benar
+    }
+    jika tahun % 100 == 0 {
+        kembalikan salah
+    }
+    jika tahun % 4 == 0 {
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs epoch_ke_tanggal(epoch: b64, local_tz: rangkaian) := Tanggal {
+    tz: b64 = 7
+    tz_name: rangkaian = "+0700"
+
+    singkap local_tz {
+        ketika "wita" || "WITA" || "+8" {
+            tz = 8
+            tz_name = "+0800"
+        }
+        ketika "wit" || "WIT" || "+9" {
+            tz = 9
+            tz_name = "+0900"
+        }
+        ketika "utc" || "UTC" || "+0" {
+            tz = 0
+            tz_name = "+0000"
+        }
+        lainnya {
+            tz = 7
+            tz_name = "+0700"
+        }
+    }
+
+    sisa: b64 = epoch + tz * 3600
+
+    detik: b64 = sisa % 60
+    sisa = sisa / 60
+
+    menit: b64 = sisa % 60
+    sisa = sisa / 60
+
+    jam: b64 = sisa % 24
+    sisa = sisa / 24
+
+    hari_total: b64 = sisa
+    tahun: b64 = 1970
+
+    ulangi {
+        hari_tahun: b64 = 0
+        jika adalah_kabisat(tahun) {
+            hari_tahun = 366
+        } lainnya {
+            hari_tahun = 365
+        }
+
+        jika hari_total < hari_tahun {
+            hentikan
+        }
+
+        hari_total = hari_total - hari_tahun
+        tahun = tahun + 1
+    }
+
+    hari_bulan: [b64 :> 12] = [
+        31, 28, 31, 30, 31, 30,
+        31, 31, 30, 31, 30, 31
+    ]
+
+    jika adalah_kabisat(tahun) {
+        hari_bulan[1] = 29
+    }
+
+    bulan: b64 = 1
+    i: b64 = 0
+
+    selagi i < 12 {
+        jika hari_total < hari_bulan[i] {
+            hentikan
+        }
+        hari_total = hari_total - hari_bulan[i]
+        bulan = bulan + 1
+        i = i + 1
+    }
+
+    hari: b64 = hari_total + 1
+
+    kembalikan Tanggal {
+        tahun:  tahun,
+        bulan:  bulan,
+        hari:   hari,
+        jam:    jam,
+        menit:  menit,
+        detik:  detik,
+        zona:   tz_name
+    }
+}
+
+
+rahasia fs tanggal_ke_rangkaian(t: Tanggal) := rangkaian {
+
+    s_tahun: rangkaian = stdrangkaian::rata_kanan("%{t.tahun}", 4, '0')
+    s_bulan: rangkaian = stdrangkaian::rata_kanan("%{t.bulan}", 2, '0')
+    s_hari: rangkaian = stdrangkaian::rata_kanan("%{t.hari}", 2, '0')
+    s_jam: rangkaian = stdrangkaian::rata_kanan("%{t.jam}", 2, '0')
+    s_menit: rangkaian = stdrangkaian::rata_kanan("%{t.menit}", 2, '0')
+    s_detik: rangkaian = stdrangkaian::rata_kanan("%{t.detik}", 2, '0')
+
+    tz: rangkaian = t.zona
+    jika tz == nihil || tz == "" {
+        tz = "+0700"
+    }
+
+    kembalikan "%{s_hari}-%{s_bulan}-%{s_tahun} %{s_jam}:%{s_menit}:%{s_detik} %{tz}"
+}
+
+
+fs waktusekarang(local_tz: rangkaian) := rangkaian {
+    e_to_time: Tanggal = epoch_ke_tanggal(waktuepoch(), local_tz)
+
+    kembalikan tanggal_ke_rangkaian(e_to_time)
+}
+
+
+kekal NAMA_HARI: [rangkaian :> 7] = [
+    "Minggu",
+    "Senin",
+    "Selasa",
+    "Rabu",
+    "Kamis",
+    "Jumat",
+    "Sabtu"
+]
+
+
+rahasia fs _zona_detik(local_tz: rangkaian) := b64 {
+    jika local_tz == "wita" || local_tz == "WITA" || local_tz == "+8" || local_tz == "+0800" {
+        kembalikan 8 * 3600
+    }
+    jika local_tz == "wit" || local_tz == "WIT" || local_tz == "+9" || local_tz == "+0900" {
+        kembalikan 9 * 3600
+    }
+    jika local_tz == "utc" || local_tz == "UTC" || local_tz == "+0" || local_tz == "+0000" {
+        kembalikan 0
+    }
+
+    kembalikan 7 * 3600
+}
+
+
+fs urai_tanggal(epoch: b64, local_tz: rangkaian) := Tanggal {
+
+    kembalikan epoch_ke_tanggal(epoch, local_tz)
+}
+
+
+fs tanggal_ke_epoch(t: Tanggal) := b64 {
+    jika t.bulan < 1 || t.bulan > 12 {
+        kembalikan -1
+    }
+    jika t.tahun < 1970 {
+        kembalikan -1
+    }
+    jika t.hari < 1 || t.hari > 31 || t.jam < 0 || t.jam > 23 || t.menit < 0 || t.menit > 59 || t.detik < 0 || t.detik > 60 {
+        kembalikan -1
+    }
+
+
+    yy: b64 = t.tahun
+    jika t.bulan <= 2 {
+        yy = yy - 1
+    }
+    era: b64 = yy / 400
+    yoe: b64 = yy - (era * 400)
+    mp: b64 = t.bulan + (jika t.bulan > 2 { -3 } lainnya { 9 })
+    doy: b64 = ((153 * mp) + 2) / 5 + t.hari - 1
+    doe: b64 = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy
+    hari_total: b64 = (era * 146097) + doe - 719468
+
+    detik_harian: b64 = (t.jam * 3600) + (t.menit * 60) + t.detik
+    epoch_utc: b64 = (hari_total * 86400) + detik_harian
+
+    kembalikan epoch_utc - _zona_detik(t.zona)
+}
+
+
+fs hari_dalam_minggu(epoch: b64, local_tz: rangkaian) := b64 {
+    hari_total: b64 = (epoch + _zona_detik(local_tz)) / 86400
+
+    kembalikan (hari_total + 4) % 7
+}
+
+
+fs nama_hari(epoch: b64, local_tz: rangkaian) := rangkaian {
+    idx: b64 = hari_dalam_minggu(epoch, local_tz)
+
+    kembalikan NAMA_HARI[idx]
+}
+
+
+rahasia fs _pad_dua(n: b64) := rangkaian {
+
+    kembalikan stdrangkaian::rata_kanan("%{n}", 2, '0')
+}
+
+
+rahasia fs _pad_empat(n: b64) := rangkaian {
+
+    kembalikan stdrangkaian::rata_kanan("%{n}", 4, '0')
+}
+
+
+fs format_iso_waktu(epoch: b64, local_tz: rangkaian) := rangkaian {
+    t: Tanggal = urai_tanggal(epoch, local_tz)
+
+    kembalikan "%{_pad_empat(t.tahun)}-%{_pad_dua(t.bulan)}-%{_pad_dua(t.hari)} %{_pad_dua(t.jam)}:%{_pad_dua(t.menit)}:%{_pad_dua(t.detik)}"
+}
+
+
+fs parse_iso_waktu(s: rangkaian) := b64 {
+    n: b64 = s.panjang()
+    jika n != 19 {
+        kembalikan -1
+    }
+
+    jika s[4] != '-' || s[7] != '-' || s[10] != ' ' || s[13] != ':' || s[16] != ':' {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < 19 {
+        jika i != 4 && i != 7 && i != 10 && i != 13 && i != 16 {
+            jika !stdperpus::iniangka(s[i]) {
+                kembalikan -1
+            }
+        }
+        i = i + 1
+    }
+
+    th: b64 = 0
+    bl: b64 = 0
+    hr: b64 = 0
+    jm: b64 = 0
+    mn: b64 = 0
+    dt: b64 = 0
+    k: b64 = 0
+    selagi k < 4 {
+        th = (th * 10) + stdperpus::digit_nilai(s[k])
+        k = k + 1
+    }
+    bl = (stdperpus::digit_nilai(s[5]) * 10) + stdperpus::digit_nilai(s[6])
+    hr = (stdperpus::digit_nilai(s[8]) * 10) + stdperpus::digit_nilai(s[9])
+    jm = (stdperpus::digit_nilai(s[11]) * 10) + stdperpus::digit_nilai(s[12])
+    mn = (stdperpus::digit_nilai(s[14]) * 10) + stdperpus::digit_nilai(s[15])
+    dt = (stdperpus::digit_nilai(s[17]) * 10) + stdperpus::digit_nilai(s[18])
+
+    t: Tanggal = Tanggal {
+        tahun: th,
+        bulan: bl,
+        hari: hr,
+        jam: jm,
+        menit: mn,
+        detik: dt,
+        zona: "utc"
+    }
+
+    kembalikan tanggal_ke_epoch(t)
+}
+
+
+fs fmt_durasi_ms(milidetik: b64) := rangkaian {
+    negatif: bensal = milidetik < 0
+    sisa: b64 = jika negatif { -milidetik } lainnya { milidetik }
+
+    bagian: [rangkaian :> 5]
+    jumlah: b64 = 0
+
+    hari: b64 = sisa / 86400000
+    sisa = sisa % 86400000
+    jam: b64 = sisa / 3600000
+    sisa = sisa % 3600000
+    menit: b64 = sisa / 60000
+    sisa = sisa % 60000
+    detik: b64 = sisa / 1000
+    msisa: b64 = sisa % 1000
+
+    jika hari > 0 {
+        bagian[jumlah] = "%{hari}h"
+        jumlah = jumlah + 1
+    }
+    jika jam > 0 {
+        bagian[jumlah] = "%{jam}j"
+        jumlah = jumlah + 1
+    }
+    jika menit > 0 {
+        bagian[jumlah] = "%{menit}m"
+        jumlah = jumlah + 1
+    }
+    jika detik > 0 {
+        bagian[jumlah] = "%{detik}d"
+        jumlah = jumlah + 1
+    }
+    jika msisa > 0 || jumlah == 0 {
+        bagian[jumlah] = "%{msisa}md"
+        jumlah = jumlah + 1
+    }
+
+    hasil: rangkaian = stdrangkaian::gabung_arr((&bagian) sebagai <rangkaian>, jumlah, " ")
+    jika negatif {
+        hasil = stdrangkaian::gabung("-", hasil)
+    }
+
+    kembalikan hasil
+}
+
+
+fs urai_durasi(s: rangkaian) := b64 {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan -1
+    }
+    total: b64 = 0
+    ada: bensal = salah
+    i: b64 = 0
+    selagi i < n {
+        angka: b64 = 0
+        digit: bensal = salah
+        selagi i < n {
+            c: b64 = 0
+            riskan {
+                c = (s[i]) sebagai b64
+            }
+            jika c < 48 || c > 57 {
+                hentikan
+            }
+            angka = (angka * 10) + (c - 48)
+            digit = benar
+            i = i + 1
+        }
+        jika digit == salah {
+            kembalikan -1
+        }
+        faktor: b64 = 1
+        u0: b64 = 0
+        u1: b64 = 0
+        riskan {
+            jika i < n {
+                u0 = (s[i]) sebagai b64
+            }
+            jika (i + 1) < n {
+                u1 = (s[i + 1]) sebagai b64
+            }
+        }
+        jika u0 == 109 && u1 == 100 {
+            faktor = 1
+            i = i + 2
+        } lain jika u0 == 100 {
+            faktor = 1000
+            i = i + 1
+        } lain jika u0 == 109 {
+            faktor = 60000
+            i = i + 1
+        } lain jika u0 == 106 {
+            faktor = 3600000
+            i = i + 1
+        } lain jika u0 == 104 {
+            faktor = 86400000
+            i = i + 1
+        } lain jika (u0 >= 48 && u0 <= 57) || i >= n {
+            faktor = 1
+        } lainnya {
+            kembalikan -1
+        }
+        total = total + (angka * faktor)
+        ada = benar
+    }
+    jika ada == salah {
+        kembalikan -1
+    }
+    kembalikan total
+}
+
+
+fs tenggat_ms(dalam_ms: b64) := b64 {
+    kembalikan waktu_monotonik_ms() + dalam_ms
+}
+
+
+fs tenggat_lewat(tenggat: b64) := bensal {
+    kembalikan waktu_monotonik_ms() >= tenggat
+}
+
+
+fs tenggat_sisa(tenggat: b64) := b64 {
+    kini: b64 = waktu_monotonik_ms()
+    jika kini >= tenggat {
+        kembalikan 0
+    }
+    kembalikan tenggat - kini
+}
+
+
+fs tidur_sampai(tenggat: b64) := kosong {
+    sisa: b64 = tenggat_sisa(tenggat)
+    jika sisa <= 0 {
+        kembalikan
+    }
+    jika sisa > 1000 {
+        tidurmilidetik(sisa - 500)
+        sisa = tenggat_sisa(tenggat)
+    }
+    jika sisa > 0 {
+        tidurmilidetik(sisa)
+    }
+}
+
+
+fs tidur_mundur(coba_ke: b64, basis_ms: b64, batas_ms: b64) := b64 {
+    tunggu: b64 = basis_ms
+    jika tunggu < 0 {
+        tunggu = 0
+    }
+    i: b64 = 0
+    selagi i < coba_ke && tunggu < batas_ms {
+        jika tunggu > batas_ms / 2 {
+            tunggu = batas_ms
+        } lainnya {
+            tunggu = tunggu * 2
+        }
+        i = i + 1
+    }
+    jika tunggu > batas_ms {
+        tunggu = batas_ms
+    }
+    tidurmilidetik(tunggu)
+    kembalikan tunggu
+}

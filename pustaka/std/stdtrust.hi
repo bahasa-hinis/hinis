@@ -1,0 +1,228 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Penyimpanan dan pemuatan kumpulan sertifikat akar tepercaya (CA trust store). */
+
+butuh "std/stddaftar"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdpem"
+butuh "std/stdrangkaian"
+
+struktur Trust {
+    daftar: <stddaftar::Daftar>,
+    panjang: <stddaftar::Daftar>
+}
+
+fs trust_baru() := <Trust> {
+    ts: <Trust> = nihil sebagai <Trust>
+    riskan {
+        ts = stdmemori::alokasi_nol(16) sebagai <Trust>
+    }
+    jika ts == (nihil sebagai <Trust>) {
+        kembalikan nihil sebagai <Trust>
+    }
+    (*ts).daftar = stddaftar::daftar_baru(8)
+    (*ts).panjang = stddaftar::daftar_baru(8)
+    jika (*ts).daftar == (nihil sebagai <stddaftar::Daftar>) {
+        riskan {
+            stdmemori::bebaskan(ts sebagai <b8>)
+        }
+        kembalikan nihil sebagai <Trust>
+    }
+    jika (*ts).panjang == (nihil sebagai <stddaftar::Daftar>) {
+        stddaftar::daftar_lepas((*ts).daftar)
+        riskan {
+            stdmemori::bebaskan(ts sebagai <b8>)
+        }
+        kembalikan nihil sebagai <Trust>
+    }
+    kembalikan ts
+}
+
+fs trust_jumlah(ts: <Trust>) := b64 {
+    jika ts == (nihil sebagai <Trust>) {
+        kembalikan -1
+    }
+    kembalikan stddaftar::daftar_jumlah((*ts).daftar)
+}
+
+fs trust_ambil(ts: <Trust>, i: b64, n_keluar: <b64>) := <b8> {
+    jika ts == (nihil sebagai <Trust>) {
+        kembalikan nihil sebagai <b8>
+    }
+    p: b64 = 0
+    q: b64 = 0
+    jika stddaftar::daftar_ambil((*ts).daftar, i, &p) == (0 sebagai b8) {
+        kembalikan nihil sebagai <b8>
+    }
+    jika stddaftar::daftar_ambil((*ts).panjang, i, &q) == (0 sebagai b8) {
+        kembalikan nihil sebagai <b8>
+    }
+    jika n_keluar != (nihil sebagai <b64>) {
+        *n_keluar = q
+    }
+    kembalikan p sebagai <b8>
+}
+
+fs trust_tambah(ts: <Trust>, der: <b8>, n: b64) := b64 {
+    jika ts == (nihil sebagai <Trust>) {
+        kembalikan -1
+    }
+    jika der == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan -1
+    }
+    salin: <b8> = nihil sebagai <b8>
+    riskan {
+        salin = stdmemori::alokasi_nol(n)
+    }
+    jika salin == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    riskan {
+        stdmemori::salin_memori(salin, der, n)
+    }
+    jika stddaftar::daftar_tambah((*ts).daftar, salin sebagai b64) == (0 sebagai b8) {
+        riskan {
+            stdmemori::bebaskan(salin)
+        }
+        kembalikan -1
+    }
+    jika stddaftar::daftar_tambah((*ts).panjang, n) == (0 sebagai b8) {
+        riskan {
+            stdmemori::bebaskan(salin)
+        }
+        kembalikan -1
+    }
+    kembalikan 0
+}
+
+fs trust_lepas(ts: <Trust>) := kosong {
+    jika ts == (nihil sebagai <Trust>) {
+        kembalikan
+    }
+    i: b64 = 0
+    n: b64 = stddaftar::daftar_jumlah((*ts).daftar)
+    selagi i < n {
+        p: b64 = 0
+        jika stddaftar::daftar_ambil((*ts).daftar, i, &p) == (1 sebagai b8) {
+            riskan {
+                stdmemori::bebaskan(p sebagai <b8>)
+            }
+        }
+        i = i + 1
+    }
+    stddaftar::daftar_lepas((*ts).daftar)
+    stddaftar::daftar_lepas((*ts).panjang)
+    riskan {
+        stdmemori::bebaskan(ts sebagai <b8>)
+    }
+}
+
+rahasia fs _trust_ekstensi(nama: rangkaian) := bensal {
+    n: b64 = nama.panjang()
+    jika n < 4 {
+        kembalikan salah
+    }
+    e: rangkaian = stdrangkaian::salin_subrangkaian(nama, n - 4, 4)
+    kecil: rangkaian = stdrangkaian::huruf_kecil(e)
+    jika stdrangkaian::erangkaian(kecil, ".pem") {
+        kembalikan benar
+    }
+    jika stdrangkaian::erangkaian(kecil, ".crt") {
+        kembalikan benar
+    }
+    jika stdrangkaian::erangkaian(kecil, ".cer") {
+        kembalikan benar
+    }
+    jika stdrangkaian::erangkaian(kecil, ".der") {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+fs trust_muat_dir(ts: <Trust>, jalur: rangkaian) := b64 {
+    jika ts == (nihil sebagai <Trust>) {
+        kembalikan -1
+    }
+    nama: [rangkaian :> 256]
+    jumlah: b64 = 0
+    hitung: b64 = 0
+    coba {
+        hitung = stdberkas::daftar_folder(jalur, (&nama) sebagai <rangkaian>, 256, &jumlah)
+    } tangkap e {
+        kembalikan -1
+    }
+    jika hitung < 0 {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < jumlah {
+        nm: rangkaian = nama[i]
+        jika _trust_ekstensi(nm) {
+            berkas: rangkaian = stdberkas::gabung_jalur(jalur, nm)
+            kecil: rangkaian = stdrangkaian::huruf_kecil(nm)
+            nn: b64 = kecil.panjang()
+            akhir4: rangkaian = stdrangkaian::salin_subrangkaian(kecil, nn - 4, 4)
+            jika stdrangkaian::erangkaian(akhir4, ".der") {
+                kap: b64 = 65536
+                buf: <b8> = nihil sebagai <b8>
+                riskan {
+                    buf = stdmemori::alokasi_nol(kap)
+                }
+                jika buf != (nihil sebagai <b8>) {
+                    r: b64 = 0
+                    coba {
+                        r = stdberkas::baca_buffer(berkas, buf, kap)
+                    } tangkap e {
+                        r = -1
+                    }
+                    jika r > 0 {
+                        jika trust_tambah(ts, buf, r) != 0 {
+                            riskan {
+                                stdmemori::bebaskan(buf)
+                            }
+                            kembalikan -1
+                        }
+                    }
+                    riskan {
+                        stdmemori::bebaskan(buf)
+                    }
+                }
+            } lainnya {
+                teks: rangkaian = stdberkas::bacaberkas(berkas)
+                k: b64 = 0
+                selagi k < 64 {
+                    dn: b64 = 0
+                    der: <b8> = stdpem::pem_ke_der_indeks(teks, "CERTIFICATE", k, &dn)
+                    jika der == (nihil sebagai <b8>) {
+                        hentikan
+                    }
+                    rc_t: b64 = trust_tambah(ts, der, dn)
+                    riskan {
+                        stdmemori::bebaskan(der)
+                    }
+                    jika rc_t != 0 {
+                        kembalikan -1
+                    }
+                    k = k + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}

@@ -1,0 +1,2009 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Manipulasi buffer gambar RGBA, kanvas, primitif gambar dasar, dan pemuatan/penyimpanan gambar. */
+
+
+butuh "std/stdlarik"
+butuh "std/stdirisan"
+butuh "std/stdmemori"
+butuh "std/stdformat"
+butuh "std/stdberkas"
+
+struktur GambarRGBA {
+    data:   stdlarik::Larik<b8>,
+    lebar:  b64,
+    tinggi: b64,
+    pitch:  b64
+}
+
+
+rahasia struktur GambarSlotData {
+    data_ptr: <b8>
+}
+
+
+rahasia struktur KanvasView {
+    valid:  bensal,
+    piksel: stdirisan::Irisan<b8>,
+    lebar:  b64,
+    tinggi: b64,
+    pitch:  b64
+}
+
+
+rahasia struktur HasilBacaInt {
+    nilai: b64,
+    pos:   b64
+}
+
+
+rahasia fs gambar_buat_larik_nol(jumlah: b64) := stdlarik::Larik<b8> {
+    jika jumlah <= 0 {
+        kembalikan stdlarik::buat_larik<b8>(0)
+    }
+    buf: stdlarik::Larik<b8> = stdlarik::buat_larik<b8>(jumlah)
+    i: b64 = 0
+    selagi i < jumlah {
+        jika stdlarik::larik_tambah<b8>(buf, 0 sebagai b8) == (0 sebagai b8) {
+            stdlarik::larik_bersihkan<b8>(buf)
+            kembalikan buf
+        }
+        i = i + 1
+    }
+    kembalikan buf
+}
+
+
+rahasia fs gambar_buka_view(g: <GambarRGBA>) := KanvasView {
+    jika g == (nihil sebagai <GambarRGBA>) {
+        kembalikan KanvasView {
+            valid: salah,
+            piksel: stdirisan::buat_irisan<b8>(nihil sebagai <b8>, 0),
+            lebar: 0,
+            tinggi: 0,
+            pitch: 0
+        }
+    }
+    w: b64 = 0
+    h: b64 = 0
+    pitch: b64 = 0
+    ptr: <b8> = nihil sebagai <b8>
+    pjg: b64 = 0
+    riskan {
+        sd: <GambarSlotData> = g sebagai <GambarSlotData>
+        w = (*g).lebar
+        h = (*g).tinggi
+        pitch = (*g).pitch
+        jika (*sd).data_ptr != (nihil sebagai <b8>) {
+            ptr = stdlarik::larik_data_ptr<b8>((*g).data)
+            pjg = stdlarik::larik_panjang<b8>((*g).data)
+        }
+    }
+    butuh_byte: b64 = pitch * h
+    jika ptr == (nihil sebagai <b8>) || w <= 0 || h <= 0 || pitch <= 0 || pjg < butuh_byte {
+        kembalikan KanvasView {
+            valid: salah,
+            piksel: stdirisan::buat_irisan<b8>(nihil sebagai <b8>, 0),
+            lebar: 0,
+            tinggi: 0,
+            pitch: 0
+        }
+    }
+    kembalikan KanvasView {
+        valid: benar,
+        piksel: stdirisan::buat_irisan<b8>(ptr, pjg),
+        lebar: w,
+        tinggi: h,
+        pitch: pitch
+    }
+}
+
+
+fs gambar_lepas(g: <GambarRGBA>) := kosong {
+    jika g == (nihil sebagai <GambarRGBA>) {
+        kembalikan
+    }
+    riskan {
+        sd: <GambarSlotData> = g sebagai <GambarSlotData>
+        jika (*sd).data_ptr != (nihil sebagai <b8>) {
+            stdlarik::Larik_lepas((*sd).data_ptr)
+            (*sd).data_ptr = nihil sebagai <b8>
+        }
+        (*g).lebar = 0
+        (*g).tinggi = 0
+        (*g).pitch = 0
+    }
+}
+
+
+fs GambarRGBA_lepas(d: <b8>) := kosong {
+    jika d == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    gambar_lepas(d sebagai <GambarRGBA>)
+    riskan {
+        stdmemori::ec_bebaskan(d)
+    }
+}
+
+
+fs GambarRGBA_klon(s: <b8>) := <b8> {
+    jika s == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        gs: <GambarRGBA> = s sebagai <GambarRGBA>
+        sd_s: <GambarSlotData> = s sebagai <GambarSlotData>
+        gd: <GambarRGBA> = stdmemori::ec_alokasi(ukurandari(GambarRGBA)) sebagai <GambarRGBA>
+        jika gd == (nihil sebagai <GambarRGBA>) {
+            kembalikan nihil sebagai <b8>
+        }
+        sd_d: <GambarSlotData> = gd sebagai <GambarSlotData>
+        (*sd_d).data_ptr = stdlarik::Larik_klon((*sd_s).data_ptr)
+        (*gd).lebar = (*gs).lebar
+        (*gd).tinggi = (*gs).tinggi
+        (*gd).pitch = (*gs).pitch
+        kembalikan gd sebagai <b8>
+    }
+    kembalikan nihil sebagai <b8>
+}
+
+
+rahasia fs gambar_tulis_out_b8(dst: <b8>, val: b8) := kosong {
+    jika dst == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        *dst = val
+    }
+}
+
+
+rahasia fs gambar_tulis_pb_ke_berkas(jalur: rangkaian, pb: <stdformat::Pembangun>) := bensal {
+    jika jalur.panjang() == 0 || pb == (nihil sebagai <stdformat::Pembangun>) {
+        kembalikan salah
+    }
+    fd: b64 = stdberkas::buka_tulis(jalur)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    ok: bensal = salah
+    riskan {
+        ptr: <b8> = (*pb).buf
+        pj: b64 = (*pb).panjang
+        jika ptr != (nihil sebagai <b8>) && pj > 0 {
+            nw: b64 = stdberkas::tulis_penuh(fd, ptr, pj)
+            jika nw == pj {
+                ok = benar
+            }
+        }
+        stdberkas::tutup(fd)
+    }
+    kembalikan ok
+}
+
+
+rahasia fs gambar_baca_berkas_ke_larik(jalur: rangkaian) := stdlarik::Larik<b8> {
+    n: b64 = stdberkas::ukuran_berkas(jalur)
+    jika n <= 0 || n > 268435456 {
+        kembalikan stdlarik::buat_larik<b8>(0)
+    }
+    fd: b64 = stdberkas::buka_baca(jalur)
+    jika fd < 0 {
+        kembalikan stdlarik::buat_larik<b8>(0)
+    }
+    buf: stdlarik::Larik<b8> = gambar_buat_larik_nol(n)
+    ptr: <b8> = stdlarik::larik_data_ptr<b8>(buf)
+    terbaca: b64 = 0
+    ok: bensal = stdlarik::larik_panjang<b8>(buf) == n && ptr != (nihil sebagai <b8>)
+    riskan {
+        selagi ok && terbaca < n {
+            nr: b64 = stdberkas::baca(fd, (ptr sebagai b64 + terbaca) sebagai <b8>, n - terbaca)
+            jika nr <= 0 {
+                jika nr < 0 { ok = salah }
+                hentikan
+            }
+            terbaca = terbaca + nr
+        }
+        stdberkas::tutup(fd)
+    }
+    jika !ok || terbaca != n {
+        stdlarik::larik_bersihkan<b8>(buf)
+    }
+    kembalikan buf
+}
+
+
+rahasia fs ir_u8(s: stdirisan::Irisan<b8>, off: b64) := b64 {
+    kembalikan (stdirisan::irisan_ambil<b8>(s, off) sebagai b64) & 255
+}
+
+
+rahasia fs ir_tulis_rgba(s: stdirisan::Irisan<b8>, off: b64, r: b8, g_col: b8, b: b8, a: b8) := kosong {
+    stdirisan::irisan_set<b8>(s, off, r)
+    stdirisan::irisan_set<b8>(s, off + 1, g_col)
+    stdirisan::irisan_set<b8>(s, off + 2, b)
+    stdirisan::irisan_set<b8>(s, off + 3, a)
+}
+
+
+rahasia fs ir_salin_piksel(
+    dst:     stdirisan::Irisan<b8>,
+    dst_off: b64,
+    src:     stdirisan::Irisan<b8>,
+    src_off: b64
+) := kosong {
+    stdirisan::irisan_set<b8>(dst, dst_off,     stdirisan::irisan_ambil<b8>(src, src_off))
+    stdirisan::irisan_set<b8>(dst, dst_off + 1, stdirisan::irisan_ambil<b8>(src, src_off + 1))
+    stdirisan::irisan_set<b8>(dst, dst_off + 2, stdirisan::irisan_ambil<b8>(src, src_off + 2))
+    stdirisan::irisan_set<b8>(dst, dst_off + 3, stdirisan::irisan_ambil<b8>(src, src_off + 3))
+}
+
+
+rahasia fs ir_salin_rentang(
+    dst:     stdirisan::Irisan<b8>,
+    dst_off: b64,
+    src:     stdirisan::Irisan<b8>,
+    src_off: b64,
+    n:       b64
+) := kosong {
+    i: b64 = 0
+    selagi i < n {
+        stdirisan::irisan_set<b8>(dst, dst_off + i, stdirisan::irisan_ambil<b8>(src, src_off + i))
+        i = i + 1
+    }
+}
+
+
+rahasia fs ir_tukar_rentang(
+    s:     stdirisan::Irisan<b8>,
+    off_a: b64,
+    off_b: b64,
+    n:     b64
+) := kosong {
+    i: b64 = 0
+    selagi i < n {
+        va: b8 = stdirisan::irisan_ambil<b8>(s, off_a + i)
+        vb: b8 = stdirisan::irisan_ambil<b8>(s, off_b + i)
+        stdirisan::irisan_set<b8>(s, off_a + i, vb)
+        stdirisan::irisan_set<b8>(s, off_b + i, va)
+        i = i + 1
+    }
+}
+
+
+fs gambar_irisan(g: <GambarRGBA>) := stdirisan::Irisan<b8> {
+    v: KanvasView = gambar_buka_view(g)
+    kembalikan v.piksel
+}
+
+
+fs gambar_irisan_baris(g: <GambarRGBA>, y: b64) := stdirisan::Irisan<b8> {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || y < 0 || y >= v.tinggi {
+        kembalikan stdirisan::buat_irisan<b8>(nihil sebagai <b8>, 0)
+    }
+    awal: b64 = y * v.pitch
+    kembalikan stdirisan::irisan_potong<b8>(v.piksel, awal, awal + v.pitch)
+}
+
+
+fs buat_gambar_rgba(lebar: b64, tinggi: b64) := GambarRGBA {
+    jika lebar <= 0 || tinggi <= 0 {
+        kosong_buf: stdlarik::Larik<b8> = stdlarik::buat_larik<b8>(0)
+        kembalikan GambarRGBA {
+            data: :kosong_buf,
+            lebar: lebar,
+            tinggi: tinggi,
+            pitch: 0
+        }
+    }
+    pitch: b64 = lebar * 4
+    total_ukuran: b64 = pitch * tinggi
+    buf: stdlarik::Larik<b8> = gambar_buat_larik_nol(total_ukuran)
+    jika stdlarik::larik_panjang<b8>(buf) < total_ukuran {
+        kembalikan GambarRGBA {
+            data: :buf,
+            lebar: 0,
+            tinggi: 0,
+            pitch: 0
+        }
+    }
+    kembalikan GambarRGBA {
+        data: :buf,
+        lebar: lebar,
+        tinggi: tinggi,
+        pitch: pitch
+    }
+}
+
+
+fs buat_gambar_rgba_isi(lebar: b64, tinggi: b64, r: b8, g_col: b8, b: b8, a: b8) := GambarRGBA {
+    img: GambarRGBA = buat_gambar_rgba(lebar, tinggi)
+    jika img.lebar > 0 && img.tinggi > 0 {
+        gambar_isi_warna(&img, r, g_col, b, a)
+    }
+    kembalikan img
+}
+
+
+fs gambar_klon(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+    dst: GambarRGBA = buat_gambar_rgba(vs.lebar, vs.tinggi)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika vd.valid {
+        ir_salin_rentang(vd.piksel, 0, vs.piksel, 0, vs.pitch * vs.tinggi)
+    }
+    kembalikan dst
+}
+
+
+fs gambar_isi_warna(g: <GambarRGBA>, r: b8, g_col: b8, b: b8, a: b8) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid {
+        kembalikan
+    }
+    total_byte: b64 = v.pitch * v.tinggi
+    off: b64 = 0
+    selagi off + 4 <= total_byte {
+        ir_tulis_rgba(v.piksel, off, r, g_col, b, a)
+        off = off + 4
+    }
+}
+
+
+fs gambar_salin_wilayah(
+    dst: <GambarRGBA>,
+    dx:  b64,
+    dy:  b64,
+    src: <GambarRGBA>,
+    sx:  b64,
+    sy:  b64,
+    w:   b64,
+    h:   b64
+) := bensal {
+    vd: KanvasView = gambar_buka_view(dst)
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vd.valid || !vs.valid {
+        kembalikan salah
+    }
+    jika sx < 0 || sy < 0 || dx < 0 || dy < 0 {
+        kembalikan salah
+    }
+    jika sx >= vs.lebar || sy >= vs.tinggi || dx >= vd.lebar || dy >= vd.tinggi {
+        kembalikan salah
+    }
+
+    salin_w: b64 = w
+    salin_h: b64 = h
+    jika sx + salin_w > vs.lebar { salin_w = vs.lebar - sx }
+    jika dx + salin_w > vd.lebar { salin_w = vd.lebar - dx }
+    jika sy + salin_h > vs.tinggi { salin_h = vs.tinggi - sy }
+    jika dy + salin_h > vd.tinggi { salin_h = vd.tinggi - dy }
+
+    jika salin_w <= 0 || salin_h <= 0 {
+        kembalikan benar
+    }
+
+    baris_byte: b64 = salin_w * 4
+    y: b64 = 0
+    selagi y < salin_h {
+        src_off: b64 = (sy + y) * vs.pitch + sx * 4
+        dst_off: b64 = (dy + y) * vd.pitch + dx * 4
+        ir_salin_rentang(vd.piksel, dst_off, vs.piksel, src_off, baris_byte)
+        y = y + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs gambar_balik_vertikal(g: <GambarRGBA>) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || v.tinggi <= 1 {
+        kembalikan
+    }
+    row_bytes: b64 = v.lebar * 4
+    atas: b64 = 0
+    bawah: b64 = v.tinggi - 1
+    selagi atas < bawah {
+        ir_tukar_rentang(v.piksel, atas * v.pitch, bawah * v.pitch, row_bytes)
+        atas = atas + 1
+        bawah = bawah - 1
+    }
+}
+
+
+fs gambar_rotasi_90(src: <GambarRGBA>) := GambarRGBA {
+    kembalikan gambar_putar_90_searah(src)
+}
+
+
+fs gambar_rotasi_180(g: <GambarRGBA>) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid {
+        kembalikan
+    }
+    total_px: b64 = v.lebar * v.tinggi
+    jika total_px <= 1 {
+        kembalikan
+    }
+    kiri: b64 = 0
+    kanan: b64 = total_px - 1
+    selagi kiri < kanan {
+        ir_tukar_rentang(v.piksel, kiri * 4, kanan * 4, 4)
+        kiri = kiri + 1
+        kanan = kanan - 1
+    }
+}
+
+
+fs gambar_ke_rgb_larik(src: <GambarRGBA>) := stdlarik::Larik<b8> {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan stdlarik::buat_larik<b8>(0)
+    }
+    total_piksel: b64 = vs.lebar * vs.tinggi
+    out: stdlarik::Larik<b8> = stdlarik::buat_larik<b8>(total_piksel * 3)
+    i: b64 = 0
+    selagi i < total_piksel {
+        s_off: b64 = i * 4
+        stdlarik::larik_tambah<b8>(out, stdirisan::irisan_ambil<b8>(vs.piksel, s_off))
+        stdlarik::larik_tambah<b8>(out, stdirisan::irisan_ambil<b8>(vs.piksel, s_off + 1))
+        stdlarik::larik_tambah<b8>(out, stdirisan::irisan_ambil<b8>(vs.piksel, s_off + 2))
+        i = i + 1
+    }
+    kembalikan out
+}
+
+
+fs gambar_konversi_ke_rgb(src: <GambarRGBA>, out_rgb: <b8>) := b64 {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid || out_rgb == (nihil sebagai <b8>) {
+        kembalikan 0
+    }
+    total_piksel: b64 = vs.lebar * vs.tinggi
+    rgb_len: b64 = total_piksel * 3
+    out_ir: stdirisan::Irisan<b8> = stdirisan::buat_irisan<b8>(out_rgb, rgb_len)
+    i: b64 = 0
+    selagi i < total_piksel {
+        s_off: b64 = i * 4
+        d_off: b64 = i * 3
+        stdirisan::irisan_set<b8>(out_ir, d_off,     stdirisan::irisan_ambil<b8>(vs.piksel, s_off))
+        stdirisan::irisan_set<b8>(out_ir, d_off + 1, stdirisan::irisan_ambil<b8>(vs.piksel, s_off + 1))
+        stdirisan::irisan_set<b8>(out_ir, d_off + 2, stdirisan::irisan_ambil<b8>(vs.piksel, s_off + 2))
+        i = i + 1
+    }
+    kembalikan rgb_len
+}
+
+
+fs gambar_dari_rgb_irisan(
+    dst:          <GambarRGBA>,
+    src_rgb:      stdirisan::Irisan<b8>,
+    lebar:        b64,
+    tinggi:       b64,
+    alpha_bawaan: b8
+) := bensal {
+    vd: KanvasView = gambar_buka_view(dst)
+    jika !vd.valid || lebar <= 0 || tinggi <= 0 {
+        kembalikan salah
+    }
+    jika vd.lebar < lebar || vd.tinggi < tinggi {
+        kembalikan salah
+    }
+    total_piksel: b64 = lebar * tinggi
+    jika stdirisan::irisan_panjang<b8>(src_rgb) < total_piksel * 3 {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < total_piksel {
+        s_off: b64 = i * 3
+        d_off: b64 = i * 4
+        ir_tulis_rgba(
+            vd.piksel, d_off,
+            stdirisan::irisan_ambil<b8>(src_rgb, s_off),
+            stdirisan::irisan_ambil<b8>(src_rgb, s_off + 1),
+            stdirisan::irisan_ambil<b8>(src_rgb, s_off + 2),
+            alpha_bawaan
+        )
+        i = i + 1
+    }
+    kembalikan benar
+}
+
+
+fs gambar_konversi_dari_rgb(
+    dst:           <GambarRGBA>,
+    src_rgb:       <b8>,
+    lebar:         b64,
+    tinggi:        b64,
+    alpha_bawaan:  b8
+) := bensal {
+    jika src_rgb == (nihil sebagai <b8>) || lebar <= 0 || tinggi <= 0 {
+        kembalikan salah
+    }
+    ir: stdirisan::Irisan<b8> = stdirisan::buat_irisan<b8>(src_rgb, lebar * tinggi * 3)
+    kembalikan gambar_dari_rgb_irisan(dst, ir, lebar, tinggi, alpha_bawaan)
+}
+
+
+fs gambar_ambil_piksel(
+    g:     <GambarRGBA>,
+    x:     b64,
+    y:     b64,
+    r:     <b8>,
+    g_col: <b8>,
+    b:     <b8>,
+    a:     <b8>
+) := bensal {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || x < 0 || x >= v.lebar || y < 0 || y >= v.tinggi {
+        kembalikan salah
+    }
+    off: b64 = y * v.pitch + x * 4
+    gambar_tulis_out_b8(r,     stdirisan::irisan_ambil<b8>(v.piksel, off))
+    gambar_tulis_out_b8(g_col, stdirisan::irisan_ambil<b8>(v.piksel, off + 1))
+    gambar_tulis_out_b8(b,     stdirisan::irisan_ambil<b8>(v.piksel, off + 2))
+    gambar_tulis_out_b8(a,     stdirisan::irisan_ambil<b8>(v.piksel, off + 3))
+    kembalikan benar
+}
+
+
+fs gambar_atur_piksel(
+    g:     <GambarRGBA>,
+    x:     b64,
+    y:     b64,
+    r:     b8,
+    g_col: b8,
+    b:     b8,
+    a:     b8
+) := bensal {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || x < 0 || x >= v.lebar || y < 0 || y >= v.tinggi {
+        kembalikan salah
+    }
+    off: b64 = y * v.pitch + x * 4
+    ir_tulis_rgba(v.piksel, off, r, g_col, b, a)
+    kembalikan benar
+}
+
+
+fs gambar_blend_piksel(
+    g:     <GambarRGBA>,
+    x:     b64,
+    y:     b64,
+    r:     b8,
+    g_col: b8,
+    b:     b8,
+    a:     b8
+) := bensal {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || x < 0 || x >= v.lebar || y < 0 || y >= v.tinggi {
+        kembalikan salah
+    }
+
+    sa: b64 = (a sebagai b64) & 255
+    jika sa == 0 {
+        kembalikan benar
+    }
+
+    off: b64 = y * v.pitch + x * 4
+    jika sa == 255 {
+        ir_tulis_rgba(v.piksel, off, r, g_col, b, a)
+        kembalikan benar
+    }
+
+    sr: b64 = (r sebagai b64) & 255
+    sg: b64 = (g_col sebagai b64) & 255
+    sb: b64 = (b sebagai b64) & 255
+    dr: b64 = ir_u8(v.piksel, off)
+    dg: b64 = ir_u8(v.piksel, off + 1)
+    db: b64 = ir_u8(v.piksel, off + 2)
+    da: b64 = ir_u8(v.piksel, off + 3)
+
+    inv_sa: b64 = 255 - sa
+    da_scaled: b64 = (da * inv_sa + 127) / 255
+    out_a: b64 = sa + da_scaled
+    jika out_a <= 0 {
+        ir_tulis_rgba(v.piksel, off, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8)
+        kembalikan benar
+    }
+
+    half_a: b64 = out_a / 2
+    out_r: b64 = (sr * sa + dr * da_scaled + half_a) / out_a
+    out_g: b64 = (sg * sa + dg * da_scaled + half_a) / out_a
+    out_b: b64 = (sb * sa + db * da_scaled + half_a) / out_a
+
+    jika out_r > 255 { out_r = 255 }
+    jika out_g > 255 { out_g = 255 }
+    jika out_b > 255 { out_b = 255 }
+    jika out_a > 255 { out_a = 255 }
+
+    ir_tulis_rgba(v.piksel, off, out_r sebagai b8, out_g sebagai b8, out_b sebagai b8, out_a sebagai b8)
+    kembalikan benar
+}
+
+
+fs gambar_tempel_wilayah_alpha(
+    dst: <GambarRGBA>,
+    dx:  b64,
+    dy:  b64,
+    src: <GambarRGBA>,
+    sx:  b64,
+    sy:  b64,
+    w:   b64,
+    h:   b64
+) := bensal {
+    vd: KanvasView = gambar_buka_view(dst)
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vd.valid || !vs.valid {
+        kembalikan salah
+    }
+    jika sx < 0 || sy < 0 || dx < 0 || dy < 0 {
+        kembalikan salah
+    }
+    jika sx >= vs.lebar || sy >= vs.tinggi || dx >= vd.lebar || dy >= vd.tinggi {
+        kembalikan salah
+    }
+
+    salin_w: b64 = w
+    salin_h: b64 = h
+    jika sx + salin_w > vs.lebar { salin_w = vs.lebar - sx }
+    jika dx + salin_w > vd.lebar { salin_w = vd.lebar - dx }
+    jika sy + salin_h > vs.tinggi { salin_h = vs.tinggi - sy }
+    jika dy + salin_h > vd.tinggi { salin_h = vd.tinggi - dy }
+
+    jika salin_w <= 0 || salin_h <= 0 {
+        kembalikan benar
+    }
+
+    y: b64 = 0
+    selagi y < salin_h {
+        row_off: b64 = (sy + y) * vs.pitch + sx * 4
+        x: b64 = 0
+        selagi x < salin_w {
+            off: b64 = row_off + x * 4
+            sr: b8 = stdirisan::irisan_ambil<b8>(vs.piksel, off)
+            sg: b8 = stdirisan::irisan_ambil<b8>(vs.piksel, off + 1)
+            sb: b8 = stdirisan::irisan_ambil<b8>(vs.piksel, off + 2)
+            sa: b8 = stdirisan::irisan_ambil<b8>(vs.piksel, off + 3)
+            gambar_blend_piksel(dst, dx + x, dy + y, sr, sg, sb, sa)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    kembalikan benar
+}
+
+
+fs gambar_tempel_alpha(
+    dst: <GambarRGBA>,
+    dx:  b64,
+    dy:  b64,
+    src: <GambarRGBA>
+) := bensal {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan salah
+    }
+    kembalikan gambar_tempel_wilayah_alpha(dst, dx, dy, src, 0, 0, vs.lebar, vs.tinggi)
+}
+
+
+fs gambar_garis(
+    g:     <GambarRGBA>,
+    x0:    b64,
+    y0:    b64,
+    x1:    b64,
+    y1:    b64,
+    r:     b8,
+    g_col: b8,
+    b:     b8,
+    a:     b8
+) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid { kembalikan }
+    dx: b64 = x1 - x0
+    jika dx < 0 { dx = -dx }
+    sx: b64 = 1
+    jika x0 >= x1 { sx = -1 }
+
+    dy: b64 = y1 - y0
+    jika dy > 0 { dy = -dy }
+    sy: b64 = 1
+    jika y0 >= y1 { sy = -1 }
+
+    err: b64 = dx + dy
+    cx: b64 = x0
+    cy: b64 = y0
+    selagi benar {
+        gambar_blend_piksel(g, cx, cy, r, g_col, b, a)
+        jika cx == x1 && cy == y1 {
+            hentikan
+        }
+        e2: b64 = err * 2
+        jika e2 >= dy {
+            err = err + dy
+            cx = cx + sx
+        }
+        jika e2 <= dx {
+            err = err + dx
+            cy = cy + sy
+        }
+    }
+}
+
+
+fs gambar_kotak_bingkai(
+    g:      <GambarRGBA>,
+    x:      b64,
+    y:      b64,
+    lebar:  b64,
+    tinggi: b64,
+    r:      b8,
+    g_col:  b8,
+    b:      b8,
+    a:      b8
+) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || lebar <= 0 || tinggi <= 0 {
+        kembalikan
+    }
+    jika lebar == 1 && tinggi == 1 {
+        gambar_blend_piksel(g, x, y, r, g_col, b, a)
+        kembalikan
+    }
+
+    ix: b64 = 0
+    selagi ix < lebar {
+        gambar_blend_piksel(g, x + ix, y, r, g_col, b, a)
+        jika tinggi > 1 {
+            gambar_blend_piksel(g, x + ix, y + tinggi - 1, r, g_col, b, a)
+        }
+        ix = ix + 1
+    }
+
+    iy: b64 = 1
+    selagi iy < tinggi - 1 {
+        gambar_blend_piksel(g, x, y + iy, r, g_col, b, a)
+        jika lebar > 1 {
+            gambar_blend_piksel(g, x + lebar - 1, y + iy, r, g_col, b, a)
+        }
+        iy = iy + 1
+    }
+}
+
+
+fs gambar_isi_kotak(
+    g:      <GambarRGBA>,
+    x:      b64,
+    y:      b64,
+    lebar:  b64,
+    tinggi: b64,
+    r:      b8,
+    g_col:  b8,
+    b:      b8,
+    a:      b8
+) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || lebar <= 0 || tinggi <= 0 {
+        kembalikan
+    }
+    iy: b64 = 0
+    selagi iy < tinggi {
+        ix: b64 = 0
+        selagi ix < lebar {
+            gambar_blend_piksel(g, x + ix, y + iy, r, g_col, b, a)
+            ix = ix + 1
+        }
+        iy = iy + 1
+    }
+}
+
+
+fs gambar_lingkaran(
+    g:      <GambarRGBA>,
+    cx:     b64,
+    cy:     b64,
+    radius: b64,
+    r:      b8,
+    g_col:  b8,
+    b:      b8,
+    a:      b8
+) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || radius < 0 {
+        kembalikan
+    }
+    jika radius == 0 {
+        gambar_blend_piksel(g, cx, cy, r, g_col, b, a)
+        kembalikan
+    }
+
+    x: b64 = radius
+    y: b64 = 0
+    err: b64 = 1 - radius
+    selagi x >= y {
+        jika y == 0 {
+            gambar_blend_piksel(g, cx + x, cy, r, g_col, b, a)
+            gambar_blend_piksel(g, cx - x, cy, r, g_col, b, a)
+            gambar_blend_piksel(g, cx, cy + x, r, g_col, b, a)
+            gambar_blend_piksel(g, cx, cy - x, r, g_col, b, a)
+        } lain jika x == y {
+            gambar_blend_piksel(g, cx + x, cy + y, r, g_col, b, a)
+            gambar_blend_piksel(g, cx - x, cy + y, r, g_col, b, a)
+            gambar_blend_piksel(g, cx + x, cy - y, r, g_col, b, a)
+            gambar_blend_piksel(g, cx - x, cy - y, r, g_col, b, a)
+        } lainnya {
+            gambar_blend_piksel(g, cx + x, cy + y, r, g_col, b, a)
+            gambar_blend_piksel(g, cx - x, cy + y, r, g_col, b, a)
+            gambar_blend_piksel(g, cx + x, cy - y, r, g_col, b, a)
+            gambar_blend_piksel(g, cx - x, cy - y, r, g_col, b, a)
+            gambar_blend_piksel(g, cx + y, cy + x, r, g_col, b, a)
+            gambar_blend_piksel(g, cx - y, cy + x, r, g_col, b, a)
+            gambar_blend_piksel(g, cx + y, cy - x, r, g_col, b, a)
+            gambar_blend_piksel(g, cx - y, cy - x, r, g_col, b, a)
+        }
+
+        y = y + 1
+        jika err <= 0 {
+            err = err + 2 * y + 1
+        } lainnya {
+            x = x - 1
+            err = err + 2 * (y - x) + 1
+        }
+    }
+}
+
+
+fs gambar_isi_lingkaran(
+    g:      <GambarRGBA>,
+    cx:     b64,
+    cy:     b64,
+    radius: b64,
+    r:      b8,
+    g_col:  b8,
+    b:      b8,
+    a:      b8
+) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || radius < 0 {
+        kembalikan
+    }
+    jika radius == 0 {
+        gambar_blend_piksel(g, cx, cy, r, g_col, b, a)
+        kembalikan
+    }
+
+    r2: b64 = radius * radius
+    dy: b64 = -radius
+    selagi dy <= radius {
+        dx: b64 = -radius
+        selagi dx <= radius {
+            jika dx * dx + dy * dy <= r2 {
+                gambar_blend_piksel(g, cx + dx, cy + dy, r, g_col, b, a)
+            }
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+}
+
+
+fs gambar_potong(
+    src:    <GambarRGBA>,
+    x:      b64,
+    y:      b64,
+    lebar:  b64,
+    tinggi: b64
+) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid || lebar <= 0 || tinggi <= 0 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    cx: b64 = x
+    cy: b64 = y
+    cw: b64 = lebar
+    ch: b64 = tinggi
+
+    jika cx < 0 {
+        cw = cw + cx
+        cx = 0
+    }
+    jika cy < 0 {
+        ch = ch + cy
+        cy = 0
+    }
+    jika cx + cw > vs.lebar {
+        cw = vs.lebar - cx
+    }
+    jika cy + ch > vs.tinggi {
+        ch = vs.tinggi - cy
+    }
+    jika cw <= 0 || ch <= 0 || cx >= vs.lebar || cy >= vs.tinggi {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(cw, ch)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    byte_baris: b64 = cw * 4
+    baris: b64 = 0
+    selagi baris < ch {
+        src_off: b64 = (cy + baris) * vs.pitch + cx * 4
+        dst_off: b64 = baris * vd.pitch
+        ir_salin_rentang(vd.piksel, dst_off, vs.piksel, src_off, byte_baris)
+        baris = baris + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_ubah_ukuran_nearest(
+    src:         <GambarRGBA>,
+    lebar_baru:  b64,
+    tinggi_baru: b64
+) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid || lebar_baru <= 0 || tinggi_baru <= 0 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(lebar_baru, tinggi_baru)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    dy: b64 = 0
+    selagi dy < tinggi_baru {
+        sy: b64 = (dy * vs.tinggi) / tinggi_baru
+        jika sy >= vs.tinggi { sy = vs.tinggi - 1 }
+        src_row: b64 = sy * vs.pitch
+        dst_row: b64 = dy * vd.pitch
+
+        dx: b64 = 0
+        selagi dx < lebar_baru {
+            sx: b64 = (dx * vs.lebar) / lebar_baru
+            jika sx >= vs.lebar { sx = vs.lebar - 1 }
+            ir_salin_piksel(vd.piksel, dst_row + dx * 4, vs.piksel, src_row + sx * 4)
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_ubah_ukuran_bilinear(
+    src:         <GambarRGBA>,
+    lebar_baru:  b64,
+    tinggi_baru: b64
+) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid || lebar_baru <= 0 || tinggi_baru <= 0 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(lebar_baru, tinggi_baru)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    dy: b64 = 0
+    selagi dy < tinggi_baru {
+        gy: b64 = 0
+        jika tinggi_baru > 1 && vs.tinggi > 1 {
+            gy = (dy * (vs.tinggi - 1) * 1024) / (tinggi_baru - 1)
+        }
+        y0: b64 = gy >> 10
+        wy: b64 = gy & 1023
+        jika y0 >= vs.tinggi {
+            y0 = vs.tinggi - 1
+            wy = 0
+        }
+        y1: b64 = y0 + 1
+        jika y1 >= vs.tinggi { y1 = vs.tinggi - 1 }
+
+        row0: b64 = y0 * vs.pitch
+        row1: b64 = y1 * vs.pitch
+        dst_row: b64 = dy * vd.pitch
+
+        dx: b64 = 0
+        selagi dx < lebar_baru {
+            gx: b64 = 0
+            jika lebar_baru > 1 && vs.lebar > 1 {
+                gx = (dx * (vs.lebar - 1) * 1024) / (lebar_baru - 1)
+            }
+            x0: b64 = gx >> 10
+            wx: b64 = gx & 1023
+            jika x0 >= vs.lebar {
+                x0 = vs.lebar - 1
+                wx = 0
+            }
+            x1: b64 = x0 + 1
+            jika x1 >= vs.lebar { x1 = vs.lebar - 1 }
+
+            w00: b64 = (1024 - wx) * (1024 - wy)
+            w10: b64 = wx * (1024 - wy)
+            w01: b64 = (1024 - wx) * wy
+            w11: b64 = wx * wy
+
+            p00: b64 = row0 + x0 * 4
+            p10: b64 = row0 + x1 * 4
+            p01: b64 = row1 + x0 * 4
+            p11: b64 = row1 + x1 * 4
+            pd: b64 = dst_row + dx * 4
+
+            c: b64 = 0
+            selagi c < 4 {
+                v00: b64 = ir_u8(vs.piksel, p00 + c)
+                v10: b64 = ir_u8(vs.piksel, p10 + c)
+                v01: b64 = ir_u8(vs.piksel, p01 + c)
+                v11: b64 = ir_u8(vs.piksel, p11 + c)
+
+                interp: b64 = (v00 * w00 + v10 * w10 + v01 * w01 + v11 * w11 + 524288) >> 20
+                jika interp < 0 { interp = 0 }
+                jika interp > 255 { interp = 255 }
+
+                stdirisan::irisan_set<b8>(vd.piksel, pd + c, interp sebagai b8)
+                c = c + 1
+            }
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_abu_abu(g: <GambarRGBA>) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid { kembalikan }
+
+    y: b64 = 0
+    selagi y < v.tinggi {
+        baris_off: b64 = y * v.pitch
+        x: b64 = 0
+        selagi x < v.lebar {
+            off: b64 = baris_off + x * 4
+            r: b64 = ir_u8(v.piksel, off)
+            gr: b64 = ir_u8(v.piksel, off + 1)
+            b: b64 = ir_u8(v.piksel, off + 2)
+            lum: b64 = (77 * r + 150 * gr + 29 * b + 128) >> 8
+            jika lum < 0 { lum = 0 }
+            jika lum > 255 { lum = 255 }
+            lum_b8: b8 = lum sebagai b8
+            stdirisan::irisan_set<b8>(v.piksel, off,     lum_b8)
+            stdirisan::irisan_set<b8>(v.piksel, off + 1, lum_b8)
+            stdirisan::irisan_set<b8>(v.piksel, off + 2, lum_b8)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+
+fs gambar_inversi_warna(g: <GambarRGBA>) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid { kembalikan }
+
+    y: b64 = 0
+    selagi y < v.tinggi {
+        baris_off: b64 = y * v.pitch
+        x: b64 = 0
+        selagi x < v.lebar {
+            off: b64 = baris_off + x * 4
+            stdirisan::irisan_set<b8>(v.piksel, off,     (255 - ir_u8(v.piksel, off)) sebagai b8)
+            stdirisan::irisan_set<b8>(v.piksel, off + 1, (255 - ir_u8(v.piksel, off + 1)) sebagai b8)
+            stdirisan::irisan_set<b8>(v.piksel, off + 2, (255 - ir_u8(v.piksel, off + 2)) sebagai b8)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+
+fs gambar_sesuaikan_kecerahan_kontras(
+    g:           <GambarRGBA>,
+    kecerahan:   b64,
+    kontras_fp8: b64
+) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid { kembalikan }
+    jika kontras_fp8 < 0 { kontras_fp8 = 0 }
+
+    y: b64 = 0
+    selagi y < v.tinggi {
+        baris_off: b64 = y * v.pitch
+        x: b64 = 0
+        selagi x < v.lebar {
+            off: b64 = baris_off + x * 4
+            c: b64 = 0
+            selagi c < 3 {
+                val: b64 = ir_u8(v.piksel, off + c)
+                baru: b64 = (((val - 128) * kontras_fp8 + 128) >> 8) + 128 + kecerahan
+                jika baru < 0 { baru = 0 }
+                jika baru > 255 { baru = 255 }
+                stdirisan::irisan_set<b8>(v.piksel, off + c, baru sebagai b8)
+                c = c + 1
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+
+fs gambar_blur_kotak_3x3(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.lebar, vs.tinggi)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    y: b64 = 0
+    selagi y < vs.tinggi {
+        dst_row: b64 = y * vd.pitch
+        x: b64 = 0
+        selagi x < vs.lebar {
+            sum_r: b64 = 0
+            sum_g: b64 = 0
+            sum_b: b64 = 0
+            sum_a: b64 = 0
+
+            ky: b64 = -1
+            selagi ky <= 1 {
+                sy: b64 = y + ky
+                jika sy < 0 { sy = 0 }
+                jika sy >= vs.tinggi { sy = vs.tinggi - 1 }
+                src_row: b64 = sy * vs.pitch
+
+                kx: b64 = -1
+                selagi kx <= 1 {
+                    sx: b64 = x + kx
+                    jika sx < 0 { sx = 0 }
+                    jika sx >= vs.lebar { sx = vs.lebar - 1 }
+                    sp: b64 = src_row + sx * 4
+                    sum_r = sum_r + ir_u8(vs.piksel, sp)
+                    sum_g = sum_g + ir_u8(vs.piksel, sp + 1)
+                    sum_b = sum_b + ir_u8(vs.piksel, sp + 2)
+                    sum_a = sum_a + ir_u8(vs.piksel, sp + 3)
+                    kx = kx + 1
+                }
+                ky = ky + 1
+            }
+
+            ir_tulis_rgba(
+                vd.piksel, dst_row + x * 4,
+                ((sum_r + 4) / 9) sebagai b8,
+                ((sum_g + 4) / 9) sebagai b8,
+                ((sum_b + 4) / 9) sebagai b8,
+                ((sum_a + 4) / 9) sebagai b8
+            )
+            x = x + 1
+        }
+        y = y + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_balik_horizontal(g: <GambarRGBA>) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || v.lebar <= 1 {
+        kembalikan
+    }
+
+    setengah_w: b64 = v.lebar / 2
+    y: b64 = 0
+    selagi y < v.tinggi {
+        row_base: b64 = y * v.pitch
+        x: b64 = 0
+        selagi x < setengah_w {
+            off_kiri: b64 = row_base + x * 4
+            off_kanan: b64 = row_base + (v.lebar - 1 - x) * 4
+            ir_tukar_rentang(v.piksel, off_kiri, off_kanan, 4)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+
+fs gambar_putar_90_searah(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.tinggi, vs.lebar)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    sy: b64 = 0
+    selagi sy < vs.tinggi {
+        src_row: b64 = sy * vs.pitch
+        dx: b64 = vs.tinggi - 1 - sy
+        sx: b64 = 0
+        selagi sx < vs.lebar {
+            dy: b64 = sx
+            ir_salin_piksel(vd.piksel, dy * vd.pitch + dx * 4, vs.piksel, src_row + sx * 4)
+            sx = sx + 1
+        }
+        sy = sy + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_putar_180(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.lebar, vs.tinggi)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    sy: b64 = 0
+    selagi sy < vs.tinggi {
+        src_row: b64 = sy * vs.pitch
+        dst_row: b64 = (vs.tinggi - 1 - sy) * vd.pitch
+        sx: b64 = 0
+        selagi sx < vs.lebar {
+            dx: b64 = vs.lebar - 1 - sx
+            ir_salin_piksel(vd.piksel, dst_row + dx * 4, vs.piksel, src_row + sx * 4)
+            sx = sx + 1
+        }
+        sy = sy + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_putar_270_searah(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.tinggi, vs.lebar)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    sy: b64 = 0
+    selagi sy < vs.tinggi {
+        src_row: b64 = sy * vs.pitch
+        dx: b64 = sy
+        sx: b64 = 0
+        selagi sx < vs.lebar {
+            dy: b64 = vs.lebar - 1 - sx
+            ir_salin_piksel(vd.piksel, dy * vd.pitch + dx * 4, vs.piksel, src_row + sx * 4)
+            sx = sx + 1
+        }
+        sy = sy + 1
+    }
+
+    kembalikan dst
+}
+
+
+rahasia fs gambar_luminansi_clamp(
+    piksel: stdirisan::Irisan<b8>,
+    w:      b64,
+    h:      b64,
+    pitch:  b64,
+    x:      b64,
+    y:      b64
+) := b64 {
+    cx: b64 = x
+    cy: b64 = y
+    jika cx < 0 { cx = 0 }
+    jika cx >= w { cx = w - 1 }
+    jika cy < 0 { cy = 0 }
+    jika cy >= h { cy = h - 1 }
+
+    off: b64 = cy * pitch + cx * 4
+    rv: b64 = ir_u8(piksel, off)
+    gv: b64 = ir_u8(piksel, off + 1)
+    bv: b64 = ir_u8(piksel, off + 2)
+    kembalikan (77 * rv + 150 * gv + 29 * bv + 128) >> 8
+}
+
+
+fs gambar_tepi_sobel(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.lebar, vs.tinggi)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    y: b64 = 0
+    selagi y < vs.tinggi {
+        src_row: b64 = y * vs.pitch
+        dst_row: b64 = y * vd.pitch
+        x: b64 = 0
+        selagi x < vs.lebar {
+            l00: b64 = gambar_luminansi_clamp(vs.piksel, vs.lebar, vs.tinggi, vs.pitch, x - 1, y - 1)
+            l10: b64 = gambar_luminansi_clamp(vs.piksel, vs.lebar, vs.tinggi, vs.pitch, x,     y - 1)
+            l20: b64 = gambar_luminansi_clamp(vs.piksel, vs.lebar, vs.tinggi, vs.pitch, x + 1, y - 1)
+            l01: b64 = gambar_luminansi_clamp(vs.piksel, vs.lebar, vs.tinggi, vs.pitch, x - 1, y)
+            l21: b64 = gambar_luminansi_clamp(vs.piksel, vs.lebar, vs.tinggi, vs.pitch, x + 1, y)
+            l02: b64 = gambar_luminansi_clamp(vs.piksel, vs.lebar, vs.tinggi, vs.pitch, x - 1, y + 1)
+            l12: b64 = gambar_luminansi_clamp(vs.piksel, vs.lebar, vs.tinggi, vs.pitch, x,     y + 1)
+            l22: b64 = gambar_luminansi_clamp(vs.piksel, vs.lebar, vs.tinggi, vs.pitch, x + 1, y + 1)
+
+            gx: b64 = (l20 + 2 * l21 + l22) - (l00 + 2 * l01 + l02)
+            gy: b64 = (l02 + 2 * l12 + l22) - (l00 + 2 * l10 + l20)
+            jika gx < 0 { gx = -gx }
+            jika gy < 0 { gy = -gy }
+
+            mag: b64 = gx + gy
+            jika mag > 255 { mag = 255 }
+
+            mb: b8 = mag sebagai b8
+            a_asli: b8 = stdirisan::irisan_ambil<b8>(vs.piksel, src_row + x * 4 + 3)
+            ir_tulis_rgba(vd.piksel, dst_row + x * 4, mb, mb, mb, a_asli)
+            x = x + 1
+        }
+        y = y + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_ambang_batas(g: <GambarRGBA>, ambang: b64) := kosong {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid { kembalikan }
+
+    thr: b64 = ambang
+    jika thr < 0 { thr = 0 }
+    jika thr > 255 { thr = 255 }
+
+    y: b64 = 0
+    selagi y < v.tinggi {
+        row_base: b64 = y * v.pitch
+        x: b64 = 0
+        selagi x < v.lebar {
+            off: b64 = row_base + x * 4
+            rv: b64 = ir_u8(v.piksel, off)
+            gv: b64 = ir_u8(v.piksel, off + 1)
+            bv: b64 = ir_u8(v.piksel, off + 2)
+            lum: b64 = (77 * rv + 150 * gv + 29 * bv + 128) >> 8
+            out_v: b64 = 0
+            jika lum >= thr { out_v = 255 }
+            out_b: b8 = out_v sebagai b8
+            stdirisan::irisan_set<b8>(v.piksel, off,     out_b)
+            stdirisan::irisan_set<b8>(v.piksel, off + 1, out_b)
+            stdirisan::irisan_set<b8>(v.piksel, off + 2, out_b)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+
+fs gambar_dilasi_3x3(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.lebar, vs.tinggi)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    y: b64 = 0
+    selagi y < vs.tinggi {
+        src_row: b64 = y * vs.pitch
+        dst_row: b64 = y * vd.pitch
+        x: b64 = 0
+        selagi x < vs.lebar {
+            max_r: b64 = 0
+            max_g: b64 = 0
+            max_b: b64 = 0
+
+            ky: b64 = -1
+            selagi ky <= 1 {
+                sy: b64 = y + ky
+                jika sy < 0 { sy = 0 }
+                jika sy >= vs.tinggi { sy = vs.tinggi - 1 }
+                srow: b64 = sy * vs.pitch
+
+                kx: b64 = -1
+                selagi kx <= 1 {
+                    sx: b64 = x + kx
+                    jika sx < 0 { sx = 0 }
+                    jika sx >= vs.lebar { sx = vs.lebar - 1 }
+                    sp_k: b64 = srow + sx * 4
+                    rv: b64 = ir_u8(vs.piksel, sp_k)
+                    gv: b64 = ir_u8(vs.piksel, sp_k + 1)
+                    bv: b64 = ir_u8(vs.piksel, sp_k + 2)
+                    jika rv > max_r { max_r = rv }
+                    jika gv > max_g { max_g = gv }
+                    jika bv > max_b { max_b = bv }
+                    kx = kx + 1
+                }
+                ky = ky + 1
+            }
+
+            a_asli: b8 = stdirisan::irisan_ambil<b8>(vs.piksel, src_row + x * 4 + 3)
+            ir_tulis_rgba(vd.piksel, dst_row + x * 4, max_r sebagai b8, max_g sebagai b8, max_b sebagai b8, a_asli)
+            x = x + 1
+        }
+        y = y + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_erosi_3x3(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.lebar, vs.tinggi)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    y: b64 = 0
+    selagi y < vs.tinggi {
+        src_row: b64 = y * vs.pitch
+        dst_row: b64 = y * vd.pitch
+        x: b64 = 0
+        selagi x < vs.lebar {
+            min_r: b64 = 255
+            min_g: b64 = 255
+            min_b: b64 = 255
+
+            ky: b64 = -1
+            selagi ky <= 1 {
+                sy: b64 = y + ky
+                jika sy < 0 { sy = 0 }
+                jika sy >= vs.tinggi { sy = vs.tinggi - 1 }
+                srow: b64 = sy * vs.pitch
+
+                kx: b64 = -1
+                selagi kx <= 1 {
+                    sx: b64 = x + kx
+                    jika sx < 0 { sx = 0 }
+                    jika sx >= vs.lebar { sx = vs.lebar - 1 }
+                    sp_k: b64 = srow + sx * 4
+                    rv: b64 = ir_u8(vs.piksel, sp_k)
+                    gv: b64 = ir_u8(vs.piksel, sp_k + 1)
+                    bv: b64 = ir_u8(vs.piksel, sp_k + 2)
+                    jika rv < min_r { min_r = rv }
+                    jika gv < min_g { min_g = gv }
+                    jika bv < min_b { min_b = bv }
+                    kx = kx + 1
+                }
+                ky = ky + 1
+            }
+
+            a_asli: b8 = stdirisan::irisan_ambil<b8>(vs.piksel, src_row + x * 4 + 3)
+            ir_tulis_rgba(vd.piksel, dst_row + x * 4, min_r sebagai b8, min_g sebagai b8, min_b sebagai b8, a_asli)
+            x = x + 1
+        }
+        y = y + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_blur_gauss_3x3(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.lebar, vs.tinggi)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    y: b64 = 0
+    selagi y < vs.tinggi {
+        dst_row: b64 = y * vd.pitch
+        x: b64 = 0
+        selagi x < vs.lebar {
+            sum_r: b64 = 0
+            sum_g: b64 = 0
+            sum_b: b64 = 0
+            sum_a: b64 = 0
+
+            ky: b64 = -1
+            selagi ky <= 1 {
+                sy: b64 = y + ky
+                jika sy < 0 { sy = 0 }
+                jika sy >= vs.tinggi { sy = vs.tinggi - 1 }
+                srow: b64 = sy * vs.pitch
+
+                kx: b64 = -1
+                selagi kx <= 1 {
+                    sx: b64 = x + kx
+                    jika sx < 0 { sx = 0 }
+                    jika sx >= vs.lebar { sx = vs.lebar - 1 }
+
+                    bobot: b64 = 1
+                    jika ky == 0 && kx == 0 {
+                        bobot = 4
+                    } lainnya {
+                        jika ky == 0 || kx == 0 {
+                            bobot = 2
+                        }
+                    }
+
+                    sp: b64 = srow + sx * 4
+                    sum_r = sum_r + ir_u8(vs.piksel, sp) * bobot
+                    sum_g = sum_g + ir_u8(vs.piksel, sp + 1) * bobot
+                    sum_b = sum_b + ir_u8(vs.piksel, sp + 2) * bobot
+                    sum_a = sum_a + ir_u8(vs.piksel, sp + 3) * bobot
+                    kx = kx + 1
+                }
+                ky = ky + 1
+            }
+
+            ir_tulis_rgba(
+                vd.piksel, dst_row + x * 4,
+                ((sum_r + 8) >> 4) sebagai b8,
+                ((sum_g + 8) >> 4) sebagai b8,
+                ((sum_b + 8) >> 4) sebagai b8,
+                ((sum_a + 8) >> 4) sebagai b8
+            )
+            x = x + 1
+        }
+        y = y + 1
+    }
+
+    kembalikan dst
+}
+
+
+fs gambar_tajamkan_3x3(src: <GambarRGBA>) := GambarRGBA {
+    vs: KanvasView = gambar_buka_view(src)
+    jika !vs.valid {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    dst: GambarRGBA = buat_gambar_rgba(vs.lebar, vs.tinggi)
+    vd: KanvasView = gambar_buka_view(&dst)
+    jika !vd.valid {
+        kembalikan dst
+    }
+
+    y: b64 = 0
+    selagi y < vs.tinggi {
+        sy_atas: b64 = y - 1
+        jika sy_atas < 0 { sy_atas = 0 }
+        sy_bawah: b64 = y + 1
+        jika sy_bawah >= vs.tinggi { sy_bawah = vs.tinggi - 1 }
+
+        row_c: b64 = y * vs.pitch
+        row_atas: b64 = sy_atas * vs.pitch
+        row_bawah: b64 = sy_bawah * vs.pitch
+        dst_row: b64 = y * vd.pitch
+
+        x: b64 = 0
+        selagi x < vs.lebar {
+            sx_kiri: b64 = x - 1
+            jika sx_kiri < 0 { sx_kiri = 0 }
+            sx_kanan: b64 = x + 1
+            jika sx_kanan >= vs.lebar { sx_kanan = vs.lebar - 1 }
+
+            sp_c: b64 = row_c + x * 4
+            sp_atas: b64 = row_atas + x * 4
+            sp_bawah: b64 = row_bawah + x * 4
+            sp_kiri: b64 = row_c + sx_kiri * 4
+            sp_kanan: b64 = row_c + sx_kanan * 4
+
+            rc: b64 = ir_u8(vs.piksel, sp_c)
+            gc: b64 = ir_u8(vs.piksel, sp_c + 1)
+            bc: b64 = ir_u8(vs.piksel, sp_c + 2)
+            a_asli: b8 = stdirisan::irisan_ambil<b8>(vs.piksel, sp_c + 3)
+
+            val_r: b64 = 5 * rc - ir_u8(vs.piksel, sp_atas) - ir_u8(vs.piksel, sp_bawah) - ir_u8(vs.piksel, sp_kiri) - ir_u8(vs.piksel, sp_kanan)
+            val_g: b64 = 5 * gc - ir_u8(vs.piksel, sp_atas + 1) - ir_u8(vs.piksel, sp_bawah + 1) - ir_u8(vs.piksel, sp_kiri + 1) - ir_u8(vs.piksel, sp_kanan + 1)
+            val_b: b64 = 5 * bc - ir_u8(vs.piksel, sp_atas + 2) - ir_u8(vs.piksel, sp_bawah + 2) - ir_u8(vs.piksel, sp_kiri + 2) - ir_u8(vs.piksel, sp_kanan + 2)
+
+            jika val_r < 0 { val_r = 0 }
+            jika val_r > 255 { val_r = 255 }
+            jika val_g < 0 { val_g = 0 }
+            jika val_g > 255 { val_g = 255 }
+            jika val_b < 0 { val_b = 0 }
+            jika val_b > 255 { val_b = 255 }
+
+            ir_tulis_rgba(vd.piksel, dst_row + x * 4, val_r sebagai b8, val_g sebagai b8, val_b sebagai b8, a_asli)
+            x = x + 1
+        }
+        y = y + 1
+    }
+
+    kembalikan dst
+}
+
+
+rahasia fs gambar_pb_u16_le(pb: <stdformat::Pembangun>, v: b64) := bensal {
+    jika !stdformat::pembangun_tambah_b8(pb, (v & 255) sebagai b8) { kembalikan salah }
+    kembalikan stdformat::pembangun_tambah_b8(pb, ((v >> 8) & 255) sebagai b8)
+}
+
+rahasia fs gambar_pb_u32_le(pb: <stdformat::Pembangun>, v: b64) := bensal {
+    jika !stdformat::pembangun_tambah_b8(pb, (v & 255) sebagai b8) { kembalikan salah }
+    jika !stdformat::pembangun_tambah_b8(pb, ((v >> 8) & 255) sebagai b8) { kembalikan salah }
+    jika !stdformat::pembangun_tambah_b8(pb, ((v >> 16) & 255) sebagai b8) { kembalikan salah }
+    kembalikan stdformat::pembangun_tambah_b8(pb, ((v >> 24) & 255) sebagai b8)
+}
+
+rahasia fs gambar_baca_u16_le(data: stdirisan::Irisan<b8>, off: b64) := b64 {
+    v0: b64 = ir_u8(data, off)
+    v1: b64 = ir_u8(data, off + 1)
+    kembalikan v0 | (v1 << 8)
+}
+
+rahasia fs gambar_baca_u32_le(data: stdirisan::Irisan<b8>, off: b64) := b64 {
+    v0: b64 = ir_u8(data, off)
+    v1: b64 = ir_u8(data, off + 1)
+    v2: b64 = ir_u8(data, off + 2)
+    v3: b64 = ir_u8(data, off + 3)
+    kembalikan v0 | (v1 << 8) | (v2 << 16) | (v3 << 24)
+}
+
+
+fs gambar_ke_ppm_pembangun(g: <GambarRGBA>, pb: <stdformat::Pembangun>) := bensal {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || pb == (nihil sebagai <stdformat::Pembangun>) {
+        kembalikan salah
+    }
+
+    jika !stdformat::pembangun_tambah_rangkaian(pb, "P6\n") { kembalikan salah }
+    jika !stdformat::pembangun_tambah_b64(pb, v.lebar) { kembalikan salah }
+    jika !stdformat::pembangun_tambah_rangkaian(pb, " ") { kembalikan salah }
+    jika !stdformat::pembangun_tambah_b64(pb, v.tinggi) { kembalikan salah }
+    jika !stdformat::pembangun_tambah_rangkaian(pb, "\n255\n") { kembalikan salah }
+
+    total_piksel: b64 = v.lebar * v.tinggi
+    i: b64 = 0
+    selagi i < total_piksel {
+        off: b64 = i * 4
+        jika !stdformat::pembangun_tambah_b8(pb, stdirisan::irisan_ambil<b8>(v.piksel, off)) { kembalikan salah }
+        jika !stdformat::pembangun_tambah_b8(pb, stdirisan::irisan_ambil<b8>(v.piksel, off + 1)) { kembalikan salah }
+        jika !stdformat::pembangun_tambah_b8(pb, stdirisan::irisan_ambil<b8>(v.piksel, off + 2)) { kembalikan salah }
+        i = i + 1
+    }
+    kembalikan benar
+}
+
+
+rahasia fs ppm_lewati_spasi(data: stdirisan::Irisan<b8>, pos: b64) := b64 {
+    n: b64 = stdirisan::irisan_panjang<b8>(data)
+    i: b64 = pos
+    selagi i < n {
+        c: b64 = ir_u8(data, i)
+        jika c == 32 || c == 9 || c == 10 || c == 13 {
+            i = i + 1
+        } lain jika c == 35 {
+            selagi i < n {
+                ck: b64 = ir_u8(data, i)
+                i = i + 1
+                jika ck == 10 {
+                    hentikan
+                }
+            }
+        } lainnya {
+            hentikan
+        }
+    }
+    kembalikan i
+}
+
+
+rahasia fs ppm_baca_int(data: stdirisan::Irisan<b8>, pos: b64) := HasilBacaInt {
+    n: b64 = stdirisan::irisan_panjang<b8>(data)
+    i: b64 = ppm_lewati_spasi(data, pos)
+    val: b64 = 0
+    ada_digit: bensal = salah
+    selagi i < n {
+        c: b64 = ir_u8(data, i)
+        jika c >= 48 && c <= 57 {
+            val = val * 10 + (c - 48)
+            ada_digit = benar
+            i = i + 1
+        } lainnya {
+            hentikan
+        }
+    }
+    jika !ada_digit {
+        kembalikan HasilBacaInt { nilai: -1, pos: i }
+    }
+    kembalikan HasilBacaInt { nilai: val, pos: i }
+}
+
+
+fs gambar_dari_ppm_irisan(data: stdirisan::Irisan<b8>) := GambarRGBA {
+    n: b64 = stdirisan::irisan_panjang<b8>(data)
+    jika n < 11 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    jika ir_u8(data, 0) != 80 || ir_u8(data, 1) != 54 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    hw: HasilBacaInt = ppm_baca_int(data, 2)
+    hh: HasilBacaInt = ppm_baca_int(data, hw.pos)
+    hm: HasilBacaInt = ppm_baca_int(data, hh.pos)
+    w: b64 = hw.nilai
+    h: b64 = hh.nilai
+    maxv: b64 = hm.nilai
+    pos: b64 = hm.pos
+    jika w <= 0 || h <= 0 || maxv != 255 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+    jika pos >= n {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+    pos = pos + 1
+    rgb_len: b64 = w * h * 3
+    jika pos + rgb_len > n {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    img: GambarRGBA = buat_gambar_rgba(w, h)
+    rgb_ir: stdirisan::Irisan<b8> = stdirisan::irisan_potong<b8>(data, pos, pos + rgb_len)
+    gambar_dari_rgb_irisan(&img, rgb_ir, w, h, 255 sebagai b8)
+    kembalikan img
+}
+
+
+fs gambar_dari_ppm_buffer(data: <b8>, n: b64) := GambarRGBA {
+    jika data == (nihil sebagai <b8>) || n < 11 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+    ir: stdirisan::Irisan<b8> = stdirisan::buat_irisan<b8>(data, n)
+    kembalikan gambar_dari_ppm_irisan(ir)
+}
+
+
+fs gambar_ke_bmp_pembangun(g: <GambarRGBA>, pb: <stdformat::Pembangun>) := bensal {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid || pb == (nihil sebagai <stdformat::Pembangun>) {
+        kembalikan salah
+    }
+
+    ukuran_piksel: b64 = v.lebar * v.tinggi * 4
+    ukuran_berkas: b64 = 54 + ukuran_piksel
+
+
+    jika !stdformat::pembangun_tambah_b8(pb, 66 sebagai b8) { kembalikan salah }
+    jika !stdformat::pembangun_tambah_b8(pb, 77 sebagai b8) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, ukuran_berkas) { kembalikan salah }
+    jika !gambar_pb_u16_le(pb, 0) { kembalikan salah }
+    jika !gambar_pb_u16_le(pb, 0) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, 54) { kembalikan salah }
+
+
+    jika !gambar_pb_u32_le(pb, 40) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, v.lebar) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, v.tinggi) { kembalikan salah }
+    jika !gambar_pb_u16_le(pb, 1) { kembalikan salah }
+    jika !gambar_pb_u16_le(pb, 32) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, 0) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, ukuran_piksel) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, 2835) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, 2835) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, 0) { kembalikan salah }
+    jika !gambar_pb_u32_le(pb, 0) { kembalikan salah }
+
+
+    y: b64 = v.tinggi - 1
+    selagi y >= 0 {
+        row_off: b64 = y * v.pitch
+        x: b64 = 0
+        selagi x < v.lebar {
+            off: b64 = row_off + x * 4
+            r_v: b8 = stdirisan::irisan_ambil<b8>(v.piksel, off)
+            g_v: b8 = stdirisan::irisan_ambil<b8>(v.piksel, off + 1)
+            b_v: b8 = stdirisan::irisan_ambil<b8>(v.piksel, off + 2)
+            a_v: b8 = stdirisan::irisan_ambil<b8>(v.piksel, off + 3)
+            jika !stdformat::pembangun_tambah_b8(pb, b_v) { kembalikan salah }
+            jika !stdformat::pembangun_tambah_b8(pb, g_v) { kembalikan salah }
+            jika !stdformat::pembangun_tambah_b8(pb, r_v) { kembalikan salah }
+            jika !stdformat::pembangun_tambah_b8(pb, a_v) { kembalikan salah }
+            x = x + 1
+        }
+        y = y - 1
+    }
+    kembalikan benar
+}
+
+
+fs gambar_dari_bmp_irisan(data: stdirisan::Irisan<b8>) := GambarRGBA {
+    n: b64 = stdirisan::irisan_panjang<b8>(data)
+    jika n < 54 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+    jika ir_u8(data, 0) != 66 || ir_u8(data, 1) != 77 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    off_piksel: b64 = gambar_baca_u32_le(data, 10)
+    w: b64 = gambar_baca_u32_le(data, 18)
+    h_raw: b64 = gambar_baca_u32_le(data, 22)
+    bpp: b64 = gambar_baca_u16_le(data, 28)
+    kompresi: b64 = gambar_baca_u32_le(data, 30)
+
+    jika w <= 0 || kompresi != 0 || (bpp != 32 && bpp != 24) {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    top_down: bensal = salah
+    h: b64 = h_raw
+    jika (h_raw & 2147483648) != 0 {
+        top_down = benar
+        h = 4294967296 - h_raw
+    }
+    jika h <= 0 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    stride_bmp: b64 = ((w * (bpp / 8)) + 3) & -4
+    jika off_piksel < 0 || off_piksel + stride_bmp * h > n {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+
+    img: GambarRGBA = buat_gambar_rgba(w, h)
+    vd: KanvasView = gambar_buka_view(&img)
+    jika !vd.valid {
+        kembalikan img
+    }
+
+    row_idx: b64 = 0
+    selagi row_idx < h {
+        dst_y: b64 = h - 1 - row_idx
+        jika top_down { dst_y = row_idx }
+        src_row: b64 = off_piksel + row_idx * stride_bmp
+        dst_row: b64 = dst_y * vd.pitch
+        x: b64 = 0
+        jika bpp == 32 {
+            selagi x < w {
+                so: b64 = src_row + x * 4
+                ir_tulis_rgba(
+                    vd.piksel, dst_row + x * 4,
+                    stdirisan::irisan_ambil<b8>(data, so + 2),
+                    stdirisan::irisan_ambil<b8>(data, so + 1),
+                    stdirisan::irisan_ambil<b8>(data, so),
+                    stdirisan::irisan_ambil<b8>(data, so + 3)
+                )
+                x = x + 1
+            }
+        } lainnya {
+            selagi x < w {
+                so24: b64 = src_row + x * 3
+                ir_tulis_rgba(
+                    vd.piksel, dst_row + x * 4,
+                    stdirisan::irisan_ambil<b8>(data, so24 + 2),
+                    stdirisan::irisan_ambil<b8>(data, so24 + 1),
+                    stdirisan::irisan_ambil<b8>(data, so24),
+                    255 sebagai b8
+                )
+                x = x + 1
+            }
+        }
+        row_idx = row_idx + 1
+    }
+
+    kembalikan img
+}
+
+
+fs gambar_dari_bmp_buffer(data: <b8>, n: b64) := GambarRGBA {
+    jika data == (nihil sebagai <b8>) || n < 54 {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+    ir: stdirisan::Irisan<b8> = stdirisan::buat_irisan<b8>(data, n)
+    kembalikan gambar_dari_bmp_irisan(ir)
+}
+
+
+fs gambar_simpan_ppm(jalur: rangkaian, g: <GambarRGBA>) := bensal {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid { kembalikan salah }
+    est: b64 = 64 + v.lebar * v.tinggi * 3
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(est)
+    ok: bensal = gambar_ke_ppm_pembangun(g, &pb)
+    jika ok {
+        ok = gambar_tulis_pb_ke_berkas(jalur, &pb)
+    }
+    stdformat::Pembangun_lepas(&pb)
+    kembalikan ok
+}
+
+
+fs gambar_muat_ppm(jalur: rangkaian) := GambarRGBA {
+    buf: stdlarik::Larik<b8> = gambar_baca_berkas_ke_larik(jalur)
+    jika stdlarik::larik_kosong<b8>(buf) {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+    ir: stdirisan::Irisan<b8> = stdirisan::irisan_dari_larik<b8>(buf)
+    kembalikan gambar_dari_ppm_irisan(ir)
+}
+
+
+fs gambar_simpan_bmp(jalur: rangkaian, g: <GambarRGBA>) := bensal {
+    v: KanvasView = gambar_buka_view(g)
+    jika !v.valid { kembalikan salah }
+    est: b64 = 64 + v.lebar * v.tinggi * 4
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(est)
+    ok: bensal = gambar_ke_bmp_pembangun(g, &pb)
+    jika ok {
+        ok = gambar_tulis_pb_ke_berkas(jalur, &pb)
+    }
+    stdformat::Pembangun_lepas(&pb)
+    kembalikan ok
+}
+
+
+fs gambar_muat_bmp(jalur: rangkaian) := GambarRGBA {
+    buf: stdlarik::Larik<b8> = gambar_baca_berkas_ke_larik(jalur)
+    jika stdlarik::larik_kosong<b8>(buf) {
+        kembalikan buat_gambar_rgba(0, 0)
+    }
+    ir: stdirisan::Irisan<b8> = stdirisan::irisan_dari_larik<b8>(buf)
+    kembalikan gambar_dari_bmp_irisan(ir)
+}

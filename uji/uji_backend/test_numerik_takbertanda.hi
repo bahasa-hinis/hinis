@@ -1,0 +1,85 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Uji numerik tak bertanda (tb8, tb16, tb32, tb64, tb128, tbmatra).
+ * Konvensi: kembalikan 0 = lulus; kembalikan !=0 = kode kegagalan tahap.
+ */
+
+fs utama() := b64 {
+    /* ── Batas literal ── */
+    kekal u8: tb8 = 255
+    kekal u16: tb16 = 65535
+    kekal u32: tb32 = 4294967295
+    kekal u64: tb64 = 18446744073709551615
+    kekal u128: tb128 = 340282366920938463463374607431768211455 sebagai tb128
+    kekal um: tbmatra = 18446744073709551615
+
+     u8b: b64 = u8 sebagai b64
+    jika u8b != 255 { kembalikan 1 }
+     u16b: b64 = u16 sebagai b64
+    jika u16b != 65535 { kembalikan 2 }
+     u32b: b64 = u32 sebagai b64
+    jika u32b != 4294967295 { kembalikan 3 }
+    jika u64 != 18446744073709551615 { kembalikan 4 }
+     expect_u128: tb128 = 340282366920938463463374607431768211455 sebagai tb128
+    jika u128 != expect_u128 { kembalikan 5 }
+    jika um != 18446744073709551615 { kembalikan 6 }
+
+    /* ── Aritmetika dasar (tb64) ── */
+     a: tb64 = 100
+     b: tb64 = 7
+    jika a + b != 107 { kembalikan 7 }
+    jika a - b != 93 { kembalikan 8 }
+    jika a * b != 700 { kembalikan 9 }
+    jika a / b != 14 { kembalikan 10 }
+    jika a % b != 2 { kembalikan 11 }
+
+    /* ── Perbandingan ── */
+    jika a < b == benar { kembalikan 12 }
+    jika b > a == benar { kembalikan 13 }
+    jika a == 101 { kembalikan 14 }
+    jika a != 100 { kembalikan 15 }
+
+    /* ── Aritmetika tipe sempit ── */
+     x: tb8 = 200
+     y: tb8 = 10
+     z: tb8 = x + y
+     zb: b64 = z sebagai b64
+    jika zb != 210 { kembalikan 16 }
+     z2: tb8 = x - y
+     z2b: b64 = z2 sebagai b64
+    jika z2b != 190 { kembalikan 17 }
+     p: tb16 = 40000
+     q: tb16 = 200
+     r: tb16 = p / q
+     rb: b64 = r sebagai b64
+    jika rb != 200 { kembalikan 18 }
+     s: tb32 = 4000000000
+     t: tb32 = 2
+     u: tb32 = s * t
+     ub: b64 = u sebagai b64
+    jika ub != 3705032704 { kembalikan 19 }
+     v: tb128 = 10
+     w: tb128 = v * v
+     wb: b64 = w sebagai b64
+    jika wb != 100 { kembalikan 20 }
+     m1: tbmatra = 5
+     m2: tbmatra = m1 * m1
+    jika m2 != 25 { kembalikan 21 }
+
+    kembalikan 0
+}

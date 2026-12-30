@@ -1,0 +1,990 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Penghapusan kode tak terpakai (dead code elimination) berbasis indeks pemakaian fungsi. */
+
+butuh "../ast/ast"
+butuh "../simbol/simbol"
+butuh "../util/util"
+butuh "../ast/ast_codegen_access"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdwaktu"
+
+
+g_dce_t_indeks: b64 = 0
+g_dce_t_anotasi: b64 = 0
+g_dce_t_akar: b64 = 0
+g_dce_t_propagasi: b64 = 0
+g_dce_t_peringatan: b64 = 0
+
+
+kekal MAKS_PROBE_DCE: b64 = 128
+kekal MAKS_INSTRUKSI_BLOK_DCE: b64 = 65536
+
+
+g_dce_fn_bucket: <b64>         = nihil sebagai <b64>
+g_dce_fn_kap: b64                      = 0
+g_dce_fn_mask: b64                     = 0
+g_dce_fn_prog: <ast::Program>  = nihil sebagai <ast::Program>
+g_dce_dec_bucket: <b64>        = nihil sebagai <b64>
+g_dce_dec_kap: b64                     = 0
+g_dce_dec_mask: b64                    = 0
+g_dce_dec_prog: <ast::Program> = nihil sebagai <ast::Program>
+
+
+fs pakai_hash_nama(nama: rangkaian) := b64 {
+    h: b64 = 5381
+    n: b64 = nama.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = (nama[i] sebagai b64) & 255
+        h = ((h * 33) + c) & 4294967295
+        i = i + 1
+    }
+
+    kembalikan h
+}
+
+
+fs pakai_kapasitas_hash(n: b64) := b64 {
+    kap: b64 = 16
+    selagi kap < n {
+        kap = kap * 2
+    }
+
+    kembalikan kap
+}
+
+
+fs pakai_sisip_bucket(bucket: <b64>, mask: b64, nama: rangkaian, idx1: b64) := kosong {
+    jika nama.panjang() == 0 {
+
+        kembalikan
+    }
+    h: b64 = pakai_hash_nama(nama) & mask
+    probe: b64 = 0
+    selagi probe < MAKS_PROBE_DCE {
+        jika bucket[h] == 0 {
+            bucket[h] = idx1
+
+            kembalikan
+        }
+        h = (h + 1) & mask
+        probe = probe + 1
+    }
+}
+
+
+fs pakai_bangun_indeks_fungsi(prog: <ast::Program>) := kosong {
+    nf: b64 = (*prog).jumlah_fungsi sebagai b64
+    est: b64 = nf * 3
+    jika est < 16 { est = 16 }
+    kap: b64 = pakai_kapasitas_hash(est * 2)
+    bucket: <b64> = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+    mask: b64 = kap - 1
+    i: b64 = 0
+    selagi i < nf {
+        slot: <b64> = util::slot_pada((*prog).fungsi, i) sebagai <b64>
+        fp: <b8> = (*slot) sebagai <b8>
+        jika fp != nihil sebagai <b8> {
+            fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+            idx1: b64 = i + 1
+            pakai_sisip_bucket(bucket, mask, (*fn).nama, idx1)
+            jika stdrangkaian::indeks_dari((*fn).nama_berkualifikasi, "::") >= 0 {
+                pakai_sisip_bucket(bucket, mask, (*fn).nama_berkualifikasi, idx1)
+            }
+            pakai_sisip_bucket(bucket, mask, (*fn).mangled, idx1)
+        }
+        i = i + 1
+    }
+    g_dce_fn_bucket = bucket
+    g_dce_fn_kap = kap
+    g_dce_fn_mask = mask
+    g_dce_fn_prog = prog
+}
+
+
+fs pakai_bangun_indeks_deklarasi(prog: <ast::Program>) := kosong {
+    nd: b64 = (*prog).jumlah_deklarasi sebagai b64
+    jika nd == 0 { kembalikan }
+    kap: b64 = pakai_kapasitas_hash(nd * 2)
+    jika kap < 16 { kap = 16 }
+    bucket: <b64> = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+    mask: b64 = kap - 1
+    j: b64 = 0
+    selagi j < nd {
+        sd: <b64> = util::slot_pada((*prog).deklarasi, j) sebagai <b64>
+        dp: <b8> = (*sd) sebagai <b8>
+        jika dp != nihil sebagai <b8> {
+            st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+            jns: b64 = (*st).jenis sebagai b64
+            jika jns == ast::INSTRUKSI_FANA sebagai b64 || jns == ast::INSTRUKSI_KEKAL sebagai b64 || jns == ast::INSTRUKSI_LUAR sebagai b64 {
+                pakai_sisip_bucket(bucket, mask, (*st).nama, j + 1)
+            }
+        }
+        j = j + 1
+    }
+    g_dce_dec_bucket = bucket
+    g_dce_dec_kap = kap
+    g_dce_dec_mask = mask
+    g_dce_dec_prog = prog
+}
+
+
+fs pakai_bebas_indeks() := kosong {
+    jika g_dce_fn_bucket != nihil sebagai <b64> {
+        stdmemori::bebaskan(g_dce_fn_bucket sebagai <b8>)
+        g_dce_fn_bucket = nihil sebagai <b64>
+        g_dce_fn_kap = 0
+        g_dce_fn_mask = 0
+        g_dce_fn_prog = nihil sebagai <ast::Program>
+    }
+    jika g_dce_dec_bucket != nihil sebagai <b64> {
+        stdmemori::bebaskan(g_dce_dec_bucket sebagai <b8>)
+        g_dce_dec_bucket = nihil sebagai <b64>
+        g_dce_dec_kap = 0
+        g_dce_dec_mask = 0
+        g_dce_dec_prog = nihil sebagai <ast::Program>
+    }
+}
+
+
+fs pakai_jalur_boleh_dce(jalur: rangkaian) := b64 {
+    jika jalur.panjang() == 0 {
+
+        kembalikan 0
+    }
+    jika stdrangkaian::indeks_dari(jalur, "pustaka/std/") >= 0 {
+
+        kembalikan 1
+    }
+    jika stdrangkaian::indeks_dari(jalur, "pustaka/publik/") >= 0 {
+
+        kembalikan 1
+    }
+    jika stdrangkaian::indeks_dari(jalur, "pustaka/internal/low/") >= 0 {
+
+        kembalikan 1
+    }
+    jika stdrangkaian::indeks_dari(jalur, "pustaka/internal/runtime/") >= 0 {
+
+        kembalikan 1
+    }
+
+    kembalikan 0
+}
+
+
+fs pakai_jalur_peringatan(jalur: rangkaian) := b64 {
+    jika jalur.panjang() == 0 {
+
+        kembalikan 1
+    }
+    jika stdrangkaian::indeks_dari(jalur, "pustaka/") >= 0 {
+
+        kembalikan 0
+    }
+
+    kembalikan 1
+}
+
+
+fs pakai_nama_layak_peringatan(nm: rangkaian) := b64 {
+    jika nm.panjang() == 0 {
+
+        kembalikan 0
+    }
+    jika stdrangkaian::indeks_dari(nm, ",") >= 0 {
+
+        kembalikan 0
+    }
+
+    kembalikan 1
+}
+
+
+fs pakai_set_meta_fungsi(fn: <ast::Fungsi>, jalur: rangkaian, boleh: b64, peringati: b64) := kosong {
+    jika fn == (nihil sebagai <ast::Fungsi>) {
+
+        kembalikan
+    }
+    riskan {
+        jika (*fn).nama_berkas.panjang() == 0 {
+            (*fn).nama_berkas = stdrangkaian::salin_rangkaian(jalur)
+        }
+        (*fn).boleh_dce = boleh
+        (*fn).peringati_tak_dipakai = peringati
+        (*fn).dipakai = 0
+    }
+}
+
+
+fs pakai_set_meta_instr(st: <ast::Instruksi>, boleh: b64, peringati: b64) := kosong {
+    jika st == (nihil sebagai <ast::Instruksi>) {
+
+        kembalikan
+    }
+    riskan {
+        (*st).boleh_dce = boleh
+        (*st).peringati_tak_dipakai = peringati
+        (*st).dipakai = 0
+    }
+}
+
+
+fs pakai_internal_primitive_lowering(nama: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_string_len") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_alloc") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_free") { kembalikan benar }
+
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_ec_turun") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_ec_stat") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_arc_retain") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_arc_release") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_arc_alloc") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_string_concat") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_string_concat_n") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_string_eq") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_string_cmp") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_panic") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_memcpy") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_memset") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_formatter") { kembalikan benar }
+
+    jika stdrangkaian::erangkaian(nama, "__internal_hinis_run_atexit") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs pakai_anotasi_program(prog: <ast::Program>, jalur_entry: rangkaian) := kosong {
+    jika prog == (nihil sebagai <ast::Program>) {
+
+        kembalikan
+    }
+    nf: b64 = (*prog).jumlah_fungsi sebagai b64
+    i: b64 = 0
+    selagi i < nf {
+        slot: <b64> = util::slot_pada((*prog).fungsi, i) sebagai <b64>
+        fp: <b8> = (*slot) sebagai <b8>
+        jika fp != (nihil sebagai <b8>) {
+            fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+            jalur_f: rangkaian = (*fn).nama_berkas
+            jika jalur_f.panjang() == 0 {
+                jalur_f = jalur_entry
+            }
+            boleh: b64 = pakai_jalur_boleh_dce(jalur_f)
+            peringati: b64 = pakai_jalur_peringatan(jalur_f)
+            jika stdrangkaian::erangkaian(jalur_f, jalur_entry) {
+                boleh = 0
+                peringati = 1
+            }
+            intern_d: b64 = 0
+            riskan { intern_d = (*fn).apakah_internal_runtime }
+            jika (*fn).apakah_luar || (*fn).apakah_c {
+                jika intern_d == 0 {
+                    boleh = 0
+                    peringati = 0
+                }
+            }
+            jika (*fn).nama_berkas.panjang() == 0 {
+                boleh = 0
+                peringati = 1
+            }
+            pakai_set_meta_fungsi(fn, jalur_f, boleh, peringati)
+            jika (*fn).apakah_luar || (*fn).apakah_c {
+                jika intern_d == 0 {
+                    (*fn).dipakai = 1
+                }
+            }
+            jika intern_d != 0 {
+                fn_nm2: rangkaian = ""
+                riskan { fn_nm2 = (*fn).nama }
+                jika pakai_internal_primitive_lowering(fn_nm2) {
+                    (*fn).dipakai = 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    nd: b64 = (*prog).jumlah_deklarasi sebagai b64
+    j: b64 = 0
+    selagi j < nd {
+        sd: <b64> = util::slot_pada((*prog).deklarasi, j) sebagai <b64>
+        dp: <b8> = (*sd) sebagai <b8>
+        jika dp != (nihil sebagai <b8>) {
+            st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+            jns: b64 = (*st).jenis sebagai b64
+            jika jns == (ast::INSTRUKSI_LUAR sebagai b64) {
+                pakai_set_meta_instr(st, 0, 0)
+                (*st).dipakai = 1
+            } lain jika jns == (ast::INSTRUKSI_FANA sebagai b64) || jns == (ast::INSTRUKSI_KEKAL sebagai b64) {
+                jika (*st).boleh_dce == 0 {
+                    jika (*st).nama_modul.panjang() == 0 {
+                        pakai_set_meta_instr(st, 0, 1)
+                    }
+                }
+                (*st).dipakai = 0
+            }
+        }
+        j = j + 1
+    }
+}
+
+
+fs pakai_cari_fungsi(prog: <ast::Program>, nama: rangkaian) := <ast::Fungsi> {
+    jika nama.panjang() == 0 {
+
+        kembalikan nihil sebagai <ast::Fungsi>
+    }
+    jika g_dce_fn_bucket != nihil sebagai <b64> && g_dce_fn_prog == prog {
+        h: b64 = pakai_hash_nama(nama) & g_dce_fn_mask
+        probe: b64 = 0
+        selagi probe < MAKS_PROBE_DCE {
+            slot: b64 = g_dce_fn_bucket[h]
+            jika slot == 0 {
+
+                kembalikan nihil sebagai <ast::Fungsi>
+            }
+            fi: b64 = slot - 1
+            fslot: <b64> = util::slot_pada((*prog).fungsi, fi) sebagai <b64>
+            fp: <b8> = (*fslot) sebagai <b8>
+            jika fp != nihil sebagai <b8> {
+                fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+                jika stdrangkaian::erangkaian((*fn).nama, nama) {
+
+                    kembalikan fn
+                }
+                jika (*fn).nama_berkualifikasi.panjang() > 0 {
+                    jika stdrangkaian::indeks_dari((*fn).nama_berkualifikasi, "::") >= 0 {
+                        jika stdrangkaian::erangkaian((*fn).nama_berkualifikasi, nama) {
+
+                            kembalikan fn
+                        }
+                    }
+                }
+                jika (*fn).mangled.panjang() > 0 {
+                    jika stdrangkaian::erangkaian((*fn).mangled, nama) {
+
+                        kembalikan fn
+                    }
+                }
+            }
+            h = (h + 1) & g_dce_fn_mask
+            probe = probe + 1
+        }
+    }
+    nf: b64 = (*prog).jumlah_fungsi sebagai b64
+    i: b64 = 0
+    selagi i < nf {
+        slot: <b64> = util::slot_pada((*prog).fungsi, i) sebagai <b64>
+        fp: <b8> = (*slot) sebagai <b8>
+        jika fp != (nihil sebagai <b8>) {
+            fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+            jika stdrangkaian::erangkaian((*fn).nama, nama) {
+
+                kembalikan fn
+            }
+            jika stdrangkaian::indeks_dari((*fn).nama_berkualifikasi, "::") >= 0 {
+                jika stdrangkaian::erangkaian((*fn).nama_berkualifikasi, nama) {
+
+                    kembalikan fn
+                }
+            }
+            jika stdrangkaian::erangkaian((*fn).mangled, nama) {
+
+                kembalikan fn
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan nihil sebagai <ast::Fungsi>
+}
+
+
+fs pakai_tandai_fungsi_nama(prog: <ast::Program>, nama: rangkaian) := b64 {
+    fn: <ast::Fungsi> = pakai_cari_fungsi(prog, nama)
+    jika fn == (nihil sebagai <ast::Fungsi>) {
+
+        kembalikan 0
+    }
+    jika (*fn).dipakai != 0 {
+
+        kembalikan 0
+    }
+    (*fn).dipakai = 1
+
+    kembalikan 1
+}
+
+
+fs pakai_tandai_global_nama(prog: <ast::Program>, nama: rangkaian) := b64 {
+    jika nama.panjang() == 0 {
+
+        kembalikan 0
+    }
+    jika stdrangkaian::indeks_dari(nama, "SYS_mmap") >= 0 {
+        util::cetak_rinci("[DCE-GLOB] %{nama}\n")
+    }
+    jika g_dce_dec_bucket != nihil sebagai <b64> && g_dce_dec_prog == prog {
+        h: b64 = pakai_hash_nama(nama) & g_dce_dec_mask
+        probe: b64 = 0
+        selagi probe < MAKS_PROBE_DCE {
+            slot: b64 = g_dce_dec_bucket[h]
+            jika slot == 0 {
+
+                kembalikan 0
+            }
+            dec_i: b64 = slot - 1
+            sd: <b64> = util::slot_pada((*prog).deklarasi, dec_i) sebagai <b64>
+            dp: <b8> = (*sd) sebagai <b8>
+            jika dp != nihil sebagai <b8> {
+                st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                jns: b64 = (*st).jenis sebagai b64
+                jika jns == ast::INSTRUKSI_FANA sebagai b64 || jns == ast::INSTRUKSI_KEKAL sebagai b64 || jns == ast::INSTRUKSI_LUAR sebagai b64 {
+                    jika stdrangkaian::erangkaian((*st).nama, nama) {
+                        jika (*st).dipakai == 0 {
+                            (*st).dipakai = 1
+
+                            kembalikan 1
+                        }
+
+                        kembalikan 0
+                    }
+                }
+            }
+            h = (h + 1) & g_dce_dec_mask
+            probe = probe + 1
+        }
+    }
+    nd: b64 = (*prog).jumlah_deklarasi sebagai b64
+    j: b64 = 0
+    ubah: b64 = 0
+    selagi j < nd {
+        sd: <b64> = util::slot_pada((*prog).deklarasi, j) sebagai <b64>
+        dp: <b8> = (*sd) sebagai <b8>
+        jika dp != (nihil sebagai <b8>) {
+            st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+            jns: b64 = (*st).jenis sebagai b64
+            jika jns == (ast::INSTRUKSI_FANA sebagai b64) || jns == (ast::INSTRUKSI_KEKAL sebagai b64) || jns == (ast::INSTRUKSI_LUAR sebagai b64) {
+                jika (*st).dipakai == 0 {
+                    jika stdrangkaian::erangkaian((*st).nama, nama) {
+                        (*st).dipakai = 1
+                        ubah = 1
+                    }
+                }
+            }
+        }
+        j = j + 1
+    }
+
+    kembalikan ubah
+}
+
+
+fs pakai_tandai_dari_ekspresi(prog: <ast::Program>, ep: <b8>) := b64 {
+    jika ep == (nihil sebagai <b8>) {
+
+        kembalikan 0
+    }
+    e: <ast::Ekspresi> = ep sebagai <ast::Ekspresi>
+    ubah: b64 = 0
+    j: b64 = (*e).jenis sebagai b64
+    arg_kanonik: bensal = salah
+    jika j == (ast::EKSPRESI_SUSUNAN sebagai b64) ||
+       j == (ast::EKSPRESI_STRUKTUR sebagai b64) ||
+       j == (ast::EKSPRESI_TUPEL sebagai b64) ||
+       j == (ast::EKSPRESI_PANGGIL sebagai b64) ||
+       j == (ast::EKSPRESI_PANGGIL_METHOD sebagai b64) {
+        jika (*e).argumen != (nihil sebagai <b8>) && (*e).jumlah_argumen > 0 {
+            arg_kanonik = benar
+        }
+    }
+    jika j == (ast::EKSPRESI_SEMAI sebagai b64) {
+        ubah = ubah + pakai_tandai_fungsi_nama(prog, "__internal_hinis_actor_spawn")
+    }
+    jika j == (ast::EKSPRESI_KIRIM sebagai b64) {
+        ubah = ubah + pakai_tandai_fungsi_nama(prog, "__internal_hinis_actor_send")
+    }
+    jika j == (ast::EKSPRESI_RANGKAIAN_INTERPOLASI sebagai b64) {
+        ubah = ubah + pakai_tandai_fungsi_nama(prog, "__internal_hinis_formatter")
+    }
+    jika j == (ast::EKSPRESI_PANGGIL sebagai b64) || j == (ast::EKSPRESI_PANGGIL_METHOD sebagai b64) {
+        ubah = ubah + pakai_tandai_fungsi_nama(prog, (*e).nama)
+        riskan {
+            sym_ptr: <b8> = (*e).simbol_ekspresi
+            jika sym_ptr != (nihil sebagai <b8>) {
+                sym: <simbol::Simbol> = sym_ptr sebagai <simbol::Simbol>
+                jika (*sym).nama_berkualifikasi.panjang() > 0 {
+                    ubah = ubah + pakai_tandai_fungsi_nama(prog, (*sym).nama_berkualifikasi)
+                }
+                jika (*sym).nama.panjang() > 0 {
+                    ubah = ubah + pakai_tandai_fungsi_nama(prog, (*sym).nama)
+                }
+            }
+        }
+        jika (*e).kiri != (nihil sebagai <b8>) {
+            ubah = ubah + pakai_tandai_dari_ekspresi(prog, (*e).kiri)
+        }
+    }
+    jika j == (ast::EKSPRESI_VAR sebagai b64) {
+        ubah = ubah + pakai_tandai_fungsi_nama(prog, (*e).nama)
+        ubah = ubah + pakai_tandai_global_nama(prog, (*e).nama)
+        var_nama: rangkaian = (*e).nama
+        pos_dq: b64 = stdrangkaian::indeks_dari(var_nama, "::")
+        jika pos_dq >= 0 {
+            len_dq: b64 = var_nama.panjang()
+            jika pos_dq + 2 < len_dq {
+                bare_dq: rangkaian = stdrangkaian::salin_subrangkaian(var_nama, pos_dq + 2, len_dq - (pos_dq + 2))
+                jika bare_dq.panjang() > 0 {
+                    ubah = ubah + pakai_tandai_global_nama(prog, bare_dq)
+                }
+            }
+        }
+        riskan {
+            sym_ptr2: <b8> = (*e).simbol_ekspresi
+            jika sym_ptr2 != (nihil sebagai <b8>) {
+                sym2: <simbol::Simbol> = sym_ptr2 sebagai <simbol::Simbol>
+                jika (*sym2).nama_berkualifikasi.panjang() > 0 {
+                    ubah = ubah + pakai_tandai_fungsi_nama(prog, (*sym2).nama_berkualifikasi)
+                    ubah = ubah + pakai_tandai_global_nama(prog, (*sym2).nama_berkualifikasi)
+                }
+                jika (*sym2).nama.panjang() > 0 {
+                    ubah = ubah + pakai_tandai_fungsi_nama(prog, (*sym2).nama)
+                    ubah = ubah + pakai_tandai_global_nama(prog, (*sym2).nama)
+                }
+            }
+        }
+    }
+    jika (*e).kiri != (nihil sebagai <b8>) {
+        jika j != (ast::EKSPRESI_PANGGIL sebagai b64) {
+            jika j != (ast::EKSPRESI_PANGGIL_METHOD sebagai b64) {
+                ubah = ubah + pakai_tandai_dari_ekspresi(prog, (*e).kiri)
+            }
+        }
+    }
+    jika j == (ast::EKSPRESI_CLOSURE sebagai b64) {
+        jika (*e).kanan != (nihil sebagai <b8>) {
+            cbl: <ast::Blok> = (*e).kanan sebagai <ast::Blok>
+            cni: b64 = (*cbl).jumlah sebagai b64
+            cii: b64 = 0
+            selagi cii < cni {
+                cslot: <b64> = util::slot_pada((*cbl).item, cii) sebagai <b64>
+                ubah = ubah + pakai_tandai_dari_instruksi(prog, (*cslot) sebagai <b8>)
+                cii = cii + 1
+            }
+        }
+    } lain jika (*e).kanan != (nihil sebagai <b8>) && arg_kanonik == salah {
+        ubah = ubah + pakai_tandai_dari_ekspresi(prog, (*e).kanan)
+    }
+    jika (*e).operan != (nihil sebagai <b8>) && arg_kanonik == salah {
+        ubah = ubah + pakai_tandai_dari_ekspresi(prog, (*e).operan)
+    }
+    jika (*e).argumen != (nihil sebagai <b8>) {
+        na: b64 = (*e).jumlah_argumen sebagai b64
+        ai: b64 = 0
+        selagi ai < na {
+            aslot: <b64> = util::slot_pada((*e).argumen, ai) sebagai <b64>
+            ubah = ubah + pakai_tandai_dari_ekspresi(prog, (*aslot) sebagai <b8>)
+            ai = ai + 1
+        }
+    }
+
+    kembalikan ubah
+}
+
+
+fs pakai_tandai_dari_instruksi(prog: <ast::Program>, ip: <b8>) := b64 {
+    jika ip == (nihil sebagai <b8>) {
+
+        kembalikan 0
+    }
+    st: <ast::Instruksi> = ip sebagai <ast::Instruksi>
+    ubah: b64 = 0
+    j_st: b64 = 0
+    riskan { j_st = (*st).jenis sebagai b64 }
+    jika j_st == (ast::INSTRUKSI_TERIMA sebagai b64) {
+        ubah = ubah + pakai_tandai_fungsi_nama(prog, "__internal_hinis_actor_receive")
+    }
+    ubah = ubah + pakai_tandai_dari_ekspresi(prog, ast_codegen_access::instr_ekspresi(st))
+    ubah = ubah + pakai_tandai_dari_ekspresi(prog, ast_codegen_access::instr_kondisi(st))
+    jika ast_codegen_access::instr_tubuh(st) != (nihil sebagai <b8>) {
+        bl: <ast::Blok> = ast_codegen_access::instr_tubuh(st) sebagai <ast::Blok>
+        ni: b64 = (*bl).jumlah sebagai b64
+        ii: b64 = 0
+        selagi ii < ni {
+            islot: <b64> = util::slot_pada((*bl).item, ii) sebagai <b64>
+            ubah = ubah + pakai_tandai_dari_instruksi(prog, (*islot) sebagai <b8>)
+            ii = ii + 1
+        }
+    }
+    jika ast_codegen_access::instr_alternatif(st) != (nihil sebagai <b8>) {
+        alt: <ast::Blok> = ast_codegen_access::instr_alternatif(st) sebagai <ast::Blok>
+        na: b64 = (*alt).jumlah sebagai b64
+        jika na > 0 && na < MAKS_INSTRUKSI_BLOK_DCE {
+            ai: b64 = 0
+            selagi ai < na {
+                aslot: <b64> = util::slot_pada((*alt).item, ai) sebagai <b64>
+                ubah = ubah + pakai_tandai_dari_instruksi(prog, (*aslot) sebagai <b8>)
+                ai = ai + 1
+            }
+        }
+    }
+
+    kembalikan ubah
+}
+
+
+fs pakai_tandai_dari_fungsi(prog: <ast::Program>, fn: <ast::Fungsi>) := b64 {
+    jika fn == (nihil sebagai <ast::Fungsi>) {
+
+        kembalikan 0
+    }
+    jika (*fn).tubuh == (nihil sebagai <b8>) {
+
+        kembalikan 0
+    }
+    bl: <ast::Blok> = (*fn).tubuh sebagai <ast::Blok>
+    ubah: b64 = 0
+    ni: b64 = (*bl).jumlah sebagai b64
+    ii: b64 = 0
+    selagi ii < ni {
+        islot: <b64> = util::slot_pada((*bl).item, ii) sebagai <b64>
+        ubah = ubah + pakai_tandai_dari_instruksi(prog, (*islot) sebagai <b8>)
+        ii = ii + 1
+    }
+
+    kembalikan ubah
+}
+
+
+fs pakai_propagasi(prog: <ast::Program>) := kosong {
+    putaran: b64 = 0
+    n_ronde: b64 = 0
+    n_jalan: b64 = 0
+    n_fn0: b64 = 0
+    n_dc0: b64 = 0
+    riskan {
+        n_fn0 = (*prog).jumlah_fungsi sebagai b64
+        n_dc0 = (*prog).jumlah_deklarasi sebagai b64
+    }
+    jalan_fn: <b8> = nihil sebagai <b8>
+    jalan_dc: <b8> = nihil sebagai <b8>
+    riskan {
+        jika n_fn0 > 0 {
+            jalan_fn = stdmemori::alokasi_nol(n_fn0 * 8)
+        }
+        jika n_dc0 > 0 {
+            jalan_dc = stdmemori::alokasi_nol(n_dc0 * 8)
+        }
+    }
+    jika n_fn0 > 0 && jalan_fn == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    jika n_dc0 > 0 && jalan_dc == (nihil sebagai <b8>) {
+        jika jalan_fn != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(jalan_fn)
+        }
+
+        kembalikan
+    }
+    selagi putaran < 64 {
+        ubah: b64 = 0
+        nf: b64 = (*prog).jumlah_fungsi sebagai b64
+        jika nf > n_fn0 {
+            nf = n_fn0
+        }
+        i: b64 = 0
+        selagi i < nf {
+            slot: <b64> = util::slot_pada((*prog).fungsi, i) sebagai <b64>
+            fp: <b8> = (*slot) sebagai <b8>
+            jika fp != (nihil sebagai <b8>) {
+                fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+                jika (*fn).dipakai != 0 {
+                    s_j: <b64> = util::slot_pada(jalan_fn, i) sebagai <b64>
+                    jika (*s_j) == 0 {
+                        (*s_j) = 1
+                        n_jalan = n_jalan + 1
+                        ubah = ubah + pakai_tandai_dari_fungsi(prog, fn)
+                    }
+                }
+            }
+            i = i + 1
+        }
+        nd: b64 = (*prog).jumlah_deklarasi sebagai b64
+        j: b64 = 0
+        selagi j < nd {
+            sd: <b64> = util::slot_pada((*prog).deklarasi, j) sebagai <b64>
+            dp: <b8> = (*sd) sebagai <b8>
+            jika dp != (nihil sebagai <b8>) {
+                st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                jika (*st).dipakai != 0 {
+                    s_k: <b64> = util::slot_pada(jalan_dc, j) sebagai <b64>
+                    jika (*s_k) == 0 {
+                        (*s_k) = 1
+                        ubah = ubah + pakai_tandai_dari_ekspresi(prog, ast_codegen_access::instr_ekspresi(st))
+                    }
+                }
+            }
+            j = j + 1
+        }
+        jika ubah == 0 {
+            putaran = 64
+        } lainnya {
+            putaran = putaran + 1
+        }
+        n_ronde = n_ronde + 1
+    }
+    jika jalan_fn != (nihil sebagai <b8>) {
+        stdmemori::bebaskan(jalan_fn)
+    }
+    jika jalan_dc != (nihil sebagai <b8>) {
+        stdmemori::bebaskan(jalan_dc)
+    }
+    util::cetak_rinci("TIMER dce propagasi-rinci: ronde=%{n_ronde} jalan-fungsi=%{n_jalan}\n")
+}
+
+
+fs pakai_tandai_akar(prog: <ast::Program>) := bensal {
+    ada: bensal = salah
+    nf: b64 = (*prog).jumlah_fungsi sebagai b64
+    i: b64 = 0
+    selagi i < nf {
+        slot: <b64> = util::slot_pada((*prog).fungsi, i) sebagai <b64>
+        fp: <b8> = (*slot) sebagai <b8>
+        jika fp != (nihil sebagai <b8>) {
+            fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+            jika (*fn).apakah_utama {
+                (*fn).dipakai = 1
+                ada = benar
+            } lain jika stdrangkaian::erangkaian((*fn).nama, "utama") {
+                (*fn).dipakai = 1
+                ada = benar
+            }
+        }
+        i = i + 1
+    }
+    j: b64 = 0
+    temu_galat: bensal = salah
+    selagi temu_galat == salah && j < nf {
+        slot_j: <b64> = util::slot_pada((*prog).fungsi, j) sebagai <b64>
+        fp_j: <b8> = (*slot_j) sebagai <b8>
+        jika fp_j != (nihil sebagai <b8>) {
+            fn_j: <ast::Fungsi> = fp_j sebagai <ast::Fungsi>
+            bk_j: rangkaian = ""
+            riskan { bk_j = (*fn_j).nama_berkas }
+            jika stdrangkaian::indeks_dari(bk_j, "stdgalat") >= 0 {
+                temu_galat = benar
+            }
+        }
+        j = j + 1
+    }
+    jika temu_galat {
+        pakai_tandai_fungsi_nama(prog, "jejak_daftarkan")
+        pakai_tandai_fungsi_nama(prog, "stdgalat::jejak_daftarkan")
+    }
+    nf_h: b64 = (*prog).jumlah_fungsi sebagai b64
+    ih: b64 = 0
+    selagi ih < nf_h {
+        sdh: <b64> = util::slot_pada((*prog).fungsi, ih) sebagai <b64>
+        fph: <b8> = (*sdh) sebagai <b8>
+        jika fph != (nihil sebagai <b8>) {
+            fnh: <ast::Fungsi> = fph sebagai <ast::Fungsi>
+            nmh: rangkaian = ""
+            riskan { nmh = (*fnh).nama }
+            lh: b64 = nmh.panjang()
+            kh: b64 = 0
+            posh: b64 = -1
+            selagi kh + 1 < lh {
+                jika nmh[kh] sebagai b64 == 58 && nmh[kh + 1] sebagai b64 == 58 { posh = kh }
+                kh = kh + 1
+            }
+            bareh: rangkaian = nmh
+            jika posh >= 0 {
+                bareh = stdrangkaian::potong(nmh, posh + 2, lh - posh - 2)
+            }
+            lb: b64 = bareh.panjang()
+            ishook: b64 = 0
+            jika lb > 6 {
+                jika stdrangkaian::erangkaian(stdrangkaian::potong(bareh, lb - 6, 6), "_lepas") { ishook = 1 }
+            }
+            jika ishook == 0 && lb > 5 {
+                jika stdrangkaian::erangkaian(stdrangkaian::potong(bareh, lb - 5, 5), "_klon") { ishook = 1 }
+            }
+            jika ishook != 0 && lb > 0 {
+                c0: b64 = bareh[0] sebagai b64
+                jika c0 >= 65 && c0 <= 90 {
+                    jika (*fnh).dipakai == 0 {
+                        (*fnh).dipakai = 1
+                    }
+                }
+            }
+        }
+        ih = ih + 1
+    }
+
+    kembalikan ada
+}
+
+
+fs pakai_peringatan_lokal(prog: <ast::Program>, warn_unused: b64) := kosong {
+    jika warn_unused == 0 {
+
+        kembalikan
+    }
+    nf: b64 = (*prog).jumlah_fungsi sebagai b64
+    i: b64 = 0
+    selagi i < nf {
+        slot: <b64> = util::slot_pada((*prog).fungsi, i) sebagai <b64>
+        fp: <b8> = (*slot) sebagai <b8>
+        jika fp != (nihil sebagai <b8>) {
+            fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+            jika (*fn).dipakai == 0 {
+                gen_tpl: b64 = 0
+                riskan { gen_tpl = (*fn).jumlah_param_generik }
+                jika gen_tpl > 0 {
+                    i = i + 1
+                    lanjutkan
+                }
+                jika (*fn).peringati_tak_dipakai != 0 {
+                    jika (*fn).abaikan_warning == 0 {
+                        jika (*fn).apakah_luar == salah {
+                            nm: rangkaian = (*fn).nama
+                            jika (*fn).nama_berkualifikasi.panjang() > 0 {
+                                nm = (*fn).nama_berkualifikasi
+                            }
+                            jika pakai_nama_layak_peringatan(nm) != 0 {
+                                pesan: rangkaian = "peringatan: '"
+                                pesan = stdrangkaian::gabung(pesan, nm)
+                                pesan = stdrangkaian::gabung(pesan, "' ini tidak digunakan")
+                                berkas: rangkaian = (*fn).nama_berkas
+                                jika berkas.panjang() > 0 {
+                                    pesan = stdrangkaian::gabung(stdrangkaian::gabung(berkas, ": "), pesan)
+                                }
+                                stdio::cetakmasalah(pesan)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    nd: b64 = (*prog).jumlah_deklarasi sebagai b64
+    j: b64 = 0
+    selagi j < nd {
+        sd: <b64> = util::slot_pada((*prog).deklarasi, j) sebagai <b64>
+        dp: <b8> = (*sd) sebagai <b8>
+        jika dp != (nihil sebagai <b8>) {
+            st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+            jns: b64 = (*st).jenis sebagai b64
+            jika jns == (ast::INSTRUKSI_FANA sebagai b64) || jns == (ast::INSTRUKSI_KEKAL sebagai b64) {
+                jika (*st).dipakai == 0 {
+                    jika (*st).peringati_tak_dipakai != 0 {
+                        jika (*st).abaikan_warning == 0 {
+                            jika pakai_nama_layak_peringatan((*st).nama) != 0 {
+                                pesan2: rangkaian = "'"
+                                pesan2 = stdrangkaian::gabung(pesan2, (*st).nama)
+                                pesan2 = stdrangkaian::gabung(pesan2, "' ini tidak digunakan")
+                                stdio::cetakmasalah(stdrangkaian::gabung("peringatan: ", pesan2))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        j = j + 1
+    }
+}
+
+
+fs pakai_tandai_akar_entry(prog: <ast::Program>) := bensal {
+    ada: bensal = salah
+    nf: b64 = (*prog).jumlah_fungsi sebagai b64
+    i: b64 = 0
+    selagi i < nf {
+        slot: <b64> = util::slot_pada((*prog).fungsi, i) sebagai <b64>
+        fp: <b8> = (*slot) sebagai <b8>
+        jika fp != (nihil sebagai <b8>) {
+            fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+            jika (*fn).boleh_dce == 0 {
+                jika (*fn).dipakai == 0 {
+                    (*fn).dipakai = 1
+                }
+                jika (*fn).dipakai != 0 {
+                    ada = benar
+                }
+            }
+        }
+        i = i + 1
+    }
+    nd: b64 = (*prog).jumlah_deklarasi sebagai b64
+    j: b64 = 0
+    selagi j < nd {
+        sd: <b64> = util::slot_pada((*prog).deklarasi, j) sebagai <b64>
+        dp: <b8> = (*sd) sebagai <b8>
+        jika dp != (nihil sebagai <b8>) {
+            st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+            jika (*st).boleh_dce == 0 {
+                jika (*st).dipakai == 0 {
+                    (*st).dipakai = 1
+                }
+            }
+        }
+        j = j + 1
+    }
+
+    kembalikan ada
+}
+
+
+fs pakai_jalankan(prog: <b8>, jalur_entry: rangkaian, warn_unused: b64) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    p: <ast::Program> = prog sebagai <ast::Program>
+
+    d_t0: b64 = stdwaktu::waktu_monotonik_ms()
+    pakai_bangun_indeks_fungsi(p)
+    pakai_bangun_indeks_deklarasi(p)
+    d_t1: b64 = stdwaktu::waktu_monotonik_ms()
+    g_dce_t_indeks = g_dce_t_indeks + (d_t1 - d_t0)
+    pakai_anotasi_program(p, jalur_entry)
+    d_t2: b64 = stdwaktu::waktu_monotonik_ms()
+    g_dce_t_anotasi = g_dce_t_anotasi + (d_t2 - d_t1)
+    jika pakai_tandai_akar(p) {
+        d_t3: b64 = stdwaktu::waktu_monotonik_ms()
+        g_dce_t_akar = g_dce_t_akar + (d_t3 - d_t2)
+        pakai_propagasi(p)
+        d_t4: b64 = stdwaktu::waktu_monotonik_ms()
+        g_dce_t_propagasi = g_dce_t_propagasi + (d_t4 - d_t3)
+        pakai_peringatan_lokal(p, warn_unused)
+        d_t5: b64 = stdwaktu::waktu_monotonik_ms()
+        g_dce_t_peringatan = g_dce_t_peringatan + (d_t5 - d_t4)
+    } lainnya {
+        jika pakai_tandai_akar_entry(p) {
+            pakai_propagasi(p)
+        }
+        d_t6: b64 = stdwaktu::waktu_monotonik_ms()
+        g_dce_t_akar = g_dce_t_akar + (d_t6 - d_t2)
+    }
+    pakai_bebas_indeks()
+    util::cetak_rinci("TIMER dce rinci: indeks=%{g_dce_t_indeks}ms anotasi=%{g_dce_t_anotasi}ms akar=%{g_dce_t_akar}ms propagasi=%{g_dce_t_propagasi}ms peringatan=%{g_dce_t_peringatan}ms\n")
+}

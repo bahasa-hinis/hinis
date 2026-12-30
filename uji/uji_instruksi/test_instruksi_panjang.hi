@@ -1,0 +1,75 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+fs panjang_param(s: rangkaian) := b64 {
+    kembalikan s.panjang()
+}
+
+fs utama() := b64 {
+    /* 1. Literal string */
+    jika "abc".panjang() != 3 { kembalikan 1 }
+    jika "".panjang() != 0 { kembalikan 2 }
+
+    /* 2. Variabel rangkaian dari literal */
+     s: rangkaian = "halo"
+    jika s.panjang() != 4 { kembalikan 3 }
+
+    /* 3. Penugasan ulang → _len diperbarui */
+    s = "panjang"
+    jika s.panjang() != 7 { kembalikan 4 }
+
+    /* 4. Salinan variabel → _len ikut tersalin */
+     t: rangkaian = s
+    jika t.panjang() != 7 { kembalikan 5 }
+
+    /* 5. Parameter fungsi (fallback strlen runtime) */
+    jika panjang_param("selamat") != 7 { kembalikan 6 }
+    jika panjang_param(s) != 7 { kembalikan 7 }
+
+    /* 6. Susunan: konstanta statis */
+     z: [b64 :> 3] = [1, 5, 7]
+    jika z.panjang() != 3 { kembalikan 8 }
+
+    /* 7. Irisansus tertutup z[1..2] */
+     sc: irisan[b64] = z[1..2]
+    jika sc.panjang() != 1 { kembalikan 9 }
+
+    /* 8. Irisansus TERBUKA z[1..] (end = ukuran basis) */
+     so: irisan[b64] = z[1..]
+    jika so.panjang() != 2 { kembalikan 10 }
+    jika so[0] != 5 { kembalikan 11 }
+
+    /* 9. Irisansus inklusif z[0..=1] (len = end-start+1) */
+     si: irisan[b64] = z[0..=1]
+    jika si.panjang() != 2 { kembalikan 12 }
+
+    /* 10. Pasangan: jumlah entri (blob compile-time) */
+     p: pasangan[rangkaian => b64] = {
+        "a": 1,
+        "b": 2,
+        "c": 3
+    }
+    jika p.panjang() != 3 { kembalikan 13 }
+     q: pasangan[rangkaian => b64] = {
+        "satu": 42
+    }
+    jika q.panjang() != 1 { kembalikan 14 }
+
+    stdio::cetak("OK_PANJANG\n")
+    kembalikan 0
+}

@@ -1,0 +1,2193 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "../../../low/linux/riscv64/mem.hi"
+
+/*
+ * runtime.hi — runtime Hinis (pengganti runtime.c).
+ *
+ * SSOT simbol publik (C ABI, tanpa env):
+ *   heap:   __internal_hinis_alloc / realloc / free / panic
+ *   arena:  __internal_hinis_arena_init / arena_bump
+ *   ARC:    __internal_hinis_arc_alloc / amankan / arc_retain / arc_release
+ *   string: __internal_hinis_string_len / eq / concat
+ *           __internal_hinis_i{8,16,32,64}_to_string / i128 / u128
+ *           __internal_hinis_print_{i,u}128
+ *           __internal_hinis_f128_to_string
+ *   array:  __internal_hinis_array_len / get / set / first / last / print
+ *           __internal_hinis_bounds_check / slice_bounds_check
+ *   net:    __internal_hinis_socket_drain / drain_nb / send_all / epollpwait
+ *   aktor:  __internal_hinis_actor_spawn / send / receive
+ *
+ * Tepi OS (dulu runtime_tepi_tls.c) dan f128→string (dulu runtime_tepi_f128.hi)
+ * sekarang di file ini.
+ *
+ * __internal_hinis_formatter tetap di hinis_formatter.hi (obj tipis, hindari bentrok META/lrt0).
+ */
+
+
+
+struktur HinisArray {
+    data:   <b8>,
+    len:    b64,
+    cap:    b64
+}
+
+
+struktur HinisArcHeader {
+    magic:      b64,
+    refcount:   b64,
+    size:       b64
+}
+
+
+kekal __internal_hinis_HIR_ARC_MAGIC: b64      = 0x524541524331
+kekal __internal_hinis_HIR_ARC_HDR_SIZE: b64   = 24
+
+
+/* Layout HinisActor (x86_64): tid=8, mutex futex=8 (+pad), cond futex=8 (+pad) */
+kekal __internal_hinis_ACTOR_OFF_MUTEX: b64 = 8
+kekal __internal_hinis_ACTOR_OFF_DONE: b64  = 16
+kekal __internal_hinis_ACTOR_OFF_COND: b64  = 48
+kekal __internal_hinis_ACTOR_OFF_HEAD: b64  = 96
+kekal __internal_hinis_ACTOR_OFF_TAIL: b64  = 104
+kekal __internal_hinis_ACTOR_OFF_TERM: b64  = 112
+kekal __internal_hinis_ACTOR_SIZE: b64      = 120
+kekal __internal_hinis_HIR_MSG_SIZE: b64        = 16
+kekal __internal_hinis_HIR_SPAWN_SIZE: b64      = 24
+kekal __internal_hinis_HIR_THREAD_STACK: b64    = 262144
+kekal __internal_hinis_HIR_TLS_SLOT_MAX: b64    = 64
+kekal __internal_hinis_HIR_ATEXIT_MAX: b64      = 16
+kekal __internal_hinis_HIR_FUTEX_WAIT: b64      = 0
+kekal __internal_hinis_HIR_FUTEX_WAKE: b64      = 1
+kekal __internal_hinis_HIR_CLONE_FLAGS: b64     = 0x00050f00
+
+
+
+
+__internal_hinis_alloc_count: b64                = 0
+__internal_hinis_g_actor_registry: <b8>  = nihil
+__internal_hinis_g_actor_registry_count: b64     = 0
+__internal_hinis_g_actor_registry_capacity: b64  = 0
+__internal_hinis_g_actor_registry_mutex: b64     = 0
+g_actor_cleanup_registered: b64 = 0
+/* TLS: buffer flat [tid|ptr] × N (16 byte/entri), tanpa pthread_key. */
+__internal_hinis_g_tls_buf: <b8> = nihil
+__internal_hinis_g_tls_count: b64 = 0
+__internal_hinis_g_tls_spin: b64 = 0
+__internal_hinis_g_atexit_buf: <b8> = nihil
+__internal_hinis_g_atexit_n: b64 = 0
+/* Alokator v2 dipakai tanpa kunci internal - kunci spin runtime untuk semua alokasi/bebas. */
+__internal_hinis_g_alokator_kunci: b64 = 0
+
+
+/* ── helpers ── */
+
+fs __internal_hinis_align_up(x: b64, a: b64) := b64 {
+
+    kembalikan (x + a - 1) & ~(a - 1)
+}
+
+
+/* Atomic u64 — pengganti runtime_tepi_tls.c (__atomic_*). */
+fs __internal_hinis_atomic_add_fetch_u64(ptr: <b64>, delta: b64) := b64 {
+    d: b64 = delta
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "lock xaddq %[d], (%[p])" {
+                keluaran: [d] "=r" (d),
+                masukan:  [d] "0" (d), [p] "r" (ptr),
+                rusak:    "memory", "cc"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            old: b64 = 0
+            baru: b64 = 0
+            /* R48-e: status stlxr WAJIB register 32-bit — hard-code w9
+             * (RA selalu memilih x utk keluaran "r"; x menolak stlxr). */
+            asm lincah "1: ldaxr %[old], [%[p]]; add %[baru], %[old], %[delta]; stlxr w30, %[baru], [%[p]]; cbnz w30, 1b" {
+                keluaran: [old] "=&r" (old), [baru] "=&r" (baru),
+                masukan:  [p] "r" (ptr), [delta] "r" (delta),
+                rusak:    "memory", "w30", "x30"
+            }
+            d = old
+        } @@lainjika (target.arch == __riscv64__) {
+            old: b64 = 0
+            asm lincah "amoadd.d.aqrl %[old], %[delta], (%[p])" {
+                keluaran: [old] "=&r" (old),
+                masukan:  [p] "r" (ptr), [delta] "r" (delta),
+                rusak:    "memory"
+            }
+            d = old
+        } @@lainnya {
+            old: b64 = *ptr
+            *ptr = old + delta
+            d = old
+        }
+    }
+
+    kembalikan d + delta
+}
+
+
+fs __internal_hinis_atomic_sub_fetch_u64(ptr: <b64>, delta: b64) := b64 {
+    neg: b64 = -delta
+    d: b64 = neg
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "lock xaddq %[d], (%[p])" {
+                keluaran: [d] "=r" (d),
+                masukan:  [d] "0" (d), [p] "r" (ptr),
+                rusak:    "memory", "cc"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            old: b64 = 0
+            baru: b64 = 0
+            /* R48-e: status stlxr WAJIB register 32-bit — hard-code w9. */
+            asm lincah "1: ldaxr %[old], [%[p]]; add %[baru], %[old], %[neg]; stlxr w30, %[baru], [%[p]]; cbnz w30, 1b" {
+                keluaran: [old] "=&r" (old), [baru] "=&r" (baru),
+                masukan:  [p] "r" (ptr), [neg] "r" (neg),
+                rusak:    "memory", "w30", "x30"
+            }
+            d = old
+        } @@lainjika (target.arch == __riscv64__) {
+            old: b64 = 0
+            asm lincah "amoadd.d.aqrl %[old], %[neg], (%[p])" {
+                keluaran: [old] "=&r" (old),
+                masukan:  [p] "r" (ptr), [neg] "r" (neg),
+                rusak:    "memory"
+            }
+            d = old
+        } @@lainnya {
+            old: b64 = *ptr
+            *ptr = old - delta
+            d = old
+        }
+    }
+
+    kembalikan d - delta
+}
+
+
+fs __internal_hinis_atomic_add_fetch(ptr: <b64>, delta: b64) := b64 {
+    n: b64 = 0
+    riskan {
+        n = __internal_hinis_atomic_add_fetch_u64(ptr, delta)
+    }
+
+    kembalikan n
+}
+
+
+fs __internal_hinis_atomic_sub_fetch(ptr: <b64>, delta: b64) := b64 {
+    n: b64 = 0
+    riskan {
+        n = __internal_hinis_atomic_sub_fetch_u64(ptr, delta)
+    }
+
+    kembalikan n
+}
+
+
+fs __internal_hinis_atomic_exchange_u64(ptr: <b64>, val: b64) := b64 {
+    d: b64 = val
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "xchgq %[d], (%[p])" {
+                keluaran: [d] "=r" (d),
+                masukan:  [d] "0" (d), [p] "r" (ptr),
+                rusak:    "memory", "cc"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            old: b64 = 0
+            /* R48-e: status stlxr WAJIB register 32-bit — hard-code w9. */
+            asm lincah "1: ldaxr %[old], [%[p]]; stlxr w30, %[val], [%[p]]; cbnz w30, 1b" {
+                keluaran: [old] "=&r" (old),
+                masukan:  [p] "r" (ptr), [val] "r" (val),
+                rusak:    "memory", "w30", "x30"
+            }
+            d = old
+        } @@lainjika (target.arch == __riscv64__) {
+            old: b64 = 0
+            asm lincah "amoswap.d.aqrl %[old], %[val], (%[p])" {
+                keluaran: [old] "=&r" (old),
+                masukan:  [p] "r" (ptr), [val] "r" (val),
+                rusak:    "memory"
+            }
+            d = old
+        } @@lainnya {
+            old: b64 = *ptr
+            *ptr = val
+            d = old
+        }
+    }
+
+    kembalikan d
+}
+
+
+/* Spinlock allocator - serialisasi alokator v2 antar thread. */
+fs __internal_hinis_alokator_kunci() := kosong {
+    d: b64 = 1
+    selagi d != 0 {
+        d = __internal_hinis_atomic_exchange_u64(&__internal_hinis_g_alokator_kunci, 1)
+    }
+}
+
+
+fs __internal_hinis_alokator_buka() := kosong {
+    __internal_hinis_atomic_exchange_u64(&__internal_hinis_g_alokator_kunci, 0)
+}
+
+
+/* ── sync / thread tanpa libc (futex + clone + gettid) ── */
+
+fs __internal_hinis_sys_gettid() := b64 {
+    ret: b64 = 0
+    num: b64 = 186
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [n] "{rax}" (num),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            n178: b64 = 178
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [n] "{x8}" (n178),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            n178: b64 = 178
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [n] "{a7}" (n178),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __internal_hinis_sys_futex(uaddr: <b8>, op: b64, val: b64) := b64 {
+    ret: b64 = 0
+    num: b64 = 202
+    z: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [n] "{rax}" (num), [a1] "{rdi}" (uaddr sebagai b64), [a2] "{rsi}" (op), [a3] "{rdx}" (val), [a4] "{r10}" (z), [a5] "{r8}" (z), [a6] "{r9}" (z),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            n98: b64 = 98
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [n] "{x8}" (n98), [a1] "{x0}" (uaddr sebagai b64), [a2] "{x1}" (op), [a3] "{x2}" (val), [a4] "{x3}" (z), [a5] "{x4}" (z), [a6] "{x5}" (z),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            n98: b64 = 98
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [n] "{a7}" (n98), [a1] "{a0}" (uaddr sebagai b64), [a2] "{a1}" (op), [a3] "{a2}" (val), [a4] "{a3}" (z), [a5] "{a4}" (z), [a6] "{a5}" (z),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __internal_hinis_mutex_init(m: <b8>) := b32 {
+    jika m == nihil {
+        kembalikan 1 sebagai b32
+    }
+    riskan {
+        *((m sebagai <b64>)) = 0
+    }
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_mutex_destroy(m: <b8>) := b32 {
+    m = m
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_mutex_lock(m: <b8>) := b32 {
+    jika m == nihil {
+        kembalikan 1 sebagai b32
+    }
+    p: <b64> = m sebagai <b64>
+    selagi benar {
+        prev: b64 = 0
+        riskan {
+            prev = __internal_hinis_atomic_exchange_u64(p, 1)
+        }
+        jika prev == 0 {
+            /* Dulu 0 → sekarang 1: mutex berhasil dipegang. */
+            kembalikan 0 sebagai b32
+        }
+        /* Masih terpegang (nilai 1) → tunggu. futex_wait hanya tidur bila
+         * *m == 1; bila unlock me-reset lebih dulu, ia bangun/EAGAIN dan
+         * loop mencoba exchange lagi. Tanpa add/sub tak ada counter negatif. */
+        __internal_hinis_sys_futex(m, __internal_hinis_HIR_FUTEX_WAIT, 1)
+    }
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_mutex_unlock(m: <b8>) := b32 {
+    jika m == nihil {
+        kembalikan 1 sebagai b32
+    }
+    p: <b64> = m sebagai <b64>
+    riskan {
+        __internal_hinis_atomic_exchange_u64(p, 0)
+    }
+    __internal_hinis_sys_futex(m, __internal_hinis_HIR_FUTEX_WAKE, 1)
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_cond_init(c: <b8>) := b32 {
+    jika c == nihil {
+        kembalikan 1 sebagai b32
+    }
+    riskan {
+        *((c sebagai <b64>)) = 0
+    }
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_cond_destroy(c: <b8>) := b32 {
+    c = c
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_cond_wait(c: <b8>, m: <b8>) := b32 {
+    jika c == nihil {
+        kembalikan 1 sebagai b32
+    }
+    seq: b64 = 0
+    riskan {
+        seq = *((c sebagai <b64>))
+    }
+    __internal_hinis_mutex_unlock(m)
+    __internal_hinis_sys_futex(c, __internal_hinis_HIR_FUTEX_WAIT, seq)
+    __internal_hinis_mutex_lock(m)
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_cond_signal(c: <b8>) := b32 {
+    jika c == nihil {
+        kembalikan 1 sebagai b32
+    }
+    p: <b64> = c sebagai <b64>
+    riskan {
+        __internal_hinis_atomic_add_fetch_u64(p, 1)
+    }
+    __internal_hinis_sys_futex(c, __internal_hinis_HIR_FUTEX_WAKE, 1)
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_cond_broadcast(c: <b8>) := b32 {
+    jika c == nihil {
+        kembalikan 1 sebagai b32
+    }
+    p: <b64> = c sebagai <b64>
+    riskan {
+        __internal_hinis_atomic_add_fetch_u64(p, 1)
+    }
+    __internal_hinis_sys_futex(c, __internal_hinis_HIR_FUTEX_WAKE, 2147483647)
+    kembalikan 0 sebagai b32
+}
+
+
+fs __internal_hinis_tls_lock() := kosong {
+    selagi benar {
+        got: b64 = __internal_hinis_atomic_add_fetch(&__internal_hinis_g_tls_spin, 1)
+        jika got == 1 {
+            kembalikan
+        }
+        __internal_hinis_atomic_sub_fetch(&__internal_hinis_g_tls_spin, 1)
+    }
+}
+
+
+fs __internal_hinis_tls_unlock() := kosong {
+    __internal_hinis_atomic_sub_fetch(&__internal_hinis_g_tls_spin, 1)
+}
+
+
+fs __internal_hinis_actor_tls_ensure() := kosong {
+    jika __internal_hinis_g_tls_buf != nihil {
+        kembalikan
+    }
+    __internal_hinis_tls_lock()
+    jika __internal_hinis_g_tls_buf == nihil {
+        __internal_hinis_alokator_kunci()
+        __internal_hinis_g_tls_buf = mem::mem_alokasi(__internal_hinis_HIR_TLS_SLOT_MAX * 16) sebagai <b8>
+        __internal_hinis_alokator_buka()
+        __internal_hinis_g_tls_count = 0
+    }
+    __internal_hinis_tls_unlock()
+}
+
+
+fs __internal_hinis_actor_tls_get() := <b8> {
+    __internal_hinis_actor_tls_ensure()
+    tid: b64 = __internal_hinis_sys_gettid()
+    hasil: <b8> = nihil sebagai <b8>
+    __internal_hinis_tls_lock()
+    i: b64 = 0
+    selagi i < __internal_hinis_g_tls_count {
+        slot: <b64> = (__internal_hinis_g_tls_buf sebagai b64 + i * 16) sebagai <b64>
+        riskan {
+            jika *slot == tid {
+                hasil = (*(slot + 1)) sebagai <b8>
+                hentikan
+            }
+        }
+        i = i + 1
+    }
+    __internal_hinis_tls_unlock()
+    kembalikan hasil
+}
+
+
+fs __internal_hinis_actor_tls_set(p: <b8>) := kosong {
+    __internal_hinis_actor_tls_ensure()
+    tid: b64 = __internal_hinis_sys_gettid()
+    __internal_hinis_tls_lock()
+    i: b64 = 0
+    ketemu: b64 = 0
+    selagi i < __internal_hinis_g_tls_count {
+        slot: <b64> = (__internal_hinis_g_tls_buf sebagai b64 + i * 16) sebagai <b64>
+        riskan {
+            jika *slot == tid {
+                *(slot + 1) = p sebagai b64
+                ketemu = 1
+                hentikan
+            }
+        }
+        i = i + 1
+    }
+    jika ketemu == 0 {
+        jika __internal_hinis_g_tls_count < __internal_hinis_HIR_TLS_SLOT_MAX {
+            slot2: <b64> = (__internal_hinis_g_tls_buf sebagai b64 + __internal_hinis_g_tls_count * 16) sebagai <b64>
+            riskan {
+                *slot2 = tid
+                *(slot2 + 1) = p sebagai b64
+            }
+            __internal_hinis_g_tls_count = __internal_hinis_g_tls_count + 1
+        }
+    }
+    __internal_hinis_tls_unlock()
+}
+
+
+fs __internal_hinis_atexit(fn: <b8>) := b32 {
+    jika fn == nihil {
+        kembalikan 1 sebagai b32
+    }
+    jika __internal_hinis_g_atexit_buf == nihil {
+        __internal_hinis_alokator_kunci()
+        __internal_hinis_g_atexit_buf = mem::mem_alokasi(__internal_hinis_HIR_ATEXIT_MAX * 8) sebagai <b8>
+        __internal_hinis_alokator_buka()
+        __internal_hinis_g_atexit_n = 0
+    }
+    jika __internal_hinis_g_atexit_n >= __internal_hinis_HIR_ATEXIT_MAX {
+        kembalikan 1 sebagai b32
+    }
+    slot: <b64> = (__internal_hinis_g_atexit_buf sebagai b64 + __internal_hinis_g_atexit_n * 8) sebagai <b64>
+    riskan {
+        *slot = fn sebagai b64
+    }
+    __internal_hinis_g_atexit_n = __internal_hinis_g_atexit_n + 1
+    kembalikan 0 sebagai b32
+}
+
+
+/* Panggil pekerja: arg di rdi/x1 (SysV param-1). */
+fs __internal_hinis_call_worker(fn: <b8>, arg: <b8>) := kosong {
+    limabelas: b64 = 15
+    mask16: b64 = ~limabelas
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "pushq %%rbp; movq %%rsp, %%rbp; andq %[mask], %%rsp; callq *%%rax; movq %%rbp, %%rsp; popq %%rbp" {
+                masukan: [fn] "{rax}" (fn), [arg] "{rdi}" (arg), [mask] "r" (mask16),
+                rusak: "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "rbp", "cc", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            sp_save: b64 = 0
+            asm lincah "mov %[save], sp; and sp, sp, %[mask]; blr %[fn]; mov sp, %[save]" {
+                keluaran: [save] "=&r" (sp_save),
+                masukan: [fn] "r" (fn), [arg] "r" (arg), [mask] "r" (mask16),
+                rusak: "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x30", "cc", "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            sp_save: b64 = 0
+            asm lincah "mv %[save], sp; andi sp, sp, -16; mv a0, %[arg]; jalr ra, %[fn]; mv sp, %[save]" {
+                keluaran: [save] "=&r" (sp_save),
+                masukan: [fn] "r" (fn), [arg] "r" (arg),
+                rusak: "x1", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "cc", "memory"
+            }
+        }
+    }
+}
+
+
+fs __internal_hinis_run_atexit() := kosong {
+    i: b64 = __internal_hinis_g_atexit_n
+    selagi i > 0 {
+        i = i - 1
+        slot: <b64> = (__internal_hinis_g_atexit_buf sebagai b64 + i * 8) sebagai <b64>
+        fn: <b8> = nihil
+        riskan {
+            fn = (*slot) sebagai <b8>
+        }
+        jika fn != nihil {
+            riskan {
+                __internal_hinis_call_worker(fn, nihil sebagai <b8>)
+            }
+        }
+    }
+    __internal_hinis_g_atexit_n = 0
+}
+
+
+/* Clone thread: child menjalankan start(arg) lalu SYS_exit (asm lrt0). */
+luar fs __internal_hinis_clone_thread(start: <b8>, arg: <b8>, stack_top: <b8>) := b64
+
+fs __internal_hinis_thread_create(start: <b8>, arg: <b8>) := b64 {
+    __internal_hinis_alokator_kunci()
+    stack: <b8> = mem::mem_alokasi(__internal_hinis_HIR_THREAD_STACK) sebagai <b8>
+    __internal_hinis_alokator_buka()
+    jika stack == nihil {
+        kembalikan 0
+    }
+    top: b64 = (stack sebagai b64) + __internal_hinis_HIR_THREAD_STACK
+    top = top & (~(15 sebagai b64))
+    child: b64 = 0
+    riskan {
+        child = __internal_hinis_clone_thread(start, arg, top sebagai <b8>)
+    }
+    kembalikan child
+}
+
+
+fs __internal_hinis_sys_write(fd: b64, buf: <b8>, len: b64) := b64 {
+    ret: b64 = 0
+    num: b64 = 1
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [n] "{rax}" (num), [a1] "{rdi}" (fd), [a2] "{rsi}" (buf sebagai b64), [a3] "{rdx}" (len),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            n64: b64 = 64
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [n] "{x8}" (n64), [a1] "{x0}" (fd), [a2] "{x1}" (buf sebagai b64), [a3] "{x2}" (len),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            n64: b64 = 64
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [n] "{a7}" (n64), [a1] "{a0}" (fd), [a2] "{a1}" (buf sebagai b64), [a3] "{a2}" (len),
+                rusak:    "memory"
+            }
+        }
+    }
+
+    kembalikan ret
+}
+
+
+fs __internal_hinis_sys_exit(code: b64) := kosong {
+    ret: b64 = 0
+    num: b64 = 60
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [n] "{rax}" (num), [a1] "{rdi}" (code),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            n93: b64 = 93
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [n] "{x8}" (n93), [a1] "{x0}" (code),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            /* exit_group (94) — bukan exit (93): runtime punya beberapa
+             * thread (aktor stdhttp), jadi seluruh proses harus berhenti. */
+            n94: b64 = 94
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [n] "{a7}" (n94), [a1] "{a0}" (code),
+                rusak:    "memory"
+            }
+        }
+    }
+}
+
+
+fs __internal_hinis_sys_read(fd: b64, buf: <b8>, len: b64) := b64 {
+    ret: b64 = 0
+    num: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [n] "{rax}" (num), [a1] "{rdi}" (fd), [a2] "{rsi}" (buf sebagai b64), [a3] "{rdx}" (len),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            n63: b64 = 63
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [n] "{x8}" (n63), [a1] "{x0}" (fd), [a2] "{x1}" (buf sebagai b64), [a3] "{x2}" (len),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            n63: b64 = 63
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [n] "{a7}" (n63), [a1] "{a0}" (fd), [a2] "{a1}" (buf sebagai b64), [a3] "{a2}" (len),
+                rusak:    "memory"
+            }
+        }
+    }
+
+    kembalikan ret
+}
+
+
+fs __internal_hinis_sys_write_sock(fd: b64, buf: <b8>, len: b64) := b64 {
+    /* write(2) — cukup untuk TCP terhubung; MSG_NOSIGNAL diabaikan di path ini. */
+
+    kembalikan __internal_hinis_sys_write(fd, buf, len)
+}
+
+
+fs __internal_hinis_sys_epoll_wait(epfd: b64, events: <b8>, maxevents: b64, timeout: b64) := b64 {
+    ret: b64 = 0
+    num: b64 = 232
+    z: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [n] "{rax}" (num), [a1] "{rdi}" (epfd), [a2] "{rsi}" (events sebagai b64), [a3] "{rdx}" (maxevents), [a4] "{r10}" (timeout),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            /* asm-generic: epoll_wait tak ada — pakai epoll_pwait (75), sigset=0. */
+            n75: b64 = 75
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [n] "{x8}" (n75), [a1] "{x0}" (epfd), [a2] "{x1}" (events sebagai b64), [a3] "{x2}" (maxevents), [a4] "{x3}" (timeout), [a5] "{x4}" (z),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            /* asm-generic: pakai epoll_pwait (75), sigset=0 (a4). */
+            n75: b64 = 75
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [n] "{a7}" (n75), [a1] "{a0}" (epfd), [a2] "{a1}" (events sebagai b64), [a3] "{a2}" (maxevents), [a4] "{a3}" (timeout), [a5] "{a4}" (z),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+/* ── panic / heap ── */
+
+fs __internal_hinis_panic(msg: rangkaian) := kosong {
+    prefix: rangkaian = "Runtime panic: "
+    prefix_len: b64 = 15
+    msg_len: b64 = 0
+    ptr: <b8> = msg sebagai <b8>
+    jika ptr != nihil {
+        selagi ptr[msg_len] != 0 sebagai b8 {
+            msg_len += 1
+        }
+    }
+    __internal_hinis_sys_write(2, prefix sebagai <b8>, prefix_len)
+    jika msg_len > 0 {
+        __internal_hinis_sys_write(2, ptr, msg_len)
+    }
+    nl: rangkaian = "\n"
+    __internal_hinis_sys_write(2, nl sebagai <b8>, 1)
+    __internal_hinis_sys_exit(1)
+}
+
+
+/* ══ R42b: Alokator v2 (bump per-chunk + free-list size-class) ═══════════════
+ * Desain, dengan lesi R42 diperbaiki:
+ *   - Free-list per size-class (64/128/256/512/1K/2K/4K; lebih besar = kelas
+ *     besar): TANPA wrap-scan, TANPA coalesce, TANPA hitung-ulang ukuran saat
+ *     bebaskan (lesi R42 no.1: free menghitung-ulang meta).
+ *   - Sisa chunk tidak dibuang: dikuras menjadi blok kelas yang masuk
+ *     free-list (lesi R42 no.2: jalur tumbuh membuang sisa halaman).
+ *   - mmap via asm pola futex yang terbukti: semua argumen var-fungsional
+ *     LOKAL (lesi R42 no.3: konstanta-kekal modul terbaca 0 oleh asm-lincah).
+ *   - Header blok 16B: [0] = ukuran payload, [1] = dasar chunk, bit-0 = tanda
+ *     hidup (anti double-free). Saat bebas, [0] dipakai sebagai penunjuk
+ *     berikutnya free-list (blok bebas tidak butuh ukuran tersimpan).
+ *   - Tanpa kunci internal: seluruh jalur lewat __internal_hinis_alloc/realloc/
+ *     free yang sudah mengunci alokator runtime (futex).
+ *   - Chunk 4 MiB mmap anon; chunk baru dibesarkan bila permintaan melebihi.
+ */
+
+kekal __internal_hinis_V2_HDR: b64       = 16
+kekal __internal_hinis_V2_KELAS_MIN: b64 = 64
+kekal __internal_hinis_V2_KELAS_MAKS: b64 = 6
+kekal __internal_hinis_V2_CHUNK: b64     = 4194304
+kekal __internal_hinis_V2_MAKS: b64      = 1099511627775
+
+/* memcpy internal (objek lrt0 __hinis_memops.o). */
+luar fs __internal_hinis_memcpy(dst: <b8>, src: <b8>, n: b64) := <b8>
+
+__internal_hinis_v2_meja: <b64> = nihil
+__internal_hinis_v2_kursor: b64 = 0
+__internal_hinis_v2_sisa: b64 = 0
+__internal_hinis_v2_dasar: b64 = 0
+__internal_hinis_v2_hit_alokasi: b64 = 0
+__internal_hinis_v2_hit_mmap: b64 = 0
+
+
+/* mmap anon RW (linux): x86_64 nr 9; aarch64/riscv64 nr 222 (nosis.hi).
+ * Argumen konstan (alamat=0, prot=3, flags=34, fd=-1, ofset=0) ditulis
+ * LANGSUNG di template asm - constraint multi-arg {r10} dsb. salah-jadwal
+ * oleh emitter (nilai tertimpa; lesi R42 no.3 lanjutan). Satu-satunya
+ * argumen variabel: panjang (rsi/x1/a1). */
+fs __internal_hinis_v2_sys_mmap(panjang: b64) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "mov $9, %rax\n\txor %edi, %edi\n\tmov $3, %edx\n\tmov $34, %r10\n\tmov $-1, %r8\n\txor %r9d, %r9d\n\tsyscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [a2] "{rsi}" (panjang),
+                rusak:    "rdi", "rdx", "r10", "r8", "r9", "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "mov x8, #222\n\tmov x0, #0\n\tmov x2, #3\n\tmov x3, #34\n\tmovn x4, #0\n\tmov x5, #0\n\tsvc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [a2] "{x1}" (panjang),
+                rusak:    "x0", "x2", "x3", "x4", "x5", "x8", "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "li a7, 222\n\tli a0, 0\n\tli a2, 3\n\tli a3, 34\n\tli a4, -1\n\tli a5, 0\n\tecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [a2] "{a1}" (panjang),
+                rusak:    "a0", "a2", "a3", "a4", "a5", "a7", "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __internal_hinis_v2_bulat16(n: b64) := b64 {
+    kembalikan (n + 15) & -16
+}
+
+
+fs __internal_hinis_v2_ukuran_kelas(k: b64) := b64 {
+    s: b64 = __internal_hinis_V2_KELAS_MIN
+    i: b64 = 0
+    selagi i < k {
+        s = s * 2
+        i = i + 1
+    }
+    kembalikan s
+}
+
+
+/* Kelas permintaan n: 0..6; kelas 6 = 4096 (terdaftar) dan semua blok besar. */
+fs __internal_hinis_v2_kelas_dari(n: b64) := b64 {
+    k: b64 = 0
+    batas: b64 = __internal_hinis_V2_KELAS_MIN
+    selagi batas < n && k < __internal_hinis_V2_KELAS_MAKS {
+        batas = batas * 2
+        k = k + 1
+    }
+    kembalikan k
+}
+
+
+/* Tabel 8 kepala free-list di halaman mmap anon (nol oleh kernel). */
+fs __internal_hinis_v2_meja_jamin() := bensal {
+    jika __internal_hinis_v2_meja != nihil {
+        kembalikan benar
+    }
+    riskan {
+        p: b64 = __internal_hinis_v2_sys_mmap(4096)
+        jika p < 0 {
+            kembalikan salah
+        }
+        __internal_hinis_v2_meja = p sebagai <b64>
+    }
+    kembalikan benar
+}
+
+
+/* Chunk mmap anon baru; dibesarkan bila total_butuh melebihi chunk standar. */
+fs __internal_hinis_v2_chunk_baru(total_butuh: b64) := bensal {
+    len: b64 = __internal_hinis_V2_CHUNK
+    jika total_butuh > len {
+        len = (total_butuh + 4095) & -4096
+    }
+    riskan {
+        p: b64 = __internal_hinis_v2_sys_mmap(len)
+        jika p < 0 {
+            kembalikan salah
+        }
+        __internal_hinis_v2_hit_mmap = __internal_hinis_v2_hit_mmap + 1
+        __internal_hinis_v2_dasar = p
+        __internal_hinis_v2_kursor = p
+        __internal_hinis_v2_sisa = len
+    }
+    kembalikan benar
+}
+
+
+/* Pinjam blok bebas dari free-list kelas k (0 bila kosong / kelas besar). */
+fs __internal_hinis_v2_ambil(k: b64) := b64 {
+    jika __internal_hinis_v2_meja == nihil {
+        kembalikan 0
+    }
+    jika k >= __internal_hinis_V2_KELAS_MAKS {
+        kembalikan 0
+    }
+    riskan {
+        sel: b64 = (__internal_hinis_v2_meja sebagai b64) + k * 8
+        blk: b64 = *(sel sebagai <b64>)
+        jika blk == 0 {
+            kembalikan 0
+        }
+        p0: <b64> = blk sebagai <b64>
+        p1: <b64> = (blk + 8) sebagai <b64>
+        *(sel sebagai <b64>) = *p0
+        *p0 = __internal_hinis_v2_ukuran_kelas(k)
+        *p1 = (*p1) | 1
+        kembalikan blk
+    }
+    kembalikan 0
+}
+
+
+/* Kembalikan blok ke free-list kelas k (hanya kelas terdaftar). */
+fs __internal_hinis_v2_simpan(k: b64, blk: b64) := kosong {
+    jika __internal_hinis_v2_meja == nihil {
+        kembalikan
+    }
+    riskan {
+        sel: b64 = (__internal_hinis_v2_meja sebagai b64) + k * 8
+        p0: <b64> = blk sebagai <b64>
+        *p0 = *(sel sebagai <b64>)
+        *(sel sebagai <b64>) = blk
+        p1: <b64> = (blk + 8) sebagai <b64>
+        *p1 = (*p1) & (0 - 2)
+    }
+}
+
+
+/* Kuras sisa chunk aktif menjadi blok kelas yang masuk free-list.
+ * Ekor kurang dari blok terkecil (16+64) dibiarkan terbuang. */
+fs __internal_hinis_v2_kuras() := kosong {
+    jika __internal_hinis_v2_meja == nihil {
+        kembalikan
+    }
+    selagi __internal_hinis_v2_sisa >= (__internal_hinis_V2_HDR + __internal_hinis_V2_KELAS_MIN) {
+        sisa: b64 = __internal_hinis_v2_sisa
+        k: b64 = 0
+        batas: b64 = __internal_hinis_V2_KELAS_MIN
+        selagi (batas * 2 + __internal_hinis_V2_HDR) <= sisa && k < __internal_hinis_V2_KELAS_MAKS {
+            batas = batas * 2
+            k = k + 1
+        }
+        total: b64 = __internal_hinis_V2_HDR + batas
+        jika total > sisa {
+            hentikan
+        }
+        blk: b64 = __internal_hinis_v2_kursor
+        __internal_hinis_v2_kursor = __internal_hinis_v2_kursor + total
+        __internal_hinis_v2_sisa = __internal_hinis_v2_sisa - total
+        riskan {
+            p1: <b64> = (blk + 8) sebagai <b64>
+            *p1 = __internal_hinis_v2_dasar
+        }
+        __internal_hinis_v2_simpan(k, blk)
+    }
+}
+
+
+/* Alokasi v2 inti (tanpa kunci; panggil via __internal_hinis_alloc). */
+fs __internal_hinis_v2_alloc(ukuran_in: b64) := <b8> {
+    jika ukuran_in <= 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    jika ukuran_in > __internal_hinis_V2_MAKS {
+        kembalikan nihil sebagai <b8>
+    }
+    jika __internal_hinis_v2_meja_jamin() == salah {
+        kembalikan nihil sebagai <b8>
+    }
+    __internal_hinis_v2_hit_alokasi = __internal_hinis_v2_hit_alokasi + 1
+
+    k: b64 = __internal_hinis_v2_kelas_dari(ukuran_in)
+    pl: b64 = __internal_hinis_v2_ukuran_kelas(k)
+    jika k >= __internal_hinis_V2_KELAS_MAKS {
+        pl = __internal_hinis_v2_bulat16(ukuran_in)
+    }
+    total: b64 = __internal_hinis_V2_HDR + pl
+
+    /* 1) pinjam dari free-list kelasnya */
+    jika k < __internal_hinis_V2_KELAS_MAKS {
+        blk: b64 = __internal_hinis_v2_ambil(k)
+        jika blk != 0 {
+            kembalikan (blk + __internal_hinis_V2_HDR) sebagai <b8>
+        }
+    }
+
+    /* 2) potong dari chunk aktif; sisa dikuras dulu bila tak muat */
+    jika __internal_hinis_v2_sisa < total {
+        __internal_hinis_v2_kuras()
+        jika __internal_hinis_v2_sisa < total {
+            jika __internal_hinis_v2_chunk_baru(total) == salah {
+                kembalikan nihil sebagai <b8>
+            }
+        }
+    }
+
+    blk2: b64 = 0
+    riskan {
+        blk2 = __internal_hinis_v2_kursor
+        __internal_hinis_v2_kursor = __internal_hinis_v2_kursor + total
+        __internal_hinis_v2_sisa = __internal_hinis_v2_sisa - total
+        p0: <b64> = blk2 sebagai <b64>
+        p1: <b64> = (blk2 + 8) sebagai <b64>
+        *p0 = pl
+        *p1 = __internal_hinis_v2_dasar | 1
+    }
+    kembalikan (blk2 + __internal_hinis_V2_HDR) sebagai <b8>
+}
+
+
+/* Pembebasan v2 inti (tanpa kunci; panggil via __internal_hinis_free).
+ * Tanpa hitung-ulang ukuran (lesi R42 no.1): kelas dibaca dari header,
+ * ukuran yang tersimpan tidak pernah diubah. Tanpa coalesce. */
+fs __internal_hinis_v2_free(ptr: <b8>) := kosong {
+    jika ptr == nihil {
+        kembalikan
+    }
+    jika __internal_hinis_v2_meja == nihil {
+        kembalikan
+    }
+    riskan {
+        blk: b64 = (ptr sebagai b64) - __internal_hinis_V2_HDR
+        p0: <b64> = blk sebagai <b64>
+        p1: <b64> = (blk + 8) sebagai <b64>
+        jika ((*p1) & 1) == 0 {
+            kembalikan
+        }
+        uk: b64 = *p0
+        k: b64 = __internal_hinis_v2_kelas_dari(uk)
+        *p1 = (*p1) & (0 - 2)
+        jika k >= __internal_hinis_V2_KELAS_MAKS {
+            kembalikan
+        }
+        __internal_hinis_v2_simpan(k, blk)
+    }
+}
+
+
+/* Realloc v2 inti (tanpa kunci; panggil via __internal_hinis_realloc). */
+fs __internal_hinis_v2_realloc(ptr: <b8>, ukuran_baru: b64) := <b8> {
+    jika ptr == nihil {
+        kembalikan __internal_hinis_v2_alloc(ukuran_baru)
+    }
+    jika ukuran_baru <= 0 {
+        __internal_hinis_v2_free(ptr)
+        kembalikan nihil sebagai <b8>
+    }
+    jika ukuran_baru > __internal_hinis_V2_MAKS {
+        kembalikan nihil sebagai <b8>
+    }
+    uk_lama: b64 = 0
+    hidup: b64 = 0
+    riskan {
+        p0: <b64> = ((ptr sebagai b64) - __internal_hinis_V2_HDR) sebagai <b64>
+        p1: <b64> = ((ptr sebagai b64) - 8) sebagai <b64>
+        uk_lama = *p0
+        hidup = (*p1) & 1
+    }
+    jika hidup == 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    jika uk_lama >= ukuran_baru {
+        kembalikan ptr
+    }
+    baru: <b8> = __internal_hinis_v2_alloc(ukuran_baru)
+    jika baru == nihil {
+        kembalikan nihil sebagai <b8>
+    }
+    salin: b64 = uk_lama
+    jika ukuran_baru < salin {
+        salin = ukuran_baru
+    }
+    riskan {
+        __internal_hinis_memcpy(baru, ptr, salin)
+    }
+    __internal_hinis_v2_free(ptr)
+    kembalikan baru
+}
+
+
+/* Statistik v2 untuk profil stdmemori (diagnostik). */
+fs __internal_hinis_v2_stat_mmap() := b64 {
+    kembalikan __internal_hinis_v2_hit_mmap
+}
+
+
+fs __internal_hinis_v2_stat_alokasi() := b64 {
+    kembalikan __internal_hinis_v2_hit_alokasi
+}
+
+
+/* ══ akhir R42b: Alokator v2 ════════════════════════════════════════════════ */
+
+
+fs __internal_hinis_alloc(size: b64) := <b8> {
+    jika size == 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    __internal_hinis_alloc_count += 1
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        __internal_hinis_alokator_kunci()
+        p = mem::mem_alokasi(size) sebagai <b8>
+        __internal_hinis_alokator_buka()
+    }
+    jika p == nihil {
+        __internal_hinis_panic("out of memory in __internal_hinis_alloc")
+    }
+
+    kembalikan p
+}
+
+
+fs __internal_hinis_realloc(ptr: <b8>, size: b64) := <b8> {
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        __internal_hinis_alokator_kunci()
+        p = mem::mem_alokasi_ulang(ptr, size) sebagai <b8>
+        __internal_hinis_alokator_buka()
+    }
+    jika p == nihil && size != 0 {
+        __internal_hinis_panic("out of memory in __internal_hinis_realloc")
+    }
+
+    kembalikan p
+}
+
+
+fs __internal_hinis_free(ptr: <b8>) := kosong {
+    jika ptr == nihil {
+        kembalikan
+    }
+    riskan {
+        __internal_hinis_alokator_kunci()
+        mem::mem_bebaskan(ptr)
+        __internal_hinis_alokator_buka()
+    }
+}
+
+/* ── EC (Pemungut Pembebasan, R1-langkah2b) ──
+ * Kompilator menyisipkan pemanggilan ec_turun di akhir scope untuk lokal
+ * bertipe abadi. R1: pemilik tunggal → turun = bebas langsung.
+ * Counter header (aliasing/naik) = R2 (dokumen EC D3/D5). */
+rahasia  __internal_hinis_ec_drops: b64 = 0
+
+/* Counter header 8B di (ptr - 8): payload pointer diberikan ke EC.
+ * R45-d (d): ec_turun TIDAK ARC-check — kompiler tidak pernah mengemisi-
+ * kan ec_turun untuk rangkaian (adalah_abadi salah; field rangkaian
+ * ditangani cabang arc_release terpisah). Bacaan (ptr-24) di sini
+ * berbahaya utk blok m2 pertama-chunk (sebelum chunk = unmapped). */
+fs __internal_hinis_ec_turun(ptr: <b8>) := kosong {
+    jika ptr == nihil {
+        kembalikan
+    }
+    /* Header counter 8B di (ptr - 8) — payload-pointer model (R12). */
+    ctr: <b64> = (ptr sebagai b64 - 8) sebagai <b64>
+    jika (*ctr) > 0 {
+        (*ctr) = (*ctr) - 1
+        kembalikan
+    }
+    __internal_hinis_ec_drops += 1
+    __internal_hinis_free(ctr sebagai <b8>)
+}
+
+fs __internal_hinis_ec_stat() := b64 {
+    kembalikan __internal_hinis_ec_drops
+}
+
+
+/* ── ARC ── */
+
+fs __internal_hinis_arc_alloc(size: b64) := <b8> {
+    h: <b8> = __internal_hinis_alloc(__internal_hinis_HIR_ARC_HDR_SIZE + size)
+    hdr: <HinisArcHeader> = h sebagai <HinisArcHeader>
+    (*hdr).magic = __internal_hinis_HIR_ARC_MAGIC
+    (*hdr).refcount = 1
+    (*hdr).size = size
+
+    kembalikan (h sebagai b64 + __internal_hinis_HIR_ARC_HDR_SIZE) sebagai <b8>
+}
+
+
+/* x86_64: pointer user canonical (bit 47..0 sign-extended). Tolak nilai
+ * tagged/non-heap (mis. sisa alloca fana rangkaian) sebelum deref header.
+ * R45-e lesi flip: nilai NIL-sentinel 0xffffffffffffffff lolos guard lama
+ * karena `>> 47` LOGICAL menghasilkan 0x1ffff (kanonik-palsu) — sekarang
+ * batas ATAS 47-bit eksplisit. */
+fs __internal_hinis_ptr_canonical_user(addr: b64) := bensal {
+    jika addr == 0 {
+        kembalikan salah
+    }
+    jika addr > 0x7fffffffffff {
+        kembalikan salah
+    }
+    kembalikan benar
+}
+
+
+/* Guard halaman R45-d: header ARC 24B berada SEBELUM payload — untuk
+ * blok m2 pertama-dalam-chunk mmap, (payload-24..payload-16) jatuh 8B
+ * sebelum chunk (unmapped) → SEGV saat probe magic. Blok ARC selalu
+ * 16-selaras dgn header DI DALAM alokasinya, sehingga (addr & 0xFFF)
+ * >= 24 untuk SEMUA payload ARC sah; selainnya = bukan ARC (skip). */
+fs __internal_hinis_arc_probe_aman(addr: b64) := bensal {
+    jika addr < 0x700000000000 {
+        kembalikan salah
+    }
+    jika __internal_hinis_ptr_canonical_user(addr) == salah {
+        kembalikan salah
+    }
+    jika (addr & 4095) < __internal_hinis_HIR_ARC_HDR_SIZE {
+        kembalikan salah
+    }
+    kembalikan benar
+}
+
+
+fs __internal_hinis_arc_retain(payload: <b8>) := kosong {
+    jika payload == nihil {
+        kembalikan
+    }
+    addr: b64 = payload sebagai b64
+    jika __internal_hinis_arc_probe_aman(addr) == salah {
+        kembalikan
+    }
+    h: <HinisArcHeader> = (addr - __internal_hinis_HIR_ARC_HDR_SIZE) sebagai <HinisArcHeader>
+    riskan {
+        jika (*h).magic != __internal_hinis_HIR_ARC_MAGIC {
+            kembalikan
+        }
+    }
+    /* R45-e lesi flip: emisi addr-of field struct-abadi (&(*h).refcount)
+     * salah-jadwal (LOAD isi, bukan alamat) saat HinisArcHeader ikut EC —
+     * lewati dgn aritmetika penunjuk mentah. */
+    rc_r: <b64> = ((h sebagai b64) + 8) sebagai <b64>
+    __internal_hinis_atomic_add_fetch(rc_r, 1)
+}
+
+
+fs __internal_hinis_arc_release(payload: <b8>) := kosong {
+    jika payload == nihil {
+        kembalikan
+    }
+    addr: b64 = payload sebagai b64
+    jika __internal_hinis_arc_probe_aman(addr) == salah {
+        kembalikan
+    }
+    h: <HinisArcHeader> = (addr - __internal_hinis_HIR_ARC_HDR_SIZE) sebagai <HinisArcHeader>
+    riskan {
+        jika (*h).magic != __internal_hinis_HIR_ARC_MAGIC {
+            kembalikan
+        }
+        rc_s: <b64> = ((h sebagai b64) + 8) sebagai <b64>
+        n: b64 = __internal_hinis_atomic_sub_fetch(rc_s, 1)
+        jika n == 0 {
+            (*h).magic = 0
+            __internal_hinis_free(h sebagai <b8>)
+        }
+    }
+}
+
+
+/* ── string ── */
+
+fs __internal_hinis_string_len(s: rangkaian) := b64 {
+    jika s == nihil {
+        kembalikan 0
+    }
+    mulai_sl: b64 = s sebagai b64
+    p_sl: b64 = mulai_sl
+    /* Tahap 1: byte-per-byte hingga selaras 8 (atau NUL lebih dulu).
+     * Alokator v2 menjamin payload 16-selaras - kata 8-byte di alamat
+     * selaras tak keluar blok; literal .rodata di-pad kelipatan 8 oleh
+     * emitter. */
+    selagi (p_sl & 7) != 0 {
+        pb_sl: <b8> = p_sl sebagai <b8>
+        jika (*pb_sl) == 0 {
+            kembalikan p_sl - mulai_sl
+        }
+        p_sl = p_sl + 1
+    }
+    /* Tahap 2: 8 byte sekali baca; deteksi byte-nol via bit-trik
+     * (w - 0x01..) & ~w & 0x80.. != 0 ⇔ ada byte 0x00. */
+    selagi benar {
+        w_sl: b64 = 0
+        riskan {
+            pw_sl: <b64> = p_sl sebagai <b64>
+            w_sl = (*pw_sl)
+        }
+        det_sl: b64 = (w_sl - 0x0101010101010101) & (~w_sl) & 0x8080808080808080
+        jika det_sl != 0 {
+            hentikan
+        }
+        p_sl = p_sl + 8
+    }
+    /* Tahap 3: cari posisi byte-nol dalam kata terakhir (maks 8 langkah). */
+    n_sl: b64 = 0
+    selagi n_sl < 8 {
+        pb2_sl: <b8> = (p_sl + n_sl) sebagai <b8>
+        jika (*pb2_sl) == 0 {
+            kembalikan p_sl + n_sl - mulai_sl
+        }
+        n_sl = n_sl + 1
+    }
+    kembalikan p_sl - mulai_sl
+}
+
+
+fs __internal_hinis_string_eq(a: rangkaian, b: rangkaian) := b32 {
+    jika a == nihil || b == nihil {
+        jika a == nihil && b == nihil {
+            kembalikan 1
+        }
+        kembalikan 0
+    }
+    pa: <b8> = a sebagai <b8>
+    pb: <b8> = b sebagai <b8>
+    jika pa == pb {
+        kembalikan 1
+    }
+    i: b64 = 0
+    selagi benar {
+        ca: b8 = pa[i]
+        cb: b8 = pb[i]
+        jika ca != cb {
+            kembalikan 0
+        }
+        jika ca == 0 sebagai b8 {
+            kembalikan 1
+        }
+        i += 1
+    }
+
+    kembalikan 0
+}
+
+
+fs __internal_hinis_string_cmp(a: rangkaian, b: rangkaian) := b64 {
+    pa: <b8> = a sebagai <b8>
+    pb: <b8> = b sebagai <b8>
+    jika pa == pb {
+        kembalikan 0
+    }
+    jika pa == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika pb == (nihil sebagai <b8>) {
+        kembalikan 1
+    }
+    i: b64 = 0
+    selagi benar {
+        ca: b64 = (pa[i] sebagai b64) & 255
+        cb: b64 = (pb[i] sebagai b64) & 255
+        jika ca != cb {
+            kembalikan ca - cb
+        }
+        jika ca == 0 {
+            kembalikan 0
+        }
+        i = i + 1
+    }
+
+    kembalikan 0
+}
+
+
+fs __internal_hinis_string_concat(a: rangkaian, b: rangkaian) := rangkaian {
+    la: b64 = __internal_hinis_string_len(a)
+    lb: b64 = __internal_hinis_string_len(b)
+    ptr: <b8> = __internal_hinis_arc_alloc(la + lb + 1)
+    jika ptr == nihil {
+        __internal_hinis_panic("out of memory")
+    }
+    pa: <b8> = a sebagai <b8>
+    pb: <b8> = b sebagai <b8>
+    i: b64 = 0
+    jika pa != nihil {
+        selagi i < la {
+            ptr[i] = pa[i]
+            i += 1
+        }
+    }
+    j: b64 = 0
+    jika pb != nihil {
+        selagi j < lb {
+            ptr[la + j] = pb[j]
+            j += 1
+        }
+    }
+    ptr[la + lb] = 0 sebagai b8
+
+    kembalikan ptr sebagai rangkaian
+}
+
+
+fs __internal_hinis_string_concat_n(arr: <b64>, count: b64) := rangkaian {
+    jika count <= 0 {
+        kembalikan ""
+    }
+    jika count == 1 {
+        p0: <rangkaian> = arr sebagai <rangkaian>
+        kembalikan (*p0)
+    }
+    jika count == 2 {
+        p0: <rangkaian> = arr sebagai <rangkaian>
+        p1: <rangkaian> = (arr sebagai b64 + 8) sebagai <rangkaian>
+        kembalikan __internal_hinis_string_concat((*p0), (*p1))
+    }
+    total_len: b64 = 0
+    i: b64 = 0
+    selagi i < count {
+        pslot: <b64> = (arr sebagai b64 + i * 8) sebagai <b64>
+        s: rangkaian = (*pslot) sebagai rangkaian
+        jika s != (nihil sebagai rangkaian) {
+            total_len = total_len + __internal_hinis_string_len(s)
+        }
+        i = i + 1
+    }
+    ptr: <b8> = __internal_hinis_arc_alloc(total_len + 1)
+    jika ptr == (nihil sebagai <b8>) {
+        __internal_hinis_panic("out of memory")
+    }
+    pos: b64 = 0
+    j: b64 = 0
+    selagi j < count {
+        pslot2: <b64> = (arr sebagai b64 + j * 8) sebagai <b64>
+        s2: <b8> = (*pslot2) sebagai <b8>
+        jika s2 != (nihil sebagai <b8>) {
+            slen: b64 = __internal_hinis_string_len(s2 sebagai rangkaian)
+            k: b64 = 0
+            selagi k < slen {
+                ptr[pos + k] = s2[k]
+                k = k + 1
+            }
+            pos = pos + slen
+        }
+        j = j + 1
+    }
+    ptr[total_len] = 0 sebagai b8
+
+    kembalikan ptr sebagai rangkaian
+}
+
+
+fs __internal_hinis_strdup_checked(buf: <b8>, len: b64) := rangkaian {
+    out: <b8> = __internal_hinis_arc_alloc(len + 1)
+    jika out == nihil {
+        __internal_hinis_panic("out of memory")
+    }
+    riskan {
+        __internal_hinis_memcpy(out, buf, len + 1)
+    }
+
+    kembalikan out sebagai rangkaian
+}
+
+
+fs __internal_hinis_i64_to_string(v: b64) := rangkaian {
+    buf: <b8> = __internal_hinis_alloc(32)
+    i: b64 = 0
+    neg: b64 = 0
+    n: b64 = v
+    jika (n >> 63) == 1 {
+        neg = 1
+        n = -n
+    }
+    jika n == 0 {
+        buf[0] = 48 sebagai b8
+        buf[1] = 0 sebagai b8
+        out: rangkaian = __internal_hinis_strdup_checked(buf, 1)
+        __internal_hinis_free(buf)
+        kembalikan out
+    }
+    selagi n > 0 {
+        digit: b64 = n % 10
+        buf[i] = (48 + digit) sebagai b8
+        i += 1
+        n = n / 10
+    }
+    jika neg == 1 {
+        buf[i] = 45 sebagai b8
+        i += 1
+    }
+    rev: <b8> = __internal_hinis_alloc(32)
+    j: b64 = 0
+    selagi j < i {
+        rev[j] = buf[i - 1 - j]
+        j += 1
+    }
+    rev[i] = 0 sebagai b8
+    out2: rangkaian = __internal_hinis_strdup_checked(rev, i)
+    __internal_hinis_free(buf)
+    __internal_hinis_free(rev)
+
+    kembalikan out2
+}
+
+
+fs __internal_hinis_i8_to_string(v: b8) := rangkaian {
+
+    kembalikan __internal_hinis_i64_to_string(v sebagai b64)
+}
+
+
+fs __internal_hinis_i16_to_string(v: b16) := rangkaian {
+
+    kembalikan __internal_hinis_i64_to_string(v sebagai b64)
+}
+
+
+fs __internal_hinis_i32_to_string(v: b32) := rangkaian {
+
+    kembalikan __internal_hinis_i64_to_string(v sebagai b64)
+}
+
+
+/* R51-fmt: helper b128 (u128/i128_to_string, print_u128/print_i128) DIHAPUS.
+ * Alasan: signature b128 tak terlengkapi-lower (wide div/mod dua-kata
+ * belum didukung) dan ABI param/ret dua-kata belum ada — kode mati yang
+ * menghalangi kompilasi standalone runtime. Pengganti: formatter %w/%W
+ * (bertanda/tak-bertanda, dua kata lo,hi) + helper murni-b64 di
+ * __hinis_formatter.hi. */
+
+
+/* ── array / bounds ── */
+
+fs __internal_hinis_array_len(arr: <HinisArray>) := b64 {
+    jika arr == nihil {
+        kembalikan 0
+    }
+
+    kembalikan (*arr).len
+}
+
+
+fs __internal_hinis_bounds_check(index: b64, len: b64) := kosong {
+    jika index < 0 || index >= len {
+        __internal_hinis_panic("Indeks di luar batas")
+    }
+}
+
+
+fs __internal_hinis_slice_bounds_check(start: b64, end: b64, len: b64) := kosong {
+    jika start < 0 || end < start || end > len {
+        __internal_hinis_panic("Slicing di luar batas")
+    }
+}
+
+
+fs __internal_hinis_array_get(arr: <HinisArray>, idx: b64) := b64 {
+    __internal_hinis_panic("array index out of bounds")
+
+    kembalikan 0
+}
+
+
+fs __internal_hinis_array_set(arr: <HinisArray>, idx: b64, val: b64) := <b8> {
+    __internal_hinis_panic("array set not implemented")
+
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs __internal_hinis_array_first(arr: <HinisArray>) := b64 {
+
+    kembalikan 0
+}
+
+
+fs __internal_hinis_array_last(arr: <HinisArray>) := b64 {
+
+    kembalikan 0
+}
+
+
+fs __internal_hinis_array_print(arr: <HinisArray>) := kosong {
+    jika arr == nihil {
+        kembalikan
+    }
+}
+
+
+/* ── socket / epoll ── */
+
+fs __internal_hinis_socket_drain(fd: b64) := b64 {
+    buf: <b8> = __internal_hinis_alloc(4096)
+    n: b64 = __internal_hinis_sys_read(fd, buf, 4096)
+    __internal_hinis_free(buf)
+
+    kembalikan n
+}
+
+
+fs __internal_hinis_socket_drain_nb(fd: b64) := b64 {
+    buf: <b8> = __internal_hinis_alloc(4096)
+    n: b64 = __internal_hinis_sys_read(fd, buf, 4096)
+    __internal_hinis_free(buf)
+
+    kembalikan n
+}
+
+
+fs __internal_hinis_socket_send_all(fd: b64, buf: rangkaian, len: b64) := b64 {
+    jika buf == nihil || len <= 0 {
+        kembalikan 0
+    }
+    sent: b64 = 0
+    p: <b8> = buf sebagai <b8>
+    spin: b64 = 0
+    selagi sent < len {
+        n: b64 = __internal_hinis_sys_write_sock(fd, (p sebagai b64 + sent) sebagai <b8>, len - sent)
+        /* Negatif (two's complement): errno. */
+        jika n sebagai b64 > 9223372036854775807 {
+            err: b64 = -n
+            jika err == 11 || err == 4 {
+                spin = spin + 1
+                jika spin > 1000 {
+                    /* EAGAIN berkepanjangan: gagal (bukan partial success). */
+                    kembalikan -11
+                }
+                lanjutkan
+            }
+            kembalikan n
+        }
+        jika n == 0 {
+            kembalikan -32
+        }
+        sent += n
+        spin = 0
+    }
+
+    kembalikan sent
+}
+
+
+fs __internal_hinis_epollpwait(epfd: b64, events: <b8>, maxevents: b64, timeout: b64) := b64 {
+    jika maxevents <= 0 {
+        kembalikan -1
+    }
+    /* Kernel x86_64: packed 12B; user buffer: 16B (events|pad|data).
+     * aarch64 & riscv64 (asm-generic): packed 16B — itu bawaan di bawah,
+     * jadi KECIL ini HANYA untuk x86_64/x86. Jangan ditambah cabang
+     * riscv64: nilai 16 & offset 8 sudah benar untuk kedua arsip itu. */
+    ksz: b64 = 16
+    @@jika (target.arch == __x86_64__) {
+        ksz = 12
+    } @@lainjika (target.arch == __x86__) {
+        ksz = 12
+    }
+    sys_events: <b8> = __internal_hinis_alloc(maxevents * ksz)
+    jika sys_events == nihil {
+        kembalikan -1
+    }
+    n: b64 = __internal_hinis_sys_epoll_wait(epfd, sys_events, maxevents, timeout)
+    jika n > 0 {
+        i: b64 = 0
+        selagi i < n {
+            src: <b8> = (sys_events sebagai b64 + i * ksz) sebagai <b8>
+            dst: <b8> = (events sebagai b64 + i * 16) sebagai <b8>
+            riskan {
+                ev: tb32 = *((src sebagai b64) sebagai <tb32>)
+                off: b64 = 8
+                @@jika (target.arch == __x86_64__) {
+                    off = 4
+                } @@lainjika (target.arch == __x86__) {
+                    off = 4
+                }
+                dat: b64 = *(((src sebagai b64) + off) sebagai <b64>)
+                *((dst sebagai b64) sebagai <tb32>) = ev
+                *(((dst sebagai b64) + 4) sebagai <tb32>) = 0 sebagai tb32
+                *(((dst sebagai b64) + 8) sebagai <b64>) = dat
+            }
+            i += 1
+        }
+    }
+    __internal_hinis_free(sys_events)
+
+    kembalikan n
+}
+
+
+/* ── aktor ── */
+
+fs __internal_hinis_actor_mutex(actor: <b8>) := <b8> {
+
+    kembalikan (actor sebagai b64 + __internal_hinis_ACTOR_OFF_MUTEX) sebagai <b8>
+}
+
+
+fs __internal_hinis_actor_cond(actor: <b8>) := <b8> {
+
+    kembalikan (actor sebagai b64 + __internal_hinis_ACTOR_OFF_COND) sebagai <b8>
+}
+
+
+fs __internal_hinis_actor_load_ptr(base: <b8>, off: b64) := <b8> {
+    p: <<b8>> = (base sebagai b64 + off) sebagai <<b8>>
+    v: <b8> = nihil
+    riskan {
+        v = *p
+    }
+
+    kembalikan v
+}
+
+
+fs __internal_hinis_actor_store_ptr(base: <b8>, off: b64, val: <b8>) := kosong {
+    p: <<b8>> = (base sebagai b64 + off) sebagai <<b8>>
+    riskan {
+        *p = val
+    }
+}
+
+
+fs __internal_hinis_actor_load_i64(base: <b8>, off: b64) := b64 {
+    p: <b64> = (base sebagai b64 + off) sebagai <b64>
+    v: b64 = 0
+    riskan {
+        v = *p
+    }
+
+    kembalikan v
+}
+
+
+fs __internal_hinis_actor_store_i64(base: <b8>, off: b64, val: b64) := kosong {
+    p: <b64> = (base sebagai b64 + off) sebagai <b64>
+    riskan {
+        *p = val
+    }
+}
+
+
+fs __internal_hinis_register_actor(actor: <b8>) := kosong {
+    /* registry: serialisasi kasar via mutex counter (bootstrap) */
+    locked: b64 = 0
+    selagi locked == 0 {
+        got: b64 = __internal_hinis_atomic_add_fetch(&__internal_hinis_g_actor_registry_mutex, 1)
+        jika got == 1 {
+            locked = 1
+        } lainnya {
+            __internal_hinis_atomic_sub_fetch(&__internal_hinis_g_actor_registry_mutex, 1)
+        }
+    }
+    jika __internal_hinis_g_actor_registry_count >= __internal_hinis_g_actor_registry_capacity {
+        nc: b64 = 16
+        jika __internal_hinis_g_actor_registry_capacity != 0 {
+            nc = __internal_hinis_g_actor_registry_capacity * 2
+        }
+        __internal_hinis_g_actor_registry = __internal_hinis_realloc(__internal_hinis_g_actor_registry, nc * 8)
+        __internal_hinis_g_actor_registry_capacity = nc
+    }
+    slot: <<b8>> = (__internal_hinis_g_actor_registry sebagai b64 + __internal_hinis_g_actor_registry_count * 8) sebagai <<b8>>
+    riskan {
+        *slot = actor
+    }
+    __internal_hinis_g_actor_registry_count += 1
+    __internal_hinis_atomic_sub_fetch(&__internal_hinis_g_actor_registry_mutex, 1)
+}
+
+
+fs __internal_hinis_cleanup_actors() := kosong {
+    locked: b64 = 0
+    selagi locked == 0 {
+        got: b64 = __internal_hinis_atomic_add_fetch(&__internal_hinis_g_actor_registry_mutex, 1)
+        jika got == 1 {
+            locked = 1
+        } lainnya {
+            __internal_hinis_atomic_sub_fetch(&__internal_hinis_g_actor_registry_mutex, 1)
+        }
+    }
+    i: b64 = 0
+    selagi i < __internal_hinis_g_actor_registry_count {
+        slot: <<b8>> = (__internal_hinis_g_actor_registry sebagai b64 + i * 8) sebagai <<b8>>
+        actor: <b8> = nihil
+        riskan {
+            actor = *slot
+        }
+        jika actor != nihil {
+            m: <b8> = __internal_hinis_actor_mutex(actor)
+            riskan {
+                __internal_hinis_mutex_lock(m)
+            }
+            /* Tandai TERMINATED agar worker tidak menunggu lagi. */
+            __internal_hinis_actor_store_i64(actor, __internal_hinis_ACTOR_OFF_TERM, 1)
+            riskan {
+                __internal_hinis_cond_broadcast(__internal_hinis_actor_cond(actor))
+                __internal_hinis_mutex_unlock(m)
+            }
+            /* Join: worker sudah menuntaskan drain + DONE=1 sebelum actor disentuh. */
+            __internal_hinis_actor_join(actor)
+            riskan {
+                __internal_hinis_mutex_lock(m)
+            }
+            curr: <b8> = __internal_hinis_actor_load_ptr(actor, __internal_hinis_ACTOR_OFF_HEAD)
+            selagi curr != nihil {
+                next: <b8> = __internal_hinis_actor_load_ptr(curr, 8)
+                data: <b8> = __internal_hinis_actor_load_ptr(curr, 0)
+                __internal_hinis_arc_release(data)
+                __internal_hinis_free(curr)
+                curr = next
+            }
+            riskan {
+                __internal_hinis_mutex_unlock(m)
+                __internal_hinis_mutex_destroy(m)
+                __internal_hinis_cond_destroy(__internal_hinis_actor_cond(actor))
+            }
+            __internal_hinis_free(actor)
+        }
+        i += 1
+    }
+    __internal_hinis_free(__internal_hinis_g_actor_registry)
+    __internal_hinis_g_actor_registry = nihil
+    __internal_hinis_g_actor_registry_count = 0
+    __internal_hinis_g_actor_registry_capacity = 0
+    __internal_hinis_atomic_sub_fetch(&__internal_hinis_g_actor_registry_mutex, 1)
+}
+
+
+fs __internal_hinis_get_current_actor() := <b8> {
+    cur: <b8> = nihil
+    riskan {
+        cur = __internal_hinis_actor_tls_get()
+    }
+    jika cur != nihil {
+        kembalikan cur
+    }
+    actor: <b8> = __internal_hinis_alloc(__internal_hinis_ACTOR_SIZE)
+    riskan {
+        __internal_hinis_mutex_init(__internal_hinis_actor_mutex(actor))
+        __internal_hinis_cond_init(__internal_hinis_actor_cond(actor))
+    }
+    __internal_hinis_actor_store_ptr(actor, __internal_hinis_ACTOR_OFF_HEAD, nihil)
+    __internal_hinis_actor_store_ptr(actor, __internal_hinis_ACTOR_OFF_TAIL, nihil)
+    __internal_hinis_actor_store_i64(actor, __internal_hinis_ACTOR_OFF_TERM, 0)
+    /* Aktor milik thread utama tak punya worker → sudah "selesai". */
+    __internal_hinis_actor_store_i64(actor, __internal_hinis_ACTOR_OFF_DONE, 1)
+    self: b64 = __internal_hinis_sys_gettid()
+    __internal_hinis_actor_store_i64(actor, 0, self)
+    __internal_hinis_register_actor(actor)
+    riskan {
+        __internal_hinis_actor_tls_set(actor)
+    }
+
+    kembalikan actor
+}
+
+
+fs __internal_hinis_actor_thread_entry(raw: <b8>) := <b8> {
+    func: <b8> = __internal_hinis_actor_load_ptr(raw, 0)
+    arg: <b8> = __internal_hinis_actor_load_ptr(raw, 8)
+    actor: <b8> = __internal_hinis_actor_load_ptr(raw, 16)
+    riskan {
+        __internal_hinis_actor_tls_set(actor)
+        __internal_hinis_call_worker(func, arg)
+    }
+    m: <b8> = __internal_hinis_actor_mutex(actor)
+    riskan {
+        __internal_hinis_mutex_lock(m)
+    }
+    __internal_hinis_actor_store_i64(actor, __internal_hinis_ACTOR_OFF_TERM, 1)
+    riskan {
+        __internal_hinis_cond_broadcast(__internal_hinis_actor_cond(actor))
+    }
+    curr: <b8> = __internal_hinis_actor_load_ptr(actor, __internal_hinis_ACTOR_OFF_HEAD)
+    selagi curr != nihil {
+        next: <b8> = __internal_hinis_actor_load_ptr(curr, 8)
+        data: <b8> = __internal_hinis_actor_load_ptr(curr, 0)
+        __internal_hinis_arc_release(data)
+        __internal_hinis_free(curr)
+        curr = next
+    }
+    __internal_hinis_actor_store_ptr(actor, __internal_hinis_ACTOR_OFF_HEAD, nihil)
+    __internal_hinis_actor_store_ptr(actor, __internal_hinis_ACTOR_OFF_TAIL, nihil)
+    riskan {
+        __internal_hinis_mutex_unlock(m)
+    }
+    __internal_hinis_free(raw)
+    /* Tandai selesai (join) — cleanup tak boleh membebaskan actor sebelum ini. */
+    dp: <b64> = (actor sebagai b64 + __internal_hinis_ACTOR_OFF_DONE) sebagai <b64>
+    riskan {
+        __internal_hinis_atomic_exchange_u64(dp, 1)
+    }
+    __internal_hinis_sys_futex(dp sebagai <b8>, __internal_hinis_HIR_FUTEX_WAKE, 2147483647)
+
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs __internal_hinis_register_actor_cleanup() := kosong {
+    riskan {
+        __internal_hinis_atexit((&__internal_hinis_cleanup_actors) sebagai <b8>)
+    }
+}
+
+
+/* Join: tunggu worker aktor menandai DONE=1 sebelum actor/mailbox dibebaskan. */
+fs __internal_hinis_actor_join(actor: <b8>) := kosong {
+    done_ptr: <b64> = (actor sebagai b64 + __internal_hinis_ACTOR_OFF_DONE) sebagai <b64>
+    selagi __internal_hinis_actor_load_i64(actor, __internal_hinis_ACTOR_OFF_DONE) == 0 {
+        __internal_hinis_sys_futex(done_ptr sebagai <b8>, __internal_hinis_HIR_FUTEX_WAIT, 0)
+    }
+}
+
+
+fs __internal_hinis_actor_thread_start(actor: <b8>, sa: <b8>) := kosong {
+    th: b64 = 0
+    riskan {
+        th = __internal_hinis_thread_create(
+            (&__internal_hinis_actor_thread_entry) sebagai <b8>,
+            sa
+        )
+        *((actor sebagai <b64>)) = th
+    }
+    jika th <= 0 {
+        /* Clone gagal → tak ada worker; tandai selesai agar cleanup tak hang. */
+        __internal_hinis_actor_store_i64(actor, __internal_hinis_ACTOR_OFF_DONE, 1)
+        __internal_hinis_free(sa)
+    }
+}
+
+
+fs __internal_hinis_actor_spawn(func_ptr: <b8>, arg: <b8>) := <b8> {
+    actor: <b8> = __internal_hinis_alloc(__internal_hinis_ACTOR_SIZE)
+    riskan {
+        __internal_hinis_mutex_init(__internal_hinis_actor_mutex(actor))
+        __internal_hinis_cond_init(__internal_hinis_actor_cond(actor))
+    }
+    __internal_hinis_actor_store_ptr(actor, __internal_hinis_ACTOR_OFF_HEAD, nihil)
+    __internal_hinis_actor_store_ptr(actor, __internal_hinis_ACTOR_OFF_TAIL, nihil)
+    __internal_hinis_actor_store_i64(actor, __internal_hinis_ACTOR_OFF_TERM, 0)
+    /* Worker menandai DONE=1 saat selesai (join di cleanup). */
+    __internal_hinis_actor_store_i64(actor, __internal_hinis_ACTOR_OFF_DONE, 0)
+
+    jika g_actor_cleanup_registered == 0 {
+        g_actor_cleanup_registered = 1
+        riskan {
+            __internal_hinis_register_actor_cleanup()
+        }
+    }
+    __internal_hinis_register_actor(actor)
+
+    sa: <b8> = __internal_hinis_alloc(__internal_hinis_HIR_SPAWN_SIZE)
+    __internal_hinis_actor_store_ptr(sa, 0, func_ptr)
+    __internal_hinis_actor_store_ptr(sa, 8, arg)
+    __internal_hinis_actor_store_ptr(sa, 16, actor)
+
+    riskan {
+        __internal_hinis_actor_thread_start(actor, sa)
+    }
+
+    kembalikan actor
+}
+
+
+fs __internal_hinis_actor_send(target_ptr: <b8>, msg: <b8>) := kosong {
+    jika target_ptr == nihil {
+        kembalikan
+    }
+    m: <b8> = __internal_hinis_actor_mutex(target_ptr)
+    riskan {
+        __internal_hinis_mutex_lock(m)
+    }
+    jika __internal_hinis_actor_load_i64(target_ptr, __internal_hinis_ACTOR_OFF_TERM) != 0 {
+        riskan {
+            __internal_hinis_mutex_unlock(m)
+        }
+        /* Jangan arc_release(msg) — msg mungkin raw integer, bukan ARC pointer. */
+        kembalikan
+    }
+    node: <b8> = __internal_hinis_alloc(__internal_hinis_HIR_MSG_SIZE)
+    __internal_hinis_actor_store_ptr(node, 0, msg)
+    __internal_hinis_actor_store_ptr(node, 8, nihil)
+    tail: <b8> = __internal_hinis_actor_load_ptr(target_ptr, __internal_hinis_ACTOR_OFF_TAIL)
+    jika tail != nihil {
+        __internal_hinis_actor_store_ptr(tail, 8, node)
+        __internal_hinis_actor_store_ptr(target_ptr, __internal_hinis_ACTOR_OFF_TAIL, node)
+    } lainnya {
+        __internal_hinis_actor_store_ptr(target_ptr, __internal_hinis_ACTOR_OFF_HEAD, node)
+        __internal_hinis_actor_store_ptr(target_ptr, __internal_hinis_ACTOR_OFF_TAIL, node)
+    }
+    riskan {
+        __internal_hinis_cond_signal(__internal_hinis_actor_cond(target_ptr))
+        __internal_hinis_mutex_unlock(m)
+    }
+}
+
+
+fs __internal_hinis_actor_receive() := <b8> {
+    actor: <b8> = __internal_hinis_get_current_actor()
+    m: <b8> = __internal_hinis_actor_mutex(actor)
+    riskan {
+        __internal_hinis_mutex_lock(m)
+    }
+    selagi __internal_hinis_actor_load_ptr(actor, __internal_hinis_ACTOR_OFF_HEAD) == nihil {
+        jika __internal_hinis_actor_load_i64(actor, __internal_hinis_ACTOR_OFF_TERM) != 0 {
+            riskan {
+                __internal_hinis_mutex_unlock(m)
+            }
+            kembalikan nihil sebagai <b8>
+        }
+        riskan {
+            __internal_hinis_cond_wait(__internal_hinis_actor_cond(actor), m)
+        }
+    }
+    node: <b8> = __internal_hinis_actor_load_ptr(actor, __internal_hinis_ACTOR_OFF_HEAD)
+    data: <b8> = __internal_hinis_actor_load_ptr(node, 0)
+    next: <b8> = __internal_hinis_actor_load_ptr(node, 8)
+    __internal_hinis_actor_store_ptr(actor, __internal_hinis_ACTOR_OFF_HEAD, next)
+    jika next == nihil {
+        __internal_hinis_actor_store_ptr(actor, __internal_hinis_ACTOR_OFF_TAIL, nihil)
+    }
+    riskan {
+        __internal_hinis_mutex_unlock(m)
+    }
+    __internal_hinis_free(node)
+
+    kembalikan data
+}
+
+
+/* ── f128 → string (dulu runtime_tepi_f128.hi) ──
+ * Softfloat libgcc (bukan libc "C"): __fixtfsi / __floatsitf.
+ */
+luar fs __fixtfsi(v: a128) := b32
+luar fs __floatsitf(v: b32) := a128
+
+
+fs f128_put(buf: <b8>, p: b64, ch: b8) := kosong {
+    riskan {
+        *((buf sebagai b64 + p) sebagai <b8>) = ch
+    }
+}
+
+
+fs f128_get(buf: <b8>, p: b64) := b8 {
+    ch: b8 = 0
+    riskan {
+        ch = *((buf sebagai b64 + p) sebagai <b8>)
+    }
+    kembalikan ch
+}
+
+
+/* exp10: b64 two's-complement (mirip int bertanda). */
+fs f128_to_str(val: a128, buf: <b8>, prec: b64) := b64 {
+    nol: a128 = 0.0
+    satu: a128 = 1.0
+    sepuluh: a128 = 10.0
+    jika val != val {
+        f128_put(buf, 0, 110 sebagai b8)
+        f128_put(buf, 1, 97 sebagai b8)
+        f128_put(buf, 2, 110 sebagai b8)
+        f128_put(buf, 3, 0 sebagai b8)
+        kembalikan 3
+    }
+    p: b64 = 0
+    jika val < nol {
+        f128_put(buf, p, 45 sebagai b8)
+        p = p + 1
+        val = nol - val
+    }
+    jika (val + val) == val {
+        jika val != nol {
+            f128_put(buf, p, 105 sebagai b8)
+            f128_put(buf, p + 1, 110 sebagai b8)
+            f128_put(buf, p + 2, 102 sebagai b8)
+            f128_put(buf, p + 3, 0 sebagai b8)
+            kembalikan p + 3
+        }
+    }
+    jika val == nol {
+        f128_put(buf, p, 48 sebagai b8)
+        f128_put(buf, p + 1, 0 sebagai b8)
+        kembalikan p + 1
+    }
+
+    exp10: b64 = 0
+    tmp: a128 = val
+    selagi tmp >= sepuluh {
+        tmp = tmp / sepuluh
+        exp10 = exp10 + 1
+    }
+    selagi tmp < satu {
+        tmp = tmp * sepuluh
+        exp10 = exp10 - 1
+    }
+
+    val = tmp
+    pr: b64 = prec
+    jika pr > 33 {
+        pr = 33
+    }
+    idx: b64 = 0
+    selagi idx <= pr {
+        digit_i: b32 = 0
+        riskan {
+            digit_i = __fixtfsi(val)
+        }
+        digit: b64 = digit_i sebagai b64
+        jika digit > 9 {
+            digit = 9
+        }
+        f128_put(buf, p, (48 + digit) sebagai b8)
+        p = p + 1
+        jika idx == 0 {
+            jika pr > 0 {
+                f128_put(buf, p, 46 sebagai b8)
+                p = p + 1
+            }
+        }
+        d_a: a128 = 0.0
+        riskan {
+            d_a = __floatsitf(digit_i)
+        }
+        val = (val - d_a) * sepuluh
+        idx = idx + 1
+    }
+
+    base: b64 = 0
+    jika f128_get(buf, 0) == (45 sebagai b8) {
+        base = 1
+    }
+    trim: bensal = benar
+    selagi trim {
+        jika p <= base {
+            trim = salah
+        }
+        jika trim {
+            jika f128_get(buf, p - 1) != (48 sebagai b8) {
+                trim = salah
+            }
+            jika trim {
+                p = p - 1
+            }
+        }
+    }
+    jika p > base {
+        jika f128_get(buf, p - 1) == (46 sebagai b8) {
+            p = p - 1
+        }
+    }
+
+    jika exp10 != 0 {
+        f128_put(buf, p, 101 sebagai b8)
+        p = p + 1
+        ed: b64 = exp10
+        neg: bensal = salah
+        jika (ed >> 63) != 0 {
+            neg = benar
+            ed = -ed
+        }
+        jika neg {
+            f128_put(buf, p, 45 sebagai b8)
+            p = p + 1
+        }
+        jika neg == salah {
+            f128_put(buf, p, 43 sebagai b8)
+            p = p + 1
+        }
+        t0: b64 = ed % 10
+        t1: b64 = (ed / 10) % 10
+        t2: b64 = (ed / 100) % 10
+        t3: b64 = (ed / 1000) % 10
+        jika ed >= 1000 {
+            f128_put(buf, p, (48 + t3) sebagai b8)
+            p = p + 1
+        }
+        jika ed >= 100 {
+            f128_put(buf, p, (48 + t2) sebagai b8)
+            p = p + 1
+        }
+        jika ed >= 10 {
+            f128_put(buf, p, (48 + t1) sebagai b8)
+            p = p + 1
+        }
+        f128_put(buf, p, (48 + t0) sebagai b8)
+        p = p + 1
+    }
+    f128_put(buf, p, 0 sebagai b8)
+
+    kembalikan p
+}
+
+
+fs __internal_hinis_f128_to_string(val: a128) := <b8> {
+    buf: <b8> = __internal_hinis_arc_alloc(64)
+    jika buf == (0 sebagai <b8>) {
+        __internal_hinis_panic("out of memory")
+    }
+    f128_to_str(val, buf, 20)
+
+    kembalikan buf
+}

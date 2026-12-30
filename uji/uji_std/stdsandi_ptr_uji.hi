@@ -1,0 +1,64 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdsandi"
+
+rahasia fs sama(a: <b8>, b: <b8>, n: b64) := b64 {
+     i: b64 = 0
+    selagi i < n {
+         x: b64 = 0
+         y: b64 = 0
+        riskan {
+            x = ((*((a sebagai b64 + i) sebagai <b8>)) sebagai b64)
+            y = ((*((b sebagai b64 + i) sebagai <b8>)) sebagai b64)
+        }
+        jika x != y {
+            kembalikan 1
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     n: b64 = 0
+     key: <b8> = stdkode::heksa_dekod("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", &n)
+     nonce: <b8> = stdkode::heksa_dekod("000000000000004a00000000", &n)
+     masuk: <b8> = nihil sebagai <b8>
+     keluar: <b8> = nihil sebagai <b8>
+     harap: <b8> = stdkode::heksa_dekod("224f51f3401bd9e12fde276fb8631ded8c131f823d2c06e27e4fcaec9ef3cf788a3b0aa372600a92b57974cded2b9334794cba40c63e34cdea212c4cf07d41b7", &n)
+    riskan {
+        masuk = stdmemori::alokasi_nol(64)
+        keluar = stdmemori::alokasi_nol(64)
+    }
+    stdsandi::chacha20_alir_ptr(key, nonce, 1, masuk, keluar, 64)
+    jika sama(keluar, harap, 64) != 0 {
+        stdio::cetak("chacha-pointer: gagal\n")
+        kembalikan 1
+    }
+    riskan {
+        stdmemori::bebaskan(key)
+        stdmemori::bebaskan(nonce)
+        stdmemori::bebaskan(masuk)
+        stdmemori::bebaskan(keluar)
+        stdmemori::bebaskan(harap)
+    }
+    stdio::cetak("chacha-pointer: ok\n")
+    kembalikan 0
+}

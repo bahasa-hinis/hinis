@@ -1,0 +1,129 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdhimpun:
+ * 1. API Penunjuk Lama (Gen2): himpun_baru, himpun_tambah, himpun_lepas
+ * 2. API Ownership Modern: buat_himpunan, himpunan_tambah, himpunan_ada,
+ *    himpunan_hapus, himpunan_jumlah, himpunan_tiap, himpunan_gabung,
+ *    himpunan_iris, move `:`, pinjam `$`, salin `=`, dan drop otomatis (Ext-Drop).
+ */
+butuh "std/stdhimpun"
+butuh "std/stdpeta"
+butuh "std/stdio"
+
+ g_n: b64 = 0
+
+fs hitung(anggota: rangkaian) := kosong {
+    g_n = g_n + 1
+}
+
+fs uji_ownership() := b64 {
+     a: stdhimpun::Himpunan = stdhimpun::buat_himpunan(4)
+    stdhimpun::himpunan_tambah(&a, "apel")
+    stdhimpun::himpunan_tambah(&a, "mangga")
+    stdhimpun::himpunan_tambah(&a, "apel") // idempoten
+    jika stdhimpun::himpunan_jumlah(&a) != 2 { kembalikan 10 }
+    jika stdhimpun::himpunan_ada(&a, "apel") != (1 sebagai b8) { kembalikan 11 }
+    jika stdhimpun::himpunan_ada(&a, "jeruk") != (0 sebagai b8) { kembalikan 12 }
+
+     b: stdhimpun::Himpunan = stdhimpun::buat_himpunan(4)
+    stdhimpun::himpunan_tambah(&b, "mangga")
+    stdhimpun::himpunan_tambah(&b, "jeruk")
+    jika stdhimpun::himpunan_jumlah(&b) != 2 { kembalikan 13 }
+
+    // Uji Gabungan (Union by-value)
+     g: stdhimpun::Himpunan = stdhimpun::himpunan_gabung(&a, &b)
+    jika stdhimpun::himpunan_jumlah(&g) != 3 { kembalikan 14 }
+    jika stdhimpun::himpunan_ada(&g, "apel") != (1 sebagai b8) { kembalikan 15 }
+    jika stdhimpun::himpunan_ada(&g, "mangga") != (1 sebagai b8) { kembalikan 16 }
+    jika stdhimpun::himpunan_ada(&g, "jeruk") != (1 sebagai b8) { kembalikan 17 }
+
+    // Uji Irisan (Intersection by-value)
+     r: stdhimpun::Himpunan = stdhimpun::himpunan_iris(&a, &b)
+    jika stdhimpun::himpunan_jumlah(&r) != 1 { kembalikan 18 }
+    jika stdhimpun::himpunan_ada(&r, "mangga") != (1 sebagai b8) { kembalikan 19 }
+    jika stdhimpun::himpunan_ada(&r, "apel") != (0 sebagai b8) { kembalikan 20 }
+
+    // Uji Hapus
+    stdhimpun::himpunan_hapus(&a, "apel")
+    jika stdhimpun::himpunan_ada(&a, "apel") != (0 sebagai b8) { kembalikan 21 }
+    jika stdhimpun::himpunan_jumlah(&a) != 1 { kembalikan 22 }
+
+    // Uji Tiap (HOF)
+    g_n = 0
+    stdhimpun::himpunan_tiap(&g, hitung)
+    jika g_n != 3 { kembalikan 23 }
+
+    // Uji Ownership: Move (:)
+     m: stdhimpun::Himpunan = :a
+    jika stdhimpun::himpunan_jumlah(&m) != 1 { kembalikan 24 }
+    jika stdhimpun::himpunan_ada(&m, "mangga") != (1 sebagai b8) { kembalikan 25 }
+
+    // Uji Ownership: Pinjam ($)
+     pj: stdhimpun::Himpunan = $b
+    stdhimpun::himpunan_tambah(&pj, "durian")
+    jika stdhimpun::himpunan_jumlah(&b) != 3 { kembalikan 26 }
+    jika stdhimpun::himpunan_ada(&b, "durian") != (1 sebagai b8) { kembalikan 27 }
+
+    // Uji Ownership: Salin-dalam (=)
+     s: stdhimpun::Himpunan = b
+    stdhimpun::himpunan_tambah(&s, "rambutan")
+    jika stdhimpun::himpunan_jumlah(&b) != 3 { kembalikan 28 } // b tidak berubah
+    jika stdhimpun::himpunan_jumlah(&s) != 4 { kembalikan 29 }
+    jika stdhimpun::himpunan_ada(&s, "rambutan") != (1 sebagai b8) { kembalikan 30 }
+    jika stdhimpun::himpunan_ada(&b, "rambutan") != (0 sebagai b8) { kembalikan 31 }
+
+    // Keluar tanpa himpun_lepas manual — dibersihkan otomatis via Ext-Drop!
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    // 1. Jalankan pengujian API lama (pointer Gen2)
+     a: <stdpeta::Peta> = stdhimpun::himpun_baru(4)
+    jika a == nihil { kembalikan 1 }
+    stdhimpun::himpun_tambah(a, "apel")
+    stdhimpun::himpun_tambah(a, "mangga")
+    stdhimpun::himpun_tambah(a, "apel")
+    jika stdhimpun::himpun_jumlah(a) != 2 { kembalikan 2 }
+    jika stdhimpun::himpun_ada(a, "apel") == (0 sebagai b8) { kembalikan 3 }
+    jika stdhimpun::himpun_ada(a, "jeruk") != (0 sebagai b8) { kembalikan 4 }
+     b: <stdpeta::Peta> = stdhimpun::himpun_baru(4)
+    stdhimpun::himpun_tambah(b, "mangga")
+    stdhimpun::himpun_tambah(b, "jeruk")
+     g: <stdpeta::Peta> = stdhimpun::himpun_gabung(a, b)
+    jika stdhimpun::himpun_jumlah(g) != 3 { kembalikan 5 }
+     r: <stdpeta::Peta> = stdhimpun::himpun_iris(a, b)
+    jika stdhimpun::himpun_jumlah(r) != 1 { kembalikan 6 }
+    jika stdhimpun::himpun_ada(r, "mangga") == (0 sebagai b8) { kembalikan 7 }
+    stdhimpun::himpun_hapus(a, "apel")
+    jika stdhimpun::himpun_ada(a, "apel") != (0 sebagai b8) { kembalikan 8 }
+    g_n = 0
+    stdhimpun::himpun_tiap(g, hitung)
+    jika g_n != 3 { kembalikan 9 }
+    stdhimpun::himpun_lepas(a)
+    stdhimpun::himpun_lepas(b)
+    stdhimpun::himpun_lepas(g)
+    stdhimpun::himpun_lepas(r)
+
+    // 2. Jalankan pengujian API Ownership Modern (Himpunan nilai)
+     ret_own: b64 = uji_ownership()
+    jika ret_own != 0 {
+        kembalikan ret_own
+    }
+
+    stdio::cetak("stdhimpun_uji: SEMUA TES LULUS (Legacy + Modern Ownership)\n")
+    kembalikan 0
+}

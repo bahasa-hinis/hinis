@@ -1,0 +1,57 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* milik_drop_nilai.hi — Ext-Drop: dispatch T_lepas whole-value (destructor).
+ *
+ * Memastikan drop scope-end variabel bernilai memanggil `T_lepas`
+ * (bukan sekadar rantai field + ec_turun):
+ *  1. lokal yang mati di akhir fungsi → T_lepas tepat 1x.
+ *  2. move `:m` → sumber TIDAK di-drop (tetap 1x), target utuh.
+ * Konvensi uji_campur: sukses = exit 0.
+ */
+butuh "std/stdio"
+
+struktur Pencatat {
+    hitung: b64,
+    total: b64
+}
+
+ g_hitung: b64 = 0
+
+fs Pencatat_lepas(p: <Pencatat>) := kosong {
+    g_hitung = g_hitung + 1
+}
+
+fs buat_dan_buang() := kosong {
+     a: Pencatat = Pencatat { hitung: 1, total: 2 }
+    jika a.hitung != 1 { g_hitung = g_hitung + 100 }
+}
+
+fs utama() := b64 {
+    /* 1. Drop scope-end memanggil T_lepas tepat 1x. */
+    buat_dan_buang()
+    jika g_hitung != 1 { kembalikan 1 }
+
+    /* 2. Move: sumber tak di-drop, target utuh. */
+     m: Pencatat = Pencatat { hitung: 5, total: 6 }
+     n: Pencatat = :m
+    jika g_hitung != 1 { kembalikan 2 }
+    jika n.hitung != 5 { kembalikan 3 }
+    jika n.total != 6 { kembalikan 4 }
+
+    stdio::cetak("milik-drop-nilai: ok\n")
+    kembalikan 0
+}

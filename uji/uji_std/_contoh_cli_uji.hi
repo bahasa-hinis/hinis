@@ -1,0 +1,223 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdalamat"
+butuh "std/stdargumen"
+butuh "std/stdio"
+butuh "std/stdhttp"
+butuh "std/stdkonfig"
+butuh "std/stdlingkungan"
+butuh "std/stdlog"
+butuh "std/stdmemori"
+butuh "std/stdopsi"
+butuh "std/stdrangkaian"
+butuh "std/stdsesi_http"
+butuh "std/stdtoml"
+
+rahasia  g_akar: rangkaian = "Contoh CLI Hinis"
+rahasia  g_sesi: <stdsesi_http::SesiHttp> = nihil sebagai <stdsesi_http::SesiHttp>
+
+fs tangani(req_ptr: <b8>, req_len: b64) := rangkaian {
+     mentah: rangkaian = ""
+    riskan {
+         salin: <b8> = stdmemori::alokasi_nol(req_len + 1)
+        stdmemori::salin_memori(salin, req_ptr, req_len)
+        *(salin + req_len) = 0 sebagai b8
+        mentah = salin sebagai rangkaian
+    }
+    jika stdrangkaian::indeks_dari_ptr(req_ptr, req_len, "GET /ping ") == 0 {
+        kembalikan stdhttp::bangun_respons("pong")
+    }
+    jika stdrangkaian::indeks_dari_ptr(req_ptr, req_len, "GET /masuk ") == 0 {
+         nama: rangkaian = stdhttp::kepala_ambil(mentah, "x-pengguna")
+        jika stdrangkaian::prangkaian(nama) == 0 {
+            nama = "tamu"
+        }
+         id: rangkaian = stdsesi_http::sesi_buat(g_sesi, 3600)
+        stdsesi_http::sesi_taruh(g_sesi, id, "nama", nama)
+         ck: rangkaian = stdsesi_http::sesi_cookie_keluar(id)
+         isi: rangkaian = "masuk sebagai %{nama}\n"
+         nil: b64 = stdrangkaian::prangkaian(isi)
+        kembalikan "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nSet-Cookie: %{ck}\r\nContent-Length: %{nil}\r\nConnection: keep-alive\r\n\r\n%{isi}"
+    }
+    jika stdrangkaian::indeks_dari_ptr(req_ptr, req_len, "GET /profil ") == 0 {
+         cookie: rangkaian = stdhttp::kepala_ambil(mentah, "cookie")
+         id: rangkaian = ""
+         ps: b64 = stdrangkaian::indeks_dari(cookie, "sesi=")
+        jika ps >= 0 {
+             ekor: rangkaian = stdrangkaian::salin_subrangkaian(cookie, ps + 5, stdrangkaian::prangkaian(cookie) - ps - 5)
+             koma: b64 = stdrangkaian::indeks_dari(ekor, ";")
+            id = ekor
+            jika koma >= 0 {
+                id = stdrangkaian::salin_subrangkaian(ekor, 0, koma)
+            }
+        }
+         nama: rangkaian = stdsesi_http::sesi_ambil(g_sesi, id, "nama")
+        jika stdrangkaian::prangkaian(nama) == 0 {
+            kembalikan "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nContent-Length: 12\r\nConnection: keep-alive\r\n\r\nmasuk-dulu"
+        }
+        kembalikan stdhttp::bangun_respons("halo %{nama}\n")
+    }
+    jika stdrangkaian::indeks_dari_ptr(req_ptr, req_len, "GET / ") == 0 {
+        kembalikan stdhttp::bangun_respons(g_akar)
+    }
+    kembalikan "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 10\r\nConnection: keep-alive\r\n\r\ntakditemukan"
+}
+
+fs muat_konfig(jalur: rangkaian) := <stdkonfig::Konfig> {
+     k: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    jika k == (nihil sebagai <stdkonfig::Konfig>) {
+        kembalikan nihil sebagai <stdkonfig::Konfig>
+    }
+    jika stdrangkaian::prangkaian(jalur) > 0 {
+        stdtoml::toml_muat_berkas(k, jalur)
+    }
+    kembalikan k
+}
+
+fs cmd_ambil(k: <stdkonfig::Konfig>) := b64 {
+     url: rangkaian = stdopsi::opsi_posisi(1)
+    jika stdrangkaian::prangkaian(url) == 0 {
+        stdio::cetak("pakai: hcat ambil <url>\n")
+        kembalikan 2
+    }
+     u: stdalamat::Alamat = stdalamat::urai(url)
+    jika u.sahih == salah || u.skema != "http" {
+        stdio::cetak("hanya skema http yang didukung\n")
+        kembalikan 2
+    }
+     port: tb16 = 80 sebagai tb16
+    jika u.port != 0 {
+        port = u.port sebagai tb16
+    }
+     jalur: rangkaian = u.jalur
+    jika stdrangkaian::prangkaian(jalur) == 0 {
+        jalur = "/"
+    }
+    jika stdrangkaian::prangkaian(u.kueri) > 0 {
+        jalur = "%{jalur}?%{u.kueri}"
+    }
+     batas: b64 = stdopsi::opsi_nilai_b64("batas-ms", 0)
+    jika batas == 0 {
+        batas = stdkonfig::konfig_ambil_b64(k, "klien", "batas_ms", 5000)
+    }
+     respons: rangkaian = stdhttp::http_minta_opsi(u.host, port, "GET", jalur, "", "", benar, batas)
+    jika stdrangkaian::prangkaian(respons) == 0 {
+        stdlog::galat("ambil gagal")
+        kembalikan 1
+    }
+     kode: b64 = stdhttp::status_dari_respons(respons)
+    stdlog::info("ambil selesai %{kode}")
+    stdio::cetak(stdhttp::body_dari_respons(respons))
+    kembalikan 0
+}
+
+fs cmd_layani(k: <stdkonfig::Konfig>) := b64 {
+     port: b64 = stdopsi::opsi_nilai_b64("port", 0)
+    jika port == 0 {
+        port = stdkonfig::konfig_ambil_b64(k, "server", "port", 0)
+    }
+    jika port == 0 {
+        port = stdkonfig::konfig_ambil_b64(k, "", "", 0)
+    }
+    jika port <= 0 || port > 65535 {
+        port = 8080
+    }
+    g_akar = stdkonfig::konfig_ambil(k, "server", "nama")
+    jika stdrangkaian::prangkaian(g_akar) == 0 {
+        g_akar = "Contoh CLI Hinis"
+    }
+    g_sesi = stdsesi_http::sesi_baru(3600)
+    stdlog::info("layani mulai %{port}")
+    stdhttp::layani(port sebagai tb16, tangani)
+    kembalikan 0
+}
+
+fs cmd_cek() := b64 {
+     jalur: rangkaian = stdopsi::opsi_posisi(1)
+    jika stdrangkaian::prangkaian(jalur) == 0 {
+        jalur = stdopsi::opsi_nilai("konfig")
+    }
+    jika stdrangkaian::prangkaian(jalur) == 0 {
+        stdio::cetak("pakai: hcat cek <berkas.toml>\n")
+        kembalikan 2
+    }
+     k: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    jika stdtoml::toml_muat_berkas(k, jalur) <= 0 {
+        stdio::cetak("konfig kosong/tak terbaca\n")
+        kembalikan 1
+    }
+     gagal: b64 = 0
+    jika stdrangkaian::prangkaian(stdkonfig::konfig_ambil(k, "server", "host")) == 0 {
+        stdio::cetak("wajib: server.host\n")
+        gagal = gagal + 1
+    }
+     port: b64 = stdkonfig::konfig_ambil_b64(k, "server", "port", 0)
+    jika port <= 0 || port > 65535 {
+        stdio::cetak("wajib: server.port 1-65535\n")
+        gagal = gagal + 1
+    }
+    stdkonfig::konfig_lepas(k)
+    jika gagal > 0 {
+        kembalikan 1
+    }
+    stdio::cetak("konfig ok\n")
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     argv: [rangkaian :> 64]
+     n: b64 = stdargumen::jumlah()
+    jika n > 64 {
+        n = 64
+    }
+     i: b64 = 0
+    selagi i < n {
+        argv[i] = stdargumen::argumen(i)
+        i = i + 1
+    }
+    stdopsi::opsi_bersih_def()
+    stdopsi::opsi_tambah("konfig", 'c', benar, "berkas TOML")
+    stdopsi::opsi_tambah("log", 'l', benar, "berkas log")
+    stdopsi::opsi_tambah("port", 'p', benar, "port layani")
+    stdopsi::opsi_tambah("batas-ms", 'b', benar, "batas ms klien")
+    stdopsi::opsi_urai(argv, n)
+     log: rangkaian = stdopsi::opsi_nilai_env("log", "HCAT_LOG", "")
+    stdlog::cap_set("hcat")
+    stdlog::aras_set(stdlog::Info)
+    jika stdrangkaian::prangkaian(log) > 0 {
+        stdlog::ke_berkas(log)
+    }
+     k: <stdkonfig::Konfig> = muat_konfig(stdopsi::opsi_nilai("konfig"))
+    jika k == (nihil sebagai <stdkonfig::Konfig>) {
+        kembalikan 1
+    }
+     perintah: rangkaian = stdopsi::opsi_perintah()
+     rc: b64 = 2
+    jika stdrangkaian::erangkaian(perintah, "ambil") {
+        rc = cmd_ambil(k)
+    } lain jika stdrangkaian::erangkaian(perintah, "layani") {
+        rc = cmd_layani(k)
+    } lain jika stdrangkaian::erangkaian(perintah, "cek") {
+        rc = cmd_cek()
+    } lainnya {
+        stdio::cetak(stdopsi::opsi_bantuan("hcat — contoh CLI Hinis", "hcat"))
+        stdio::cetak("Perintah: ambil <url> | layani | cek <berkas.toml>\n")
+    }
+    stdlog::ke_stderr()
+    stdkonfig::konfig_lepas(k)
+    kembalikan rc
+}

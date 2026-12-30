@@ -1,0 +1,436 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pemuat dan pengakses berkas konfigurasi kunci-nilai (termasuk substitusi variabel). */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdlingkungan"
+
+
+kekal KONFIG_KAPASITAS_MIN: b64 = 8
+
+
+struktur Konfig {
+    kunci:      <rangkaian>,
+    nilai:      <rangkaian>,
+    jumlah:     b64,
+    kapasitas:  b64
+}
+
+
+fs konfig_baru() := <Konfig> {
+    k: <Konfig> = stdmemori::alokasi_nol(32) sebagai <Konfig>
+    jika k == (nihil sebagai <Konfig>) {
+        kembalikan nihil sebagai <Konfig>
+    }
+    riskan {
+        (*k).kunci = stdmemori::alokasi_nol(KONFIG_KAPASITAS_MIN * 8) sebagai <rangkaian>
+        (*k).nilai = stdmemori::alokasi_nol(KONFIG_KAPASITAS_MIN * 8) sebagai <rangkaian>
+        jika (*k).kunci == (nihil sebagai <rangkaian>) || (*k).nilai == (nihil sebagai <rangkaian>) {
+            jika (*k).kunci != (nihil sebagai <rangkaian>) {
+                stdmemori::bebaskan((*k).kunci sebagai <b8>)
+            }
+            jika (*k).nilai != (nihil sebagai <rangkaian>) {
+                stdmemori::bebaskan((*k).nilai sebagai <b8>)
+            }
+            stdmemori::bebaskan(k sebagai <b8>)
+            kembalikan nihil sebagai <Konfig>
+        }
+        (*k).jumlah = 0
+        (*k).kapasitas = KONFIG_KAPASITAS_MIN
+    }
+    kembalikan k
+}
+
+
+fs konfig_lepas(k: <Konfig>) := kosong {
+    jika k == (nihil sebagai <Konfig>) {
+        kembalikan
+    }
+    riskan {
+        jika (*k).kunci != (nihil sebagai <rangkaian>) {
+            stdmemori::bebaskan((*k).kunci sebagai <b8>)
+        }
+        jika (*k).nilai != (nihil sebagai <rangkaian>) {
+            stdmemori::bebaskan((*k).nilai sebagai <b8>)
+        }
+        stdmemori::bebaskan(k sebagai <b8>)
+    }
+}
+
+
+fs konfig_jumlah(k: <Konfig>) := b64 {
+    jika k == (nihil sebagai <Konfig>) {
+        kembalikan 0
+    }
+    kembalikan (*k).jumlah
+}
+
+
+rahasia fs konfig_simpan(k: <Konfig>, penuh: rangkaian, nilai: rangkaian) := kosong {
+    i: b64 = 0
+    selagi i < (*k).jumlah {
+        ada: rangkaian = ""
+        riskan {
+            ada = (*k).kunci[i]
+        }
+        jika stdrangkaian::erangkaian(ada, penuh) {
+            riskan {
+                (*k).nilai[i] = nilai
+            }
+            kembalikan
+        }
+        i = i + 1
+    }
+    jika (*k).jumlah >= (*k).kapasitas {
+        baru: b64 = (*k).kapasitas * 2
+        kk: <rangkaian> = nihil sebagai <rangkaian>
+        vn: <rangkaian> = nihil sebagai <rangkaian>
+        riskan {
+            kk = stdmemori::alokasi_nol(baru * 8) sebagai <rangkaian>
+            vn = stdmemori::alokasi_nol(baru * 8) sebagai <rangkaian>
+        }
+        jika kk == (nihil sebagai <rangkaian>) || vn == (nihil sebagai <rangkaian>) {
+            riskan {
+                jika kk != (nihil sebagai <rangkaian>) {
+                    stdmemori::bebaskan(kk sebagai <b8>)
+                }
+                jika vn != (nihil sebagai <rangkaian>) {
+                    stdmemori::bebaskan(vn sebagai <b8>)
+                }
+            }
+            kembalikan
+        }
+        i = 0
+        selagi i < (*k).jumlah {
+            riskan {
+                kk[i] = (*k).kunci[i]
+                vn[i] = (*k).nilai[i]
+            }
+            i = i + 1
+        }
+        riskan {
+            stdmemori::bebaskan((*k).kunci sebagai <b8>)
+            stdmemori::bebaskan((*k).nilai sebagai <b8>)
+            (*k).kunci = kk
+            (*k).nilai = vn
+            (*k).kapasitas = baru
+        }
+    }
+    riskan {
+        (*k).kunci[(*k).jumlah] = penuh
+        (*k).nilai[(*k).jumlah] = nilai
+        (*k).jumlah = (*k).jumlah + 1
+    }
+}
+
+
+fs konfig_taruh(k: <Konfig>, penuh: rangkaian, nilai: rangkaian) := kosong {
+    jika k == (nihil sebagai <Konfig>) {
+        kembalikan
+    }
+    konfig_simpan(k, penuh, nilai)
+}
+
+
+fs konfig_muat_teks(k: <Konfig>, teks: rangkaian) := b64 {
+    jika k == (nihil sebagai <Konfig>) {
+        kembalikan -1
+    }
+    n: b64 = 0
+    bagian: rangkaian = ""
+    pos: b64 = 0
+    tn: b64 = teks.panjang()
+    selagi pos <= tn {
+        akhir: b64 = pos
+        selagi akhir < tn {
+            ch: b64 = 0
+            riskan {
+                ch = (teks[akhir]) sebagai b64
+            }
+            jika ch == 10 {
+                hentikan
+            }
+            akhir = akhir + 1
+        }
+        baris: rangkaian = stdrangkaian::salin_subrangkaian(teks, pos, akhir - pos)
+        nb: b64 = baris.panjang()
+        jika nb > 0 {
+            ekor: b64 = 0
+            riskan {
+                ekor = (baris[nb - 1]) sebagai b64
+            }
+            jika ekor == 13 {
+                baris = stdrangkaian::salin_subrangkaian(baris, 0, nb - 1)
+            }
+        }
+        baris = stdrangkaian::hapus_spasi_ujung(baris)
+        c0: b64 = 0
+        riskan {
+            c0 = (baris[0]) sebagai b64
+        }
+        jika baris.panjang() > 0 && c0 != 35 && c0 != 59 {
+            nb2: b64 = baris.panjang()
+            buka: b64 = 0
+            tutup: b64 = 0
+            riskan {
+                buka = (baris[0]) sebagai b64
+                tutup = (baris[nb2 - 1]) sebagai b64
+            }
+            jika buka == 91 && tutup == 93 && nb2 >= 2 {
+                bagian = stdrangkaian::hapus_spasi_ujung(stdrangkaian::salin_subrangkaian(baris, 1, nb2 - 2))
+            } lainnya {
+                ps: b64 = stdrangkaian::indeks_dari(baris, "=")
+                jika ps > 0 {
+                    kunci: rangkaian = stdrangkaian::hapus_spasi_ujung(stdrangkaian::salin_subrangkaian(baris, 0, ps))
+                    nilai: rangkaian = stdrangkaian::hapus_spasi_ujung(stdrangkaian::salin_subrangkaian(baris, ps + 1, nb2 - ps - 1))
+                    nn: b64 = nilai.panjang()
+                    jika nn >= 2 {
+                        q0: b64 = 0
+                        q1: b64 = 0
+                        riskan {
+                            q0 = (nilai[0]) sebagai b64
+                            q1 = (nilai[nn - 1]) sebagai b64
+                        }
+                        jika (q0 == 34 && q1 == 34) || (q0 == 39 && q1 == 39) {
+                            nilai = stdrangkaian::salin_subrangkaian(nilai, 1, nn - 2)
+                        }
+                    }
+                    jika kunci.panjang() > 0 {
+                        penuh: rangkaian = kunci
+                        jika bagian.panjang() > 0 {
+                            penuh = stdrangkaian::gabung(stdrangkaian::gabung(bagian, "."), kunci)
+                        }
+                        konfig_simpan(k, penuh, nilai)
+                        n = n + 1
+                    }
+                }
+            }
+        }
+        pos = akhir + 1
+    }
+    kembalikan n
+}
+
+
+fs konfig_muat_berkas(k: <Konfig>, jalur: rangkaian) := b64 {
+    isi: rangkaian = stdberkas::bacaberkas(jalur)
+    jika isi.panjang() == 0 {
+        kembalikan 0
+    }
+    kembalikan konfig_muat_teks(k, isi)
+}
+
+
+fs konfig_ambil(k: <Konfig>, bagian: rangkaian, kunci: rangkaian) := rangkaian {
+    penuh: rangkaian = kunci
+    jika bagian.panjang() > 0 {
+        penuh = stdrangkaian::gabung(stdrangkaian::gabung(bagian, "."), kunci)
+    }
+    i: b64 = 0
+    selagi k != (nihil sebagai <Konfig>) && i < (*k).jumlah {
+        ada: rangkaian = ""
+        riskan {
+            ada = (*k).kunci[i]
+        }
+        jika stdrangkaian::erangkaian(ada, penuh) {
+            hasil: rangkaian = ""
+            riskan {
+                hasil = (*k).nilai[i]
+            }
+            kembalikan hasil
+        }
+        i = i + 1
+    }
+    kembalikan ""
+}
+
+
+fs konfig_ambil_b64(k: <Konfig>, bagian: rangkaian, kunci: rangkaian, baku: b64) := b64 {
+    teks: rangkaian = konfig_ambil(k, bagian, kunci)
+    jika teks.panjang() == 0 {
+        kembalikan baku
+    }
+    v: b64 = 0
+    jika stdrangkaian::ke_b64_ketat(teks, 10, &v) == salah {
+        kembalikan baku
+    }
+    kembalikan v
+}
+
+
+fs konfig_ambil_a64(k: <Konfig>, bagian: rangkaian, kunci: rangkaian, baku: a64) := a64 {
+    teks: rangkaian = konfig_ambil(k, bagian, kunci)
+    jika teks.panjang() == 0 {
+        kembalikan baku
+    }
+    v: a64 = 0.0
+    jika stdrangkaian::ke_a64(teks, &v) == salah {
+        kembalikan baku
+    }
+    kembalikan v
+}
+
+
+fs konfig_ambil_bensal(k: <Konfig>, bagian: rangkaian, kunci: rangkaian, baku: bensal) := bensal {
+    teks: rangkaian = stdrangkaian::huruf_kecil(konfig_ambil(k, bagian, kunci))
+    jika teks.panjang() == 0 {
+        kembalikan baku
+    }
+    jika stdrangkaian::erangkaian(teks, "benar") || stdrangkaian::erangkaian(teks, "1") || stdrangkaian::erangkaian(teks, "ya") || stdrangkaian::erangkaian(teks, "true") {
+        kembalikan benar
+    }
+    jika stdrangkaian::erangkaian(teks, "salah") || stdrangkaian::erangkaian(teks, "0") || stdrangkaian::erangkaian(teks, "tidak") || stdrangkaian::erangkaian(teks, "false") {
+        kembalikan salah
+    }
+    kembalikan baku
+}
+
+
+fs konfig_ambil_env(k: <Konfig>, bagian: rangkaian, kunci: rangkaian, env_nama: rangkaian, baku: rangkaian) := rangkaian {
+    teks: rangkaian = konfig_ambil(k, bagian, kunci)
+    jika teks.panjang() > 0 {
+        kembalikan teks
+    }
+    dari_env: rangkaian = stdlingkungan::ambil(env_nama)
+    jika dari_env.panjang() > 0 {
+        kembalikan dari_env
+    }
+    kembalikan baku
+}
+
+
+fs konfig_interpolasi_env(nilai: rangkaian) := rangkaian {
+    hasil: rangkaian = ""
+    n: b64 = nilai.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = (nilai[i]) sebagai b64
+        }
+        jika c == 36 && (i + 2) < n {
+            d: b64 = 0
+            riskan {
+                d = (nilai[i + 1]) sebagai b64
+            }
+            jika d == 123 {
+                tutup: b64 = i + 2
+                selagi tutup < n {
+                    e: b64 = 0
+                    riskan {
+                        e = (nilai[tutup]) sebagai b64
+                    }
+                    jika e == 125 {
+                        hentikan
+                    }
+                    tutup = tutup + 1
+                }
+                jika tutup < n {
+                    nama: rangkaian = stdrangkaian::salin_subrangkaian(nilai, i + 2, tutup - i - 2)
+                    hasil = stdrangkaian::gabung(hasil, stdlingkungan::ambil(nama))
+                    i = tutup + 1
+                } lainnya {
+                    hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(nilai, i, n - i))
+                    i = n
+                }
+            } lainnya {
+                hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(nilai, i, 1))
+                i = i + 1
+            }
+        } lainnya {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(nilai, i, 1))
+            i = i + 1
+        }
+    }
+    kembalikan hasil
+}
+
+
+fs konfig_gabung(dst: <Konfig>, src: <Konfig>) := b64 {
+    jika dst == (nihil sebagai <Konfig>) {
+        kembalikan -1
+    }
+    jika src == (nihil sebagai <Konfig>) {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < (*src).jumlah {
+        kk: rangkaian = ""
+        vv: rangkaian = ""
+        riskan {
+            kk = (*src).kunci[i]
+            vv = (*src).nilai[i]
+        }
+        konfig_simpan(dst, kk, vv)
+        i = i + 1
+    }
+    kembalikan (*dst).jumlah
+}
+
+
+fs konfig_simpan_berkas(k: <Konfig>, jalur: rangkaian) := b64 {
+    jika k == (nihil sebagai <Konfig>) {
+        kembalikan -1
+    }
+    keluar: rangkaian = ""
+    bagian_kini: rangkaian = "@@tak-mungkin-sama@@"
+    i: b64 = 0
+    selagi i < (*k).jumlah {
+        penuh: rangkaian = ""
+        vv: rangkaian = ""
+        riskan {
+            penuh = (*k).kunci[i]
+            vv = (*k).nilai[i]
+        }
+        ps: b64 = stdrangkaian::indeks_dari(penuh, ".")
+        bagian: rangkaian = ""
+        kunci: rangkaian = penuh
+        jika ps > 0 {
+            bagian = stdrangkaian::salin_subrangkaian(penuh, 0, ps)
+            kunci = stdrangkaian::salin_subrangkaian(penuh, ps + 1, penuh.panjang() - ps - 1)
+        }
+        jika stdrangkaian::erangkaian(bagian, bagian_kini) == salah {
+            bagian_kini = bagian
+            jika bagian.panjang() > 0 {
+                keluar = stdrangkaian::gabung(keluar, "[%{bagian}]\n")
+            }
+        }
+        perlu_kutip: bensal = salah
+        q: b64 = 0
+        qn: b64 = vv.panjang()
+        selagi q < qn {
+            qc: b64 = 0
+            riskan {
+                qc = (vv[q]) sebagai b64
+            }
+            jika qc == 32 || qc == 35 || qc == 59 || qc == 10 || qc == 34 {
+                perlu_kutip = benar
+            }
+            q = q + 1
+        }
+        baris: rangkaian = "%{kunci} = %{vv}\n"
+        jika perlu_kutip {
+            baris = "%{kunci} = \"%{vv}\"\n"
+        }
+        keluar = stdrangkaian::gabung(keluar, baris)
+        i = i + 1
+    }
+    kembalikan stdberkas::tulisberkas(jalur, keluar)
+}

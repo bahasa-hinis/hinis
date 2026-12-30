@@ -1,0 +1,41 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdsalut"
+
+fs utama() := b64 {
+     n: b64 = 0
+     k: <b8> = stdkode::heksa_dekod("7b93cb0e9c255fb466fbe359cea611635f7edb94e62185b051bf38ebdeecd73a", &n)
+     v: <b8> = stdkode::heksa_dekod("d92f9934a8583b7a599cfe3a", &n)
+     r: <b8> = stdkode::heksa_dekod("170303002d139b275dd6092769f7ac09c0ef06a63ece158004511fda2b4fa3593bea655e9a87f20397d7b43a09fe1b1f8a0f", &n)
+     o: <b8> = nihil sebagai <b8>
+    riskan {
+        o = stdmemori::alokasi_nol(64)
+    }
+     x: b64 = stdsalut::aead_buka(k, v, r, 5, r + 5, 45, o)
+    riskan {
+        stdmemori::bebaskan(k)
+        stdmemori::bebaskan(v)
+        stdmemori::bebaskan(r)
+        stdmemori::bebaskan(o)
+    }
+    jika x != 29 {
+        kembalikan 1
+    }
+    kembalikan 0
+}

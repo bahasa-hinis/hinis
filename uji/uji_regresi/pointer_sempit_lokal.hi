@@ -1,0 +1,160 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/pointer_sempit_lokal.hi — regresi Gap 4: penunjuk ke
+ * variabel lokal bertipe float sempit (a16/a32).
+ *
+ * AKAR MASALAH — dua konvensi penyimpanan yang bertentangan:
+ *
+ * Slot variabel lokal a16/a32 TIDAK PERNAH menyimpan format sempit.
+ * Inisialisasi dan penugasan biasa memakai jalur polos:
+ *
+ *     store %const_f64, %slot        <- 8 byte bit f64
+ *     load  %slot                    <- 8 byte bit f64
+ *
+ *_FIELD_ struktur dan ELEMEN_ susunan memakai layout C padat, sehingga
+ * di sana format sempit memang benar, dan lowering memancarkan fcvt:
+ *
+ *     fcvt.f64.to.f32 %x ; store_mem.b32 %x, %addr
+ *     load_mem.b32 %addr ; fcvt.f32.to.f64 %y
+ *
+ * Tapi `&v` mengembalikan ALAMAT SLOT 8-byte itu apa adanya, dan jalur
+ * deref (`*p`) tanpa syarat selalu memilih cabang sempit di atas. Akibatnya
+ * satu slot yang sama dibaca dan ditulis dengan dua representasi berbeda:
+ *
+ *     baca : load_mem.b32  + fcvt  -> membaca 4 byte pertama bit f64
+ *             sebagai f32,byte atas terpotong
+ *     tulis: fcvt          + store_mem.b32
+ *             -> hanya 4 byte rendah yang tertimpa; 4 byte tinggi
+ *                tetap sisa nilai lama
+ *
+ * Gejalanya: `*p = 9.5` "berhasil" tanpa error, tapi `v` setelahnya berisi
+ * gabungan 4 byte f32(9.5) dengan 4 byte atas f64(1.5) lama — bukan 9.5.
+ * Rusak SENYAP: tidak ada trap, tidak ada diagnostik, hanya nilai salah.
+ *
+ * a64/b64 tidak terpengaruh karena slot 8-byte-nya memang format penuh,
+ * sehingga kedua cabang_lowering_byte_selalu_cocok. Yang rusak hanya
+ * penunjuk bertipe sempit: a32 dan a16 (a128 tidak diuji — lebarnya
+ * 16 byte dan tidak mengikuti pola slot 8-byte ini).
+ *
+ * PERBAIKAN: penunjuk yang diinisialisasi dari `&varlokal` dicatat
+ * (sebagai ptr_id vreg alloca-nya), lalu `*p` untuk penunjuk tsb memakai
+ * jalur i64 polos — konvensi yang benar-benar dipakai slot tersebut.
+ * Field dan indeks tetap memakai jalur sempit karena memang layout padat.
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ */
+
+struktur WadahSempit {
+    f: a32
+}
+
+struktur WadahA16 {
+    g: a16
+}
+
+fs utama() := b64 {
+    /* 1. a32 — kasus reported: tulis lewat penunjuk tak mengubah
+     *    variabel asal. */
+    v: a32 = 1.5
+    p: <a32> = &v
+    riskan {
+        *p = 9.5
+    }
+    jika v != 9.5 { kembalikan 1 }
+
+    /* 2. baca lewat penunjuk harus mengembalikan nilai yang disimpan,
+     *    bukan 4 byte pertama bit f64. */
+    v2: a32 = 1.5
+    p2: <a32> = &v2
+    x: a32 = 0.0
+    riskan {
+        x = *p2
+    }
+    jika x != 1.5 { kembalikan 2 }
+
+    /* 3. a16 — konvensi sama, ukuran beda (2 byte). */
+    a: a16 = 1.5
+    pa: <a16> = &a
+    riskan {
+        *pa = 4.25
+    }
+    jika a != 4.25 { kembalikan 3 }
+    ya: a16 = 0.0
+    riskan {
+        ya = *pa
+    }
+    jika ya != 4.25 { kembalikan 4 }
+
+    /* 4. dua penunjuk ke variabel yang sama harus saling melihat
+     *    perubahan — memastikan penandaan tidak konsumsi/menimpa. */
+    v3: a32 = 0.25
+    pa3: <a32> = &v3
+    pb3: <a32> = &v3
+    z: a32 = 0.0
+    riskan {
+        *pa3 = 8.0
+        z = *pb3
+    }
+    jika z != 8.0 { kembalikan 5 }
+    jika v3 != 8.0 { kembalikan 6 }
+
+    /* 5. PENUNJUK KE FIELD STRUKTUR harus tetap memakai jalur sempit.
+     *    Field memakai layout C padat (4 byte), bukan slot 8-byte — jadi
+     *    di sini i64 polos akan SALAH dan regresi ini mengunci perbedaan
+     *    konvensi itu. */
+    w: WadahSempit = WadahSempit { f: 1.5 }
+    pw: <a32> = &w.f
+    riskan {
+        *pw = 6.5
+    }
+    jika w.f != 6.5 { kembalikan 7 }
+
+    /* 6. sama untuk a16 di field (2 byte padat). */
+    w2: WadahA16 = WadahA16 { g: 1.5 }
+    pw2: <a16> = &w2.g
+    riskan {
+        *pw2 = -2.75
+    }
+    jika w2.g != -2.75 { kembalikan 8 }
+
+    /* 7. kontrol: b64/a64 tetap polos (tidak tersentuh jalur sempit). */
+    b: b64 = 2.5 sebagai b64
+    pb: <b64> = &b
+    riskan {
+        *pb = 7.5 sebagai b64
+    }
+    jika b != 7.5 sebagai b64 { kembalikan 9 }
+
+    /* 8. penunjuk dialihkan ke float penuh LAIN — alias berubah,
+     *    keduanya harus benar. */
+    v4: a32 = 1.0
+    k: a64 = 3.5
+    pk: <a32> = &v4
+    q: a32 = 0.0
+    riskan {
+        *pk = 2.0
+        q = *pk
+    }
+    jika q != 2.0 { kembalikan 10 }
+    jika v4 != 2.0 { kembalikan 11 }
+
+    stdio::cetak("pointer float sempit lokal: ok\n")
+    kembalikan 0
+}

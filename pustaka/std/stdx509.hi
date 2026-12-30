@@ -1,0 +1,670 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai dan verifikator sertifikat X.509/ASN.1. */
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdsandi"
+butuh "std/stdwaktu"
+
+rahasia fs _x509_tlv(
+    buf: <b8>,
+    batas: b64,
+    pos: b64,
+    tag_keluar: <b64>,
+    isi_keluar: <b64>,
+    n_keluar: <b64>,
+    total_keluar: <b64>
+) := b64 {
+    jika pos < 0 || pos + 2 > batas {
+        kembalikan -1
+    }
+    tag: b64 = ((*(buf + pos)) sebagai b64) & 255
+    l0: b64 = ((*(buf + pos + 1)) sebagai b64) & 255
+    p: b64 = pos + 2
+    n: b64 = 0
+    jika l0 < 128 {
+        n = l0
+    } lainnya {
+        nf: b64 = l0 & 31
+        jika nf == 0 || nf > 4 || p + nf > batas {
+            kembalikan -1
+        }
+        k: b64 = 0
+        v: b64 = 0
+        selagi k < nf {
+            v = ((*(buf + p + k)) sebagai b64) & 255
+            jika k == 0 && v == 0 {
+                kembalikan -1
+            }
+            n = (n << 8) | v
+            k = k + 1
+        }
+        p = p + nf
+        jika n < 128 {
+            kembalikan -1
+        }
+    }
+    jika n < 0 || p + n > batas {
+        kembalikan -1
+    }
+    *tag_keluar = tag
+    *isi_keluar = p
+    *n_keluar = n
+    *total_keluar = p + n - pos
+    kembalikan 0
+}
+
+rahasia fs _x509_skip(buf: <b8>, batas: b64, pos: b64) := b64 {
+    tag: b64 = 0
+    isi: b64 = 0
+    n: b64 = 0
+    tot: b64 = 0
+    jika _x509_tlv(buf, batas, pos, &tag, &isi, &n, &tot) != 0 {
+        kembalikan -1
+    }
+    kembalikan pos + tot
+}
+
+rahasia fs _x509_oid_ed(buf: <b8>, pos: b64, batas: b64) := b64 {
+    tag: b64 = 0
+    isi: b64 = 0
+    n: b64 = 0
+    tot: b64 = 0
+    jika _x509_tlv(buf, batas, pos, &tag, &isi, &n, &tot) != 0 || tag != 6 || n != 3 {
+        kembalikan 0
+    }
+    p: <b8> = buf + isi
+    a: b64 = ((*p) sebagai b64) & 255
+    b: b64 = ((*(p + 1)) sebagai b64) & 255
+    c: b64 = ((*(p + 2)) sebagai b64) & 255
+    jika a == 43 && b == 101 && c == 112 {
+        kembalikan pos + tot
+    }
+    kembalikan 0
+}
+
+fs x509_ed25519_urai(
+    der: <b8>,
+    n: b64,
+    tbs_keluar: <<b8>>,
+    tbs_n_keluar: <b64>,
+    publik32: <b8>,
+    tanda64: <<b8>>
+) := b64 {
+    jika der == (nihil sebagai <b8>) || tbs_keluar == (nihil sebagai <<b8>>) || tbs_n_keluar == (nihil sebagai <b64>) || publik32 == (nihil sebagai <b8>) || tanda64 == (nihil sebagai <<b8>>) || n < 16 {
+        kembalikan -1
+    }
+    tag: b64 = 0
+    outer: b64 = 0
+    ni: b64 = 0
+    tot: b64 = 0
+    jika _x509_tlv(der, n, 0, &tag, &outer, &ni, &tot) != 0 || tag != 48 || tot != n {
+        kembalikan -1
+    }
+    tbs_tag: b64 = 0
+    tbs: b64 = 0
+    tbs_n: b64 = 0
+    tbs_tot: b64 = 0
+    jika _x509_tlv(der + outer, ni, 0, &tbs_tag, &tbs, &tbs_n, &tbs_tot) != 0 || tbs_tag != 48 {
+        kembalikan -1
+    }
+    *tbs_keluar = der + outer
+    *tbs_n_keluar = tbs_tot
+    p: b64 = tbs_tot
+    alg_tag: b64 = 0
+    alg: b64 = 0
+    alg_n: b64 = 0
+    alg_tot: b64 = 0
+    jika _x509_tlv(der + outer, ni, p, &alg_tag, &alg, &alg_n, &alg_tot) != 0 || alg_tag != 48 || _x509_oid_ed(der + outer, alg, ni) == 0 {
+        kembalikan -2
+    }
+    p = p + alg_tot
+    sig_tag: b64 = 0
+    sig: b64 = 0
+    sig_n: b64 = 0
+    sig_tot: b64 = 0
+    jika _x509_tlv(der + outer, ni, p, &sig_tag, &sig, &sig_n, &sig_tot) != 0 || sig_tag != 3 || sig_n != 65 {
+        kembalikan -3
+    }
+    sigp: <b8> = der + outer + sig
+    jika ((*sigp) sebagai b64) != 0 {
+        kembalikan -3
+    }
+    *tanda64 = sigp + 1
+    q: b64 = 0
+    dummy_tag: b64 = 0
+    dummy: b64 = 0
+    dummy_n: b64 = 0
+    dummy_tot: b64 = 0
+    jika _x509_tlv(der + outer + tbs, tbs_n, 0, &dummy_tag, &dummy, &dummy_n, &dummy_tot) != 0 {
+        kembalikan -1
+    }
+    q = dummy_tot
+    jika dummy_tag == 160 {
+        q = _x509_skip(der + outer + tbs, tbs_n, q)
+        jika q < 0 {
+            kembalikan -1
+        }
+    }
+    q = _x509_skip(der + outer + tbs, tbs_n, q)
+    q = _x509_skip(der + outer + tbs, tbs_n, q)
+    q = _x509_skip(der + outer + tbs, tbs_n, q)
+    q = _x509_skip(der + outer + tbs, tbs_n, q)
+    spki_tag: b64 = 0
+    spki: b64 = 0
+    spki_n: b64 = 0
+    spki_tot: b64 = 0
+    jika _x509_tlv(der + outer + tbs, tbs_n, q, &spki_tag, &spki, &spki_n, &spki_tot) != 0 || spki_tag != 48 {
+        kembalikan -1
+    }
+    r: b64 = 0
+    a_tag: b64 = 0
+    a: b64 = 0
+    a_n: b64 = 0
+    a_tot: b64 = 0
+    jika _x509_tlv(der + outer + tbs + spki, spki_n, 0, &a_tag, &a, &a_n, &a_tot) != 0 || a_tag != 48 || _x509_oid_ed(der + outer + tbs + spki, a, spki_n) == 0 {
+        kembalikan -2
+    }
+    r = a_tot
+    b_tag: b64 = 0
+    b: b64 = 0
+    b_n: b64 = 0
+    b_tot: b64 = 0
+    jika _x509_tlv(der + outer + tbs + spki, spki_n, r, &b_tag, &b, &b_n, &b_tot) != 0 || b_tag != 3 || b_n != 33 {
+        kembalikan -2
+    }
+    bp: <b8> = der + outer + tbs + spki + b
+    jika ((*bp) sebagai b64) != 0 {
+        kembalikan -2
+    }
+    stdmemori::salin_memori(publik32, bp + 1, 32)
+    kembalikan 0
+}
+
+rahasia fs _x509_huruf_kecil(v: b64) := b64 {
+    jika v >= 65 && v <= 90 {
+        kembalikan v + 32
+    }
+    kembalikan v
+}
+
+rahasia fs _x509_dns_sama(
+    san: <b8>,
+    san_n: b64,
+    host: <b8>,
+    host_n: b64
+) := bensal {
+    i: b64 = 0
+    jika san_n == host_n {
+        sama: bensal = benar
+        selagi i < san_n {
+            a: b64 = ((*(san + i)) sebagai b64) & 255
+            b: b64 = ((*(host + i)) sebagai b64) & 255
+            jika _x509_huruf_kecil(a) != _x509_huruf_kecil(b) {
+                sama = salah
+            }
+            i = i + 1
+        }
+        kembalikan sama
+    }
+    jika san_n > 2 {
+        s0: b64 = ((*san) sebagai b64) & 255
+        s1: b64 = ((*(san + 1)) sebagai b64) & 255
+        jika s0 == 42 && s1 == 46 {
+            ekor: b64 = san_n - 1
+            jika host_n > ekor {
+                awal: b64 = host_n - ekor
+                titik: bensal = salah
+                k: b64 = 0
+                selagi k < awal {
+                    c: b64 = ((*(host + k)) sebagai b64) & 255
+                    jika c == 46 {
+                        titik = benar
+                    }
+                    k = k + 1
+                }
+                jika titik == salah {
+                    sama: bensal = benar
+                    j: b64 = 0
+                    selagi j < ekor {
+                        a: b64 = ((*(san + 1 + j)) sebagai b64) & 255
+                        b: b64 = ((*(host + awal + j)) sebagai b64) & 255
+                        jika _x509_huruf_kecil(a) != _x509_huruf_kecil(b) {
+                            sama = salah
+                        }
+                        j = j + 1
+                    }
+                    kembalikan sama
+                }
+            }
+        }
+    }
+    kembalikan salah
+}
+
+fs _x509_san_nama(
+    base: <b8>,
+    batas: b64,
+    awal: b64,
+    hostname: rangkaian
+) := b64 {
+    hn: b64 = hostname.panjang()
+    p: b64 = awal
+    guard: b64 = 0
+    selagi p < batas && guard < 128 {
+        et: b64 = 0
+        ei: b64 = 0
+        en: b64 = 0
+        ez: b64 = 0
+        guard = guard + 1
+        jika _x509_tlv(base, batas, p, &et, &ei, &en, &ez) != 0 || ez <= 0 {
+            kembalikan -1
+        }
+        p = p + ez
+        jika et == 48 {
+            ep: <b8> = base + ei
+            ot: b64 = 0
+            oi: b64 = 0
+            on: b64 = 0
+            oz: b64 = 0
+            jika _x509_tlv(ep, en, 0, &ot, &oi, &on, &oz) != 0 || ot != 6 || on != 3 {
+                hentikan
+            }
+            vt: b64 = 0
+            vi: b64 = 0
+            vn: b64 = 0
+            vz: b64 = 0
+            jika _x509_tlv(ep, en, oz, &vt, &vi, &vn, &vz) != 0 || vt != 4 {
+                hentikan
+            }
+            sp: <b8> = ep + vi
+            st: b64 = 0
+            si: b64 = 0
+            sn: b64 = 0
+            sz: b64 = 0
+            jika _x509_tlv(sp, vn, 0, &st, &si, &sn, &sz) != 0 || st != 48 {
+                hentikan
+            }
+            q: b64 = 0
+            qg: b64 = 0
+            selagi q < sn && qg < 64 {
+                nt: b64 = 0
+                ni: b64 = 0
+                nn: b64 = 0
+                nz: b64 = 0
+                qg = qg + 1
+                jika _x509_tlv(sp + si, sn, q, &nt, &ni, &nn, &nz) != 0 || nz <= 0 {
+                    hentikan
+                }
+                q = q + nz
+                jika nt == 130 {
+                    jika _x509_dns_sama(sp + si + ni, nn, hostname sebagai <b8>, hn) {
+                        kembalikan 0
+                    }
+                }
+            }
+        }
+    }
+    kembalikan -1
+}
+
+fs x509_san_hostname(der: <b8>, n: b64, hostname: rangkaian) := b64 {
+    tag: b64 = 0
+    outer: b64 = 0
+    ni: b64 = 0
+    tot: b64 = 0
+    jika _x509_tlv(der, n, 0, &tag, &outer, &ni, &tot) != 0 {
+        kembalikan -1
+    }
+    tbs_tag: b64 = 0
+    tb: b64 = 0
+    tbn: b64 = 0
+    tbt: b64 = 0
+    jika _x509_tlv(der + outer, ni, 0, &tbs_tag, &tb, &tbn, &tbt) != 0 {
+        kembalikan -1
+    }
+    p: b64 = 0
+    dtag: b64 = 0
+    d: b64 = 0
+    dn: b64 = 0
+    dt: b64 = 0
+    jika _x509_tlv(der + outer + tb, tbn, 0, &dtag, &d, &dn, &dt) != 0 {
+        kembalikan -1
+    }
+    p = dt
+    p = _x509_skip(der + outer + tb, tbn, p)
+    p = _x509_skip(der + outer + tb, tbn, p)
+    p = _x509_skip(der + outer + tb, tbn, p)
+    p = _x509_skip(der + outer + tb, tbn, p)
+    p = _x509_skip(der + outer + tb, tbn, p)
+    spki_tag: b64 = 0
+    spki: b64 = 0
+    spki_n: b64 = 0
+    spki_tot: b64 = 0
+    jika _x509_tlv(der + outer + tb, tbn, p, &spki_tag, &spki, &spki_n, &spki_tot) != 0 {
+        kembalikan -1
+    }
+    p = p + spki_tot
+    wt: b64 = 0
+    wi: b64 = 0
+    wn: b64 = 0
+    wz: b64 = 0
+    jika _x509_tlv(der + outer + tb, tbn, p, &wt, &wi, &wn, &wz) != 0 || wt != 163 {
+        kembalikan -1
+    }
+    it: b64 = 0
+    ii: b64 = 0
+    inn: b64 = 0
+    iz: b64 = 0
+    jika _x509_tlv(der + outer + tb, tbn, wi, &it, &ii, &inn, &iz) != 0 || it != 48 {
+        kembalikan -1
+    }
+    kembalikan _x509_san_nama(der + outer + tb, tbn, ii, hostname)
+}
+
+rahasia fs _x509_angka2(buf: <b8>, pos: b64) := b64 {
+    a: b64 = ((*(buf + pos)) sebagai b64) & 255
+    b: b64 = ((*(buf + pos + 1)) sebagai b64) & 255
+    jika a < 48 || a > 57 || b < 48 || b > 57 {
+        kembalikan -1
+    }
+    kembalikan (a - 48) * 10 + (b - 48)
+}
+
+rahasia fs _x509_waktu_epoch(buf: <b8>, batas: b64, pos: b64) := b64 {
+    tag: b64 = 0
+    isi: b64 = 0
+    n: b64 = 0
+    tot: b64 = 0
+    jika _x509_tlv(buf, batas, pos, &tag, &isi, &n, &tot) != 0 {
+        kembalikan -1
+    }
+    tahun: b64 = 0
+    off: b64 = 0
+    jika tag == 23 {
+        jika n != 13 {
+            kembalikan -1
+        }
+        yy: b64 = _x509_angka2(buf, isi)
+        jika yy < 0 {
+            kembalikan -1
+        }
+        jika yy < 50 {
+            tahun = 2000 + yy
+        } lainnya {
+            tahun = 1900 + yy
+        }
+        off = isi + 2
+    } lain jika tag == 24 {
+        jika n != 15 {
+            kembalikan -1
+        }
+        y1: b64 = _x509_angka2(buf, isi)
+        y2: b64 = _x509_angka2(buf, isi + 2)
+        jika y1 < 0 || y2 < 0 {
+            kembalikan -1
+        }
+        tahun = y1 * 100 + y2
+        off = isi + 4
+    } lainnya {
+        kembalikan -1
+    }
+    bulan: b64 = _x509_angka2(buf, off)
+    hari: b64 = _x509_angka2(buf, off + 2)
+    jam: b64 = _x509_angka2(buf, off + 4)
+    menit: b64 = _x509_angka2(buf, off + 6)
+    detik: b64 = _x509_angka2(buf, off + 8)
+    jika bulan < 0 || hari < 0 || jam < 0 || menit < 0 || detik < 0 {
+        kembalikan -1
+    }
+    jika (((*(buf + off + 10)) sebagai b64) & 255) != 90 {
+        kembalikan -1
+    }
+    t: stdwaktu::Tanggal
+    t.tahun = tahun
+    t.bulan = bulan
+    t.hari = hari
+    t.jam = jam
+    t.menit = menit
+    t.detik = detik
+    t.zona = "utc"
+    kembalikan stdwaktu::tanggal_ke_epoch(t)
+}
+
+fs x509_masa_berlaku(
+    der: <b8>,
+    n: b64,
+    awal_keluar: <b64>,
+    akhir_keluar: <b64>
+) := b64 {
+    tag: b64 = 0
+    outer: b64 = 0
+    ni: b64 = 0
+    tot: b64 = 0
+    jika _x509_tlv(der, n, 0, &tag, &outer, &ni, &tot) != 0 {
+        kembalikan -1
+    }
+    tbs_tag: b64 = 0
+    tb: b64 = 0
+    tbn: b64 = 0
+    tbt: b64 = 0
+    jika _x509_tlv(der + outer, ni, 0, &tbs_tag, &tb, &tbn, &tbt) != 0 {
+        kembalikan -1
+    }
+    p: b64 = 0
+    dtag: b64 = 0
+    d: b64 = 0
+    dn: b64 = 0
+    dt: b64 = 0
+    jika _x509_tlv(der + outer + tb, tbn, 0, &dtag, &d, &dn, &dt) != 0 {
+        kembalikan -1
+    }
+    p = dt
+    p = _x509_skip(der + outer + tb, tbn, p)
+    p = _x509_skip(der + outer + tb, tbn, p)
+    p = _x509_skip(der + outer + tb, tbn, p)
+    jika p < 0 {
+        kembalikan -1
+    }
+    vt: b64 = 0
+    vi: b64 = 0
+    vn: b64 = 0
+    vz: b64 = 0
+    jika _x509_tlv(der + outer + tb, tbn, p, &vt, &vi, &vn, &vz) != 0 || vt != 48 {
+        kembalikan -1
+    }
+    vp: <b8> = der + outer + tb + vi
+    at: b64 = 0
+    ai: b64 = 0
+    an: b64 = 0
+    az: b64 = 0
+    jika _x509_tlv(vp, vn, 0, &at, &ai, &an, &az) != 0 {
+        kembalikan -1
+    }
+    awal: b64 = _x509_waktu_epoch(vp, vn, 0)
+    jika awal < 0 {
+        kembalikan -1
+    }
+    akhir: b64 = _x509_waktu_epoch(vp, vn, az)
+    jika akhir < 0 {
+        kembalikan -1
+    }
+    *awal_keluar = awal
+    *akhir_keluar = akhir
+    kembalikan 0
+}
+
+fs x509_periksa_waktu(der: <b8>, n: b64, kini: b64) := b64 {
+    awal: b64 = 0
+    akhir: b64 = 0
+    jika x509_masa_berlaku(der, n, &awal, &akhir) != 0 {
+        kembalikan -1
+    }
+    jika kini < awal || kini > akhir {
+        kembalikan -2
+    }
+    kembalikan 0
+}
+
+fs _x509_pub_ambil(
+    der: <b8>,
+    n: b64,
+    keluar: <b8>,
+    tanda: <<b8>>
+) := b64 {
+    tbs: <b8> = nihil sebagai <b8>
+    tbs_n: b64 = 0
+    kembalikan x509_ed25519_urai(der, n, &tbs, &tbs_n, keluar, tanda)
+}
+
+fs x509_signature_ok(
+    der: <b8>,
+    n: b64,
+    publik: <b8>,
+    ambil_publik: <b8>,
+    tanda: <<b8>>
+) := b64 {
+    tbs: <b8> = nihil sebagai <b8>
+    tbs_n: b64 = 0
+    rc: b64 = x509_ed25519_urai(der, n, &tbs, &tbs_n, ambil_publik, tanda)
+    jika rc == 0 {
+        rc = stdsandi::ed_periksa(*tanda, tbs, tbs_n, publik)
+    }
+    kembalikan rc
+}
+
+fs x509_periksa_ed25519(
+    leaf: <b8>,
+    leaf_n: b64,
+    trust: <b8>,
+    trust_n: b64
+) := b64 {
+    trust_pub: <b8> = nihil sebagai <b8>
+    trust_sig: <b8> = nihil sebagai <b8>
+    leaf_pub: <b8> = nihil sebagai <b8>
+    leaf_sig: <b8> = nihil sebagai <b8>
+    self_pub: <b8> = nihil sebagai <b8>
+    self_sig: <b8> = nihil sebagai <b8>
+    riskan {
+        trust_pub = stdmemori::alokasi_nol(32)
+        trust_sig = stdmemori::alokasi_nol(64)
+        leaf_pub = stdmemori::alokasi_nol(32)
+        leaf_sig = stdmemori::alokasi_nol(64)
+        self_pub = stdmemori::alokasi_nol(32)
+        self_sig = stdmemori::alokasi_nol(64)
+    }
+    jika trust_pub == (nihil sebagai <b8>) || trust_sig == (nihil sebagai <b8>) || leaf_pub == (nihil sebagai <b8>) || leaf_sig == (nihil sebagai <b8>) || self_pub == (nihil sebagai <b8>) || self_sig == (nihil sebagai <b8>) {
+        riskan {
+            jika trust_pub != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(trust_pub)
+            }
+            jika trust_sig != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(trust_sig)
+            }
+            jika leaf_pub != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(leaf_pub)
+            }
+            jika leaf_sig != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(leaf_sig)
+            }
+            jika self_pub != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(self_pub)
+            }
+            jika self_sig != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(self_sig)
+            }
+        }
+        kembalikan -2
+    }
+    tunda stdmemori::bebaskan(trust_pub)
+    tunda stdmemori::bebaskan(trust_sig)
+    tunda stdmemori::bebaskan(leaf_pub)
+    tunda stdmemori::bebaskan(leaf_sig)
+    tunda stdmemori::bebaskan(self_pub)
+    tunda stdmemori::bebaskan(self_sig)
+    rc: b64 = _x509_pub_ambil(trust, trust_n, trust_pub, &trust_sig)
+    jika rc != 0 {
+        kembalikan -2
+    }
+    rc = x509_signature_ok(leaf, leaf_n, trust_pub, leaf_pub, &leaf_sig)
+    jika rc != 1 {
+        kembalikan -2
+    }
+    rc = x509_signature_ok(trust, trust_n, trust_pub, self_pub, &self_sig)
+    jika rc != 1 {
+        kembalikan -2
+    }
+    kembalikan 0
+}
+
+fs x509_verifikasi_dengan_publik(
+    der: <b8>,
+    n: b64,
+    publik: <b8>
+) := b64 {
+    tbs: <b8> = nihil sebagai <b8>
+    tbs_n: b64 = 0
+    p: [b8 :> 32]
+    s: [b8 :> 64]
+    rc: b64 = x509_ed25519_urai(der, n, &tbs, &tbs_n, (&p) sebagai <b8>, (&s) sebagai <<b8>>)
+    jika rc != 0 {
+        kembalikan rc
+    }
+    kembalikan stdsandi::ed_periksa((&s) sebagai <b8>, tbs, tbs_n, publik)
+}
+
+fs x509_signature_data_ok(
+    tanda: <b8>,
+    tbs: <b8>,
+    tbs_n: b64,
+    publik: <b8>
+) := b64 {
+    kembalikan stdsandi::ed_periksa(tanda, tbs, tbs_n, publik)
+}
+
+fs x509_cv_konteks(hash32: <b8>, keluar: <b8>) := b64 {
+    jika hash32 == (nihil sebagai <b8>) || keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < 64 {
+        *((keluar sebagai b64 + i) sebagai <b8>) = 32 sebagai b8
+        i = i + 1
+    }
+    teks: rangkaian = "TLS 1.3, server CertificateVerify"
+    stdmemori::salin_memori((keluar sebagai b64 + 64) sebagai <b8>, teks sebagai <b8>, teks.panjang())
+    *((keluar sebagai b64 + 97) sebagai <b8>) = 0 sebagai b8
+    stdmemori::salin_memori((keluar sebagai b64 + 98) sebagai <b8>, hash32, 32)
+    kembalikan 130
+}
+
+fs x509_cv_periksa(sig64: <b8>, hash32: <b8>, publik32: <b8>) := b64 {
+    konteks: <b8> = nihil sebagai <b8>
+    riskan {
+        konteks = stdmemori::alokasi_nol(130)
+    }
+    jika konteks == (nihil sebagai <b8>) {
+        kembalikan 0
+    }
+    tunda stdmemori::bebaskan(konteks)
+    n: b64 = x509_cv_konteks(hash32, konteks)
+    jika n == 130 {
+        kembalikan stdsandi::ed_periksa(sig64, konteks, 130, publik32)
+    }
+    kembalikan 0
+}

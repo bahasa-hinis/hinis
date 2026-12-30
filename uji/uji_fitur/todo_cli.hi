@@ -1,0 +1,299 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdargumen"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+/* ===== Konstanta ===== */
+kekal BERKAS_TODO: rangkaian = "todo.txt"
+kekal MAKS_ITEM: b64 = 256
+
+
+/* ===== Helper: pisah rangkaian per baris ===== */
+fs hitung_baris(isi: rangkaian) := b64 {
+     n: b64 = stdrangkaian::prangkaian(isi)
+    jika n == 0 { kembalikan 0 }
+     jumlah: b64 = 1
+     i: b64 = 0
+    selagi i < n {
+        jika isi[i] == '\n' { jumlah = jumlah + 1 }
+        i = i + 1
+    }
+    kembalikan jumlah
+}
+
+
+fs ambil_baris(isi: rangkaian, idx: b64) := rangkaian {
+     n: b64 = stdrangkaian::prangkaian(isi)
+     mulai: b64 = 0
+     i: b64 = 0
+     baris_ke: b64 = 0
+    selagi i <= n {
+        jika i == n || isi[i] == '\n' {
+            jika baris_ke == idx {
+                kembalikan stdrangkaian::salin_subrangkaian(isi, mulai, i - mulai)
+            }
+            baris_ke = baris_ke + 1
+            mulai = i + 1
+        }
+        i = i + 1
+    }
+    kembalikan ""
+}
+
+
+/* ===== Operasi TODO ===== */
+fs baca_semua() := rangkaian {
+     isi: rangkaian = stdberkas::bacaberkas(BERKAS_TODO)
+    jika stdrangkaian::prangkaian(isi) == 0 {
+        /* Jika file tidak ada, buat baru */
+        stdberkas::tulisberkas(BERKAS_TODO, "")
+        kembalikan ""
+    }
+    /* Hapus newline akhir jika ada */
+     n: b64 = stdrangkaian::prangkaian(isi)
+    jika n > 0 && isi[n - 1] == '\n' {
+        isi = stdrangkaian::salin_subrangkaian(isi, 0, n - 1)
+    }
+    kembalikan isi
+}
+
+
+fs simpan_semua(isi: rangkaian) := kosong {
+    jika stdrangkaian::prangkaian(isi) > 0 {
+        isi = stdrangkaian::gabung(isi, "\n")
+    }
+    stdberkas::tulisberkas(BERKAS_TODO, isi)
+}
+
+
+fs daftar_todo() := b64 {
+     isi: rangkaian = baca_semua()
+     n: b64 = hitung_baris(isi)
+    jika n == 0 {
+        stdio::cetak("TODO kosong. Gunakan: todo tambah <teks>")
+        kembalikan 0
+    }
+    stdio::cetak("Daftar TODO (%{n} item):")
+    stdio::cetak("----------------------")
+     i: b64 = 0
+    selagi i < n {
+         baris: rangkaian = ambil_baris(isi, i)
+         status: rangkaian = stdrangkaian::salin_subrangkaian(baris, 0, 1)
+         teks: rangkaian = ""
+        jika stdrangkaian::prangkaian(baris) > 2 {
+            teks = stdrangkaian::salin_subrangkaian(baris, 2, stdrangkaian::prangkaian(baris) - 2)
+        }
+         marker: rangkaian = ""
+        jika status == "1" {
+            marker = "[x]"
+        } lainnya {
+            marker = "[ ]"
+        }
+         line: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(stdrangkaian::gabung("  %{i + 1}. ", marker), " "), teks)
+        stdio::cetak(line)
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+
+fs tambah_todo(teks: rangkaian) := b64 {
+    jika stdrangkaian::prangkaian(teks) == 0 {
+        stdio::cetak("Kesalahan: Teks TODO tidak boleh kosong")
+        kembalikan 1
+    }
+     isi: rangkaian = baca_semua()
+     n: b64 = hitung_baris(isi)
+    jika n >= MAKS_ITEM {
+        stdio::cetak("Kesalahan: Batas TODO %{MAKS_ITEM} item tercapai")
+        kembalikan 1
+    }
+     item_baru: rangkaian = stdrangkaian::gabung("0 ", teks)
+    jika stdrangkaian::prangkaian(isi) > 0 {
+        isi = stdrangkaian::gabung(isi, "\n")
+    }
+    isi = stdrangkaian::gabung(isi, item_baru)
+    simpan_semua(isi)
+    stdio::cetak("TODO ditambahkan: %{teks}")
+    kembalikan 0
+}
+
+
+fs ubah_status_todo(idx: b64, status_baru: rangkaian) := b64 {
+     isi: rangkaian = baca_semua()
+     n: b64 = hitung_baris(isi)
+    jika idx < 1 || idx > n {
+        stdio::cetak("Kesalahan: Nomor TODO tidak valid (1-%{n})")
+        kembalikan 1
+    }
+     hasil: rangkaian = ""
+     i: b64 = 0
+    selagi i < n {
+         baris: rangkaian = ambil_baris(isi, i)
+        jika i == idx - 1 {
+             teks: rangkaian = ""
+            jika stdrangkaian::prangkaian(baris) > 2 {
+                teks = stdrangkaian::salin_subrangkaian(baris, 2, stdrangkaian::prangkaian(baris) - 2)
+            }
+            baris = stdrangkaian::gabung(status_baru, stdrangkaian::gabung(" ", teks))
+        }
+        jika stdrangkaian::prangkaian(hasil) > 0 {
+            hasil = stdrangkaian::gabung(hasil, "\n")
+        }
+        hasil = stdrangkaian::gabung(hasil, baris)
+        i = i + 1
+    }
+    simpan_semua(hasil)
+    jika status_baru == "1" {
+        stdio::cetak("TODO #%{idx} ditandai selesai")
+    } lainnya {
+        stdio::cetak("TODO #%{idx} ditandai belum selesai")
+    }
+    kembalikan 0
+}
+
+
+fs hapus_todo(idx: b64) := b64 {
+     isi: rangkaian = baca_semua()
+     n: b64 = hitung_baris(isi)
+    jika idx < 1 || idx > n {
+        stdio::cetak("Kesalahan: Nomor TODO tidak valid (1-%{n})")
+        kembalikan 1
+    }
+     hasil: rangkaian = ""
+     i: b64 = 0
+    selagi i < n {
+        jika i != idx - 1 {
+             baris: rangkaian = ambil_baris(isi, i)
+            jika stdrangkaian::prangkaian(hasil) > 0 {
+                hasil = stdrangkaian::gabung(hasil, "\n")
+            }
+            hasil = stdrangkaian::gabung(hasil, baris)
+        }
+        i = i + 1
+    }
+    simpan_semua(hasil)
+    stdio::cetak("TODO #%{idx} dihapus")
+    kembalikan 0
+}
+
+
+fs bersihkan_todo() := b64 {
+     isi: rangkaian = baca_semua()
+     n: b64 = hitung_baris(isi)
+     hasil: rangkaian = ""
+     terhapus: b64 = 0
+     i: b64 = 0
+    selagi i < n {
+         baris: rangkaian = ambil_baris(isi, i)
+         status: rangkaian = stdrangkaian::salin_subrangkaian(baris, 0, 1)
+        jika status == "1" == salah {
+            jika stdrangkaian::prangkaian(hasil) > 0 {
+                hasil = stdrangkaian::gabung(hasil, "\n")
+            }
+            hasil = stdrangkaian::gabung(hasil, baris)
+        } lainnya {
+            terhapus = terhapus + 1
+        }
+        i = i + 1
+    }
+    simpan_semua(hasil)
+    stdio::cetak("%{terhapus} TODO selesai telah dibersihkan")
+    kembalikan 0
+}
+
+
+fs bantu() := kosong {
+    stdio::cetak("Penggunaan: todo <perintah> [argumen]")
+    stdio::cetak("")
+    stdio::cetak("Perintah:")
+    stdio::cetak("  daftar              Tampilkan semua TODO")
+    stdio::cetak("  tambah <teks>       Tambah TODO baru")
+    stdio::cetak("  selesai <N>         Tandai TODO #N selesai")
+    stdio::cetak("  batal <N>           Tandai TODO #N belum selesai")
+    stdio::cetak("  hapus <N>           Hapus TODO #N")
+    stdio::cetak("  bersih              Hapus semua TODO yang selesai")
+    stdio::cetak("")
+    stdio::cetak("  (tanpa argumen)     Sama dengan 'daftar'")
+    stdio::cetak("  -h, --help, bantu   Tampilkan bantuan ini")
+}
+
+
+/* ===== Entry Point ===== */
+fs utama() := b64 {
+     argc: b64 = stdargumen::jumlah()
+     cmd: rangkaian = ""
+    jika argc > 1 {
+        cmd = stdargumen::argumen(1)
+    }
+
+    jika argc == 1 || cmd == "daftar" || cmd == "ls" {
+        kembalikan daftar_todo()
+    }
+    jika cmd == "tambah" || cmd == "add" || cmd == "a" {
+        jika argc < 3 {
+            stdio::cetak("Gunakan: todo tambah <teks>")
+            kembalikan 1
+        }
+         teks: rangkaian = stdargumen::argumen(2)
+         i: b64 = 3
+        selagi i < argc {
+            teks = stdrangkaian::gabung(stdrangkaian::gabung(teks, " "), stdargumen::argumen(i))
+            i = i + 1
+        }
+        kembalikan tambah_todo(teks)
+    }
+    jika cmd == "selesai" || cmd == "done" {
+        jika argc < 3 {
+            stdio::cetak("Gunakan: todo selesai <nomor>")
+            kembalikan 1
+        }
+         nomor: b64 = stdrangkaian::ke_b64(stdargumen::argumen(2))
+        kembalikan ubah_status_todo(nomor, "1")
+    }
+    jika cmd == "batal" || cmd == "undo" {
+        jika argc < 3 {
+            stdio::cetak("Gunakan: todo batal <nomor>")
+            kembalikan 1
+        }
+         nomor2: b64 = stdrangkaian::ke_b64(stdargumen::argumen(2))
+        kembalikan ubah_status_todo(nomor2, "0")
+    }
+    jika cmd == "hapus" || cmd == "rm" {
+        jika argc < 3 {
+            stdio::cetak("Gunakan: todo hapus <nomor>")
+            kembalikan 1
+        }
+         nomor3: b64 = stdrangkaian::ke_b64(stdargumen::argumen(2))
+        kembalikan hapus_todo(nomor3)
+    }
+    jika cmd == "bersih" || cmd == "clean" {
+        kembalikan bersihkan_todo()
+    }
+    jika cmd == "-h" || cmd == "--help" || cmd == "bantu" {
+        bantu()
+        kembalikan 0
+    }
+
+    stdio::cetak("Perintah tidak dikenal: %{cmd}")
+    stdio::cetak("Gunakan: todo bantu")
+    kembalikan 1
+}

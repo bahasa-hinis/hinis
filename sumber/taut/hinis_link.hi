@@ -1,0 +1,2699 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Resolusi penaut/perakit native (lancah/lld), perakitan jalur artefak runtime, dan penautan biner akhir. */
+
+butuh "../cli/cli"
+butuh "../util/util"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdlingkungan"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+
+
+luar fs __internal_hinis_host_system(cmd: rangkaian) := b32
+luar fs __internal_hinis_host_mulai_timer() := kosong
+luar fs __internal_hinis_host_cetak_selesai() := kosong
+luar fs __internal_hinis_host_resolve_lld() := rangkaian
+
+
+fs hinis_ada_berkas(jalur: rangkaian) := bensal {
+    jika stdberkas::adaberkas(jalur) != 0 {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs hinis_indeks_pisah_terakhir(jalur: rangkaian, pisah: karakter) := b64 {
+    n: b64 = jalur.panjang()
+    i: b64 = n
+    selagi i > 0 {
+        i = i - 1
+        c: karakter = jalur[i]
+        jika c == pisah {
+
+            kembalikan i
+        }
+    }
+
+    kembalikan -1
+}
+
+
+fs hinis_homebin() := rangkaian {
+    exe: rangkaian = ""
+    riskan {
+        exe = stdberkas::baca_symlink("/proc/self/exe")
+    }
+    jika exe.panjang() == 0 {
+
+        kembalikan ""
+    }
+    dir: rangkaian = exe
+    selagi dir.panjang() > 0 {
+        i: b64 = hinis_indeks_pisah_terakhir(dir, '/')
+        jika i < 0 {
+
+            kembalikan ""
+        }
+        dir = stdrangkaian::salin_subrangkaian(dir, 0, i)
+        cek: rangkaian = stdrangkaian::gabung(dir, "/pustaka/internal/lrt0")
+        jika hinis_ada_berkas(stdrangkaian::gabung(cek, "/")) == benar {
+
+            kembalikan dir
+        }
+        jika stdrangkaian::erangkaian(dir, "/") {
+
+            kembalikan ""
+        }
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_root_efektif() := rangkaian {
+    dari_cli: rangkaian = cli::cli_root_override()
+    jika dari_cli.panjang() > 0 {
+
+        kembalikan dari_cli
+    }
+    dari_home: rangkaian = stdlingkungan::ambil("HINIS_ROOT")
+    jika dari_home.panjang() > 0 {
+
+        kembalikan dari_home
+    }
+    dari_bin: rangkaian = hinis_homebin()
+    jika dari_bin.panjang() > 0 {
+
+        kembalikan dari_bin
+    }
+
+    kembalikan "."
+}
+
+
+fs hinis_jalur_artefak(rel: rangkaian) := rangkaian {
+    akar: rangkaian = hinis_root_efektif()
+    a: rangkaian = stdrangkaian::gabung(akar, "/")
+    a = stdrangkaian::gabung(a, rel)
+    jika hinis_ada_berkas(a) {
+
+        kembalikan a
+    }
+    jika hinis_ada_berkas(rel) {
+
+        kembalikan rel
+    }
+
+    kembalikan a
+}
+
+
+fs hinis_lld_jalur_versi_ok(jalur: rangkaian) := bensal {
+    jika jalur.panjang() == 0 { kembalikan salah }
+    v: b64 = hinis_nilai_versi_tool(stdberkas::nama_berkas_dari(jalur), "ld.lld")
+    jika v >= 0 || v == -2 {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs hinis_resolve_lld() := rangkaian {
+    env: rangkaian = stdlingkungan::ambil("HINIS_LLD")
+    jika env.panjang() > 0 {
+        jika cli::cli_jalur_keluaran_aman(env) {
+            jika hinis_ada_berkas(env) {
+
+                kembalikan env
+            }
+        }
+        stdio::cetakmasalah("hinis: peringatan: HINIS_LLD diabaikan (tidak aman untuk shell / tidak ada di disk)\n")
+    }
+    akar: rangkaian = hinis_root_efektif()
+    bundel: [rangkaian :> 3]
+    bundel[0] = "/pustaka/internal/x86_64-unknown-linux-gnu/bin/ld.lld"
+    bundel[1] = "/pustaka/internal/aarch64-unknown-linux-gnu/bin/ld.lld"
+    bundel[2] = "/pustaka/internal/riscv64-unknown-linux-gnu/bin/ld.lld"
+    bi: b64 = 0
+    selagi bi < 3 {
+        rel_b: rangkaian = ""
+        rel_b = bundel[bi]
+        jalur_b: rangkaian = stdrangkaian::gabung(akar, rel_b)
+        jika hinis_ada_berkas(jalur_b) {
+
+            kembalikan jalur_b
+        }
+        bi = bi + 1
+    }
+    dinamis: rangkaian = hinis_cari_tool_versi("ld.lld")
+    jika dinamis.panjang() > 0 {
+        jika hinis_lld_jalur_versi_ok(dinamis) {
+
+            kembalikan dinamis
+        }
+    }
+    dari_host: rangkaian = ""
+    riskan {
+        dari_host = __internal_hinis_host_resolve_lld()
+    }
+    jika dari_host.panjang() > 0 {
+
+        kembalikan dari_host
+    }
+
+    kembalikan ""
+}
+
+
+/* Urutan pencarian perakit/penaut native (lancah): env HINIS_NATIVE_LINKER,
+ * lalu bin/lancah di samping biner, lalu jalur lama lrt0/linux/x86_64/lancah. */
+fs hinis_resolve_native_linker() := rangkaian {
+    env: rangkaian = stdlingkungan::ambil("HINIS_NATIVE_LINKER")
+    jika env.panjang() > 0 {
+        jika hinis_ada_berkas(env) {
+
+            kembalikan env
+        }
+    }
+    didampingi: rangkaian = hinis_jalur_artefak("bin/lancah")
+    jika hinis_ada_berkas(didampingi) {
+
+        kembalikan didampingi
+    }
+    lama: rangkaian = hinis_jalur_artefak(
+        "pustaka/internal/lrt0/linux/x86_64/lancah")
+    jika hinis_ada_berkas(lama) {
+
+        kembalikan lama
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_arch_efektif() := rangkaian {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+
+    kembalikan cli::cli_efektif_arch_nama(o)
+}
+
+
+fs hinis_os_efektif() := rangkaian {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+    os: rangkaian = cli::cli_efektif_target_os(o)
+    jika os.panjang() == 0 {
+        os = "linux"
+    }
+
+    kembalikan os
+}
+
+
+fs hinis_arch_asing_didukung(arch: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(arch, "aarch64") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arch, "arm64") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arch, "riscv64") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs hinis_native_supported(arch: rangkaian, os: rangkaian) := bensal {
+    jika os == "linux" || os == "freebsd" || os == "baremetal" || os == "freestanding" {
+        jika arch == "x86_64" { kembalikan benar }
+        jika arch == "aarch64" || arch == "arm64" { kembalikan benar }
+        jika arch == "riscv64" { kembalikan benar }
+    }
+    jika os == "macos" || os == "darwin" {
+        jika arch == "aarch64" || arch == "arm64" { kembalikan benar }
+    }
+    kembalikan salah
+}
+
+
+fs hinis_pakai_nostdlib(arch: rangkaian) := bensal {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+    jika cli::cli_arch_asing(o) == salah {
+
+        kembalikan salah
+    }
+    jika hinis_arch_asing_didukung(arch) == salah {
+
+        kembalikan salah
+    }
+    jika cli::cli_target_hosted_linux(o) {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs hinis_pakai_hosted_asing(arch: rangkaian) := bensal {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+    jika cli::cli_arch_asing(o) == salah {
+
+        kembalikan salah
+    }
+    jika hinis_arch_asing_didukung(arch) == salah {
+
+        kembalikan salah
+    }
+    jika cli::cli_target_hosted_linux(o) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs hinis_sysroot_asing(arch: rangkaian) := rangkaian {
+    env_nm: rangkaian = ""
+    def: rangkaian = ""
+    lokal_triple: rangkaian = ""
+    jika stdrangkaian::erangkaian(arch, "aarch64") {
+        env_nm = "HINIS_SYSROOT_AARCH64"
+        def = "/usr/aarch64-linux-gnu"
+        lokal_triple = hinis_jalur_artefak("build/sysroot/_extract_a64/usr/aarch64-linux-gnu")
+    } lain jika stdrangkaian::erangkaian(arch, "arm64") {
+        env_nm = "HINIS_SYSROOT_AARCH64"
+        def = "/usr/aarch64-linux-gnu"
+        lokal_triple = hinis_jalur_artefak("build/sysroot/_extract_a64/usr/aarch64-linux-gnu")
+    } lain jika stdrangkaian::erangkaian(arch, "riscv64") {
+        env_nm = "HINIS_SYSROOT_RISCV64"
+        def = "/usr/riscv64-linux-gnu"
+        lokal_triple = hinis_jalur_artefak("build/sysroot/_extract_rv/usr/riscv64-linux-gnu")
+    } lainnya {
+
+        kembalikan ""
+    }
+    dari_env: rangkaian = stdlingkungan::ambil(env_nm)
+    jika dari_env.panjang() > 0 {
+        jika hinis_ada_berkas(stdrangkaian::gabung(dari_env, "/usr/aarch64-linux-gnu/lib")) {
+
+            kembalikan stdrangkaian::gabung(dari_env, "/usr/aarch64-linux-gnu")
+        }
+        jika hinis_ada_berkas(stdrangkaian::gabung(dari_env, "/usr/riscv64-linux-gnu/lib")) {
+
+            kembalikan stdrangkaian::gabung(dari_env, "/usr/riscv64-linux-gnu")
+        }
+
+        kembalikan dari_env
+    }
+    jika hinis_ada_berkas(stdrangkaian::gabung(def, "/lib")) {
+
+        kembalikan def
+    }
+    jika lokal_triple.panjang() > 0 {
+        jika hinis_ada_berkas(stdrangkaian::gabung(lokal_triple, "/lib")) {
+
+            kembalikan lokal_triple
+        }
+    }
+
+    kembalikan def
+}
+
+
+fs hinis_nilai_versi_tool(nama: rangkaian, prefix: rangkaian) := b64 {
+    np: b64 = prefix.panjang()
+    nn: b64 = nama.panjang()
+    jika nn < np {
+
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < np {
+        cocok: bensal = salah
+        jika nama[i] == prefix[i] {
+            cocok = benar
+        }
+        jika cocok == salah {
+
+            kembalikan -1
+        }
+        i = i + 1
+    }
+    jika nn == np {
+
+        kembalikan -2
+    }
+    ada_tanda: bensal = salah
+    jika nama[np] == '-' {
+        ada_tanda = benar
+    }
+    jika ada_tanda == salah {
+
+        kembalikan -1
+    }
+    jika nn == np + 1 {
+
+        kembalikan -1
+    }
+    v: b64 = 0
+    j: b64 = np + 1
+    selagi j < nn {
+        digit: bensal = salah
+        dv: b64 = 0
+        c: karakter = nama[j]
+        jika c >= '0' && c <= '9' {
+            digit = benar
+            dv = (c sebagai b64) - 48
+        }
+        jika digit == salah {
+
+            kembalikan -1
+        }
+        v = (v * 10) + dv
+        j = j + 1
+    }
+
+    kembalikan v
+}
+
+
+fs hinis_tool_terbaik_di_dir(dir: rangkaian, prefix: rangkaian) := rangkaian {
+    terbaik_jalur: rangkaian = ""
+    terbaik_versi: b64 = -1
+    polos_jalur: rangkaian = ""
+    kap: b64 = 4096
+    arr_nama: <b8> = stdmemori::alokasi_nol(kap * 8)
+    arr_jenis: <b8> = stdmemori::alokasi_nol(kap * 8)
+    jika arr_nama == nihil || arr_jenis == nihil {
+        jika arr_nama != nihil {
+            stdmemori::bebaskan(arr_nama)
+        }
+        jika arr_jenis != nihil {
+            stdmemori::bebaskan(arr_jenis)
+        }
+
+        kembalikan ""
+    }
+    jml: b64 = 0
+    tulis: b64 = 0
+    ok: bensal = benar
+    coba {
+        riskan {
+            tulis = stdberkas::daftar_folder_tipe(
+                dir,
+                arr_nama sebagai <rangkaian>,
+                arr_jenis sebagai <b64>,
+                kap, &jml)
+        }
+    } tangkap e {
+        ok = salah
+    }
+    jika ok {
+        i: b64 = 0
+        selagi i < tulis {
+            entri: rangkaian = ""
+            jenis: b64 = 0
+            riskan {
+                entri = (arr_nama sebagai <rangkaian>)[i]
+                jenis = (arr_jenis sebagai <b64>)[i]
+            }
+            jika jenis == 1 || jenis == 3 {
+                ver: b64 = hinis_nilai_versi_tool(entri, prefix)
+                jika ver >= 0 && ver > terbaik_versi {
+                    cand_v: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(dir, "/"), entri)
+                    jika hinis_ada_berkas(cand_v) {
+                        terbaik_jalur = cand_v
+                        terbaik_versi = ver
+                    }
+                } lain jika ver == -2 {
+                    jika polos_jalur.panjang() == 0 {
+                        cand_p: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(dir, "/"), entri)
+                        jika hinis_ada_berkas(cand_p) {
+                            polos_jalur = cand_p
+                        }
+                    }
+                }
+            }
+            i = i + 1
+        }
+    }
+    stdmemori::bebaskan(arr_nama)
+    stdmemori::bebaskan(arr_jenis)
+    jika terbaik_jalur.panjang() > 0 {
+
+        kembalikan terbaik_jalur
+    }
+
+    kembalikan polos_jalur
+}
+
+
+fs hinis_calon_lebih_baik(cand: rangkaian, prefix: rangkaian, terbaik_saat: rangkaian) := rangkaian {
+    jika cand.panjang() == 0 {
+
+        kembalikan terbaik_saat
+    }
+    jika terbaik_saat.panjang() == 0 {
+
+        kembalikan cand
+    }
+    vc: b64 = hinis_nilai_versi_tool(stdberkas::nama_berkas_dari(cand), prefix)
+    vt: b64 = hinis_nilai_versi_tool(stdberkas::nama_berkas_dari(terbaik_saat), prefix)
+    jika vc >= 0 && vc > vt {
+
+        kembalikan cand
+    }
+
+    kembalikan terbaik_saat
+}
+
+
+fs hinis_cari_tool_di_llvm(induk: rangkaian, prefix: rangkaian) := rangkaian {
+    terbaik: rangkaian = ""
+    kap: b64 = 4096
+    arr_nama: <b8> = stdmemori::alokasi_nol(kap * 8)
+    arr_jenis: <b8> = stdmemori::alokasi_nol(kap * 8)
+    jika arr_nama == nihil || arr_jenis == nihil {
+        jika arr_nama != nihil {
+            stdmemori::bebaskan(arr_nama)
+        }
+        jika arr_jenis != nihil {
+            stdmemori::bebaskan(arr_jenis)
+        }
+
+        kembalikan ""
+    }
+    jml: b64 = 0
+    tulis: b64 = 0
+    ok: bensal = benar
+    coba {
+        riskan {
+            tulis = stdberkas::daftar_folder_tipe(
+                induk,
+                arr_nama sebagai <rangkaian>,
+                arr_jenis sebagai <b64>,
+                kap, &jml)
+        }
+    } tangkap e {
+        ok = salah
+    }
+    jika ok {
+        i: b64 = 0
+        selagi i < tulis {
+            entri: rangkaian = ""
+            jenis: b64 = 0
+            riskan {
+                entri = (arr_nama sebagai <rangkaian>)[i]
+                jenis = (arr_jenis sebagai <b64>)[i]
+            }
+            jika jenis == 2 {
+                vi: b64 = hinis_nilai_versi_tool(entri, "llvm")
+                jika vi >= 0 || vi == -2 {
+                    bindir: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(stdrangkaian::gabung(induk, "/"), entri), "/bin")
+                    cand: rangkaian = hinis_tool_terbaik_di_dir(bindir, prefix)
+                    terbaik = hinis_calon_lebih_baik(cand, prefix, terbaik)
+                }
+            }
+            i = i + 1
+        }
+    }
+    stdmemori::bebaskan(arr_nama)
+    stdmemori::bebaskan(arr_jenis)
+
+    kembalikan terbaik
+}
+
+
+fs hinis_cari_tool_versi(prefix: rangkaian) := rangkaian {
+    terbaik: rangkaian = ""
+    path_env: rangkaian = stdlingkungan::ambil("PATH")
+    gab: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(path_env, ":/usr/bin:/usr/local/bin"), "")
+    n: b64 = gab.panjang()
+    mulai: b64 = 0
+    k: b64 = 0
+    selagi k <= n {
+        potong: bensal = salah
+        jika k == n {
+            potong = benar
+        } lainnya {
+            jika gab[k] == ':' {
+                potong = benar
+            }
+        }
+        jika potong {
+            jika k > mulai {
+                dir: rangkaian = stdrangkaian::salin_subrangkaian(gab, mulai, k - mulai)
+                cand: rangkaian = hinis_tool_terbaik_di_dir(dir, prefix)
+                terbaik = hinis_calon_lebih_baik(cand, prefix, terbaik)
+            }
+            mulai = k + 1
+        }
+        k = k + 1
+    }
+    terbaik = hinis_calon_lebih_baik(hinis_cari_tool_di_llvm("/usr/lib", prefix), prefix, terbaik)
+    terbaik = hinis_calon_lebih_baik(hinis_cari_tool_di_llvm("/opt", prefix), prefix, terbaik)
+
+    kembalikan terbaik
+}
+
+
+fs hinis_arch_norm(arch: rangkaian) := rangkaian {
+    jika arch.panjang() == 0 {
+
+        kembalikan "x86_64"
+    }
+    jika stdrangkaian::erangkaian(arch, "arm64") {
+
+        kembalikan "aarch64"
+    }
+
+    kembalikan arch
+}
+
+
+fs hinis_lld_emulasi(arch: rangkaian) := rangkaian {
+    a: rangkaian = hinis_arch_norm(arch)
+    jika stdrangkaian::erangkaian(a, "aarch64") {
+
+        kembalikan "aarch64linux"
+    }
+    jika stdrangkaian::erangkaian(a, "riscv64") {
+
+        kembalikan "elf64lriscv"
+    }
+
+    kembalikan "elf_x86_64"
+}
+
+
+fs hinis_libc_rasa() := rangkaian {
+    cli_v: rangkaian = ""
+    riskan {
+        cli_v = cli::opsi_libc(cli::opsi_slot())
+    }
+    jika cli_v.panjang() > 0 {
+
+        kembalikan cli_v
+    }
+    env_v: rangkaian = stdlingkungan::ambil("HINIS_LIBC")
+    jika stdrangkaian::erangkaian(env_v, "bionic") {
+
+        kembalikan "bionic"
+    }
+    jika stdrangkaian::erangkaian(env_v, "glibc") {
+
+        kembalikan "glibc"
+    }
+    jika stdrangkaian::erangkaian(env_v, "musl") {
+
+        kembalikan "musl"
+    }
+    jika hinis_ada_berkas("/lib/ld-musl-x86_64.so.1") != 0 {
+
+        kembalikan "musl"
+    }
+    jika hinis_ada_berkas("/system/bin/linker64") {
+
+        kembalikan "bionic"
+    }
+    jika hinis_ada_berkas("/system/bin/linker") {
+
+        kembalikan "bionic"
+    }
+    pref: rangkaian = stdlingkungan::ambil("PREFIX")
+    jika stdrangkaian::berisi(pref, "com.termux") {
+
+        kembalikan "bionic"
+    }
+
+    kembalikan "glibc"
+}
+
+
+fs hinis_sysroot_bionic() := rangkaian {
+    pref: rangkaian = stdlingkungan::ambil("PREFIX")
+    jika pref.panjang() > 0 {
+        jika hinis_ada_berkas(stdrangkaian::gabung(pref, "/lib/")) {
+
+            kembalikan pref
+        }
+    }
+    baku: rangkaian = "/data/data/com.termux/files/usr"
+    jika hinis_ada_berkas(stdrangkaian::gabung(baku, "/lib/")) {
+
+        kembalikan baku
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_lib_dir_bionic(arch: rangkaian) := rangkaian {
+    a: rangkaian = hinis_arch_norm(arch)
+    cand: rangkaian = "/system/lib64"
+    jika stdrangkaian::erangkaian(a, "arm") || stdrangkaian::erangkaian(a, "arm32") {
+
+        kembalikan "/system/lib"
+    }
+    jika hinis_ada_berkas(stdrangkaian::gabung(cand, "/")) {
+
+        kembalikan cand
+    }
+    jika hinis_ada_berkas("/system/lib/") {
+
+        kembalikan "/system/lib"
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_tambah_L(cmd: rangkaian, dir: rangkaian) := rangkaian {
+    jika dir.panjang() == 0 {
+
+        kembalikan cmd
+    }
+    jika hinis_ada_berkas(stdrangkaian::gabung(dir, "/")) {
+
+        kembalikan hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(dir)))
+    }
+
+    kembalikan cmd
+}
+
+
+fs hinis_dynamic_linker(arch: rangkaian) := rangkaian {
+    dari_env: rangkaian = stdlingkungan::ambil("HINIS_DYNLINKER")
+    jika dari_env.panjang() > 0 {
+        jika cli::cli_jalur_keluaran_aman(dari_env) {
+            jika hinis_ada_berkas(dari_env) {
+
+                kembalikan dari_env
+            }
+        }
+        stdio::cetakmasalah("hinis: peringatan: HINIS_DYNLINKER diabaikan (tidak aman untuk shell / tidak ada di disk)\n")
+    }
+    rasa_ml: rangkaian = hinis_libc_rasa()
+    jika stdrangkaian::erangkaian(rasa_ml, "musl") {
+        sys_m: rangkaian = hinis_sysroot_musl(arch)
+        jika sys_m.panjang() > 0 {
+            ldr_m: rangkaian = stdrangkaian::gabung(sys_m, "/usr/lib/ld-musl-")
+            full_m: rangkaian = stdrangkaian::gabung(ldr_m, stdrangkaian::gabung(arch, ".so.1"))
+            jika hinis_ada_berkas(full_m) != 0 {
+
+                kembalikan full_m
+            }
+        }
+    }
+    rasa_dl: rangkaian = hinis_libc_rasa()
+    jika stdrangkaian::erangkaian(rasa_dl, "bionic") {
+        a_dl: rangkaian = hinis_arch_norm(arch)
+        linker64: rangkaian = "/system/bin/linker64"
+        jika stdrangkaian::erangkaian(a_dl, "x86_64") {
+            linker64 = "/system/bin/linker"
+        }
+        jika hinis_ada_berkas(linker64) == salah {
+            stdio::cetak(stdrangkaian::gabung("hinis: dynamic linker Bionic tidak ditemukan: ", linker64))
+            stdio::keluar(benar)
+        }
+
+        kembalikan linker64
+    }
+    a: rangkaian = hinis_arch_norm(arch)
+    jika stdrangkaian::erangkaian(a, "aarch64") {
+
+        kembalikan "/lib/ld-linux-aarch64.so.1"
+    }
+    jika stdrangkaian::erangkaian(a, "riscv64") {
+
+        kembalikan "/lib/ld-linux-riscv64-lp64d.so.1"
+    }
+
+    kembalikan "/lib64/ld-linux-x86-64.so.2"
+}
+
+
+fs hinis_syslib_flags() := rangkaian {
+    dari_env: rangkaian = stdlingkungan::ambil("HINIS_SYSLIB")
+    jika dari_env.panjang() > 0 {
+        jika cli::cli_jalur_keluaran_aman(dari_env) {
+
+            kembalikan dari_env
+        }
+        stdio::cetakmasalah("hinis: peringatan: HINIS_SYSLIB diabaikan (tidak aman untuk shell)\n")
+    }
+
+    syslib: rangkaian = ""
+    jika hinis_ada_berkas("/usr/lib/") {
+        syslib = hinis_gabung_spasi(syslib, "-L/usr/lib")
+    }
+    jika hinis_ada_berkas("/lib/") {
+        syslib = hinis_gabung_spasi(syslib, "-L/lib")
+    }
+
+    kembalikan syslib
+}
+
+
+fs hinis_arch_ke_gnu_triple(arch: rangkaian) := rangkaian {
+    a: rangkaian = hinis_arch_norm(arch)
+    jika stdrangkaian::erangkaian(a, "aarch64") {
+
+        kembalikan "aarch64-linux-gnu"
+    }
+    jika stdrangkaian::erangkaian(a, "riscv64") {
+
+        kembalikan "riscv64-linux-gnu"
+    }
+
+    kembalikan "x86_64-linux-gnu"
+}
+
+
+fs hinis_cari_libgcc_path(arch: rangkaian) := rangkaian {
+    env: rangkaian = stdlingkungan::ambil("HINIS_LIBGCC_PATH")
+    jika env.panjang() > 0 {
+        jika hinis_ada_berkas(env) {
+
+            kembalikan env
+        }
+    }
+    gnu: rangkaian = hinis_arch_ke_gnu_triple(arch)
+    vers: [rangkaian :> 4]
+    vers[0] = "14"
+    vers[1] = "13"
+    vers[2] = "12"
+    vers[3] = "15"
+    i: b64 = 0
+    selagi i < 4 {
+        v: rangkaian = ""
+        v = vers[i]
+        p: rangkaian = stdrangkaian::gabung("/usr/lib/gcc/",
+            stdrangkaian::gabung(gnu, stdrangkaian::gabung("/", v)))
+        jika hinis_ada_berkas(stdrangkaian::gabung(p, "/crtbeginS.o")) {
+
+            kembalikan p
+        }
+        jika hinis_ada_berkas(stdrangkaian::gabung(p, "/libgcc.a")) {
+
+            kembalikan p
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_cari_runtime_obj(berkas: rangkaian) := rangkaian {
+    arch_n: rangkaian = hinis_arch_efektif()
+    nama_inti: rangkaian = berkas
+    jika stdrangkaian::mulai_dengan(nama_inti, "runtime_") || stdrangkaian::erangkaian(nama_inti, "runtime") {
+        nama_inti = "runtime"
+    } lain jika stdrangkaian::mulai_dengan(nama_inti, "hinis_formatter") || stdrangkaian::erangkaian(nama_inti, "formatter") {
+        nama_inti = "formatter"
+    }
+    p_mod_r: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/runtime/",
+        stdrangkaian::gabung(hinis_os_efektif(),
+        stdrangkaian::gabung("/",
+        stdrangkaian::gabung(arch_n,
+        stdrangkaian::gabung("/__hinis_",
+        stdrangkaian::gabung(nama_inti, ".o")))))))
+    jika hinis_ada_berkas(p_mod_r) {
+
+        kembalikan p_mod_r
+    }
+
+    kembalikan p_mod_r
+}
+
+
+fs hinis_cari_sumber_tepi(berkas: rangkaian) := rangkaian {
+    arch_n: rangkaian = hinis_arch_efektif()
+    p_mod: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/lrt0/",
+        stdrangkaian::gabung(hinis_os_efektif(),
+        stdrangkaian::gabung("/",
+        stdrangkaian::gabung(arch_n,
+        stdrangkaian::gabung("/__hinis_", berkas))))))
+    jika hinis_ada_berkas(p_mod) {
+
+        kembalikan p_mod
+    }
+
+    kembalikan p_mod
+}
+
+
+fs hinis_cari_tepi_arch(nama: rangkaian, arch: rangkaian) := rangkaian {
+    arch_n: rangkaian = hinis_arch_norm(arch)
+    nama_bersih: rangkaian = nama
+    jika stdrangkaian::mulai_dengan(nama_bersih, "hinis_") {
+        nama_bersih = stdrangkaian::salin_subrangkaian(nama_bersih, 6, nama_bersih.panjang() - 6)
+    }
+    os_n: rangkaian = hinis_os_efektif()
+    p_mod: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/lrt0/",
+        stdrangkaian::gabung(os_n,
+        stdrangkaian::gabung("/",
+        stdrangkaian::gabung(arch_n,
+        stdrangkaian::gabung("/__hinis_",
+        stdrangkaian::gabung(nama_bersih, ".o")))))))
+    jika hinis_ada_berkas(p_mod) {
+
+        kembalikan p_mod
+    }
+
+    kembalikan p_mod
+}
+
+
+fs hinis_cari_tepi(nama: rangkaian) := rangkaian {
+
+    kembalikan hinis_cari_tepi_arch(nama, hinis_arch_efektif())
+}
+
+
+fs hinis_cari_crt_glibc(gnu: rangkaian, nama: rangkaian) := rangkaian {
+    if_dirs: [rangkaian :> 4]
+    if_dirs[0] = stdrangkaian::gabung("/usr/lib/", gnu)
+    if_dirs[1] = "/usr/lib64"
+    if_dirs[2] = "/usr/lib"
+    if_dirs[3] = ""
+    i: b64 = 0
+    selagi i < 3 {
+        d: rangkaian = if_dirs[i]
+        jika d.panjang() > 0 {
+            p: rangkaian = stdrangkaian::gabung(d, stdrangkaian::gabung("/", nama))
+            jika hinis_ada_berkas(p) != 0 {
+
+                kembalikan p
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_sysroot_musl(arch_n: rangkaian) := rangkaian {
+    env: rangkaian = stdlingkungan::ambil("HINIS_SYSROOT_MUSL")
+    jika env.panjang() > 0 {
+        jika hinis_ada_berkas(env) != 0 {
+
+            kembalikan env
+        }
+    }
+    lokal: [rangkaian :> 4]
+    lokal[0] = hinis_jalur_artefak("build/sysroot/musl")
+    lokal[1] = hinis_jalur_artefak("sysroot/musl")
+    lokal[2] = hinis_jalur_artefak("build/sysroot/_extract_musl")
+    lokal[3] = ""
+    i: b64 = 0
+    selagi i < 3 {
+        p: rangkaian = ""
+        p = lokal[i]
+        jika p.panjang() > 0 {
+            jika hinis_ada_berkas(p) != 0 {
+
+                kembalikan p
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_libdir_musl_aman(arch_n: rangkaian) := rangkaian {
+    rasa: rangkaian = hinis_libc_rasa()
+    jika stdrangkaian::erangkaian(rasa, "musl") == salah {
+
+        kembalikan ""
+    }
+    sysroot: rangkaian = hinis_sysroot_musl(arch_n)
+    jika sysroot.panjang() == 0 {
+
+        kembalikan ""
+    }
+
+    kembalikan hinis_libdir_musl(sysroot, arch_n)
+}
+
+fs hinis_libdir_musl(sysroot: rangkaian, arch_n: rangkaian) := rangkaian {
+    kandidat: [rangkaian :> 3]
+    kandidat[0] = stdrangkaian::gabung(sysroot, "/usr/lib/")
+    kandidat[1] = stdrangkaian::gabung(stdrangkaian::gabung(sysroot, "/usr/lib/"), arch_n)
+    kandidat[2] = stdrangkaian::gabung(sysroot, "/lib")
+    i: b64 = 0
+    selagi i < 3 {
+        p: rangkaian = ""
+        p = kandidat[i]
+        jika p.panjang() == 0 {
+            i = i + 1
+        } lainnya {
+            crt1: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(p, "/"), "crt1.o")
+            jika hinis_ada_berkas(crt1) != 0 {
+
+                kembalikan p
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_bangun_tepi_jika_harus(nama: rangkaian, sumber: rangkaian, jalur_keluar: rangkaian) := rangkaian {
+    jika hinis_ada_berkas(jalur_keluar) {
+
+        kembalikan jalur_keluar
+    }
+    jika hinis_ada_berkas(sumber) == salah {
+
+        kembalikan jalur_keluar
+    }
+    kompilator: rangkaian = hinis_jalur_artefak("hinis-release")
+    jika hinis_ada_berkas(kompilator) == salah {
+
+        kembalikan jalur_keluar
+    }
+    riskan {
+        tepi_dir: rangkaian = hinis_jalur_artefak("build/tepi_cache")
+        __internal_hinis_host_system(stdrangkaian::gabung("mkdir -p ", hinis_kunci_shell(tepi_dir)))
+    }
+    cmd: rangkaian = hinis_gabung_spasi(hinis_kunci_shell(kompilator), "-k")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(sumber))
+    cmd = hinis_gabung_spasi(cmd, "-ke")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(jalur_keluar))
+    stdio::cetak(stdrangkaian::gabung("hinis: Membangun tepi ", nama))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak(stdrangkaian::gabung("hinis: Gagal membangun tepi ", nama))
+
+        kembalikan jalur_keluar
+    }
+
+    kembalikan jalur_keluar
+}
+
+
+fs hinis_gabung_spasi(a: rangkaian, b: rangkaian) := rangkaian {
+    t: rangkaian = stdrangkaian::gabung(a, " ")
+
+    kembalikan stdrangkaian::gabung(t, b)
+}
+
+
+fs hinis_kunci_shell(arg: rangkaian) := rangkaian {
+    hasil: rangkaian = "'"
+    n: b64 = arg.panjang()
+    i: b64 = 0
+    selagi i < n {
+        ch: karakter = arg[i]
+        jika ch == '\'' {
+            hasil = stdrangkaian::gabung(hasil, "'\\''")
+        } lainnya {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(arg, i, 1))
+        }
+        i = i + 1
+    }
+    hasil = stdrangkaian::gabung(hasil, "'")
+
+    kembalikan hasil
+}
+
+
+rahasia RK_asm_tambahan: rangkaian = ""
+
+fs hinis_tambahan_set(daftar: rangkaian) := kosong {
+    RK_asm_tambahan = daftar
+}
+
+
+fs hinis_bangun_tambahan() := rangkaian {
+    hasil: rangkaian = ""
+    jika RK_asm_tambahan.panjang() == 0 {
+        kembalikan hasil
+    }
+    arch: rangkaian = hinis_arch_norm(hinis_arch_efektif())
+    sisa: rangkaian = RK_asm_tambahan
+    selagi sisa.panjang() > 0 {
+        baris: b64 = stdrangkaian::indeks_dari(sisa, "\n")
+        f: rangkaian = sisa
+        jika baris >= 0 {
+            f = stdrangkaian::salin_subrangkaian(sisa, 0, baris)
+            sisa = stdrangkaian::salin_subrangkaian(sisa, baris + 1, sisa.panjang() - baris - 1)
+        } lainnya {
+            sisa = ""
+        }
+        jika f.panjang() > 0 {
+            ps: b64 = hinis_indeks_pisah_terakhir(f, '/')
+            dasar: rangkaian = f
+            jika ps >= 0 {
+                dasar = stdrangkaian::salin_subrangkaian(f, ps + 1, f.panjang() - ps - 1)
+            }
+            cache: rangkaian = hinis_jalur_artefak(
+                stdrangkaian::gabung("build/tepi_cache/",
+                    stdrangkaian::gabung(dasar, stdrangkaian::gabung("_", stdrangkaian::gabung(arch, ".o")))))
+            ok: b64 = 0
+            jika hinis_ada_berkas(cache) {
+                ok = 1
+            } lainnya {
+            lancah_bin: rangkaian = hinis_resolve_native_linker()
+            jika lancah_bin.panjang() == 0 {
+                stdio::cetak(stdrangkaian::gabung("hinis: lancah as tidak tersedia; berkas .s pengguna butuh lancah as (fallback clang dihapus F6.1): ", f))
+                kembalikan ""
+            }
+            cmd_la: rangkaian = hinis_kunci_shell(lancah_bin)
+            cmd_la = hinis_gabung_spasi(cmd_la, "as")
+            cmd_la = hinis_gabung_spasi(cmd_la, hinis_kunci_shell(f))
+            cmd_la = hinis_gabung_spasi(cmd_la, "-o")
+            cmd_la = hinis_gabung_spasi(cmd_la, hinis_kunci_shell(cache))
+            cmd_la = hinis_gabung_spasi(cmd_la, stdrangkaian::gabung("--target=", arch))
+            stdio::cetak(stdrangkaian::gabung("hinis: Assemble pengguna (lancah as): ", cmd_la))
+            kode_la: b32 = 1 sebagai b32
+            riskan {
+                kode_la = __internal_hinis_host_system(cmd_la)
+            }
+            jika kode_la == (0 sebagai b32) {
+                ok = 1
+            } lainnya {
+                stdio::cetak(stdrangkaian::gabung("hinis: Gagal assemble berkas pengguna dengan lancah as (fallback clang dihapus F6.1; sederhanakan ke subset GAS yang didukung): ", f))
+                kembalikan ""
+            }
+            }
+            jika hasil.panjang() > 0 {
+                hasil = hinis_gabung_spasi(hasil, hinis_kunci_shell(cache))
+            } lainnya {
+                hasil = hinis_kunci_shell(cache)
+            }
+        }
+    }
+    kembalikan hasil
+}
+
+
+fs hinis_bangun_nostdlib_stubs(arch: rangkaian) := rangkaian {
+    cache: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("build/tepi_cache/nostdlib_stubs_",
+            stdrangkaian::gabung(arch, ".o"))
+    )
+    jika hinis_ada_berkas(cache) {
+
+        kembalikan cache
+    }
+    sumber: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/lrt0/",
+            stdrangkaian::gabung(hinis_os_efektif(),
+            stdrangkaian::gabung("/",
+            stdrangkaian::gabung(arch, "/nostdlib_stubs.s")))))
+    jika hinis_ada_berkas(sumber) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: nostdlib_stubs.s tidak ditemukan untuk ",
+            stdrangkaian::gabung(hinis_os_efektif(),
+            stdrangkaian::gabung("/", arch))))
+
+        kembalikan cache
+    }
+    riskan {
+        tepi_dir: rangkaian = hinis_jalur_artefak("build/tepi_cache")
+        __internal_hinis_host_system(stdrangkaian::gabung("mkdir -p ", hinis_kunci_shell(tepi_dir)))
+    }
+    lancah_ns: rangkaian = hinis_resolve_native_linker()
+    jika lancah_ns.panjang() == 0 {
+        stdio::cetak("hinis: lancah as tidak tersedia; nostdlib stubs tidak dapat dirakit (fallback clang dihapus F6.1)")
+
+        kembalikan cache
+    }
+    cmd_ns: rangkaian = hinis_kunci_shell(lancah_ns)
+    cmd_ns = hinis_gabung_spasi(cmd_ns, "as")
+    cmd_ns = hinis_gabung_spasi(cmd_ns, hinis_kunci_shell(sumber))
+    cmd_ns = hinis_gabung_spasi(cmd_ns, "-o")
+    cmd_ns = hinis_gabung_spasi(cmd_ns, hinis_kunci_shell(cache))
+    cmd_ns = hinis_gabung_spasi(cmd_ns, stdrangkaian::gabung("--target=", arch))
+    stdio::cetak(stdrangkaian::gabung("hinis: Assemble nostdlib stubs (lancah as): ", cmd_ns))
+    kode_ns: b32 = 1 sebagai b32
+    riskan {
+        kode_ns = __internal_hinis_host_system(cmd_ns)
+    }
+    jika kode_ns == (0 sebagai b32) {
+        kembalikan cache
+    }
+    stdio::cetak("hinis: Gagal assemble nostdlib_stubs dengan lancah as (fallback clang dihapus F6.1)")
+
+    kembalikan cache
+}
+
+
+fs hinis_link_executable_nostdlib(
+    arch:       rangkaian,
+    obj_user:   rangkaian,
+    exe_keluar: rangkaian
+) := b64 {
+    lld_mentah: rangkaian = ""
+    riskan {
+        lld_mentah = hinis_resolve_lld()
+    }
+    jika lld_mentah.panjang() == 0 {
+        stdio::cetak("hinis: ld.lld tidak ditemukan (pasang ld.lld versi berapa pun); tidak memakai clang sebagai linker")
+        stdio::keluar(benar)
+    }
+    lld: rangkaian = stdrangkaian::salin_rangkaian(lld_mentah)
+
+    arch_n: rangkaian = arch
+    jika stdrangkaian::erangkaian(arch_n, "arm64") {
+        arch_n = "aarch64"
+    }
+
+    pakai_natif: b64 = 0
+    nat_path: rangkaian = ""
+    pl: b64 = 0
+    riskan {
+        pl = cli::opsi_pakai_lld(cli::opsi_slot())
+    }
+    jika pl != 0 {
+        stdio::cetak("hinis: --pakai-lld diset → pakai ld.lld (statis) atas permintaan")
+    } lainnya {
+        jika hinis_native_supported(arch_n, "linux") {
+            nat_path = hinis_resolve_native_linker()
+            jika nat_path.panjang() > 0 {
+                lld = nat_path
+                pakai_natif = 1
+            } lainnya {
+                stdio::cetak("hinis: linker native (bin/lancah) tidak ditemukan; pasang biner lancah atau pakai --pakai-lld")
+
+                stdio::keluar(benar)
+            }
+        }
+    }
+
+    emul: rangkaian = ""
+    jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+        emul = "aarch64linux"
+    } lain jika stdrangkaian::erangkaian(arch_n, "riscv64") {
+        emul = "elf64lriscv"
+    } lainnya {
+        stdio::cetak(stdrangkaian::gabung("hinis: nostdlib: arch tidak didukung: ", arch_n))
+        stdio::keluar(benar)
+    }
+
+    lrt0: rangkaian = hinis_cari_tepi_arch("lrt0", arch_n)
+    jika hinis_ada_berkas(lrt0) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: lrt0 nostdlib tidak ditemukan: ", lrt0))
+        stdio::keluar(benar)
+    }
+
+    stubs: rangkaian = hinis_bangun_nostdlib_stubs(arch_n)
+    jika hinis_ada_berkas(stubs) == salah {
+        stdio::cetak("hinis: nostdlib stubs.o tidak tersedia")
+        stdio::keluar(benar)
+    }
+
+    rt_obj: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/runtime/",
+        stdrangkaian::gabung(hinis_os_efektif(),
+        stdrangkaian::gabung("/",
+        stdrangkaian::gabung(arch_n, "/__hinis_runtime.o")))))
+    clone_obj: rangkaian = hinis_cari_tepi_arch("clone", arch_n)
+    sig_obj: rangkaian = hinis_cari_tepi_arch("sig", arch_n)
+    cmd: rangkaian = lld
+    cmd = hinis_gabung_spasi(cmd, "-static")
+    cmd = hinis_gabung_spasi(cmd, "-m")
+    cmd = hinis_gabung_spasi(cmd, emul)
+    cmd = hinis_gabung_spasi(cmd, "--allow-multiple-definition")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(lrt0))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(stubs))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+    jika hinis_ada_berkas(rt_obj) {
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(rt_obj))
+    }
+    jika hinis_ada_berkas(clone_obj) {
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(clone_obj))
+    }
+    jika hinis_ada_berkas(sig_obj) {
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(sig_obj))
+    }
+    ops_a: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/lrt0/",
+        stdrangkaian::gabung(hinis_os_efektif(),
+        stdrangkaian::gabung("/",
+        stdrangkaian::gabung(arch_n, "/__hinis_opsional.a")))))
+    jika hinis_ada_berkas(ops_a) {
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(ops_a))
+    }
+    cmd = hinis_gabung_spasi(cmd, "-o")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(exe_keluar))
+    jika pakai_natif != 0 {
+        cmd = hinis_gabung_spasi(cmd, "--tanpa-kompres")
+        cmd = hinis_gabung_spasi(cmd, "--target")
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung(stdrangkaian::gabung(arch_n, "-"), "linux"))
+    }
+
+    util::cetak_rinci(stdrangkaian::gabung("hinis: Linker (nostdlib): ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Linking nostdlib gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_link_executable_hosted_asing(
+    arch:       rangkaian,
+    obj_user:   rangkaian,
+    exe_keluar: rangkaian
+) := b64 {
+    lld_mentah: rangkaian = ""
+    riskan {
+        lld_mentah = hinis_resolve_lld()
+    }
+    jika lld_mentah.panjang() == 0 {
+        stdio::cetak("hinis: ld.lld tidak ditemukan (pasang ld.lld versi berapa pun); tidak memakai clang sebagai linker")
+        stdio::keluar(benar)
+    }
+    lld: rangkaian = stdrangkaian::salin_rangkaian(lld_mentah)
+
+    arch_n: rangkaian = arch
+    jika stdrangkaian::erangkaian(arch_n, "arm64") {
+        arch_n = "aarch64"
+    }
+
+    sysroot: rangkaian = hinis_sysroot_asing(arch_n)
+    jika sysroot.panjang() == 0 {
+        stdio::cetak("hinis: hosted asing: sysroot tidak diketahui untuk arch")
+        stdio::keluar(benar)
+    }
+    jika hinis_ada_berkas(sysroot) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: sysroot hosted tidak ditemukan: ", sysroot))
+        stdio::cetak("hinis: pasang libc6-*-cross / set HINIS_SYSROOT_AARCH64|RISCV64")
+        stdio::cetak("hinis: atau dpkg-deb -x ke build/sysroot/_extract_* (lihat docs/L5D5)")
+        stdio::keluar(benar)
+    }
+
+    emul: rangkaian = ""
+    dyn: rangkaian = ""
+    libdir: rangkaian = stdrangkaian::gabung(sysroot, "/lib")
+    jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+        emul = "aarch64linux"
+        dyn = stdrangkaian::gabung(libdir, "/ld-linux-aarch64.so.1")
+    } lain jika stdrangkaian::erangkaian(arch_n, "riscv64") {
+        emul = "elf64lriscv"
+        dyn = stdrangkaian::gabung(libdir, "/ld-linux-riscv64-lp64d.so.1")
+        jika hinis_ada_berkas(dyn) == salah {
+            dyn = stdrangkaian::gabung(libdir, "/ld-linux-riscv64-lp64.so.1")
+        }
+    } lainnya {
+        stdio::cetak(stdrangkaian::gabung("hinis: hosted asing: arch tidak didukung: ", arch_n))
+        stdio::keluar(benar)
+    }
+
+    jika hinis_ada_berkas(dyn) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: dynamic linker tidak ditemukan: ", dyn))
+        stdio::keluar(benar)
+    }
+    jika hinis_ada_berkas(libdir) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: libdir sysroot tidak ditemukan: ", libdir))
+        stdio::keluar(benar)
+    }
+
+    lrt0: rangkaian = hinis_cari_tepi_arch("lrt0", arch_n)
+    jika hinis_ada_berkas(lrt0) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: lrt0 hosted tidak ditemukan: ", lrt0))
+        stdio::keluar(benar)
+    }
+
+    stubs: rangkaian = hinis_bangun_nostdlib_stubs(arch_n)
+    jika hinis_ada_berkas(stubs) == salah {
+        stdio::cetak("hinis: stubs.o (set_args) tidak tersedia untuk hosted asing")
+        stdio::keluar(benar)
+    }
+
+    cmd: rangkaian = lld
+    cmd = hinis_gabung_spasi(cmd, "--eh-frame-hdr")
+    cmd = hinis_gabung_spasi(cmd, "-m")
+    cmd = hinis_gabung_spasi(cmd, emul)
+    cmd = hinis_gabung_spasi(cmd, "-pie")
+    cmd = hinis_gabung_spasi(cmd, "-dynamic-linker")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(dyn))
+    cmd = hinis_gabung_spasi(cmd, "-z noexecstack --allow-multiple-definition")
+    cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(libdir)))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(lrt0))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(stubs))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+    ops_as: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/lrt0/",
+        stdrangkaian::gabung(hinis_os_efektif(),
+        stdrangkaian::gabung("/",
+        stdrangkaian::gabung(arch_n, "/__hinis_opsional.a")))))
+    jika hinis_ada_berkas(ops_as) {
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(ops_as))
+    }
+    cmd = hinis_gabung_spasi(cmd, "-o")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(exe_keluar))
+    butuh_c_h: b64 = 0
+    riskan {
+        butuh_c_h = cli::opsi_butuh_libc(cli::opsi_slot())
+    }
+    jika butuh_c_h != 0 {
+        cmd = hinis_gabung_spasi(cmd, "-l:libc.so.6")
+        cnsh: rangkaian = stdrangkaian::gabung(libdir, "/libc_nonshared.a")
+        jika hinis_ada_berkas(cnsh) {
+            cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(cnsh))
+        }
+    }
+
+    util::cetak_rinci(stdrangkaian::gabung("hinis: Linker (hosted): ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Linking hosted asing gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_link_executable(obj_user: rangkaian, exe_keluar: rangkaian) := b64 {
+
+    kembalikan hinis_link_executable_mode(obj_user, exe_keluar, 0)
+}
+
+
+fs hinis_darwin_sdk_ada() := bensal {
+    env: rangkaian = stdlingkungan::ambil("HINIS_MACOSX_SDK")
+    jika env.panjang() > 0 {
+        jika hinis_ada_berkas(stdrangkaian::gabung(env, "/usr/lib/libSystem.tbd")) {
+
+            kembalikan benar
+        }
+        jika hinis_ada_berkas(stdrangkaian::gabung(env, "/usr/lib/libSystem.dylib")) {
+
+            kembalikan benar
+        }
+        jika hinis_ada_berkas(env) {
+
+            kembalikan benar
+        }
+    }
+    jika hinis_ada_berkas("/usr/lib/libSystem.B.dylib") {
+
+        kembalikan benar
+    }
+    jika hinis_ada_berkas("/Library/Developer/CommandLineTools/SDKs") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs hinis_cari_ld64() := rangkaian {
+    env: rangkaian = stdlingkungan::ambil("HINIS_LD64")
+    jika env.panjang() > 0 {
+        jika hinis_ada_berkas(env) {
+
+            kembalikan env
+        }
+
+        kembalikan ""
+    }
+    kandidat: [rangkaian :> 12]
+    kandidat[0] = "/usr/bin/ld64.lld-22"
+    kandidat[1] = "/usr/bin/ld64.lld-21"
+    kandidat[2] = "/usr/bin/ld64.lld-20"
+    kandidat[3] = "/usr/lib/llvm-22/bin/ld64.lld"
+    kandidat[4] = "/usr/lib/llvm-21/bin/ld64.lld"
+    kandidat[5] = "/usr/lib/llvm-20/bin/ld64.lld"
+    kandidat[6] = "/opt/llvm-22.1.0/bin/ld64.lld"
+    kandidat[7] = "/usr/bin/ld64.lld"
+    kandidat[8] = "/usr/bin/ld64"
+    kandidat[9] = "ld64.lld-20"
+    kandidat[10] = "ld64.lld"
+    kandidat[11] = "ld64"
+    i: b64 = 0
+    selagi i < 12 {
+        c: rangkaian = ""
+        c = kandidat[i]
+        jika hinis_ada_berkas(c) {
+
+            kembalikan c
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_link_executable_darwin(
+    obj_user:      rangkaian,
+    exe_keluar:    rangkaian,
+    tautan_statis: b64
+) := b64 {
+    tautan_statis = tautan_statis
+    jika hinis_darwin_sdk_ada() == salah {
+        stdio::cetak("hinis: --target=macos memerlukan host Darwin atau SDK")
+        stdio::cetak("hinis: set HINIS_MACOSX_SDK=/path/to/MacOSX.sdk (dan HINIS_LD64 bila perlu)")
+        stdio::cetak("hinis: lihat docs/ADR_MODULARITAS_OS.md Gelombang 2.1 (x86_64) / 2.2 (aarch64)")
+        stdio::keluar(benar)
+    }
+    ld: rangkaian = hinis_cari_ld64()
+    jika ld.panjang() == 0 {
+        stdio::cetak("hinis: linker Darwin (ld64.lld ≥20 / ld64) tidak ditemukan; set HINIS_LD64")
+        stdio::keluar(benar)
+    }
+    arch_n: rangkaian = hinis_arch_norm(hinis_arch_efektif())
+    sdk: rangkaian = stdlingkungan::ambil("HINIS_MACOSX_SDK")
+    cmd: rangkaian = ld
+    jika stdrangkaian::berisi(ld, "ld.lld") == benar && stdrangkaian::berisi(ld, "ld64") == salah {
+        cmd = hinis_gabung_spasi(cmd, "-flavor darwin")
+    }
+    cmd = hinis_gabung_spasi(cmd, "-arch")
+    jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+        cmd = hinis_gabung_spasi(cmd, "arm64")
+    } lainnya {
+        cmd = hinis_gabung_spasi(cmd, "x86_64")
+    }
+    jika sdk.panjang() > 0 {
+        cmd = hinis_gabung_spasi(cmd, "-syslibroot")
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(sdk))
+    }
+    min_v: rangkaian = stdlingkungan::ambil("HINIS_MACOS_MIN_VERSION")
+    jika min_v.panjang() == 0 {
+        jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+            min_v = "11.0"
+        } lainnya {
+            min_v = "10.12"
+        }
+    }
+    sdk_v: rangkaian = stdlingkungan::ambil("HINIS_MACOS_SDK_VERSION")
+    jika sdk_v.panjang() == 0 {
+        sdk_v = min_v
+    }
+    jika stdrangkaian::berisi(ld, "ld64.lld") == benar || stdrangkaian::berisi(ld, "ld.lld") == benar {
+        cmd = hinis_gabung_spasi(cmd, "-platform_version")
+        cmd = hinis_gabung_spasi(cmd, "macos")
+        cmd = hinis_gabung_spasi(cmd, min_v)
+        cmd = hinis_gabung_spasi(cmd, sdk_v)
+    }
+    cmd = hinis_gabung_spasi(cmd, "-lSystem")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+    cmd = hinis_gabung_spasi(cmd, "-o")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(exe_keluar))
+    util::cetak_rinci(stdrangkaian::gabung("hinis: Linker (darwin): ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Linking Darwin gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_freebsd_sysroot_ada() := bensal {
+    env: rangkaian = stdlingkungan::ambil("HINIS_FREEBSD_SYSROOT")
+    jika env.panjang() > 0 {
+        jika hinis_ada_berkas(stdrangkaian::gabung(env, "/lib/libc.so.7")) {
+
+            kembalikan benar
+        }
+        jika hinis_ada_berkas(stdrangkaian::gabung(env, "/usr/lib/libc.a")) {
+
+            kembalikan benar
+        }
+        jika hinis_ada_berkas(stdrangkaian::gabung(env, "/libexec/ld-elf.so.1")) {
+
+            kembalikan benar
+        }
+        jika hinis_ada_berkas(env) {
+
+            kembalikan benar
+        }
+    }
+    jika hinis_ada_berkas("/libexec/ld-elf.so.1") {
+
+        kembalikan benar
+    }
+    jika hinis_ada_berkas("/lib/libc.so.7") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs hinis_link_executable_freebsd(
+    obj_user:      rangkaian,
+    exe_keluar:    rangkaian,
+    tautan_statis: b64
+) := b64 {
+    tautan_statis = tautan_statis
+    jika hinis_freebsd_sysroot_ada() == salah {
+        stdio::cetak("hinis: --target=freebsd memerlukan host FreeBSD atau sysroot")
+        stdio::cetak("hinis: set HINIS_FREEBSD_SYSROOT=/path/to/freebsd-sysroot")
+        stdio::cetak("hinis: lihat docs/ADR_MODULARITAS_OS.md Gelombang 6.1 (x86_64) / 6.2 (aarch64)")
+        stdio::keluar(benar)
+    }
+    lld_mentah: rangkaian = ""
+    riskan {
+        lld_mentah = hinis_resolve_lld()
+    }
+    jika lld_mentah.panjang() == 0 {
+        stdio::cetak("hinis: ld.lld tidak ditemukan (pasang ld.lld versi berapa pun atau set HINIS_LLD); tidak memakai clang sebagai linker")
+        stdio::keluar(benar)
+    }
+    lld: rangkaian = stdrangkaian::salin_rangkaian(lld_mentah)
+    arch_n: rangkaian = hinis_arch_norm(hinis_arch_efektif())
+    emul: rangkaian = hinis_lld_emulasi_freebsd(arch_n)
+    sysroot: rangkaian = stdlingkungan::ambil("HINIS_FREEBSD_SYSROOT")
+    cmd: rangkaian = lld
+    cmd = hinis_gabung_spasi(cmd, "--eh-frame-hdr -m")
+    cmd = hinis_gabung_spasi(cmd, emul)
+    cmd = hinis_gabung_spasi(cmd, "-pie")
+    cmd = hinis_gabung_spasi(cmd, "-dynamic-linker")
+    cmd = hinis_gabung_spasi(cmd, "/libexec/ld-elf.so.1")
+    jika sysroot.panjang() > 0 {
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("--sysroot=", hinis_kunci_shell(sysroot)))
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(stdrangkaian::gabung(sysroot, "/usr/lib"))))
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(stdrangkaian::gabung(sysroot, "/lib"))))
+    } lainnya {
+        cmd = hinis_gabung_spasi(cmd, hinis_syslib_flags())
+    }
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+    cmd = hinis_gabung_spasi(cmd, "-lc")
+    cmd = hinis_gabung_spasi(cmd, "-o")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(exe_keluar))
+    util::cetak_rinci(stdrangkaian::gabung("hinis: Linker (freebsd): ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Linking FreeBSD gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_windows_toolchain_ada() := bensal {
+    pref: rangkaian = stdlingkungan::ambil("HINIS_MINGW_PREFIX")
+    jika pref.panjang() > 0 {
+        jika hinis_ada_berkas(pref) {
+
+            kembalikan benar
+        }
+        jika hinis_ada_berkas(stdrangkaian::gabung(pref, "/bin/x86_64-w64-mingw32-gcc")) {
+
+            kembalikan benar
+        }
+        jika hinis_ada_berkas(stdrangkaian::gabung(pref, "/x86_64-w64-mingw32")) {
+
+            kembalikan benar
+        }
+    }
+    root: rangkaian = stdlingkungan::ambil("HINIS_WINDOWS_SYSROOT")
+    jika root.panjang() > 0 {
+        jika hinis_ada_berkas(root) {
+
+            kembalikan benar
+        }
+    }
+    jika hinis_ada_berkas("/usr/bin/x86_64-w64-mingw32-gcc") {
+
+        kembalikan benar
+    }
+    jika hinis_ada_berkas("/usr/x86_64-w64-mingw32") {
+
+        kembalikan benar
+    }
+    jika hinis_ada_berkas("/usr/lib/gcc/x86_64-w64-mingw32") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs hinis_cari_lld_link() := rangkaian {
+    env: rangkaian = stdlingkungan::ambil("HINIS_LLD_LINK")
+    jika env.panjang() > 0 {
+        jika hinis_ada_berkas(env) {
+
+            kembalikan env
+        }
+    }
+    dinamis: rangkaian = hinis_cari_tool_versi("lld-link")
+    jika dinamis.panjang() > 0 {
+
+        kembalikan dinamis
+    }
+    dinamis2: rangkaian = hinis_cari_tool_versi("ld.lld")
+    jika dinamis2.panjang() > 0 {
+
+        kembalikan dinamis2
+    }
+    kandidat: [rangkaian :> 2]
+    kandidat[0] = "/usr/bin/x86_64-w64-mingw32-ld"
+    kandidat[1] = "x86_64-w64-mingw32-ld"
+    i: b64 = 0
+    selagi i < 2 {
+        c: rangkaian = ""
+        c = kandidat[i]
+        jika hinis_ada_berkas(c) {
+
+            kembalikan c
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_link_executable_windows(
+    obj_user:      rangkaian,
+    exe_keluar:    rangkaian,
+    tautan_statis: b64
+) := b64 {
+    tautan_statis = tautan_statis
+    jika hinis_windows_toolchain_ada() == salah {
+        stdio::cetak("hinis: --target=windows memerlukan toolchain MinGW (Gelombang 3)")
+        stdio::cetak("hinis: set HINIS_MINGW_PREFIX=/path atau HINIS_WINDOWS_SYSROOT=/path")
+        stdio::cetak("hinis: atau pasang x86_64-w64-mingw32-gcc; lihat docs/ADR_MODULARITAS_OS.md")
+        stdio::keluar(benar)
+    }
+    ld: rangkaian = hinis_cari_lld_link()
+    jika ld.panjang() == 0 {
+        stdio::cetak("hinis: linker Windows (lld-link / ld.lld / mingw-ld) tidak ditemukan; set HINIS_LLD_LINK")
+        stdio::keluar(benar)
+    }
+    arch_n: rangkaian = hinis_arch_norm(hinis_arch_efektif())
+    cmd: rangkaian = ld
+    jika stdrangkaian::berisi(ld, "lld-link") {
+        cmd = hinis_gabung_spasi(cmd, "/subsystem:console")
+        cmd = hinis_gabung_spasi(cmd, "/defaultlib:kernel32")
+        cmd = hinis_gabung_spasi(cmd, "/defaultlib:advapi32")
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("/out:", hinis_kunci_shell(exe_keluar)))
+    } lainnya {
+        jika stdrangkaian::berisi(ld, "ld.lld") {
+            cmd = hinis_gabung_spasi(cmd, "-m")
+            jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+                cmd = hinis_gabung_spasi(cmd, "aarch64pe")
+            } lainnya {
+                cmd = hinis_gabung_spasi(cmd, "i386pep")
+            }
+        }
+        pref: rangkaian = stdlingkungan::ambil("HINIS_MINGW_PREFIX")
+        jika pref.panjang() > 0 {
+            cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(pref)))
+        }
+        sysr: rangkaian = stdlingkungan::ambil("HINIS_WINDOWS_SYSROOT")
+        jika sysr.panjang() > 0 {
+            cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(sysr)))
+        }
+        cmd = hinis_gabung_spasi(cmd, "-lkernel32")
+        cmd = hinis_gabung_spasi(cmd, "-ladvapi32")
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+        cmd = hinis_gabung_spasi(cmd, "-o")
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(exe_keluar))
+    }
+    util::cetak_rinci(stdrangkaian::gabung("hinis: Linker (windows): ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Linking Windows gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_bangun_crt0_obj(arch: rangkaian, nama: rangkaian) := rangkaian {
+    arch_n: rangkaian = hinis_arch_norm(arch)
+    nama_bersih: rangkaian = nama
+    jika stdrangkaian::mulai_dengan(nama_bersih, "__hinis_") {
+        nama_bersih = stdrangkaian::salin_subrangkaian(nama_bersih, 10, nama_bersih.panjang() - 10)
+    } lain jika stdrangkaian::mulai_dengan(nama_bersih, "hinis_") {
+        nama_bersih = stdrangkaian::salin_subrangkaian(nama_bersih, 6, nama_bersih.panjang() - 6)
+    }
+
+    p_mod: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/crt0/bare/",
+            stdrangkaian::gabung(arch_n,
+                stdrangkaian::gabung("/__hinis_",
+                    stdrangkaian::gabung(nama_bersih, ".o")))))
+    jika hinis_ada_berkas(p_mod) {
+
+        kembalikan p_mod
+    }
+
+    sumber: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/crt0/bare/",
+            stdrangkaian::gabung(arch_n,
+                stdrangkaian::gabung("/__hinis_",
+                    stdrangkaian::gabung(nama_bersih, ".s")))))
+    jika hinis_ada_berkas(sumber) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: crt0 sumber tidak ditemukan: ", sumber))
+
+        kembalikan p_mod
+    }
+
+    riskan {
+        tepi_dir: rangkaian = hinis_jalur_artefak("build/tepi_cache")
+        __internal_hinis_host_system(stdrangkaian::gabung("mkdir -p ", hinis_kunci_shell(tepi_dir)))
+    }
+    cache: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("build/tepi_cache/",
+            stdrangkaian::gabung(nama, stdrangkaian::gabung("_", stdrangkaian::gabung(arch_n, ".o")))))
+    lancah_bin: rangkaian = hinis_resolve_native_linker()
+    jika lancah_bin.panjang() == 0 {
+        stdio::cetak("hinis: lancah as tidak tersedia; crt0 tidak dapat dirakit (fallback clang dihapus F6.1)")
+
+        kembalikan ""
+    }
+    cmd_la: rangkaian = hinis_kunci_shell(lancah_bin)
+    cmd_la = hinis_gabung_spasi(cmd_la, "as")
+    cmd_la = hinis_gabung_spasi(cmd_la, hinis_kunci_shell(sumber))
+    cmd_la = hinis_gabung_spasi(cmd_la, "-o")
+    cmd_la = hinis_gabung_spasi(cmd_la, hinis_kunci_shell(cache))
+    cmd_la = hinis_gabung_spasi(cmd_la, stdrangkaian::gabung("--target=", arch_n))
+    stdio::cetak(stdrangkaian::gabung("hinis: Assemble crt0 (lancah as): ", cmd_la))
+    kode_la: b32 = 1 sebagai b32
+    riskan {
+        kode_la = __internal_hinis_host_system(cmd_la)
+    }
+    jika kode_la == (0 sebagai b32) {
+        kembalikan cache
+    }
+    stdio::cetak("hinis: Gagal assemble crt0 dengan lancah as (fallback clang dihapus F6.1)")
+
+    kembalikan ""
+}
+
+
+fs hinis_link_executable_freestanding(
+    arch:       rangkaian,
+    obj_user:   rangkaian,
+    exe_keluar: rangkaian
+) := b64 {
+    arch_n: rangkaian = hinis_arch_norm(arch)
+
+    crt0_o: rangkaian = hinis_bangun_crt0_obj(arch_n, "crt0")
+    jika crt0_o.panjang() == 0 {
+        stdio::keluar(benar)
+    }
+    serial_o: rangkaian = hinis_bangun_crt0_obj(arch_n, "serial")
+    jika serial_o.panjang() == 0 {
+        stdio::keluar(benar)
+    }
+    rt_bare: rangkaian = hinis_bangun_crt0_obj(arch_n, "runtime_bare")
+    jika rt_bare.panjang() == 0 {
+        stdio::cetak("hinis: runtime_bare.s wajib untuk freestanding")
+        stdio::keluar(benar)
+    }
+    memops: rangkaian = hinis_cari_tepi_arch("hinis_memops", arch_n)
+
+
+    lancah_bin: rangkaian = hinis_resolve_native_linker()
+    pll: b64 = 0
+    riskan {
+        pll = cli::opsi_pakai_lld(cli::opsi_slot())
+    }
+    jika lancah_bin.panjang() > 0 && pll == 0 {
+        cmd_natif: rangkaian = hinis_kunci_shell(lancah_bin)
+        cmd_natif = hinis_gabung_spasi(cmd_natif, "--target")
+        cmd_natif = hinis_gabung_spasi(cmd_natif, stdrangkaian::gabung(arch_n, "-freestanding"))
+        cmd_natif = hinis_gabung_spasi(cmd_natif, "-o")
+        cmd_natif = hinis_gabung_spasi(cmd_natif, hinis_kunci_shell(exe_keluar))
+        cmd_natif = hinis_gabung_spasi(cmd_natif, hinis_kunci_shell(crt0_o))
+        cmd_natif = hinis_gabung_spasi(cmd_natif, hinis_kunci_shell(serial_o))
+        jika rt_bare.panjang() > 0 {
+            jika hinis_ada_berkas(rt_bare) {
+                cmd_natif = hinis_gabung_spasi(cmd_natif, hinis_kunci_shell(rt_bare))
+            }
+        }
+        jika hinis_ada_berkas(memops) {
+            cmd_natif = hinis_gabung_spasi(cmd_natif, hinis_kunci_shell(memops))
+        }
+        cmd_natif = hinis_gabung_spasi(cmd_natif, hinis_kunci_shell(obj_user))
+        cmd_natif = hinis_gabung_spasi(cmd_natif, hinis_bangun_tambahan())
+        util::cetak_rinci(stdrangkaian::gabung("hinis: Linker (freestanding/lancah): ", cmd_natif))
+        kode_natif: b32 = 1 sebagai b32
+        riskan {
+            kode_natif = __internal_hinis_host_system(cmd_natif)
+        }
+        jika kode_natif != (0 sebagai b32) {
+            stdio::cetak("hinis: Linking freestanding gagal (lancah)")
+            stdio::keluar(benar)
+        }
+        kembalikan 0
+    }
+
+    lld_mentah: rangkaian = ""
+    riskan {
+        lld_mentah = hinis_resolve_lld()
+    }
+    jika lld_mentah.panjang() == 0 {
+        stdio::cetak("hinis: ld.lld tidak ditemukan (pasang ld.lld versi berapa pun); tidak memakai clang sebagai linker")
+        stdio::keluar(benar)
+    }
+    lld: rangkaian = stdrangkaian::salin_rangkaian(lld_mentah)
+
+    ld_skrip: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/crt0/bare/",
+            stdrangkaian::gabung(arch_n, "/linker.ld")))
+    jika hinis_ada_berkas(ld_skrip) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: crt0 linker.ld tidak ditemukan: ", ld_skrip))
+        stdio::cetak("hinis: lihat pustaka/internal/crt0/README.md (Gelombang 5)")
+        stdio::keluar(benar)
+    }
+
+    emul: rangkaian = hinis_lld_emulasi_elf(arch_n)
+    cmd: rangkaian = lld
+    cmd = hinis_gabung_spasi(cmd, "-nostdlib")
+    cmd = hinis_gabung_spasi(cmd, "--gc-sections")
+    cmd = hinis_gabung_spasi(cmd, "-m")
+    cmd = hinis_gabung_spasi(cmd, emul)
+    cmd = hinis_gabung_spasi(cmd, "-T")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(ld_skrip))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(crt0_o))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(serial_o))
+    jika rt_bare.panjang() > 0 {
+        jika hinis_ada_berkas(rt_bare) {
+            cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(rt_bare))
+        }
+    }
+    jika hinis_ada_berkas(memops) {
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(memops))
+    }
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+    cmd = hinis_gabung_spasi(cmd, "-o")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(exe_keluar))
+    util::cetak_rinci(stdrangkaian::gabung("hinis: Linker (freestanding/crt0): ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Linking freestanding gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}
+
+
+kekal LINK_BE_LINUX_HOSTED: b64       = 1
+kekal LINK_BE_LINUX_NOSTDLIB: b64     = 2
+kekal LINK_BE_LINUX_HOSTED_ASING: b64 = 3
+kekal LINK_BE_DARWIN: b64             = 4
+kekal LINK_BE_WINDOWS: b64            = 5
+kekal LINK_BE_FREESTANDING: b64       = 6
+kekal LINK_BE_FREEBSD: b64            = 7
+
+
+struktur DeskripsiTautan {
+    os:             rangkaian,
+    arch:           rangkaian,
+    mode:           rangkaian,
+    format:         rangkaian,
+    linker:         rangkaian,
+    emulasi:        rangkaian,
+    entry:          rangkaian,
+    dynlinker:      rangkaian,
+    backend_id:     b64
+}
+
+
+fs hinis_link_backend_untuk(
+    os:        rangkaian,
+    arch:      rangkaian,
+    mode_hint: rangkaian,
+    out:       <DeskripsiTautan>
+) := kosong {
+    arch_n: rangkaian = hinis_arch_norm(arch)
+    (*out).os         = os
+    (*out).arch       = arch_n
+    (*out).mode       = mode_hint
+    (*out).format     = ""
+    (*out).linker     = ""
+    (*out).emulasi    = ""
+    (*out).entry      = ""
+    (*out).dynlinker  = ""
+    (*out).backend_id = 0
+
+    jika stdrangkaian::erangkaian(os, "macos") == benar || stdrangkaian::erangkaian(os, "darwin") == benar {
+        (*out).mode      = "hosted"
+        (*out).format    = "macho"
+        (*out).linker    = "ld64.lld"
+        (*out).emulasi   = "(mach-o)"
+        (*out).entry     = "libSystem"
+        (*out).dynlinker = "dyld"
+        jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+            (*out).emulasi = "arm64"
+            (*out).entry   = "libSystem+platform_version"
+        }
+        (*out).backend_id = LINK_BE_DARWIN
+
+        kembalikan
+    }
+    jika stdrangkaian::erangkaian(os, "windows") {
+        (*out).mode    = "hosted"
+        (*out).format  = "pe"
+        (*out).linker  = "lld-link"
+        (*out).emulasi = "i386pep"
+        jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+            (*out).emulasi = "aarch64pe"
+        }
+        (*out).entry      = "mingw+kernel32"
+        (*out).dynlinker  = "ntdll"
+        (*out).backend_id = LINK_BE_WINDOWS
+
+        kembalikan
+    }
+    jika stdrangkaian::erangkaian(os, "freebsd") {
+        (*out).mode       = "hosted"
+        (*out).format     = "elf"
+        (*out).linker     = "ld.lld"
+        (*out).emulasi    = hinis_lld_emulasi_freebsd(arch_n)
+        (*out).entry      = "crt+libc"
+        (*out).dynlinker  = "/libexec/ld-elf.so.1"
+        (*out).backend_id = LINK_BE_FREEBSD
+
+        kembalikan
+    }
+    jika stdrangkaian::erangkaian(os, "freestanding") == benar || stdrangkaian::erangkaian(os, "baremetal") == benar || stdrangkaian::erangkaian(os, "none") == benar {
+        (*out).mode       = "freestanding"
+        (*out).format     = "elf"
+        (*out).linker     = "ld.lld"
+        (*out).emulasi    = hinis_lld_emulasi_elf(arch_n)
+        (*out).entry      = "crt0"
+        (*out).dynlinker  = "(none)"
+        (*out).backend_id = LINK_BE_FREESTANDING
+
+        kembalikan
+    }
+
+    jika os.panjang() == 0 {
+        (*out).os = "linux"
+    }
+    jika stdrangkaian::erangkaian(mode_hint, "nostdlib") == benar {
+        (*out).mode       = "nostdlib"
+        (*out).format     = "elf"
+        (*out).linker     = "ld.lld"
+        (*out).emulasi    = hinis_lld_emulasi_elf(arch_n)
+        (*out).entry      = "lrt0"
+        (*out).dynlinker  = "(static)"
+        (*out).backend_id = LINK_BE_LINUX_NOSTDLIB
+
+        kembalikan
+    }
+    jika stdrangkaian::erangkaian(mode_hint, "hosted_asing") {
+        (*out).mode       = "hosted"
+        (*out).format     = "elf"
+        (*out).linker     = "ld.lld"
+        (*out).emulasi    = hinis_lld_emulasi_elf(arch_n)
+        (*out).entry      = "crt+libc"
+        (*out).dynlinker  = "ld-linux"
+        (*out).backend_id = LINK_BE_LINUX_HOSTED_ASING
+
+        kembalikan
+    }
+    (*out).mode       = "hosted"
+    (*out).format     = "elf"
+    (*out).linker     = "ld.lld"
+    (*out).emulasi    = hinis_lld_emulasi_elf(arch_n)
+    (*out).entry      = "lrt0+libc"
+    (*out).dynlinker  = "ld-linux"
+    (*out).backend_id = LINK_BE_LINUX_HOSTED
+}
+
+
+fs hinis_lld_emulasi_elf(arch_n: rangkaian) := rangkaian {
+    jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+
+        kembalikan "aarch64linux"
+    }
+    jika stdrangkaian::erangkaian(arch_n, "riscv64") {
+
+        kembalikan "elf64lriscv"
+    }
+    jika stdrangkaian::erangkaian(arch_n, "arm") == benar || stdrangkaian::erangkaian(arch_n, "arm32") == benar {
+
+        kembalikan "armelf_linux_eabi"
+    }
+
+    kembalikan "elf_x86_64"
+}
+
+
+fs hinis_lld_emulasi_freebsd(arch_n: rangkaian) := rangkaian {
+    jika stdrangkaian::erangkaian(arch_n, "aarch64") {
+
+        kembalikan "aarch64elf"
+    }
+    jika stdrangkaian::erangkaian(arch_n, "riscv64") {
+
+        kembalikan "elf64lriscv"
+    }
+    jika stdrangkaian::erangkaian(arch_n, "arm") == benar || stdrangkaian::erangkaian(arch_n, "arm32") == benar {
+
+        kembalikan "armelf"
+    }
+
+    kembalikan "elf_x86_64"
+}
+
+
+fs hinis_link_backend_cetak(d: <DeskripsiTautan>) := kosong {
+    stdio::cetak(stdrangkaian::gabung("hinis: link backend os=", (*d).os))
+    stdio::cetak(stdrangkaian::gabung("hinis:   arch=", (*d).arch))
+    stdio::cetak(stdrangkaian::gabung("hinis:   mode=", (*d).mode))
+    stdio::cetak(stdrangkaian::gabung("hinis:   format=", (*d).format))
+    stdio::cetak(stdrangkaian::gabung("hinis:   linker=", (*d).linker))
+    stdio::cetak(stdrangkaian::gabung("hinis:   emulasi=", (*d).emulasi))
+    stdio::cetak(stdrangkaian::gabung("hinis:   entry=", (*d).entry))
+    stdio::cetak(stdrangkaian::gabung("hinis:   dynlinker=", (*d).dynlinker))
+}
+
+
+fs hinis_link_executable_mode(obj_user: rangkaian, exe_keluar: rangkaian, tautan_statis: b64) := b64 {
+    o_slot: <cli::OpsiPengemudi> = cli::opsi_slot()
+    os: rangkaian = cli::cli_efektif_target_os(o_slot)
+    arch: rangkaian = hinis_arch_efektif()
+    mode_hint: rangkaian = ""
+    jika cli::cli_target_macos(o_slot) {
+        os = "macos"
+    }
+    jika cli::cli_target_windows(o_slot) {
+        os = "windows"
+    }
+    jika cli::cli_target_freebsd(o_slot) {
+        os = "freebsd"
+    }
+    jika cli::cli_target_freestanding(o_slot) {
+        os = "freestanding"
+    }
+    jika hinis_pakai_hosted_asing(arch) {
+        mode_hint = "hosted_asing"
+    } lainnya {
+        jika hinis_pakai_nostdlib(arch) {
+            mode_hint = "nostdlib"
+        }
+    }
+
+    desk: DeskripsiTautan
+    hinis_link_backend_untuk(os, arch, mode_hint, (&desk) sebagai <DeskripsiTautan>)
+    jika cli::opsi_verbose(o_slot) != 0 {
+        hinis_link_backend_cetak((&desk) sebagai <DeskripsiTautan>)
+    }
+
+    jika desk.backend_id == LINK_BE_DARWIN {
+
+        kembalikan hinis_link_executable_darwin(obj_user, exe_keluar, tautan_statis)
+    }
+    jika desk.backend_id == LINK_BE_WINDOWS {
+
+        kembalikan hinis_link_executable_windows(obj_user, exe_keluar, tautan_statis)
+    }
+    jika desk.backend_id == LINK_BE_FREEBSD {
+
+        kembalikan hinis_link_executable_freebsd(obj_user, exe_keluar, tautan_statis)
+    }
+    jika desk.backend_id == LINK_BE_FREESTANDING {
+
+        kembalikan hinis_link_executable_freestanding(arch, obj_user, exe_keluar)
+    }
+    jika desk.backend_id == LINK_BE_LINUX_HOSTED_ASING {
+
+        bcl: b64 = 0
+        pll: b64 = 0
+        riskan {
+            bcl = cli::opsi_butuh_libc(cli::opsi_slot())
+            pll = cli::opsi_pakai_lld(cli::opsi_slot())
+        }
+        jika bcl == 0 && pll == 0 && hinis_native_supported(hinis_arch_norm(arch), "linux") {
+
+            kembalikan hinis_link_executable_nostdlib(arch, obj_user, exe_keluar)
+        }
+
+        kembalikan hinis_link_executable_hosted_asing(arch, obj_user, exe_keluar)
+    }
+    jika desk.backend_id == LINK_BE_LINUX_NOSTDLIB {
+
+        kembalikan hinis_link_executable_nostdlib(arch, obj_user, exe_keluar)
+    }
+
+    arch_n: rangkaian = hinis_arch_norm(arch)
+    pakai_natif: b64 = 0
+    nat_path: rangkaian = ""
+    os_linux: b64 = 0
+    butuh_c: b64 = 0
+    jika os == "linux" { os_linux = 1 }
+    jika os.panjang() == 0 { os_linux = 1 }
+    riskan {
+        butuh_c = cli::opsi_butuh_libc(cli::opsi_slot())
+        pl_h: b64 = cli::opsi_pakai_lld(cli::opsi_slot())
+        jika pl_h != 0 {
+            stdio::cetak("hinis: --pakai-lld diset → pakai ld.lld atas permintaan pengguna")
+        } lainnya {
+            jika os_linux != 0 && tautan_statis != 0 {
+                jika hinis_native_supported(arch_n, hinis_os_efektif()) {
+                    nat_path = hinis_resolve_native_linker()
+                    jika nat_path.panjang() == 0 {
+                        stdio::cetak("hinis: linker native (bin/lancah) tidak ditemukan; pasang biner lancah atau pakai --pakai-lld")
+
+                        stdio::keluar(benar)
+                    }
+                }
+            }
+        }
+    }
+    lld: rangkaian = ""
+    jika nat_path.panjang() > 0 {
+        lld = nat_path
+        pakai_natif = 1
+    } lainnya {
+        lld_mentah: rangkaian = ""
+        riskan {
+            lld_mentah = hinis_resolve_lld()
+        }
+        jika lld_mentah.panjang() == 0 {
+            stdio::cetak("hinis: ld.lld tidak ditemukan (pasang ld.lld versi berapa pun atau set HINIS_LLD); tidak memakai clang sebagai linker")
+            stdio::keluar(benar)
+        }
+        lld = stdrangkaian::salin_rangkaian(lld_mentah)
+    }
+
+    lrt0: rangkaian = hinis_cari_tepi("lrt0")
+    rargs: rangkaian = hinis_cari_tepi("args")
+    rhost: rangkaian = hinis_cari_tepi("host")
+    rmem: rangkaian = hinis_cari_tepi("stdmemori_mmap")
+    mshim: rangkaian = hinis_cari_tepi("malloc_shim")
+    runtime: rangkaian = hinis_cari_runtime_obj(
+        stdrangkaian::gabung("runtime_", stdrangkaian::gabung(arch_n, ".o")))
+    formatter_o: rangkaian = hinis_cari_runtime_obj(
+        stdrangkaian::gabung("hinis_formatter_", stdrangkaian::gabung(arch_n, ".o")))
+    softfloat_o: rangkaian = hinis_cari_tepi("hinis_softfloat")
+    memops: rangkaian = hinis_cari_tepi("hinis_memops")
+    clone_o: rangkaian = hinis_cari_tepi("hinis_clone")
+    rarc: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/lrt0/",
+            stdrangkaian::gabung(hinis_os_efektif(),
+            stdrangkaian::gabung("/",
+            stdrangkaian::gabung(arch_n, "/__hinis_opsional.a")))))
+    jika hinis_ada_berkas(lrt0) == salah {
+        stdio::cetak(stdrangkaian::gabung(
+            "hinis: lrt0.o wajib tidak ditemukan (set --root=/HINIS_ROOT): ", lrt0))
+        stdio::keluar(benar)
+    }
+    jika hinis_ada_berkas(rargs) == salah {
+        rargs = hinis_bangun_tepi_jika_harus("args",
+            hinis_cari_sumber_tepi("args.hi"),
+            hinis_jalur_artefak("build/tepi_cache/hinis_args.o"))
+    }
+    jika hinis_ada_berkas(rargs) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: hinis_args.o wajib tidak ditemukan: ", rargs))
+        stdio::keluar(benar)
+    }
+    jika hinis_ada_berkas(rhost) == salah {
+        rhost = hinis_bangun_tepi_jika_harus("host",
+            hinis_cari_sumber_tepi("host.hi"),
+            hinis_jalur_artefak("build/tepi_cache/hinis_host.o"))
+    }
+    jika hinis_ada_berkas(rhost) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: hinis_host.o wajib tidak ditemukan: ", rhost))
+        stdio::keluar(benar)
+    }
+    jika hinis_ada_berkas(rmem) == salah {
+        rmem = hinis_bangun_tepi_jika_harus("stdmemori_mmap",
+            hinis_cari_sumber_tepi("stdmemori_mmap.hi"),
+            hinis_jalur_artefak("build/tepi_cache/hinis_stdmemori.o"))
+    }
+    jika hinis_ada_berkas(runtime) == salah {
+        stdio::cetak(stdrangkaian::gabung("hinis: runtime_<arch>.o wajib tidak ditemukan: ", runtime))
+        stdio::keluar(benar)
+    }
+    emul: rangkaian = hinis_lld_emulasi(arch_n)
+    dyn: rangkaian = hinis_dynamic_linker(arch_n)
+    gnu: rangkaian = hinis_arch_ke_gnu_triple(arch_n)
+    libgcc: rangkaian = ""
+    jika pakai_natif == 0 || butuh_c != 0 || tautan_statis == 0 {
+        libgcc = hinis_cari_libgcc_path(arch_n)
+    }
+
+    cmd: rangkaian = lld
+    tanpa_kompres: b64 = 0
+    tingkat_opt: b64 = 0
+    riskan {
+        tanpa_kompres = cli::opsi_tanpa_kompres(cli::opsi_slot())
+        tingkat_opt = cli::opsi_tingkat_opt(cli::opsi_slot())
+    }
+    jika tautan_statis != 0 {
+        cmd = hinis_gabung_spasi(cmd, "--eh-frame-hdr -m")
+        cmd = hinis_gabung_spasi(cmd, emul)
+        cmd = hinis_gabung_spasi(cmd, "-static")
+        jika (tanpa_kompres != 0 || butuh_c != 0 || tingkat_opt == 0) && pakai_natif != 0 {
+            cmd = hinis_gabung_spasi(cmd, "--tanpa-kompres")
+        }
+        jika pakai_natif != 0 {
+            cmd = hinis_gabung_spasi(cmd, "--target")
+            cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung(stdrangkaian::gabung(arch_n, "-"), hinis_os_efektif()))
+        }
+    } lainnya {
+        cmd = hinis_gabung_spasi(cmd, "--eh-frame-hdr -m")
+        cmd = hinis_gabung_spasi(cmd, emul)
+        cmd = hinis_gabung_spasi(cmd, "-pie")
+        cmd = hinis_gabung_spasi(cmd, "-dynamic-linker")
+        cmd = hinis_gabung_spasi(cmd, dyn)
+    }
+    cmd = hinis_gabung_spasi(cmd, "-z noexecstack --allow-multiple-definition")
+    jika libgcc.panjang() > 0 {
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(libgcc)))
+    }
+    pakai_musl: b64 = 0
+    jika stdrangkaian::erangkaian(hinis_libc_rasa(), "musl") {
+        pakai_musl = 1
+    }
+    jika pakai_musl == 0 && (pakai_natif == 0 || butuh_c != 0 || tautan_statis == 0) {
+        cmd = hinis_tambah_L(cmd, stdrangkaian::gabung("/usr/lib/", gnu))
+        cmd = hinis_tambah_L(cmd, stdrangkaian::gabung("/lib/", gnu))
+        cmd = hinis_gabung_spasi(cmd, hinis_syslib_flags())
+    }
+    rasa_libdir: rangkaian = hinis_libc_rasa()
+    perlu_libc_dir: b64 = 0
+    riskan {
+        jika cli::opsi_butuh_libc(cli::opsi_slot()) != 0 && tautan_statis == 0 {
+            perlu_libc_dir = 1
+        }
+    }
+    jika stdrangkaian::erangkaian(rasa_libdir, "bionic") && perlu_libc_dir != 0 {
+        sys_b: rangkaian = hinis_sysroot_bionic()
+        jika sys_b.panjang() == 0 {
+            stdio::cetak("hinis: sysroot Bionic tidak ditemukan (set PREFIX atau HINIS_LIBC=glibc untuk menonaktifkan)")
+            stdio::keluar(benar)
+        }
+        libsys_b: rangkaian = hinis_lib_dir_bionic(arch_n)
+        jika libsys_b.panjang() == 0 {
+            stdio::cetak("hinis: direktori lib Bionic tidak ditemukan (/system/lib64 atau /system/lib)")
+            stdio::keluar(benar)
+        }
+        cmd = hinis_tambah_L(cmd, libsys_b)
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(stdrangkaian::gabung(sys_b, "/lib"))))
+    }
+    crt_libc_stat: b64 = 0
+    musl_dir: rangkaian = ""
+    musl_libdir: rangkaian = ""
+    crt1a: rangkaian = ""
+    crtia: rangkaian = ""
+    shima: rangkaian = ""
+    riskan {
+        jika cli::opsi_butuh_libc(cli::opsi_slot()) != 0 && tautan_statis != 0 {
+            crt_libc_stat = 1
+        }
+    }
+    jika crt_libc_stat != 0 {
+        riskan {
+            musl_libdir = hinis_libdir_musl_aman(hinis_arch_norm(arch))
+        }
+        jika musl_libdir.panjang() > 0 {
+            musl_dir = musl_libdir
+            crt1a = stdrangkaian::gabung(musl_dir, "/crt1.o")
+            crtia = stdrangkaian::gabung(musl_dir, "/crti.o")
+        } lainnya {
+            crt1a = hinis_cari_crt_glibc(gnu, "crt1.o")
+            crtia = hinis_cari_crt_glibc(gnu, "crti.o")
+        }
+        shima = hinis_cari_tepi("hinis_crt_libc")
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(crt1a))
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(crtia))
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(shima))
+    } lainnya {
+        cmd = hinis_gabung_spasi(cmd, lrt0)
+    }
+    runtime_source_link: b64 = 1
+    riskan {
+        runtime_source_link = cli::opsi_runtime_source(cli::opsi_slot())
+    }
+    punya_softfloat: bensal = salah
+    zero_rt_link: b64 = 0
+    riskan { zero_rt_link = cli::opsi_tanpa_runtime(cli::opsi_slot()) }
+    jika zero_rt_link != 0 {
+        cmd = hinis_gabung_spasi(cmd, rargs)
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+    } lain jika runtime_source_link == 0 {
+        cmd = hinis_gabung_spasi(cmd, rargs)
+        cmd = hinis_gabung_spasi(cmd, rhost)
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+        jika hinis_ada_berkas(rmem) {
+            cmd = hinis_gabung_spasi(cmd, rmem)
+        }
+        jika hinis_ada_berkas(rmem) == salah {
+            jika hinis_ada_berkas(mshim) {
+                cmd = hinis_gabung_spasi(cmd, mshim)
+            }
+        }
+        cmd = hinis_gabung_spasi(cmd, runtime)
+        jika hinis_ada_berkas(formatter_o) {
+            cmd = hinis_gabung_spasi(cmd, formatter_o)
+        }
+        jika hinis_ada_berkas(memops) {
+            cmd = hinis_gabung_spasi(cmd, memops)
+        }
+        jika hinis_ada_berkas(clone_o) {
+            cmd = hinis_gabung_spasi(cmd, clone_o)
+        }
+        jika hinis_ada_berkas(softfloat_o) {
+            cmd = hinis_gabung_spasi(cmd, softfloat_o)
+            punya_softfloat = benar
+        }
+    } lainnya {
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+        jika hinis_ada_berkas(rarc) {
+            cmd = hinis_gabung_spasi(cmd, rarc)
+            punya_softfloat = benar
+        } lainnya {
+            cmd = hinis_gabung_spasi(cmd, rargs)
+            jika hinis_ada_berkas(memops) {
+                cmd = hinis_gabung_spasi(cmd, memops)
+            }
+            jika hinis_ada_berkas(clone_o) {
+                cmd = hinis_gabung_spasi(cmd, clone_o)
+            }
+            jika hinis_ada_berkas(softfloat_o) {
+                cmd = hinis_gabung_spasi(cmd, softfloat_o)
+                punya_softfloat = benar
+            }
+        }
+    }
+    rexit: rangkaian = ""
+    jika zero_rt_link != 0 {
+        rexit = hinis_cari_tepi("hinis_exit_zero")
+    } lain jika butuh_c != 0 {
+        rexit = hinis_cari_tepi("hinis_exit")
+    } lainnya {
+        rexit = hinis_cari_tepi("hinis_exit_sys")
+    }
+    jika hinis_ada_berkas(rexit) {
+        cmd = hinis_gabung_spasi(cmd, rexit)
+    }
+    musl_sys: rangkaian = ""
+    riskan {
+        musl_sys = hinis_sysroot_musl(arch_n)
+    }
+    jika stdrangkaian::erangkaian(hinis_libc_rasa(), "musl") {
+        jika musl_sys.panjang() == 0 {
+            stdio::cetak("hinis: --libc=musl tapi sysroot musl tidak ditemukan")
+            stdio::cetak("hinis: set HINIS_SYSROOT_MUSL=<dir> atau taruh di build/sysroot/musl")
+            stdio::keluar(benar)
+        }
+        musl_lb: rangkaian = ""
+        musl_lb = stdrangkaian::gabung(musl_sys, "/usr/lib/x86_64-linux-musl")
+        cmd = hinis_tambah_L(cmd, musl_lb)
+        cmd = hinis_tambah_L(cmd, stdrangkaian::gabung(musl_sys, "/usr/lib"))
+        cmd = hinis_tambah_L(cmd, stdrangkaian::gabung(musl_sys, "/lib"))
+    }
+    cmd = hinis_gabung_spasi(cmd, "-o")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(exe_keluar))
+jika tautan_statis != 0 {
+        jika butuh_c != 0 {
+            rasa_st: rangkaian = hinis_libc_rasa()
+            jika stdrangkaian::erangkaian(rasa_st, "bionic") {
+                stdio::cetak("hinis: FFI-C di Bionic wajib --dinamis (tanpa libc statis)")
+                stdio::keluar(benar)
+            }
+            shim: rangkaian = hinis_cari_tepi("hinis_crt_libc")
+            jika hinis_ada_berkas(shim) == salah {
+                stdio::cetak("hinis: shim main untuk FFI-C statis tidak ditemukan: ")
+                stdio::cetak(shim)
+                stdio::keluar(benar)
+            }
+            crt1: rangkaian = hinis_cari_crt_glibc(gnu, "crt1.o")
+            crti: rangkaian = hinis_cari_crt_glibc(gnu, "crti.o")
+            crtn: rangkaian = hinis_cari_crt_glibc(gnu, "crtn.o")
+            jika crt1.panjang() == 0 || crti.panjang() == 0 || crtn.panjang() == 0 {
+                stdio::cetak("hinis: crt glibc (crt1.o/crti.o/crtn.o) tidak ditemukan")
+                stdio::cetak("hinis: FFI-C statis butuh glibc-dev; atau pakai --dinamis")
+                stdio::keluar(benar)
+            }
+            crtn_final: rangkaian = crtn
+            jika musl_dir.panjang() != 0 {
+                crtn_final = stdrangkaian::gabung(musl_dir, "/crtn.o")
+            }
+            cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(crtn_final))
+
+            lib_m: rangkaian = stdrangkaian::gabung(musl_dir, "/libc.a")
+            jika hinis_ada_berkas(lib_m) != 0 {
+                cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(lib_m))
+            } lainnya {
+                cmd = hinis_gabung_spasi(cmd, "-lc")
+            }
+            cmd = hinis_gabung_spasi(cmd, "-lm -ldl -lpthread -lgcc -lgcc_eh")
+        } lainnya {
+            jika punya_softfloat == salah && pakai_natif == 0 {
+                cmd = hinis_gabung_spasi(cmd, "-lgcc -lgcc_eh")
+            }
+        }
+    } lainnya {
+        jika butuh_c != 0 {
+                        rasa_dn: rangkaian = hinis_libc_rasa()
+            jika stdrangkaian::erangkaian(rasa_dn, "bionic") {
+                cmd = hinis_gabung_spasi(cmd, "-lc -ldl -lm")
+            } lain jika stdrangkaian::erangkaian(rasa_dn, "musl") {
+                cmd = hinis_gabung_spasi(cmd, "-lc -lm")
+            } lainnya {
+                cmd = hinis_gabung_spasi(cmd, "-lc -ldl -lm -lgcc_s")
+            }
+
+        } lainnya {
+            jika punya_softfloat == salah && pakai_natif == 0 {
+                cmd = hinis_gabung_spasi(cmd, "-lgcc_s")
+            }
+        }
+    }
+    flags_c_pub: rangkaian = ""
+    riskan {
+        flags_c_pub = cli::opsi_link_flags_c(cli::opsi_slot())
+    }
+    jika flags_c_pub.panjang() > 0 {
+        ok_flags: bensal = benar
+        nf: b64 = flags_c_pub.panjang()
+        f_mulai: b64 = 0
+        fj: b64 = 0
+        selagi fj <= nf && ok_flags {
+            potong_f: bensal = salah
+            jika fj == nf {
+                potong_f = benar
+            } lainnya {
+                jika flags_c_pub[fj] == ' ' {
+                    potong_f = benar
+                }
+            }
+            jika potong_f {
+                jika fj > f_mulai {
+                    tok_f: rangkaian = stdrangkaian::salin_subrangkaian(flags_c_pub, f_mulai, fj - f_mulai)
+                    jika cli::cli_jalur_keluaran_aman(tok_f) == salah {
+                        ok_flags = salah
+                    }
+                }
+                f_mulai = fj + 1
+            }
+            fj = fj + 1
+        }
+        jika ok_flags == salah {
+            stdio::cetakmasalah("hinis: flag linker (-l/-L) mengandung karakter tidak aman untuk shell\n")
+            stdio::keluar(benar)
+        }
+        cmd = hinis_gabung_spasi(cmd, flags_c_pub)
+    }
+
+    util::cetak_rinci(stdrangkaian::gabung("hinis: Linker: ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Linking gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_jalankan_berkas(jalur: rangkaian) := b64 {
+    jalur_eksekusi: rangkaian = jalur
+    jika jalur.panjang() > 0 {
+        jika jalur[0] != '/' {
+            jalur_eksekusi = stdrangkaian::gabung("./", jalur)
+        }
+    }
+    stdio::cetak(stdrangkaian::gabung("hinis: Menjalankan ", jalur_eksekusi))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(hinis_kunci_shell(jalur_eksekusi))
+    }
+    jika kode != (0 sebagai b32) {
+
+        kembalikan 1
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_link_shared(obj_user: rangkaian, so_keluar: rangkaian) := b64 {
+    arch_n: rangkaian = hinis_arch_norm(hinis_arch_efektif())
+    lld_mentah: rangkaian = ""
+    riskan {
+        lld_mentah = hinis_resolve_lld()
+    }
+    jika lld_mentah.panjang() == 0 {
+        stdio::cetak("hinis: ld.lld tidak ditemukan (pasang ld.lld versi berapa pun atau set HINIS_LLD); tidak memakai clang sebagai linker")
+        stdio::keluar(benar)
+    }
+    lld: rangkaian = stdrangkaian::salin_rangkaian(lld_mentah)
+    emul: rangkaian = hinis_lld_emulasi(arch_n)
+    libgcc: rangkaian = hinis_cari_libgcc_path(arch_n)
+    gnu: rangkaian = hinis_arch_ke_gnu_triple(arch_n)
+
+    cmd: rangkaian = lld
+    cmd = hinis_gabung_spasi(cmd, "--eh-frame-hdr -m")
+    cmd = hinis_gabung_spasi(cmd, emul)
+    cmd = hinis_gabung_spasi(cmd, "-shared")
+    cmd = hinis_gabung_spasi(cmd, "-z noexecstack --allow-multiple-definition")
+    jika libgcc.panjang() > 0 {
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("-L", hinis_kunci_shell(libgcc)))
+    }
+    cmd = hinis_tambah_L(cmd, stdrangkaian::gabung("/usr/lib/", gnu))
+    cmd = hinis_tambah_L(cmd, stdrangkaian::gabung("/lib/", gnu))
+    cmd = hinis_gabung_spasi(cmd, hinis_syslib_flags())
+    rarc_so: rangkaian = hinis_jalur_artefak(
+        stdrangkaian::gabung("pustaka/internal/lrt0/",
+            stdrangkaian::gabung(hinis_os_efektif(),
+            stdrangkaian::gabung("/",
+            stdrangkaian::gabung(arch_n, "/__hinis_opsional.a")))))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+    jika hinis_ada_berkas(rarc_so) {
+        cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(rarc_so))
+    }
+    vs_jalur: rangkaian = stdrangkaian::gabung(so_keluar, ".vers")
+    fd_vs: b64 = stdberkas::buka_tulis(vs_jalur)
+    jika fd_vs >= 0 {
+        stdberkas::tulis(fd_vs, "{\n  global: *;\n  local:\n    __internal_hinis_*;\n};\n")
+        stdberkas::tutup(fd_vs)
+        cmd = hinis_gabung_spasi(cmd, stdrangkaian::gabung("--version-script=", hinis_kunci_shell(vs_jalur)))
+    }
+    cmd = hinis_gabung_spasi(cmd, "-o")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(so_keluar))
+    cmd = hinis_gabung_spasi(cmd, "-ldl -lm -lgcc_s")
+
+    util::cetak_rinci(stdrangkaian::gabung("hinis: Linker (shared): ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika vs_jalur.panjang() > 0 {
+        _hv: b64 = stdberkas::hapusberkas(vs_jalur)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Linking shared gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}
+
+
+fs hinis_cari_ar() := rangkaian {
+    dinamis: rangkaian = hinis_cari_tool_versi("llvm-ar")
+    jika dinamis.panjang() > 0 {
+
+        kembalikan dinamis
+    }
+
+    kembalikan ""
+}
+
+
+fs hinis_link_archive(obj_user: rangkaian, a_keluar: rangkaian) := b64 {
+    ar: rangkaian = hinis_cari_ar()
+    jika ar.panjang() == 0 {
+        stdio::cetak("hinis: llvm-ar tidak ditemukan (pasang llvm-ar versi berapa pun atau set PATH)")
+        stdio::keluar(benar)
+    }
+    cmd: rangkaian = ar
+    cmd = hinis_gabung_spasi(cmd, "rcs")
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(a_keluar))
+    cmd = hinis_gabung_spasi(cmd, hinis_kunci_shell(obj_user))
+    cmd = hinis_gabung_spasi(cmd, hinis_bangun_tambahan())
+
+    stdio::cetak(stdrangkaian::gabung("hinis: Archiver: ", cmd))
+    kode: b32 = 1 sebagai b32
+    riskan {
+        kode = __internal_hinis_host_system(cmd)
+    }
+    jika kode != (0 sebagai b32) {
+        stdio::cetak("hinis: Archiving gagal")
+        stdio::keluar(benar)
+    }
+
+    kembalikan 0
+}

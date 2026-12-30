@@ -1,0 +1,129 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji pola-pola kontrol alir lanjutan:
+ *   - jika / lain jika / lain berantai panjang
+ *   - selagi bersarang
+ *   - ulangi dengan hentikan bersyarat
+ *   - lakukan_selagi
+ *   - pergike (goto) ke label
+ *   - kombinasi kontrol alir dan kondisi logika
+ */
+butuh "std/stdio"
+
+
+fs utama() := b64 {
+    stdio::cetak("=== Uji Kontrol Alir Lanjutan ===")
+
+    // --- 1. Rantai jika / lain jika / lain panjang ---
+     nilai : b64 = 75
+    jika nilai >= 90 {
+        stdio::cetak("Nilai: A")
+    } lain jika nilai >= 80 {
+        stdio::cetak("Nilai: B")
+    } lain jika nilai >= 70 {
+        stdio::cetak("Nilai: C")  // harus ini
+    } lain jika nilai >= 60 {
+        stdio::cetak("Nilai: D")
+    } lainnya {
+        stdio::cetak("Nilai: E")
+    }
+
+    // --- 2. Kondisi logika gabungan ---
+     x : b64 = 15
+    jika x > 10 && x < 20 && x != 12 {
+        stdio::cetak("x berada di [11..19] dan bukan 12")  // harus tampil
+    }
+    jika x < 0 || x > 100 || x == 15 {
+        stdio::cetak("x adalah 15 (OR)")  // harus tampil
+    }
+
+    // --- 3. Negasi kondisi ---
+     aktif : bensal = salah
+    jika !aktif {
+        stdio::cetak("Tidak aktif")  // harus tampil
+    }
+    jika !(x == 0) {
+        stdio::cetak("x bukan 0")  // harus tampil
+    }
+
+    // --- 4. selagi bersarang dengan lanjutkan dan hentikan ---
+     luar_var: b64 = 0
+    selagi luar_var < 3 {
+         hitung_dalam: b64 = 0
+        selagi hitung_dalam < 5 {
+            hitung_dalam = hitung_dalam + 1
+            jika hitung_dalam == 3 {
+                lanjutkan  // lewati hitung_dalam==3
+            }
+            stdio::cetak("luar=%{luar_var} hitung_dalam=%{hitung_dalam}")
+        }
+        luar_var = luar_var + 1
+    }
+
+    // --- 5. ulangi dengan hentikan ganda (flag) ---
+     selesai : b64 = 0
+     hitungan : b64 = 0
+    ulangi {
+        hitungan = hitungan + 1
+        jika hitungan == 7 {
+            stdio::cetak("hitungan mencapai 7, hentikan")
+            selesai = 1
+        }
+        jika selesai == 1 {
+            hentikan
+        }
+    }
+    stdio::cetak("hitungan akhir = %{hitungan}")  // 7
+
+    // --- 6. lakukan_selagi ---
+     n: b64 = 10
+    lakukan {
+        stdio::cetak("lakukan_selagi: n=%{n}")
+        n = n - 3
+    } selagi n > 0
+    // n mulai 10, turun 3: 10, 7, 4, 1 (-2 -> stop)
+
+    // --- 7. pergike (goto) ---
+     g : b64 = 0
+    label mulai {
+        g = g + 1
+        jika g < 3 {
+            pergike mulai
+        }
+    }
+    stdio::cetak("setelah pergike: g=%{g}")  // 3
+
+    // --- 8. Kondisi dalam ekspresi singkap ---
+     kode: b64 = 404
+    singkap kode {
+        ketika 200 {
+            stdio::cetak("OK")
+        }
+        ketika 404 {
+            stdio::cetak("Tidak Ditemukan")  // harus ini
+        }
+        ketika 500 {
+            stdio::cetak("Kesalahan Server")
+        }
+        lainnya {
+            stdio::cetak("Kode tidak dikenal")
+        }
+    }
+
+    stdio::cetak("=== Uji Kontrol Alir Selesai ===")
+    kembalikan 0
+}

@@ -1,0 +1,1389 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Operasi sistem berkas POSIX/Linux: baca, tulis, metadata (stat), direktori, dan jalur. */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+butuh "std/stdformat"
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+butuh "std/stdhak"
+
+
+MODE_DEFAULT:   b64 = 420
+MODE_DIR:       b64 = 493
+MODE_DIR_ALL:   b64 = 509
+
+
+fs buka(path: rangkaian, flags: b64, mode: b64) := b64 {
+    kekal dirfd : b64 = osport::__AT_FDCWD
+
+    kembalikan osport::__openat(dirfd, path sebagai b64, flags, mode)
+}
+
+
+fs buka_baca(path: rangkaian) := b64 {
+
+    kembalikan buka(path, osport::__O_RDONLY, 0)
+}
+
+
+fs buka_tulis(path: rangkaian) := b64 {
+    flags : b64 = osport::__O_WRONLY | osport::__O_CREAT | osport::__O_TRUNC
+
+    kembalikan buka(path, flags, MODE_DEFAULT)
+}
+
+
+fs buka_tambah(path: rangkaian) := b64 {
+    flags : b64 = osport::__O_WRONLY | osport::__O_CREAT | osport::__O_APPEND
+
+    kembalikan buka(path, flags, MODE_DEFAULT)
+}
+
+
+fs tutup(fd: b64) := b64 {
+
+    kembalikan osport::__close(fd)
+}
+
+
+fs berkas_fcntl(fd: b64, cmd: b64, arg: b64) := b64 {
+
+    kembalikan osport::__fcntl(fd, cmd, arg)
+}
+
+
+fs baca(fd: b64, buf: <b8>, count: b64) := b64 {
+
+    kembalikan osport::__read(fd, buf, count)
+}
+
+
+fs tulis(fd: b64, buf: rangkaian) := b64 {
+    count : b64 = buf.panjang()
+
+    kembalikan osport::__write(fd, buf sebagai <b8>, count)
+}
+
+
+fs tulis_buffer(fd: b64, buf: <b8>, count: b64) := b64 {
+
+    kembalikan osport::__write(fd, buf, count)
+}
+
+
+fs tulis_penuh(fd: b64, buf: <b8>, count: b64) := b64 {
+    tersisa: b64 = count
+    ofs: b64 = 0
+    selagi tersisa > 0 {
+        n: b64 = osport::__write(fd, buf + ofs, tersisa)
+        jika n < 0 {
+
+            jika n == -4 {
+
+            } lainnya {
+                kembalikan n
+            }
+        } lain jika n == 0 {
+            kembalikan ofs
+        } lainnya {
+            ofs = ofs + n
+            tersisa = tersisa - n
+        }
+    }
+    kembalikan ofs
+}
+
+
+fs baca_penuh(fd: b64, buf: <b8>, count: b64) := b64 {
+    got: b64 = 0
+    selagi got < count {
+        n: b64 = osport::__read(fd, buf + got, count - got)
+        jika n < 0 {
+            jika n == -4 {
+
+            } lainnya {
+                kembalikan n
+            }
+        } lain jika n == 0 {
+            hentikan
+        } lainnya {
+            got = got + n
+        }
+    }
+    kembalikan got
+}
+
+
+fs tulisberkas(path: rangkaian, buf: rangkaian) := b64 {
+    fd : b64 = buka_tulis(path)
+    jika fd < 0 {
+        kembalikan fd
+    }
+    tunda tutup(fd)
+    hasil : b64 = tulis(fd, buf)
+
+    kembalikan hasil
+}
+
+
+rahasia fs baca_stream(fd: b64) := rangkaian {
+    p: stdformat::Pembangun = stdformat::buat_pembangun(4096)
+    tmp: [b8 :> 4096]
+    ulangi {
+        r: b64 = baca(fd, (&tmp[0]) sebagai <b8>, 4096)
+        jika r <= 0 {
+            hentikan
+        }
+        stdformat::pembangun_tambah_buffer(&p, (&tmp[0]) sebagai <b8>, r)
+    }
+    kembalikan stdformat::pembangun_ke_rangkaian(&p)
+}
+
+fs bacaberkas(path: rangkaian) := rangkaian {
+    fd : b64 = buka_baca(path)
+    jika fd < 0 {
+        kembalikan ""
+    }
+    tunda tutup(fd)
+    len : b64 = ukuran_berkas(path)
+    jika len <= 0 {
+
+        stream : rangkaian = baca_stream(fd)
+        kembalikan stream
+    }
+
+    isi : rangkaian = ""
+    riskan {
+
+        buf: <b8> = stdmemori::arc_alokasi(len + 1)
+        jika buf != nihil {
+            read_bytes : b64 = baca(fd, buf, len)
+            jika read_bytes > 0 {
+                buf[read_bytes sebagai tbmatra] = 0 sebagai b8
+                isi = buf sebagai rangkaian
+            } lainnya {
+                buang: <b8> = buf
+                buf = nihil sebagai <b8>
+                stdmemori::arc_bebaskan(buang)
+            }
+        }
+    }
+
+    kembalikan isi
+}
+
+
+fs baca_symlink(jalur: rangkaian) := rangkaian {
+    hasil: rangkaian = ""
+    riskan {
+        kap: b64 = 4096
+
+        buf: <b8> = stdmemori::arc_alokasi(kap + 1)
+        jika buf != nihil {
+            n: b64 = osport::__readlinkat(-100, jalur sebagai <b8>, buf, kap)
+            jika n > 0 {
+                buf[n sebagai tbmatra] = 0 sebagai b8
+                hasil = buf sebagai rangkaian
+            } lainnya {
+                stdmemori::arc_bebaskan(buf)
+            }
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs buatfolder(path: rangkaian, mode: b64) := b64 {
+    kekal dirfd : b64 = -100
+
+    kembalikan osport::__mkdirat(dirfd, path sebagai b64, mode)
+}
+
+
+fs hapusberkas(path: rangkaian) := b64 {
+    kekal dirfd : b64 = -100
+
+    kembalikan osport::__unlinkat(dirfd, path sebagai <b8>, 0)
+}
+
+
+fs hapusfolder(path: rangkaian) := b64 {
+    kekal dirfd : b64 = -100
+    kekal AT_REMOVEDIR : b64 = 512
+
+    kembalikan osport::__unlinkat(dirfd, path sebagai <b8>, AT_REMOVEDIR)
+}
+
+
+fs gantinama(oldpath: rangkaian, newpath: rangkaian) := b64 {
+    kekal dirfd : b64 = -100
+
+    kembalikan osport::__renameat(dirfd, oldpath sebagai b64, dirfd, newpath sebagai b64)
+}
+
+
+SEEK_SET: b64 = 0
+SEEK_CUR: b64 = 1
+SEEK_END: b64 = 2
+
+
+fs lseek(fd: b64, offset: b64, whence: b64) := b64 {
+
+    kembalikan osport::__lseek(fd, offset sebagai <b8>, whence)
+}
+
+
+fs ukuran_berkas(path: rangkaian) := b64 {
+    fd : b64 = buka_baca(path)
+    jika fd < 0 {
+        kembalikan fd
+    }
+    tunda tutup(fd)
+
+    ukuran : b64 = lseek(fd, 0, SEEK_END)
+
+    kembalikan ukuran
+}
+
+
+fs adaberkas(path: rangkaian) := b64 {
+    fd : b64 = buka_baca(path)
+    jika fd < 0 {
+        kembalikan 0
+    }
+    tunda tutup(fd)
+
+    kembalikan 1
+}
+
+
+[[melempar]]
+fs tulis_atomik(path: rangkaian, isi: rangkaian) := kosong {
+    tmp: rangkaian = stdrangkaian::gabung(path, ".tmp")
+    fd: b64 = buka_tulis(tmp)
+    jika fd < 0 {
+        lempar 1
+    }
+    tulis(fd, isi)
+    rc: b64 = gantinama(tmp, path)
+    jika rc != 0 {
+        hapusberkas(tmp)
+        tutup(fd)
+        lempar 2
+    }
+    tutup(fd)
+}
+
+
+fs gabung_jalur(a: rangkaian, b: rangkaian) := rangkaian {
+    na: b64 = a.panjang()
+    nb: b64 = b.panjang()
+
+    jika nb == 0 {
+        kembalikan stdrangkaian::salin_rangkaian(a)
+    }
+    jika na == 0 {
+        kembalikan stdrangkaian::salin_rangkaian(b)
+    }
+
+
+    riskan {
+        akhir_slash: bensal = a[na - 1] == '/'
+        awal_slash: bensal = b[0] == '/'
+        jika akhir_slash && !awal_slash {
+            kembalikan stdrangkaian::gabung(a, b)
+        }
+        jika awal_slash && !akhir_slash {
+            kembalikan stdrangkaian::gabung(a, b)
+        }
+        jika akhir_slash && awal_slash {
+
+            kembalikan stdrangkaian::gabung(a, stdrangkaian::sisa_dari(b, "/"))
+        }
+
+        kembalikan stdrangkaian::gabung(stdrangkaian::gabung(a, "/"), b)
+    }
+}
+
+
+fs nama_berkas_dari(jalur: rangkaian) := rangkaian {
+    n: b64 = jalur.panjang()
+    i: b64 = n - 1
+    selagi i >= 0 {
+        riskan {
+            jika jalur[i] == '/' {
+                kembalikan stdrangkaian::salin_subrangkaian(jalur, i + 1, n - i - 1)
+            }
+        }
+        i = i - 1
+    }
+
+    kembalikan stdrangkaian::salin_rangkaian(jalur)
+}
+
+
+fs folder_dari(jalur: rangkaian) := rangkaian {
+    n: b64 = jalur.panjang()
+    i: b64 = n - 1
+    selagi i >= 0 {
+        riskan {
+            jika jalur[i] == '/' {
+                kembalikan stdrangkaian::salin_subrangkaian(jalur, 0, i)
+            }
+        }
+        i = i - 1
+    }
+
+    kembalikan ""
+}
+
+
+fs jenis_jalur(path: rangkaian) := b64 {
+    info: InfoStat = info_stat(path, benar)
+    jika info.berkas != 0 { kembalikan 1 }
+    jika info.folder != 0 { kembalikan 2 }
+    kembalikan 0
+}
+
+
+[[melempar]]
+fs daftar_folder(
+    path:         rangkaian,
+    keluar:       <rangkaian>,
+    kapasitas:    b64,
+    jumlah_keluar: <b64>
+) := b64 {
+    jika jumlah_keluar != nihil {
+        *jumlah_keluar = 0
+    }
+
+    kekal BUF_N: b64 = 32768
+
+
+    fd: b64 = buka(path, osport::__O_RDONLY | osport::__o_directory(), 0)
+    jika fd < 0 {
+        fd = buka_baca(path)
+    }
+    jika fd < 0 {
+        lempar 1
+    }
+    tunda tutup(fd)
+
+    pmb: stdformat::Pembangun = stdformat::buat_pembangun(BUF_N)
+    jika pmb.buf == (nihil sebagai <b8>) {
+        lempar 2
+    }
+    buf: <b8> = pmb.buf
+
+    tertulis: b64 = 0
+
+    riskan {
+        ulangi {
+            n: b64 = osport::__getdents64(fd, buf, BUF_N)
+            jika n <= 0 {
+                hentikan
+            }
+
+            of: b64 = 0
+            selagi of < n {
+
+                p: <b8> = buf + of
+                reclen_lo: b64 = (*(p + 16)) sebagai b64
+                reclen_hi: b64 = (*(p + 17)) sebagai b64
+                reclen: b64 = reclen_lo | (reclen_hi << 8)
+                jika reclen <= 0 {
+                    hentikan
+                }
+                dtype: b64 = (*(p + 18)) sebagai b64
+                nm: rangkaian = (p + 19) sebagai rangkaian
+
+
+                len_nm: b64 = nm.panjang()
+                titik: bensal = salah
+                jika len_nm == 1 && nm[0] == '.' {
+                    titik = benar
+                }
+                jika len_nm == 2 && nm[0] == '.' && nm[1] == '.' {
+                    titik = benar
+                }
+
+                jika !titik {
+
+                    jika dtype == 8 && keluar != nihil && tertulis < kapasitas {
+                        keluar[tertulis] = stdrangkaian::salin_rangkaian(nm)
+                    }
+                    jika dtype == 8 {
+                        tertulis = tertulis + 1
+                    }
+                }
+
+                of = of + reclen
+            }
+        }
+    }
+
+
+    dilaporkan: b64 = tertulis
+    jika dilaporkan > kapasitas {
+        dilaporkan = kapasitas
+    }
+    jika jumlah_keluar != nihil {
+        *jumlah_keluar = dilaporkan
+    }
+    jika tertulis > kapasitas {
+        kembalikan kapasitas
+    }
+
+    kembalikan tertulis
+}
+
+
+[[melempar]]
+fs bendera_dari_mode(mode: rangkaian) := b64 {
+    n: b64 = mode.panjang()
+    jika n == 0 || n > 8 {
+        lempar 1
+    }
+
+    jenis_utama: b64 = 0
+    plus: bensal = salah
+    ekskl: bensal = salah
+    i: b64 = 0
+
+    selagi i < n {
+        kar: karakter = mode[i]
+
+        singkap kar {
+            ketika 'r' {
+                jika jenis_utama != 0 { lempar 1 }
+                jenis_utama = 1
+            }
+            ketika 'w' {
+                jika jenis_utama != 0 { lempar 1 }
+                jenis_utama = 2
+            }
+            ketika 'a' {
+                jika jenis_utama != 0 { lempar 1 }
+                jenis_utama = 3
+            }
+            ketika '+' {
+                jika plus { lempar 1 }
+                plus = benar
+            }
+            ketika 'x' {
+                jika ekskl { lempar 1 }
+                ekskl = benar
+            }
+            ketika 'b' || 't' || 'm' {
+
+            }
+            lainnya {
+                lempar 1
+            }
+        }
+
+        i = i + 1
+    }
+
+    jika jenis_utama == 0 {
+        lempar 1
+    }
+
+    bendera: b64 = osport::__O_RDONLY
+
+    jika jenis_utama == 1 {
+
+        jika ekskl {
+            lempar 1
+        }
+        jika plus {
+            bendera = osport::__O_RDWR
+        }
+    } lainnya {
+
+        bendera = osport::__O_WRONLY | osport::__O_CREAT
+        jika plus {
+            bendera = osport::__O_RDWR | osport::__O_CREAT
+        }
+        jika jenis_utama == 2 {
+            bendera = bendera | osport::__O_TRUNC
+        } lainnya {
+            bendera = bendera | osport::__O_APPEND
+        }
+        jika ekskl {
+            bendera = bendera | osport::__O_EXCL
+        }
+    }
+
+    kembalikan bendera
+}
+
+
+fs buka_mode(jalur: rangkaian, mode: rangkaian) := b64 {
+    bendera: b64 = -1
+    coba {
+        bendera = bendera_dari_mode(mode)
+    } tangkap e {
+        kembalikan -1
+    }
+    jika bendera < 0 {
+        kembalikan bendera
+    }
+
+    kembalikan buka(jalur, bendera, MODE_DEFAULT)
+}
+
+
+fs buka_eksklusif(jalur: rangkaian) := b64 {
+    kembalikan buka(jalur, osport::__O_WRONLY | osport::__O_CREAT | osport::__O_EXCL, MODE_DEFAULT)
+}
+
+
+fs potong_berkas(jalur: rangkaian) := b64 {
+    fd: b64 = buka(jalur, osport::__O_WRONLY | osport::__O_TRUNC, 0)
+    jika fd < 0 {
+        kembalikan fd
+    }
+    tunda tutup(fd)
+
+    kembalikan 0
+}
+
+
+[[melempar]]
+fs salin_berkas(sumber: rangkaian, tujuan: rangkaian) := b64 {
+    src_fd: b64 = buka_baca(sumber)
+    jika src_fd < 0 {
+        lempar 1
+    }
+    tunda tutup(src_fd)
+    dst_fd: b64 = buka_tulis(tujuan)
+    jika dst_fd < 0 {
+        lempar 2
+    }
+    tunda tutup(dst_fd)
+
+    kap: b64 = 65536
+    pmb: stdformat::Pembangun = stdformat::buat_pembangun(kap)
+    jika pmb.buf == (nihil sebagai <b8>) {
+        lempar 3
+    }
+    buf: <b8> = pmb.buf
+
+    total: b64 = 0
+    gagal: bensal = salah
+
+    riskan {
+        selagi !gagal {
+            nr: b64 = baca(src_fd, buf, kap)
+
+            jika nr < 0 {
+                gagal = benar
+                hentikan
+            }
+            jika nr == 0 {
+                hentikan
+            }
+
+            tertulis: b64 = 0
+            selagi tertulis < nr {
+                w: b64 = osport::__write(dst_fd, buf + tertulis, nr - tertulis)
+                jika w <= 0 {
+                    gagal = benar
+                    hentikan
+                }
+                tertulis = tertulis + w
+            }
+            total = total + nr
+        }
+    }
+
+    jika gagal {
+        lempar 4
+    }
+
+    kembalikan total
+}
+
+
+fs salin_semua(sumber: rangkaian, tujuan: rangkaian) := b64 {
+    info: InfoStat = info_jalur_tautan(sumber)
+    jika info.ada == 0 {
+        kembalikan -2
+    }
+    jika info.tautan != 0 {
+        sasaran: rangkaian = baca_symlink(sumber)
+        jika sasaran.panjang() == 0 {
+            kembalikan -1
+        }
+        kembalikan taut_lunak(sasaran, tujuan)
+    }
+    jika info.berkas != 0 {
+        coba {
+            salin_berkas(sumber, tujuan)
+        } tangkap e {
+            kembalikan -5
+        }
+        kembalikan stdhak::ubah(tujuan, info.izin)
+    }
+    jika info.folder == 0 {
+        kembalikan -95
+    }
+    mk: b64 = buatfolder_semua(tujuan, info.izin)
+    jika mk != 0 {
+        kembalikan mk
+    }
+    um: b64 = stdhak::ubah(tujuan, info.izin)
+    jika um != 0 {
+        kembalikan um
+    }
+
+
+    fd: b64 = buka(sumber, osport::__O_RDONLY | osport::__o_directory(), 0)
+    jika fd < 0 {
+        fd = buka_baca(sumber)
+    }
+    jika fd < 0 {
+        kembalikan fd
+    }
+    tunda tutup(fd)
+
+    pmb: stdformat::Pembangun = stdformat::buat_pembangun(32768)
+    jika pmb.buf == (nihil sebagai <b8>) {
+        kembalikan -12
+    }
+    buf: <b8> = pmb.buf
+
+    hasil: b64 = 0
+    riskan {
+        ulangi {
+            n: b64 = osport::__getdents64(fd, buf, 32768)
+            jika n <= 0 {
+                hentikan
+            }
+            of: b64 = 0
+            selagi of < n {
+
+                p: <b8> = buf + of
+                rl_lo: b64 = (*(p + 16)) sebagai b64
+                rl_hi: b64 = (*(p + 17)) sebagai b64
+                reclen: b64 = rl_lo | (rl_hi << 8)
+                jika reclen <= 0 {
+                    hentikan
+                }
+                nm: rangkaian = (p + 19) sebagai rangkaian
+                len_nm: b64 = nm.panjang()
+                titik: bensal = salah
+                jika len_nm == 1 && nm[0] == '.' {
+                    titik = benar
+                }
+                jika len_nm == 2 && nm[0] == '.' && nm[1] == '.' {
+                    titik = benar
+                }
+                jika !titik {
+                    anak_s: rangkaian = gabung_jalur(sumber, nm)
+                    anak_t: rangkaian = gabung_jalur(tujuan, nm)
+                    rc: b64 = salin_semua(anak_s, anak_t)
+                    jika rc != 0 {
+                        hasil = rc
+                        hentikan
+                    }
+                }
+                of = of + reclen
+            }
+            jika hasil != 0 {
+                hentikan
+            }
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+struktur InfoStat {
+    ada:          b64,
+    berkas:       b64,
+    folder:       b64,
+    tautan:       b64,
+    ukuran:       b64,
+    izin:         b64,
+    mtime_detik:  b64
+}
+
+
+rahasia kekal _STATX_BUF_UKURAN:    b64 = 256
+rahasia kekal _STATX_TOPEK_DASAR:   b64 = 0x7ff
+rahasia kekal _AT_SYMLINK_NOFOLLOW: b64 = 256
+
+
+rahasia fs _jenis_dari_mode(mode16: b64) := b64 {
+    fmt: b64 = mode16 & 0xF000
+    jika fmt == 0x8000 { kembalikan 1 }
+    jika fmt == 0x4000 { kembalikan 2 }
+    jika fmt == 0xA000 { kembalikan 3 }
+
+    kembalikan 0
+}
+
+
+fs baca_mtime_nanos(jalur: rangkaian) := b64 {
+    buf: [b8 :> 256]
+    buf_ptr: <b8> = (&buf[0]) sebagai <b8>
+    rc: b64 = osport::__statx(
+        -100 ,
+        jalur sebagai <b8>,
+        0,
+        _STATX_TOPEK_DASAR,
+        buf_ptr
+    )
+    jika rc != 0 {
+        kembalikan -1
+    }
+
+    detik: b64 = 0
+    i: b64 = 0
+    selagi i < 8 {
+        c: b64 = 0
+        riskan { c = ((*(buf_ptr + 0x70 + i)) sebagai b64) & 255 }
+        detik = detik | (c << (i * 8))
+        i = i + 1
+    }
+    nano: b64 = 0
+    j: b64 = 0
+    selagi j < 4 {
+        d: b64 = 0
+        riskan { d = ((*(buf_ptr + 0x78 + j)) sebagai b64) & 255 }
+        nano = nano | (d << (j * 8))
+        j = j + 1
+    }
+    kembalikan detik * 1000000000 + nano
+}
+
+
+fs info_stat(jalur: rangkaian, ikuti_tautan: bensal) := InfoStat {
+    hasil_nol: InfoStat = InfoStat {
+        ada: 0, berkas: 0, folder: 0, tautan: 0,
+        ukuran: 0, izin: 0, mtime_detik: 0
+    }
+    buf: [b8 :> 256]
+    buf_ptr: <b8> = (&buf[0]) sebagai <b8>
+    riskan {
+        bendera: b64 = 0
+        jika !ikuti_tautan {
+            bendera = _AT_SYMLINK_NOFOLLOW
+        }
+        rc: b64 = osport::__statx(
+            -100 ,
+            jalur sebagai <b8>,
+            bendera,
+            _STATX_TOPEK_DASAR,
+            buf_ptr
+        )
+        jika rc != 0 {
+            kembalikan hasil_nol
+        }
+
+
+        mp: <b8> = (buf_ptr sebagai b64 + 0x1c) sebagai <b8>
+        m_lo: b64 = (*(mp)) sebagai b64
+        m_hi: b64 = (*(mp + 1)) sebagai b64
+        mode16: b64 = m_lo | (m_hi << 8)
+
+        sp2: <b8> = (buf_ptr sebagai b64 + 0x28) sebagai <b8>
+        sz: b64 = 0
+        i2: b64 = 0
+        selagi i2 < 8 {
+            sz = sz | (((*(sp2 + i2)) sebagai b64) << (i2 * 8))
+            i2 = i2 + 1
+        }
+
+        mp2: <b8> = (buf_ptr sebagai b64 + 0x70) sebagai <b8>
+        mt: b64 = 0
+        j: b64 = 0
+        selagi j < 8 {
+            mt = mt | (((*(mp2 + j)) sebagai b64) << (j * 8))
+            j = j + 1
+        }
+
+        jenis: b64 = _jenis_dari_mode(mode16)
+
+        kembalikan InfoStat {
+            ada: 1,
+            berkas: jika jenis == 1 { 1 } lainnya { 0 },
+            folder: jika jenis == 2 { 1 } lainnya { 0 },
+            tautan: jika !ikuti_tautan && jenis == 3 { 1 } lainnya { 0 },
+            ukuran: sz,
+            izin: mode16 & 0xFFF,
+            mtime_detik: mt
+        }
+    }
+}
+
+
+fs info_jalur(jalur: rangkaian) := InfoStat {
+
+    kembalikan info_stat(jalur, benar)
+}
+
+
+fs info_jalur_tautan(jalur: rangkaian) := InfoStat {
+
+    kembalikan info_stat(jalur, salah)
+}
+
+
+[[melempar]]
+fs daftar_folder_tipe(
+    jalur:         rangkaian,
+    nama_keluar:   <rangkaian>,
+    jenis_keluar:  <b64>,
+    kapasitas:     b64,
+    jumlah_keluar: <b64>
+) := b64 {
+    jika jumlah_keluar != nihil {
+        *jumlah_keluar = 0
+    }
+
+
+    fd: b64 = buka(jalur, osport::__O_RDONLY | osport::__o_directory(), 0)
+    jika fd < 0 {
+        fd = buka_baca(jalur)
+    }
+    jika fd < 0 {
+        lempar 1
+    }
+    tunda tutup(fd)
+
+    pmb: stdformat::Pembangun = stdformat::buat_pembangun(32768)
+    jika pmb.buf == (nihil sebagai <b8>) {
+        lempar 2
+    }
+    buf: <b8> = pmb.buf
+
+    tertulis: b64 = 0
+
+    riskan {
+        ulangi {
+            n: b64 = osport::__getdents64(fd, buf, 32768)
+            jika n <= 0 {
+                hentikan
+            }
+
+            of: b64 = 0
+            selagi of < n {
+
+                p: <b8> = buf + of
+                rl_lo: b64 = (*(p + 16)) sebagai b64
+                rl_hi: b64 = (*(p + 17)) sebagai b64
+                reclen: b64 = rl_lo | (rl_hi << 8)
+                jika reclen <= 0 {
+                    hentikan
+                }
+                dtype: b64 = (*(p + 18)) sebagai b64
+                nm: rangkaian = (p + 19) sebagai rangkaian
+
+                len_nm: b64 = nm.panjang()
+                titik: bensal = salah
+                jika len_nm == 1 && nm[0] == '.' {
+                    titik = benar
+                }
+                jika len_nm == 2 && nm[0] == '.' && nm[1] == '.' {
+                    titik = benar
+                }
+
+                jika !titik {
+                    jenis_abc: b64 = 4
+                    singkap dtype {
+                        ketika 8 { jenis_abc = 1 }
+                        ketika 4 { jenis_abc = 2 }
+                        ketika 7 { jenis_abc = 3 }
+                        lainnya { jenis_abc = 4 }
+                    }
+
+                    jika nama_keluar != nihil && jenis_keluar != nihil && tertulis < kapasitas {
+                        nama_keluar[tertulis] = stdrangkaian::salin_rangkaian(nm)
+                        jenis_keluar[tertulis] = jenis_abc
+                        tertulis = tertulis + 1
+                    }
+                }
+
+                of = of + reclen
+            }
+        }
+    }
+
+
+    jika jumlah_keluar != nihil {
+        *jumlah_keluar = tertulis
+    }
+
+    kembalikan tertulis
+}
+
+
+rahasia fs baca_u64_le(buf: <b8>, off: b64) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (((*(buf + off)) sebagai b64) & 255)
+        v = v | ((((*(buf + off + 1)) sebagai b64) & 255) << 8)
+        v = v | ((((*(buf + off + 2)) sebagai b64) & 255) << 16)
+        v = v | ((((*(buf + off + 3)) sebagai b64) & 255) << 24)
+        v = v | ((((*(buf + off + 4)) sebagai b64) & 255) << 32)
+        v = v | ((((*(buf + off + 5)) sebagai b64) & 255) << 40)
+        v = v | ((((*(buf + off + 6)) sebagai b64) & 255) << 48)
+        v = v | ((((*(buf + off + 7)) sebagai b64) & 255) << 56)
+    }
+    kembalikan v
+}
+
+
+struktur Statfs {
+    tipe: b64,
+    ukuran_blok: b64,
+    blok_total: b64,
+    blok_bebas: b64,
+    blok_tersedia: b64,
+    inode_total: b64,
+    inode_bebas: b64,
+    panjang_nama_maks: b64,
+    ukuran_fragmen: b64,
+    bendera: b64,
+}
+
+fs statfs_baca(jalur: rangkaian, keluar: <Statfs>) := b64 {
+    jika keluar == nihil {
+        kembalikan -1
+    }
+    rc: b64 = -1
+    buf: [b8 :> 128]
+    buf_ptr: <b8> = (&buf[0]) sebagai <b8>
+    riskan {
+        rc = osport::__statfs(jalur sebagai <b8>, buf_ptr)
+        jika rc == 0 {
+            (*keluar).tipe = baca_u64_le(buf_ptr, 0)
+            (*keluar).ukuran_blok = baca_u64_le(buf_ptr, 8)
+            (*keluar).blok_total = baca_u64_le(buf_ptr, 16)
+            (*keluar).blok_bebas = baca_u64_le(buf_ptr, 24)
+            (*keluar).blok_tersedia = baca_u64_le(buf_ptr, 32)
+            (*keluar).inode_total = baca_u64_le(buf_ptr, 40)
+            (*keluar).inode_bebas = baca_u64_le(buf_ptr, 48)
+            (*keluar).panjang_nama_maks = baca_u64_le(buf_ptr, 64)
+            (*keluar).ukuran_fragmen = baca_u64_le(buf_ptr, 72)
+            (*keluar).bendera = baca_u64_le(buf_ptr, 80)
+        }
+    }
+    kembalikan rc
+}
+
+
+[[melempar]]
+fs baca_buffer(jalur: rangkaian, buf: <b8>, kapasitas: b64) := b64 {
+    jika buf == nihil || kapasitas <= 0 {
+        lempar 1
+    }
+
+    fd: b64 = buka_baca(jalur)
+    jika fd < 0 {
+        lempar 2
+    }
+    tunda tutup(fd)
+
+    total: b64 = 0
+    gagal: bensal = salah
+
+    riskan {
+        selagi total < kapasitas && !gagal {
+            nr: b64 = osport::__read(fd, buf + total, kapasitas - total)
+            jika nr < 0 {
+                gagal = benar
+                hentikan
+            }
+            jika nr == 0 {
+                hentikan
+            }
+            total = total + nr
+        }
+    }
+
+    jika gagal {
+        lempar 3
+    }
+
+    kembalikan total
+}
+
+
+fs cocok_pola(nama: rangkaian, pola: rangkaian) := bensal {
+    nn: b64 = nama.panjang()
+    np: b64 = pola.panjang()
+    i: b64 = 0
+    j: b64 = 0
+    bintang: b64 = -1
+    pasang: b64 = 0
+    selagi i < nn {
+        pc: b64 = 0
+        riskan {
+            jika j < np {
+                pc = (pola[j]) sebagai b64
+            }
+        }
+        nc: b64 = 0
+        riskan {
+            nc = (nama[i]) sebagai b64
+        }
+        jika j < np && (pc == 63 || pc == nc) {
+            i = i + 1
+            j = j + 1
+        } lain jika j < np && pc == 42 {
+            bintang = j
+            pasang = i
+            j = j + 1
+        } lain jika bintang >= 0 {
+            pasang = pasang + 1
+            i = pasang
+            j = bintang + 1
+        } lainnya {
+            kembalikan salah
+        }
+    }
+    selagi j < np {
+        qc: b64 = 0
+        riskan {
+            qc = (pola[j]) sebagai b64
+        }
+        jika qc != 42 {
+            kembalikan salah
+        }
+        j = j + 1
+    }
+    kembalikan benar
+}
+
+
+fs glob_setiap(dasar: rangkaian, pola: rangkaian, f: fs(rangkaian) -> kosong) := b64 {
+    nama_cocok: [rangkaian :> 256]
+    jenis: [b64 :> 256]
+    jumlah: b64 = 0
+    tertulis: b64 = 0
+    ok: bensal = benar
+    coba {
+        tertulis = daftar_folder_tipe(dasar, (&nama_cocok) sebagai <rangkaian>, (&jenis) sebagai <b64>, 256, &jumlah)
+    } tangkap e {
+        ok = salah
+    }
+    jika ok == salah {
+        kembalikan -1
+    }
+
+    batas: b64 = tertulis
+    jika batas > jumlah {
+        batas = jumlah
+    }
+    n: b64 = 0
+    i: b64 = 0
+    selagi i < batas {
+        nm: rangkaian = ""
+        riskan {
+            nm = nama_cocok[i]
+        }
+        jika cocok_pola(nm, pola) {
+            f(nm)
+            n = n + 1
+        }
+        i = i + 1
+    }
+    kembalikan n
+}
+
+
+BERKAS_SEMENTARA_CACAH: b64 = 0
+
+
+fs berkas_sementara(awalan: rangkaian) := rangkaian {
+    ulang: b64 = 0
+    selagi ulang < 100 {
+        cap: rangkaian = ""
+        riskan {
+            cap = stdrangkaian::b64_ke_rangkaian(stdwaktu::waktu_monotonik_ns() + BERKAS_SEMENTARA_CACAH, 10)
+        }
+        BERKAS_SEMENTARA_CACAH = BERKAS_SEMENTARA_CACAH + 1
+        nama: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung("/tmp/", awalan), stdrangkaian::gabung("-", cap))
+        fd: b64 = buka_eksklusif(nama)
+        jika fd >= 0 {
+            tutup(fd)
+            kembalikan nama
+        }
+        ulang = ulang + 1
+    }
+    kembalikan ""
+}
+
+
+fs buatfolder_semua(jalur: rangkaian, mode: b64) := b64 {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+        kembalikan -2
+    }
+    jika jenis_jalur(jalur) == 2 {
+        kembalikan 0
+    }
+    i: b64 = 1
+    selagi i <= n {
+        c: b64 = 47
+        jika i < n {
+            riskan {
+                c = (jalur[i]) sebagai b64
+            }
+        }
+        jika c == 47 {
+            potong: rangkaian = stdrangkaian::salin_subrangkaian(jalur, 0, i)
+            jika potong.panjang() > 0 && jenis_jalur(potong) == 0 {
+                rc: b64 = buatfolder(potong, mode)
+                jika rc != 0 && jenis_jalur(potong) != 2 {
+                    kembalikan rc
+                }
+            }
+        }
+        i = i + 1
+    }
+    jika jenis_jalur(jalur) == 2 {
+        kembalikan 0
+    }
+    kembalikan buatfolder(jalur, mode)
+}
+
+
+fs hapus_semua(jalur: rangkaian) := b64 {
+    info: InfoStat = info_jalur_tautan(jalur)
+    jika info.berkas != 0 || info.tautan != 0 {
+        kembalikan hapusberkas(jalur)
+    }
+    jika info.folder == 0 {
+        kembalikan -2
+    }
+    nama: [rangkaian :> 128]
+    tipe: [b64 :> 128]
+    jumlah: b64 = 0
+    tulis: b64 = 0
+    coba {
+        tulis = daftar_folder_tipe(jalur, (&nama) sebagai <rangkaian>, (&tipe) sebagai <b64>, 128, &jumlah)
+    } tangkap e {
+        kembalikan -1
+    }
+    jika tulis < 0 {
+        kembalikan tulis
+    }
+    i: b64 = 0
+    selagi i < tulis {
+        anak: rangkaian = gabung_jalur(jalur, nama[i])
+        jika tipe[i] == 2 {
+            rc: b64 = hapus_semua(anak)
+            jika rc != 0 {
+                kembalikan rc
+            }
+        } lainnya {
+            rc: b64 = hapusberkas(anak)
+            jika rc != 0 {
+                kembalikan rc
+            }
+        }
+        i = i + 1
+    }
+    kembalikan hapusfolder(jalur)
+}
+
+
+fs fsinkron(fd: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__fsync(fd)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs taut_lunak(target_lama: rangkaian, jalur_baru: rangkaian) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__symlinkat(target_lama sebagai <b8>, -100, jalur_baru sebagai <b8>)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs taut_keras(target_lama: rangkaian, jalur_baru: rangkaian) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__linkat(-100, target_lama sebagai <b8>, -100, jalur_baru sebagai <b8>, 0)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs akses_dapat(jalur: rangkaian, mode: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__faccessat(-100, jalur sebagai <b8>, mode, 0)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+fs akses_baca(jalur: rangkaian) := b64 {
+    kembalikan akses_dapat(jalur, 4)
+}
+
+fs akses_tulis(jalur: rangkaian) := b64 {
+    kembalikan akses_dapat(jalur, 2)
+}
+
+fs akses_jalan(jalur: rangkaian) := b64 {
+    kembalikan akses_dapat(jalur, 1)
+}
+
+
+fs direktori_kini() := rangkaian {
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::arc_alokasi(4096)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    r: b64 = -1
+    @@jika (target.os == __os_linux__) {
+        r = osport::__getcwd(buf, 4096)
+    }
+    jika r < 0 {
+        riskan {
+            stdmemori::arc_bebaskan(buf)
+        }
+        kembalikan ""
+    }
+    riskan {
+        *(buf + r) = 0 sebagai b8
+    }
+    kembalikan buf sebagai rangkaian
+}
+
+
+fs jalur_mutlak(jalur: rangkaian) := rangkaian {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    penuh: rangkaian = jalur
+    c0: b64 = 0
+    riskan {
+        c0 = (jalur[0]) sebagai b64
+    }
+    jika c0 != 47 {
+        cwd: rangkaian = direktori_kini()
+        jika cwd.panjang() == 0 {
+            kembalikan ""
+        }
+        penuh = gabung_jalur(cwd, jalur)
+    }
+    hasil: rangkaian = ""
+    i: b64 = 0
+    m: b64 = penuh.panjang()
+    selagi i < m {
+        selagi i < m {
+            c: b64 = 0
+            riskan {
+                c = (penuh[i]) sebagai b64
+            }
+            jika c != 47 {
+                hentikan
+            }
+            i = i + 1
+        }
+        awal: b64 = i
+        selagi i < m {
+            c: b64 = 0
+            riskan {
+                c = (penuh[i]) sebagai b64
+            }
+            jika c == 47 {
+                hentikan
+            }
+            i = i + 1
+        }
+        seg: rangkaian = stdrangkaian::salin_subrangkaian(penuh, awal, i - awal)
+        jika seg.panjang() == 0 || stdrangkaian::erangkaian(seg, ".") {
+        } lain jika stdrangkaian::erangkaian(seg, "..") {
+            p: b64 = hasil.panjang()
+            jika p > 1 {
+                q: b64 = p - 1
+                selagi q > 0 {
+                    c: b64 = 0
+                    riskan {
+                        c = (hasil[q]) sebagai b64
+                    }
+                    jika c == 47 {
+                        hentikan
+                    }
+                    q = q - 1
+                }
+                jika q == 0 {
+                    hasil = "/"
+                } lainnya {
+                    hasil = stdrangkaian::salin_subrangkaian(hasil, 0, q)
+                }
+            }
+        } lainnya {
+            ph: b64 = hasil.panjang()
+            jika ph == 0 {
+                hasil = stdrangkaian::gabung(hasil, "/")
+            } lainnya {
+                lc: b64 = 0
+                riskan {
+                    lc = (hasil[ph - 1]) sebagai b64
+                }
+                jika lc != 47 {
+                    hasil = stdrangkaian::gabung(hasil, "/")
+                }
+            }
+            hasil = stdrangkaian::gabung(hasil, seg)
+        }
+    }
+    jika hasil.panjang() == 0 {
+        kembalikan "/"
+    }
+    kembalikan hasil
+}
+
+
+fs direktori_sementara(awalan: rangkaian) := rangkaian {
+    ulang: b64 = 0
+    selagi ulang < 100 {
+        cap: rangkaian = ""
+        riskan {
+            cap = stdrangkaian::b64_ke_rangkaian(stdwaktu::waktu_monotonik_ns() + ulang, 10)
+        }
+        nama: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung("/tmp/", awalan), stdrangkaian::gabung("-", cap))
+        jika buatfolder(nama, 493) == 0 {
+            kembalikan nama
+        }
+        ulang = ulang + 1
+    }
+    kembalikan ""
+}

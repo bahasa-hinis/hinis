@@ -1,0 +1,136 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdkemas (R43): kemas→daftar/isi_ke/cari/isi_teks roundtrip + guard. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdkemas"
+butuh "std/stdarsip"
+
+fs utama() := b64 {
+     nama: [rangkaian :> 64]
+     isi: [rangkaian :> 64]
+    nama[0 sebagai tbmatra] = "satu.txt"
+    isi[0 sebagai tbmatra] = "isi satu untuk pengujian kemas"
+    nama[1 sebagai tbmatra] = "dua/berkas.txt"
+    isi[1 sebagai tbmatra] = "teks dua yang cukup panjang supaya kompresi terasa manfaatnya"
+    nama[2 sebagai tbmatra] = "manifest.toml"
+    isi[2 sebagai tbmatra] = "nama = 'contoh'"
+
+     pak: [b8 :> 16384]
+     ppak: <b8> = (&pak) sebagai <b8>
+     pn: b64 = stdkemas::kemas(ppak, 16384, nama, isi, 3)
+    jika pn <= 18 {
+        stdio::cetak("GAGAL kemas %{pn}\n")
+        kembalikan 1
+    }
+    /* magic gzip + ISIZE == ukuran tar manifest */
+     m0: b64 = 0
+     m1: b64 = 0
+    riskan {
+        m0 = (*(ppak)) sebagai b64
+        m1 = (*(ppak + 1)) sebagai b64
+    }
+    jika m0 != 31 || m1 != 139 {
+        kembalikan 2
+    }
+    jika stdkemas::ukuran_tar(ppak, pn) != stdarsip::butuh_ruang(nama, isi, 3) - 0 {
+        /* butuh_ruang = total + 1024; bangun mengembalikan total (perlu) — ISIZE == total */
+         perlu1: b64 = stdarsip::butuh_ruang(nama, isi, 3)
+         total1: b64 = 0
+         tb: [b8 :> 16384]
+         ptb: <b8> = (&tb) sebagai <b8>
+        total1 = stdarsip::bangun(ptb, 16384, nama, isi, 3)
+        jika stdkemas::ukuran_tar(ppak, pn) != total1 {
+            stdio::cetak("GAGAL isize %{total1} vs %{pn}\n")
+            kembalikan 3
+        }
+        perlu1 = perlu1
+    }
+
+    /* daftar */
+     nama2: [rangkaian :> 64]
+     jml: b64 = 0
+     pj: <b64> = (&jml) sebagai <b64>
+     d: b64 = stdkemas::daftar(ppak, pn, nama2, 64, pj)
+    jika d != 3 || jml != 3 {
+        stdio::cetak("GAGAL daftar %{d}\n")
+        kembalikan 4
+    }
+    jika !stdrangkaian::erangkaian(nama2[0 sebagai tbmatra], "satu.txt") {
+        kembalikan 5
+    }
+    jika !stdrangkaian::erangkaian(nama2[2 sebagai tbmatra], "manifest.toml") {
+        kembalikan 6
+    }
+
+    /* isi_ke indeks 1 */
+     out: [b8 :> 4096]
+     po: <b8> = (&out) sebagai <b8>
+     r1: b64 = stdkemas::isi_ke(ppak, pn, 1, po, 4096)
+     h1: rangkaian = stdkemas::isi_teks(ppak, pn, "dua/berkas.txt")
+    jika r1 <= 0 {
+        kembalikan 7
+    }
+    riskan { *(po + r1) = 0 sebagai b8 }
+     s1: rangkaian = po sebagai rangkaian
+    jika !stdrangkaian::erangkaian(s1, h1) || stdrangkaian::prangkaian(h1) < 40 {
+        stdio::cetak("GAGAL isi %{} vs %{r1}\n")
+        kembalikan 8
+    }
+
+    /* cari biner-aman + guard (lempar = gagal-wajar) */
+    r1 = stdkemas::cari(ppak, pn, "satu.txt", po, 4096)
+    jika r1 != 30 {
+        stdio::cetak("GAGAL cari %{r1}\n")
+        kembalikan 9
+    }
+     kena_takada: bensal = salah
+    coba {
+        stdkemas::cari(ppak, pn, "tak-ada.txt", po, 4096)
+    } tangkap e {
+        kena_takada = benar
+    }
+    jika !kena_takada {
+        kembalikan 10
+    }
+     kena_kapasitas: bensal = salah
+    coba {
+        stdkemas::kemas(ppak, 20, nama, isi, 3)
+    } tangkap e {
+        kena_kapasitas = benar
+    }
+    jika !kena_kapasitas {
+        kembalikan 11
+    }
+    /* paket rusak (body deflate dikacau) → lempar */
+     j: b64 = 12
+    selagi j < 28 {
+        riskan { *(ppak + j) = 255 sebagai b8 }
+        j = j + 1
+    }
+     kena_rusak: bensal = salah
+    coba {
+        stdkemas::daftar(ppak, pn, nama2, 64, pj)
+    } tangkap e {
+        kena_rusak = benar
+    }
+    jika !kena_rusak {
+        stdio::cetak("GAGAL guard rusak\n")
+        kembalikan 12
+    }
+    kembalikan 0
+}

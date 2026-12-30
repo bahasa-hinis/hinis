@@ -1,0 +1,205 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Modul API publik — semua deklarasi top-level tanpa `rahasia`.
+ * Diakses dari program lain lewat `top_level_decl::nama`.
+ * Uji stabilitas: method dalam struktur, nested struct, overload.
+ */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+sebutan i64 = b64
+
+tipedata Program
+
+ FANA: rangkaian = "Mutable"
+
+kekal KEKAL: b64 = 100
+
+struktur STRUK {
+    nama: rangkaian,
+    umur: b64,
+
+    /* Metode di dalam struktur (receiver = diri). */
+    fs sapaan(diri: STRUK) := rangkaian {
+        kembalikan stdrangkaian::gabung("Halo ", stdrangkaian::gabung(diri.nama, "!"))
+    },
+
+    fs umur_tambah(diri: STRUK, tambahan: b64) := b64 {
+        kembalikan diri.umur + tambahan
+    },
+
+    fs deskripsi(diri: STRUK) := rangkaian {
+         umur_teks: rangkaian = stdrangkaian::gabung("%{diri.umur}", " tahun")
+        kembalikan stdrangkaian::gabung(diri.nama, stdrangkaian::gabung(" — ", umur_teks))
+    }
+}
+
+struktur Titik3D {
+    x: b64,
+    y: b64,
+    z: b64,
+
+    fs total(diri: Titik3D) := b64 {
+        kembalikan diri.x + diri.y + diri.z
+    },
+
+    fs norm_kuadrat(diri: Titik3D) := b64 {
+        kembalikan (diri.x * diri.x) + (diri.y * diri.y) + (diri.z * diri.z)
+    }
+}
+
+struktur PersegiPanjang {
+    panjang: b64,
+    lebar: b64,
+
+    fs luas(diri: PersegiPanjang) := b64 {
+        kembalikan diri.panjang * diri.lebar
+    },
+
+    fs keliling(diri: PersegiPanjang) := b64 {
+        kembalikan (diri.panjang + diri.lebar) * 2
+    }
+}
+
+struktur Bundle {
+    judul: rangkaian,
+    data: STRUK,
+
+    fs info_lengkap(diri: Bundle) := rangkaian {
+         label_info: rangkaian = stdrangkaian::gabung("[", stdrangkaian::gabung(diri.judul, "]"))
+         data_info: rangkaian = diri.data.deskripsi()
+        kembalikan stdrangkaian::gabung(label_info, stdrangkaian::gabung(" ", data_info))
+    },
+
+    fs umur_naik(diri: Bundle, naik: b64) := b64 {
+        kembalikan diri.data.umur_tambah(naik)
+    }
+}
+
+enum ENUM {
+    Satu,
+    Dua,
+    Tiga
+}
+
+gabungan GABUNGAN {
+    Ok | b64
+    Gagal | rangkaian
+    Kosong
+}
+
+/* diri = tip pengadopsi (bukan tip perilaku). Pola uji/x86_64/perilaku.hi */
+perilaku Bentuk {
+    fs nama_bentuk(diri: BentukDasar) := b64 {
+        kembalikan 1
+    }
+}
+
+struktur BentukDasar {
+    perilaku Bentuk
+}
+
+/* --- Perilaku kompleks (uji stabilitas) --- */
+
+/* 1. Multi-metode + akses field via diri + param ekstra */
+perilaku Bergerak {
+    fs geser_x(diri: Titik, dx: b64) := b64 {
+        kembalikan diri.x + dx
+    }
+    fs posisi(diri: Titik) := rangkaian {
+        kembalikan stdrangkaian::gabung("(", stdrangkaian::gabung("%{diri.x}", stdrangkaian::gabung(",", stdrangkaian::gabung("%{diri.y}", ")"))))
+    }
+}
+
+struktur Titik {
+    x: b64,
+    y: b64,
+    perilaku Bergerak
+}
+
+/* 2. Default method + override lokal di modul sendiri */
+perilaku Sapa {
+    fs sapaan(diri: Manusia) := rangkaian {
+        kembalikan "anonim"
+    }
+    fs usia(diri: Manusia) := b64 {
+        kembalikan 0
+    }
+}
+
+struktur Manusia {
+    nama: rangkaian,
+    umur: b64,
+    perilaku Sapa
+}
+
+struktur ManusiaBernama {
+    nama: rangkaian,
+    umur: b64,
+    perilaku Sapa
+    fs sapaan(diri: ManusiaBernama) := rangkaian {
+        kembalikan diri.nama
+    }
+}
+
+/* 3. Perilaku numerik dengan dua pengadopsi */
+perilaku Hitung {
+    fs kali(diri: Pengganda, n: b64) := b64 {
+        kembalikan diri.dasar * n
+    }
+}
+
+struktur Pengganda {
+    dasar: b64,
+    perilaku Hitung
+}
+
+/* 4. Fungsi uji yang memanggil method perilaku secara internal */
+fs uji_perilaku() := b64 {
+     t: Titik = Titik { x: 3, y: 4 }
+     r_geser: b64 = t.geser_x(5)
+     r_pos: rangkaian = t.posisi()
+
+     m: Manusia = Manusia { nama: "X", umur: 30 }
+     r_sapaan: rangkaian = m.sapaan()
+     r_usia: b64 = m.usia()
+
+     mb: ManusiaBernama = ManusiaBernama { nama: "Budi", umur: 20 }
+     r_bernama: rangkaian = mb.sapaan()
+
+     p: Pengganda = Pengganda { dasar: 6 }
+     r_kali: b64 = p.kali(7)
+
+    stdio::cetak("perilaku: geser=%{r_geser} posisi=%{r_pos} sapaan=%{r_sapaan} usia=%{r_usia} bernama=%{r_bernama} kali=%{r_kali}")
+    kembalikan r_geser + r_usia + r_kali
+}
+
+fs tambah(a: b64, b: b64) := b64 {
+    stdio::cetak("Dari impor modul")
+    kembalikan a + b
+}
+
+fs cetak_program(prog: <Program>) := kosong {
+    riskan {
+        jika prog != nihil {
+            stdio::cetak("top_level_decl::cetak_program: Opaque Program address = %{prog sebagai b64}")
+        } lainnya {
+            stdio::cetak("top_level_decl::cetak_program: Program is nihil")
+        }
+    }
+}

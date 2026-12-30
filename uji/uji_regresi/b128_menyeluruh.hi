@@ -1,0 +1,103 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konsolidasi fitur b128 (DESAIN_B128_NATIF T-A..T-J): arg/ret panggilan,
+ * field struktur, elemen array, literal besar, interpolasi, geser,
+ * aritmetika dua-kata. Mengunci semantik di gate utama. */
+butuh "std/stdio"
+
+struktur Wadah128 {
+    nilai: b128,
+    nama: b64
+}
+
+fs ganda128(v: b128) := b128 {
+    kembalikan v + v
+}
+
+fs utama() := b64 {
+    /* 1. Arg/ret + aritmetika dasar. */
+     a: b128 = ganda128(21)
+    jika a != 42 {
+        kembalikan 1
+    }
+    /* 2. Field struktur b128. */
+     w: Wadah128
+    riskan {
+        w.nilai = 12345678901234567890123
+        w.nama = 7
+    }
+     wl: b64 = 0
+     wh: b64 = 0
+    riskan {
+        wl = w.nilai sebagai b64
+        wh = (w.nilai >> 64) sebagai b64
+    }
+    jika wl != 4807115922877859019 || wh != 669 || w.nama != 7 {
+        kembalikan 2
+    }
+    /* 3. Elemen array b128. */
+     arr: [b128 :> 4]
+    riskan {
+        arr[0] = 11
+        arr[1] = 22
+        arr[2] = 33
+        arr[3] = arr[0] + arr[1] + arr[2]
+    }
+     s: b64 = 0
+    riskan {
+        s = arr[3] sebagai b64
+    }
+    jika s != 66 {
+        kembalikan 3
+    }
+    /* 4. Literal >2^64 + interpolasi desimal penuh. */
+     m1: b128 = 170141183460469231731687303715884105727 sebagai b128
+    jika ("%{m1}" == "170141183460469231731687303715884105727") == salah {
+        kembalikan 4
+    }
+    /* 5. Geser + bitwise dua-kata (bagi/mod b128 SENGAJA tak didukung). */
+    jika (m1 >> 100) != 134217727 {
+        kembalikan 5
+    }
+    jika (m1 & 1023) != 1023 {
+        kembalikan 6
+    }
+    /* 6. Indeks DINAMIS array b128 (jalur kontigu umum). */
+     d: [b128 :> 4]
+     k: b64 = 0
+    selagi k < 4 {
+        riskan {
+            d[k] = (k + 1) sebagai b128 + ((k + 10) sebagai b128 << 64)
+        }
+        k = k + 1
+    }
+     j: b64 = 0
+    selagi j < 4 {
+         lo: b64 = 0
+         hi: b64 = 0
+        riskan {
+            lo = d[j] sebagai b64
+            hi = (d[j] >> 64) sebagai b64
+        }
+        jika lo != j + 1 || hi != j + 10 {
+            kembalikan 7
+        }
+        j = j + 1
+    }
+    stdio::cetak("b128-menyeluruh: ok\n")
+    kembalikan 0
+}

@@ -1,0 +1,291 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* rapih/tb32.hi — cakupan menyeluruh tipe tb32.
+ *
+ * Kode balik != 0 = gagal (nomor = urutan pemeriksaan).
+ */
+butuh "std/stdio"
+butuh "std/stdvektor"
+
+ g_tb32: tb32 = 0
+kekal K_TB32: tb32 = 424242
+
+// Susunan statis tanpa nilai inisialisasi
+arr1da: [tb32 :> 1]
+arr2da: [[tb32 :> 2] :> 2]
+arr3da: [[[tb32 :> 3] :> 3] :> 3]
+arr4da: [[[[tb32 :> 4] :> 4] :> 4] :> 4]
+
+// Susunan statis dengan nilai inisialisasi
+arr1db: [tb32 :> 1] = [1]
+arr2db: [[tb32 :> 2] :> 2] = [[1, 2], [1, 2]]
+arr3db: [[[tb32 :> 3] :> 3] :> 3] = [[[1, 2, 3], [1, 2, 3], [1, 2, 3]], [[1, 2, 3], [1, 2, 3], [1, 2, 3]], [[1, 2, 3], [1, 2, 3], [1, 2, 3]]]
+arr4db: [[[[tb32 :> 4] :> 4] :> 4] :> 4] = [[[[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]], [[[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]], [[[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]], [[[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]]]]
+
+// Tupel tanpa nilai inisialisasi, isi tipe file
+t0a: (tb32)
+t1a: (tb32, tb32)
+t2a: (tb32, tb32, tb32)
+t3a: (tb32, tb32, tb32, tb32)
+t4a: (tb32, tb32, tb32, tb32, tb32)
+t5a: (tb32, tb32, tb32, tb32, tb32, tb32)
+t6a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t7a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t8a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t9a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t10a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t11a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t12a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t13a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t14a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+t15a: (tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32, tb32)
+
+// Tupel tanpa nilai inisialisasi, isi susunan statis
+t0b: ([tb32 :> 1])
+t1b: ([tb32 :> 1], [tb32 :> 1])
+t2b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t3b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t4b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t5b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t6b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t7b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t8b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t9b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t10b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t11b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t12b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t13b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t14b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+t15b: ([tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1], [tb32 :> 1])
+
+// Tupel tanpa nilai inisialisasi, isi susunan penunjuk statis
+t0c: ([<tb32> :> 1])
+t1c: ([<tb32> :> 1], [<tb32> :> 1])
+t2c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t3c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t4c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t5c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t6c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t7c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t8c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t9c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t10c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t11c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t12c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t13c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t14c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+t15c: ([<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1], [<tb32> :> 1])
+
+// Tupel tanpa nilai inisialisasi, isi susunan dinamis
+t0d: ([tb32])
+t1d: ([tb32], [tb32])
+t2d: ([tb32], [tb32], [tb32])
+t3d: ([tb32], [tb32], [tb32], [tb32])
+t4d: ([tb32], [tb32], [tb32], [tb32], [tb32])
+t5d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t6d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t7d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t8d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t9d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t10d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t11d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t12d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t13d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t14d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+t15d: ([tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32], [tb32])
+
+
+perilaku PunyaTB32 {
+    fs nilai_ganda(diri: WadahTB32) := tb32 {
+        kembalikan diri.nilai * 2
+    }
+}
+
+struktur WadahTB32 {
+    nilai: tb32,
+    tag: b64,
+    perilaku PunyaTB32
+
+    fs ambil(diri: WadahTB32) := tb32 {
+        kembalikan diri.nilai
+    }
+}
+
+gabungan PilihanTB32 {
+    Angka | tb32
+    Teks | rangkaian
+}
+
+fs ganda_tb32(x: tb32) := tb32 {
+    kembalikan x * 2
+}
+
+fs pakai_tb32(f: fs(tb32) -> tb32, x: tb32) := tb32 {
+    kembalikan f(x)
+}
+
+struktur KotakTB32<U> {
+    isi: U,
+    n: b64
+}
+
+fs bungkus_tb32<U>(x: U) := KotakTB32<U> {
+     k: KotakTB32<U> = KotakTB32<U> { isi: x, n: 1 }
+    kembalikan k
+}
+
+fs utama() := b64 {
+    /* 1. lokal + global + konstanta + batas */
+     a: tb32 = 70000
+    jika a != 70000 { kembalikan 1 }
+    g_tb32 = 90000
+    jika g_tb32 != 90000 { kembalikan 2 }
+    jika K_TB32 != 424242 { kembalikan 3 }
+
+    /* 2. aritmetika + banding */
+    jika a + a != 140000 { kembalikan 4 }
+    jika a * 2 != 140000 { kembalikan 5 }
+    jika a / 2 != 35000 { kembalikan 6 }
+    jika a % 2 != 0 { kembalikan 7 }
+    jika (a < 100000) == salah { kembalikan 9 }
+    jika (a == 70000) == salah { kembalikan 11 }
+
+    /* 3. param + kembali + HOF + lambda */
+    jika ganda_tb32(210000) != 420000 { kembalikan 12 }
+    jika pakai_tb32(ganda_tb32, 210000) != 420000 { kembalikan 13 }
+    jika pakai_tb32((x: tb32) -> x + 1, 210000) != 210001 { kembalikan 14 }
+
+    /* 4. struktur + metode + perilaku */
+     w: WadahTB32 = WadahTB32 { nilai: 70000, tag: 1 }
+    jika w.nilai != 70000 { kembalikan 15 }
+    jika w.ambil() != 70000 { kembalikan 16 }
+    jika w.nilai_ganda() != 140000 { kembalikan 17 }
+
+    /* 5. gabungan */
+     p: PilihanTB32 = PilihanTB32 { Angka: 70000 }
+    singkap p {
+        ketika Angka {
+             v: tb32 = p.Angka
+            jika v != 70000 { kembalikan 19 }
+        }
+        lainnya {
+            kembalikan 18
+        }
+    }
+
+    /* 6. generik */
+     kb: KotakTB32<tb32> = bungkus_tb32<tb32>(70000)
+    jika kb.isi != 70000 { kembalikan 21 }
+
+    /* 7. susunan */
+     arr: [tb32 :> 3] = [70000, 90000, 110000]
+    jika arr[1] != 90000 { kembalikan 22 }
+    arr[1] = 190000
+    jika arr[1] != 190000 { kembalikan 23 }
+
+    /* 8. irisan */
+     ir: irisan[tb32] = arr[0..2]
+    jika ir[0] != 70000 { kembalikan 24 }
+
+    /* 9. penunjuk */
+     pv: tb32 = 70000
+     pp: <tb32> = &pv
+    riskan {
+        jika *pp != 70000 { kembalikan 25 }
+        *pp = 90000
+    }
+    jika pv != 90000 { kembalikan 26 }
+
+    /* 10. tupel */
+     tp: (tb32, tb32) = (70000, 90000)
+    jika tp.0 != 70000 { kembalikan 27 }
+
+    /* 11. vektor */
+     vv: <vektor[4 <: tb32]> = stdvektor::alokasi_tb32()
+    stdvektor::tetapkan_tb32(vv, 0, 70000)
+    stdvektor::tetapkan_tb32(vv, 1, 90000)
+    jika stdvektor::ambil_tb32(vv, 0) != 70000 { kembalikan 28 }
+    jika stdvektor::ambil_tb32(vv, 1) != 90000 { kembalikan 33 }
+
+
+    /* 12. kontrol alir */
+     s: b64 = 0
+    jika a == 70000 {
+        s = 1
+    } lainnya {
+        s = 0 - 1
+    }
+    jika s != 1 { kembalikan 29 }
+
+     t: b64 = 0
+    selagi t < 3 {
+        t = t + 1
+    }
+    jika t != 3 { kembalikan 30 }
+
+     u: b64 = 0
+    lakukan {
+        u = u + 1
+    } selagi u < 2
+    jika u != 2 { kembalikan 31 }
+
+     v: b64 = 0
+    kepada |i| di 0..3 {
+        v = v + i
+    }
+    jika v != 3 { kembalikan 32 }
+
+    /* 13. bitwise + shift */
+     bw_a: tb32 = 12
+     bw_b: tb32 = 10
+    jika (bw_a & bw_b) != 8 { kembalikan 34 }
+    jika (bw_a | bw_b) != 14 { kembalikan 35 }
+    jika (bw_a ^ bw_b) != 6 { kembalikan 36 }
+    jika (~bw_a) != 4294967283 { kembalikan 37 }
+    jika (bw_a << 2) != 48 { kembalikan 38 }
+    jika (bw_a >> 2) != 3 { kembalikan 39 }
+
+    /* 14. compound bitwise */
+     bw_c: tb32 = 12
+    bw_c &= 10
+    jika bw_c != 8 { kembalikan 40 }
+    bw_c |= 7
+    jika bw_c != 15 { kembalikan 41 }
+    bw_c ^= 15
+    jika bw_c != 0 { kembalikan 42 }
+    bw_c = 3
+    bw_c <<= 2
+    jika bw_c != 12 { kembalikan 43 }
+    bw_c >>= 1
+    jika bw_c != 6 { kembalikan 44 }
+
+    /* 15. batas + wrap + konversi */
+     bw_mx: tb32 = 4294967295
+    jika bw_mx != 4294967295 { kembalikan 45 }
+     bw_wr: tb32 = 0 - 1
+    jika bw_wr != 4294967295 { kembalikan 46 }
+    jika (bw_a sebagai b64) != 12 { kembalikan 47 }
+
+    /* 16. susunan multidimensi */
+    jika arr1db[0] != 1 { kembalikan 48 }
+    jika arr2db[1][1] != 2 { kembalikan 49 }
+    jika arr3db[2][2][2] != 3 { kembalikan 50 }
+    jika arr4db[3][3][3][3] != 4 { kembalikan 51 }
+
+    stdio::cetak("rapih/tb32: ok\n")
+    kembalikan 0
+}

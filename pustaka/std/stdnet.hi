@@ -1,0 +1,792 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Primitif soket TCP/UDP POSIX/Linux (listen, accept, connect, send, recv). */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+fs tcpstopkontak(ty: b64) := b64 {
+
+
+    kembalikan osport::__socket(2, ty, 0)
+}
+
+
+fs tcpjalin(fd: b64, port: tb16) := b64 {
+    addr: osport::sockaddr_in
+    addr.sin_family = 2 sebagai tb16
+
+
+    p : b64 = port sebagai b64
+    p_be : b64 = ((p >> 8) & 0xFF) | ((p & 0xFF) << 8)
+    addr.sin_port = p_be sebagai tb16
+
+    addr.sin_addr.s_addr = 0 sebagai tb32
+
+
+    kembalikan osport::__bind(fd, (&addr) sebagai <b8>, 16)
+}
+
+
+fs tcpdengar(fd: b64, backlog: b64) := b64 {
+
+    kembalikan osport::__listen(fd, backlog)
+}
+
+
+fs tcpterima(fd: b64) := b64 {
+
+    kembalikan osport::__accept(fd, nihil, 0)
+}
+
+
+fs tcpkirim(fd: b64, pesan: rangkaian) := b64 {
+    len : b64 = osport::__prangkaian(pesan)
+
+    kembalikan osport::__sendto(fd, pesan sebagai <b8>, len, 16384, nihil, 0)
+}
+
+
+fs tcpbaca(
+    fd:     b64,
+    buffer: [karakter],
+    maxlen: b64
+) := b64 {
+
+    kembalikan osport::__read(fd, buffer sebagai <b8>, maxlen)
+}
+
+
+fs tcpbaca_ptr(
+    fd:     b64,
+    buffer: <b8>,
+    maxlen: b64
+) := b64 {
+
+    kembalikan osport::__read(fd, buffer, maxlen)
+}
+
+
+fs tcpdrain(fd: b64) := b64 {
+    buf: [karakter :> 4096]
+    riskan {
+        kembalikan osport::__read(fd, (&buf) sebagai <b8>, 4096)
+    }
+}
+
+
+fs tcpdrain_nb(fd: b64) := b64 {
+    buf: [karakter :> 4096]
+    riskan {
+        kembalikan osport::__read(fd, (&buf) sebagai <b8>, 4096)
+    }
+}
+
+
+fs tcpkirim_penuh_ptr(fd: b64, p: <b8>, len: b64) := b64 {
+    jika p == (nihil sebagai <b8>) || len <= 0 {
+        kembalikan 0
+    }
+    terkirim: b64 = 0
+    spin: b64 = 0
+    selagi terkirim < len {
+        n: b64 = osport::__sendto(fd, (p sebagai b64 + terkirim) sebagai <b8>, len - terkirim, 16384, nihil, 0)
+        jika n < 0 {
+            err: b64 = -n
+
+            jika err == 11 || err == 4 {
+                spin = spin + 1
+                jika spin > 1000 {
+                    kembalikan -11
+                }
+                lanjutkan
+            }
+            kembalikan n
+        }
+
+        jika n == 0 {
+            kembalikan -32
+        }
+        terkirim = terkirim + n
+        spin = 0
+    }
+    kembalikan terkirim
+}
+
+
+fs tcpkirim_penuh(fd: b64, pesan: rangkaian) := b64 {
+    len : b64 = osport::__prangkaian(pesan)
+    riskan {
+        kembalikan tcpkirim_penuh_ptr(fd, pesan sebagai <b8>, len)
+    }
+}
+
+
+fs tcpnonblock(fd: b64) := {
+    flags : b64 = osport::__fcntl(fd, 3, 0)
+    osport::__fcntl(fd, 4, flags | 2048)
+}
+
+
+fs tcptutup(fd: b64) := {
+    osport::__close(fd)
+}
+
+
+fs tcpmatikan(fd: b64, how: b64) := {
+    osport::__shutdown(fd, how)
+}
+
+
+fs tcpsetsockopt(
+    sockfd:  b64,
+    level:   b64,
+    optname: b64,
+    optval:  <b64>
+) := b64 {
+
+    kembalikan osport::__setsockopt(sockfd, level, optname, optval sebagai <b8>, 8)
+}
+
+
+[[melempar]]
+fs ip_dari_teks(teks: rangkaian, keluar: <tb32>) := kosong {
+    n: b64 = osport::__prangkaian(teks)
+    jika n < 7 || n > 15 {
+        lempar 1
+    }
+
+    hasil: b64 = 0
+    oktal: b64 = 0
+    jumlah_oktal: b64 = 1
+    digit_ada: bensal = salah
+    i: b64 = 0
+    selagi i < n {
+        c: karakter = teks[i]
+        jika c >= '0' && c <= '9' {
+            oktal = (oktal * 10) + ((c sebagai b64) - 48)
+            jika oktal > 255 {
+                lempar 1
+            }
+            digit_ada = benar
+        } lain jika c == '.' {
+
+            jika !digit_ada {
+                lempar 1
+            }
+            hasil = ((hasil << 8) | oktal) & 0xFFFFFFFF
+            jumlah_oktal = jumlah_oktal + 1
+            jika jumlah_oktal > 4 {
+                lempar 1
+            }
+            oktal = 0
+            digit_ada = salah
+        } lainnya {
+            lempar 1
+        }
+        i = i + 1
+    }
+
+    jika !digit_ada || jumlah_oktal != 4 {
+        lempar 1
+    }
+
+
+    hasil = ((hasil << 8) | oktal) & 0xFFFFFFFF
+
+    jika keluar != nihil {
+        *keluar = hasil sebagai tb32
+    }
+}
+
+
+rahasia fs _bangun_addr(ip_host: tb32, port: tb16, buf: <b8>) := kosong {
+    riskan {
+
+        p: b64 = port sebagai b64
+        ip: b64 = ip_host sebagai b64
+
+        *(buf) = 2 sebagai b8
+        *(buf + 1) = 0 sebagai b8
+        *(buf + 2) = ((p >> 8) & 255) sebagai b8
+        *(buf + 3) = (p & 255) sebagai b8
+
+
+        *(buf + 4) = ((ip >> 24) & 255) sebagai b8
+        *(buf + 5) = ((ip >> 16) & 255) sebagai b8
+        *(buf + 6) = ((ip >> 8) & 255) sebagai b8
+        *(buf + 7) = (ip & 255) sebagai b8
+        i: b64 = 8
+        selagi i < 16 {
+            *(buf + i) = 0 sebagai b8
+            i = i + 1
+        }
+    }
+}
+
+
+fs tcpsambung(fd: b64, ip_host: tb32, port: tb16) := b64 {
+    riskan {
+        addr: [b8 :> 16]
+        _bangun_addr(ip_host, port, (&addr) sebagai <b8>)
+        kembalikan osport::__sambung(fd, (&addr) sebagai <b8>, 16)
+    }
+}
+
+
+fs udpstopkontak() := b64 {
+
+    kembalikan osport::__socket(2, 2, 0)
+}
+
+
+fs udpkirim_ke(fd: b64, ip_host: tb32, port: tb16, data: <b8>, n: b64) := b64 {
+    riskan {
+        addr: [b8 :> 16]
+        _bangun_addr(ip_host, port, (&addr) sebagai <b8>)
+        kembalikan osport::__sendto(fd, data, n, 16384, (&addr) sebagai <b8>, 16)
+    }
+}
+
+
+fs uji_probe_satu() := b64 {
+
+    kembalikan 42
+}
+
+
+fs udpterima(
+    fd:          b64,
+    buf:         <b8>,
+    maxlen:      b64,
+    ip_keluar:   <tb32>,
+    port_keluar: <tb16>
+) := b64 {
+    riskan {
+        addr: [b8 :> 16]
+
+        p: <b8> = (&addr) sebagai <b8>
+
+        lp: <b8>
+        lenbuf: [b8 :> 4]
+        lp = (&lenbuf) sebagai <b8>
+        *lp = 16 sebagai b8
+        *(lp + 1) = 0 sebagai b8
+        *(lp + 2) = 0 sebagai b8
+        *(lp + 3) = 0 sebagai b8
+        n: b64 = osport::__recvfrom(fd, buf, maxlen, 0, p, lp)
+        jika n >= 0 && ip_keluar != nihil {
+
+            b0: b64 = (*(p + 4)) sebagai b64
+            b1: b64 = (*(p + 5)) sebagai b64
+            b2: b64 = (*(p + 6)) sebagai b64
+            b3: b64 = (*(p + 7)) sebagai b64
+            *ip_keluar = ((b0 << 24) | (b1 << 16) | (b2 << 8) | b3) sebagai tb32
+        }
+        jika n >= 0 && port_keluar != nihil {
+            ph: b64 = (*(p + 2)) sebagai b64
+            pl: b64 = (*(p + 3)) sebagai b64
+            *port_keluar = ((ph << 8) | pl) sebagai tb16
+        }
+        kembalikan n
+    }
+}
+
+
+fs tcp6stopkontak() := b64 {
+    kembalikan osport::__socket(10, 1, 0)
+}
+
+
+fs tcp6jalin(fd: b64, port: tb16) := b64 {
+    riskan {
+        addr: [b8 :> 16]
+        p: <b8> = (&addr) sebagai <b8>
+        i: b64 = 0
+        selagi i < 28 {
+            *(p + i) = 0 sebagai b8
+            i = i + 1
+        }
+        q: b64 = port sebagai b64
+        *(p) = 10 sebagai b8
+        *(p + 1) = 0 sebagai b8
+        *(p + 2) = ((q >> 8) & 255) sebagai b8
+        *(p + 3) = (q & 255) sebagai b8
+        kembalikan osport::__bind(fd, p, 28)
+    }
+}
+
+
+fs tcpsambung6(fd: b64, oktet: <b8>, port: tb16) := b64 {
+    riskan {
+        addr: [b8 :> 16]
+        p: <b8> = (&addr) sebagai <b8>
+        i: b64 = 0
+        selagi i < 28 {
+            *(p + i) = 0 sebagai b8
+            i = i + 1
+        }
+        q: b64 = port sebagai b64
+        *(p) = 10 sebagai b8
+        *(p + 1) = 0 sebagai b8
+        *(p + 2) = ((q >> 8) & 255) sebagai b8
+        *(p + 3) = (q & 255) sebagai b8
+        selagi i < 16 {
+            oc: b8 = *(oktet + i)
+            *(p + 8 + i) = oc
+            i = i + 1
+        }
+        kembalikan osport::__sambung(fd, p, 28)
+    }
+}
+
+
+[[melempar]]
+fs ip6_dari_teks(teks: rangkaian, oktet: <b8>) := kosong {
+    n: b64 = teks.panjang()
+    jika (oktet == nihil) || n == 0 || n > 64 {
+        lempar 1
+    }
+
+    gugus: [b64 :> 8]
+    gp: <b64> = (&gugus) sebagai <b64>
+    g: b64 = 0
+    kosong_di: b64 = -1
+    i: b64 = 0
+    sah: bensal = benar
+
+
+    jika n >= 2 {
+        c0: karakter = teks[0]
+        c1: karakter = teks[1]
+        jika c0 == ':' {
+            jika c1 == ':' {
+                kosong_di = 0
+                i = 2
+            } lainnya {
+                lempar 1
+            }
+        }
+    }
+
+    selagi sah && i < n {
+
+        nilai: b64 = 0
+        digit: b64 = 0
+        selagi i < n {
+            c: karakter = teks[i]
+            v: b64 = 0
+            jika c >= '0' && c <= '9' {
+                v = (c sebagai b64) - ('0' sebagai b64)
+            } lain jika c >= 'a' && c <= 'f' {
+                v = (c sebagai b64) - ('a' sebagai b64) + 10
+            } lain jika c >= 'A' && c <= 'F' {
+                v = (c sebagai b64) - ('A' sebagai b64) + 10
+            } lainnya {
+                hentikan
+            }
+            jika digit >= 4 {
+                sah = salah
+                hentikan
+            }
+            nilai = nilai * 16 + v
+            jika nilai > 65535 {
+                sah = salah
+                hentikan
+            }
+            digit = digit + 1
+            i = i + 1
+        }
+        jika !sah || digit == 0 {
+            hentikan
+        }
+
+
+        sudah_v4: bensal = salah
+        jika i < n {
+            cn: karakter = teks[i]
+            jika cn == '.' {
+
+                jika nilai > 255 {
+                    sah = salah
+                    hentikan
+                } lainnya {
+                    o2: b64 = 0
+                    o3: b64 = 0
+                    o4: b64 = 0
+                    nomor_ok: b64 = 2
+                    selagi sah && nomor_ok <= 4 {
+
+                        jika i >= n {
+                            sah = salah
+                            hentikan
+                        }
+                        cp: karakter = teks[i]
+                        jika cp != '.' {
+                            sah = salah
+                            hentikan
+                        }
+                        i = i + 1
+                        d: b64 = 0
+                        dg: b64 = 0
+                        selagi i < n {
+                            cc: karakter = teks[i]
+                            jika cc >= '0' && cc <= '9' {
+                                jika dg >= 3 {
+                                    sah = salah
+                                    hentikan
+                                }
+                                d = d * 10 + ((cc sebagai b64) - ('0' sebagai b64))
+                                jika d > 255 {
+                                    sah = salah
+                                    hentikan
+                                }
+                                dg = dg + 1
+                                i = i + 1
+                            } lainnya {
+                                hentikan
+                            }
+                        }
+                        jika dg == 0 {
+                            sah = salah
+                            hentikan
+                        }
+                        singkap nomor_ok {
+                            ketika 2 {
+                                o2 = d
+                            }
+                            ketika 3 {
+                                o3 = d
+                            }
+                            lainnya {
+                                o4 = d
+                            }
+                        }
+                        nomor_ok = nomor_ok + 1
+                    }
+                    jika sah {
+                        jika (nomor_ok != 5) || (i != n) {
+                            sah = salah
+                        }
+                    }
+                    jika sah {
+                        jika (g + 2) > 8 {
+                            sah = salah
+                        } lainnya {
+                            *(gp + g) = (nilai * 256) + o2
+                            *(gp + g + 1) = (o3 * 256) + o4
+                            g = g + 2
+                            sudah_v4 = benar
+                        }
+                    }
+                }
+                jika !sah {
+                    hentikan
+                }
+            }
+        }
+        jika sudah_v4 {
+
+            hentikan
+        }
+
+
+        jika g >= 8 {
+            sah = salah
+            hentikan
+        }
+        *(gp + g) = nilai
+        g = g + 1
+
+
+        jika i < n {
+            cs: karakter = teks[i]
+            jika cs != ':' {
+                sah = salah
+                hentikan
+            }
+            i = i + 1
+            jika i < n {
+                cs2: karakter = teks[i]
+                jika cs2 == ':' {
+                    jika kosong_di >= 0 {
+                        sah = salah
+                        hentikan
+                    }
+                    kosong_di = g
+                    i = i + 1
+                }
+            }
+        }
+    }
+
+    jika !sah {
+        lempar 1
+    }
+
+
+    kiri: b64 = g
+    kanan: b64 = 0
+    jika kosong_di >= 0 {
+        kiri = kosong_di
+        kanan = g - kiri
+    } lainnya {
+        jika g != 8 {
+            lempar 1
+        }
+    }
+    selisih: b64 = 8 - kiri - kanan
+    jika selisih < 0 || kiri < 0 || kanan < 0 {
+        lempar 1
+    }
+
+    t: b64 = 0
+    k: b64 = 0
+    selagi k < kiri {
+        gv: b64 = *(gp + k)
+        *(oktet + t) = ((gv >> 8) & 255) sebagai b8
+        *(oktet + t + 1) = (gv & 255) sebagai b8
+        t = t + 2
+        k = k + 1
+    }
+    k = 0
+    selagi k < selisih {
+        *(oktet + t) = 0 sebagai b8
+        *(oktet + t + 1) = 0 sebagai b8
+        t = t + 2
+        k = k + 1
+    }
+    k = 0
+    selagi k < kanan {
+        gv2: b64 = *(gp + kiri + k)
+        *(oktet + t) = ((gv2 >> 8) & 255) sebagai b8
+        *(oktet + t + 1) = (gv2 & 255) sebagai b8
+        t = t + 2
+        k = k + 1
+    }
+}
+
+
+rahasia fs _ux_bangun(jalur: rangkaian, len_keluar: <b64>) := <b8> {
+    n: b64 = osport::__prangkaian(jalur)
+    jika n > 107 {
+        kembalikan nihil sebagai <b8>
+    }
+    total: b64 = 2 + n + 1
+    buf: <b8> = stdmemori::alokasi_nol(total)
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    *buf = 1 sebagai b8
+    *((buf sebagai b64 + 1) sebagai <b8>) = 0 sebagai b8
+    src: <b8> = jalur sebagai <b8>
+    i: b64 = 0
+    selagi i < n {
+        *((buf sebagai b64 + 2 + i) sebagai <b8>) = *(src + i)
+        i = i + 1
+    }
+    *((buf sebagai b64 + 2 + n) sebagai <b8>) = 0 sebagai b8
+    *len_keluar = total
+    kembalikan buf
+}
+
+
+fs uxstopkontak() := b64 {
+    kembalikan osport::__socket(1, 1, 0)
+}
+
+
+fs uxjalin(fd: b64, jalur: rangkaian) := b64 {
+    len: b64 = 0
+    addr: <b8> = _ux_bangun(jalur, &len)
+    jika addr == (nihil sebagai <b8>) {
+        kembalikan -36
+    }
+    rc: b64 = osport::__bind(fd, addr, len)
+    stdmemori::bebaskan(addr)
+    kembalikan rc
+}
+
+
+fs uxsambung(fd: b64, jalur: rangkaian) := b64 {
+    len: b64 = 0
+    addr: <b8> = _ux_bangun(jalur, &len)
+    jika addr == (nihil sebagai <b8>) {
+        kembalikan -36
+    }
+    rc: b64 = osport::__sambung(fd, addr, len)
+    stdmemori::bebaskan(addr)
+    kembalikan rc
+}
+
+
+fs tcpsambung_batas(fd: b64, ip_host: tb32, port: tb16, batas_ms: b64) := b64 {
+    addr: [b8 :> 16]
+    _bangun_addr(ip_host, port, (&addr) sebagai <b8>)
+    flags0: b64 = osport::__fcntl(fd, 3, 0)
+    osport::__fcntl(fd, 4, flags0 | 2048)
+    rc: b64 = osport::__sambung(fd, (&addr) sebagai <b8>, 16)
+    jika rc == 0 {
+        osport::__fcntl(fd, 4, flags0)
+        kembalikan 0
+    }
+    jika rc != -115 {
+        osport::__fcntl(fd, 4, flags0)
+        kembalikan rc
+    }
+
+    epfd: b64 = osport::__epollcreate1(0)
+    jika epfd < 0 {
+        osport::__fcntl(fd, 4, flags0)
+        kembalikan epfd
+    }
+    buf: <b8> = stdmemori::alokasi_nol(24)
+    jika buf == (nihil sebagai <b8>) {
+        osport::__close(epfd)
+        osport::__fcntl(fd, 4, flags0)
+        kembalikan -12
+    }
+    ev: <b8> = buf
+    keluar: <b8> = (buf sebagai b64 + 12) sebagai <b8>
+    z: b64 = 0
+    selagi z < 24 {
+        *((buf sebagai b64 + z) sebagai <b8>) = 0 sebagai b8
+        z = z + 1
+    }
+    *ev = 4 sebagai b8
+    rc2: b64 = osport::__epollctl(epfd, 1, fd, ev)
+    jika rc2 < 0 {
+        stdmemori::bebaskan(buf)
+        osport::__close(epfd)
+        osport::__fcntl(fd, 4, flags0)
+        kembalikan rc2
+    }
+    n: b64 = osport::__epollpwait(epfd, keluar, 1, batas_ms, nihil, 0)
+    hasil: b64 = -1
+    jika n > 0 {
+
+        olen: b64 = 4
+        gr: b64 = osport::__getsockopt(fd, 1, 4, buf, &olen)
+        jika gr != 0 {
+            hasil = gr
+        } lainnya {
+            err: b64 = 0
+            sh: b64 = 0
+            k: b64 = 0
+            selagi k < 4 {
+                err = err + (((*((buf sebagai b64 + k) sebagai <b8>)) sebagai b64) << sh)
+                sh = sh + 8
+                k = k + 1
+            }
+            jika err != 0 {
+                hasil = -err
+            } lainnya {
+                hasil = 0
+            }
+        }
+    } lainnya {
+        jika n == 0 {
+            hasil = -1
+        } lainnya {
+            hasil = n
+        }
+    }
+    stdmemori::bebaskan(buf)
+    osport::__close(epfd)
+    osport::__fcntl(fd, 4, flags0)
+    kembalikan hasil
+}
+
+
+fs tcpbatas_waktu(fd: b64, terima_ms: b64, kirim_ms: b64) := b64 {
+    tv: <b8> = stdmemori::alokasi_nol(16)
+    jika tv == (nihil sebagai <b8>) {
+        kembalikan -12
+    }
+    r: b64 = _atur_timeval(fd, 20, terima_ms, tv)
+    jika r == 0 {
+        r = _atur_timeval(fd, 21, kirim_ms, tv)
+    }
+    stdmemori::bebaskan(tv)
+    kembalikan r
+}
+
+
+rahasia fs _atur_timeval(fd: b64, nama: b64, ms: b64, tv: <b8>) := b64 {
+    m: b64 = ms
+    jika m < 0 {
+        m = 0
+    }
+    detik: b64 = m / 1000
+    usec: b64 = (m - detik * 1000) * 1000
+    i: b64 = 0
+    selagi i < 8 {
+        *((tv sebagai b64 + i) sebagai <b8>) = ((detik >> (i * 8)) & 255) sebagai b8
+        *((tv sebagai b64 + 8 + i) sebagai <b8>) = ((usec >> (i * 8)) & 255) sebagai b8
+        i = i + 1
+    }
+    kembalikan osport::__setsockopt(fd, 1, nama, tv, 16)
+}
+
+
+fs antarmuka_ipv4(nama: rangkaian, keluar: <tb32>) := b64 {
+    jika keluar == nihil {
+        kembalikan -1
+    }
+    fd: b64 = udpstopkontak()
+    jika fd < 0 {
+        kembalikan -2
+    }
+    rc: b64 = -3
+    riskan {
+        req: <b8> = stdmemori::alokasi_nol(40)
+        jika req == nihil {
+            tcptutup(fd)
+            kembalikan -4
+        }
+
+        ln: b64 = nama.panjang()
+        jika ln > 15 {
+            ln = 15
+        }
+        i: b64 = 0
+        selagi i < 16 {
+            *(req + i) = 0 sebagai b8
+            i = i + 1
+        }
+        i = 0
+        selagi i < ln {
+            *(req + i) = nama[i] sebagai b8
+            i = i + 1
+        }
+
+        rc = osport::__ioctl(fd, 35093, req)
+        jika rc == 0 {
+            b0: b64 = ((*(req + 20)) sebagai b64) & 255
+            b1: b64 = ((*(req + 21)) sebagai b64) & 255
+            b2: b64 = ((*(req + 22)) sebagai b64) & 255
+            b3: b64 = ((*(req + 23)) sebagai b64) & 255
+            *keluar = ((b0 << 24) | (b1 << 16) | (b2 << 8) | b3) sebagai tb32
+        }
+        stdmemori::bebaskan(req)
+        tcptutup(fd)
+    }
+    kembalikan rc
+}

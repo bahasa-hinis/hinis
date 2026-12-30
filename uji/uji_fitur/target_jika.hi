@@ -1,0 +1,109 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Harness x86_64: @@jika literal + target.arch/os/abi/endian/pointer_width.
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+     lit: b64 = 0
+    @@jika (1) {
+        lit = 10
+    } @@lainjika (0) {
+        lit = 20
+    } @@lainnya {
+        lit = 30
+    }
+    jika lit != 10 {
+        stdio::cetak("FAIL literal lit=%{lit}")
+        kembalikan 1
+    }
+
+     arch: b64 = 0
+    @@jika (target.arch == __x86_64__) {
+        arch = 1
+    } @@lainjika (target.arch == __aarch64__) {
+        arch = 2
+    } @@lainnya {
+        arch = 3
+    }
+    jika arch != 1 {
+        stdio::cetak("FAIL arch=%{arch}")
+        kembalikan 2
+    }
+
+    /* Cabang mati tidak diparse. */
+     skip: b64 = 0
+    @@jika (1) {
+        skip = 7
+    } @@lainjika (0) {
+        skip = RUSAK_TIDAK_BOLEH_DIPARSE !!!
+    }
+    jika skip != 7 {
+        stdio::cetak("FAIL skip=%{skip}")
+        kembalikan 3
+    }
+
+     os: b64 = 0
+    @@jika (target.os == __os_linux__) {
+        os = 1
+    } @@lainnya {
+        os = 2
+    }
+    jika os != 1 {
+        stdio::cetak("FAIL os=%{os}")
+        kembalikan 4
+    }
+
+     pw: b64 = 0
+    @@jika (target.pointer_width == 64) {
+        pw = 1
+    } @@lainnya {
+        pw = 2
+    }
+    jika pw != 1 {
+        stdio::cetak("FAIL pw=%{pw}")
+        kembalikan 5
+    }
+
+     endn: b64 = 0
+    @@jika (target.endian == __little__) {
+        endn = 1
+    } @@lainnya {
+        endn = 2
+    }
+    jika endn != 1 {
+        stdio::cetak("FAIL endian=%{endn}")
+        kembalikan 6
+    }
+
+     abi: b64 = 0
+    @@jika (target.abi == __gnu__) {
+        abi = 1
+    } @@lainjika (target.abi == __musl__) {
+        abi = 2
+    } @@lainnya {
+        abi = 3
+    }
+    jika abi != 1 {
+        stdio::cetak("FAIL abi=%{abi}")
+        kembalikan 7
+    }
+
+    stdio::cetak("OK_TARGET_JIKA")
+    kembalikan 0
+}

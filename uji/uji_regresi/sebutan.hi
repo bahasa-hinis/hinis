@@ -1,0 +1,33 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdwaktu"
+sebutan i32 = b32
+sebutan i8 = b8
+
+
+fs utama() := b64 {
+     x: i32 = 666
+    stdio::cetak("%{x}")
+    
+    stdwaktu::tidurmilidetik(1000)
+    
+     y: i8 = 66
+    stdio::cetak("%{y}")
+
+    kembalikan 0
+}

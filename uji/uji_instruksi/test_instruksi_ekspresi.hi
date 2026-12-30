@@ -1,0 +1,75 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * test_instruksi_ekspresi.hi — bukti nyata INSTRUKSI_EKSPRESI (statement ekspresi).
+ * Panggilan fungsi sebagai stmt, penugasan, penugasan majemuk, increment via +1.
+ * Gate: exit 0 + cetak OK_EKSPRESI.
+ */
+butuh "std/stdio"
+
+ g_kali: b64 = 0
+
+fs set_kali(v: b64) := b64 {
+    g_kali = v
+    kembalikan v
+}
+
+fs tambah_ke_global(v: b64) := kosong {
+    g_kali = g_kali + v
+}
+
+fs utama() := b64 {
+    /* 1. Panggilan sebagai statement (hasil dibuang). */
+    set_kali(10)
+    jika g_kali != 10 { kembalikan 1 }
+
+    /* 2. Panggilan void sebagai statement. */
+    tambah_ke_global(5)
+    jika g_kali != 15 { kembalikan 2 }
+
+    /* 3. Penugasan sebagai statement. */
+     a: b64 = 0
+    a = 7
+    jika a != 7 { kembalikan 3 }
+
+    /* 4. Penugasan majemuk sebagai statement. */
+    a += 3
+    jika a != 10 { kembalikan 4 }
+    a *= 2
+    jika a != 20 { kembalikan 5 }
+    a -= 5
+    jika a != 15 { kembalikan 6 }
+    a /= 3
+    jika a != 5 { kembalikan 7 }
+
+    /* 5. Ekspresi aritmetika sebagai statement (dibuang). */
+    a = a + 1 + 2 + 3
+
+    /* 6. Panggilan bersarang sebagai statement. */
+    set_kali(tambah_ke_global(1) sebagai b64)
+
+    /* 7. Statement ekspresi di dalam blok kontrol. */
+     b: b64 = 0
+    jika 1 == 1 {
+        b = b + 1
+        set_kali(b)
+    }
+    jika g_kali != 1 { kembalikan 8 }
+
+    stdio::cetak("OK_EKSPRESI\n")
+    kembalikan 0
+}

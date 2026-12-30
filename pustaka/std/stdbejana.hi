@@ -1,0 +1,257 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Antrean produsen-konsumen aman-utas berbasis mutex dan variabel kondisi. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdsinkron"
+
+
+kekal BEJANA_UKURAN_BADAN: b64 = 72
+
+
+struktur Bejana {
+    kunci: b64,
+    kondisi: b64,
+    buf: <b8>,
+    lebar: b64,
+    kapasitas: b64,
+    jumlah: b64,
+    depan: b64,
+    belakang: b64,
+    tutup: b64
+}
+
+rahasia fs pk(b: <Bejana>) := <b64> {
+    kembalikan (&(*b).kunci) sebagai <b64>
+}
+
+rahasia fs pk_kondisi(b: <Bejana>) := <b64> {
+    kembalikan (&(*b).kondisi) sebagai <b64>
+}
+
+
+fs buat_bejana(lebar: b64, kapasitas: b64) := Bejana {
+    b: Bejana
+    siap(&b, lebar, kapasitas)
+    kembalikan b
+}
+
+
+fs siap(b: <Bejana>, lebar: b64, kapasitas: b64) := bensal {
+    jika kapasitas <= 0 || lebar <= 0 {
+        kembalikan salah
+    }
+    bytes: b64 = lebar * kapasitas
+    p: <b8> = stdmemori::alokasi_nol(bytes)
+    jika p == nihil sebagai <b8> {
+        kembalikan salah
+    }
+    stdmemori::isi_memori(p, 0 sebagai b8, bytes)
+    riskan {
+        (*b).kunci = 0
+        (*b).kondisi = 0
+        (*b).buf = p
+        (*b).lebar = lebar
+        (*b).kapasitas = kapasitas
+        (*b).jumlah = 0
+        (*b).depan = 0
+        (*b).belakang = 0
+        (*b).tutup = 0
+    }
+    kembalikan benar
+}
+
+
+fs matikan(b: <Bejana>) := kosong {
+    jika b == (nihil sebagai <Bejana>) {
+        kembalikan
+    }
+    stdsinkron::kunci_masuk(pk(b))
+    riskan { (*b).tutup = 1 }
+    stdsinkron::kondisi_beri_semua(pk_kondisi(b))
+    stdsinkron::kunci_keluar(pk(b))
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = (*b).buf
+        (*b).buf = nihil sebagai <b8>
+        (*b).kapasitas = 0
+        (*b).lebar = 0
+    }
+    jika p != nihil sebagai <b8> {
+        riskan {
+            stdmemori::bebaskan(p)
+        }
+    }
+}
+
+
+fs Bejana_lepas(b: <Bejana>) := kosong {
+    jika b == (nihil sebagai <Bejana>) {
+        kembalikan
+    }
+    matikan(b)
+}
+
+
+fs Bejana_klon(b: <Bejana>) := <Bejana> {
+    jika b == (nihil sebagai <Bejana>) {
+        kembalikan nihil sebagai <Bejana>
+    }
+    alok: <Bejana> = nihil sebagai <Bejana>
+    riskan {
+        alok = stdmemori::ec_alokasi(BEJANA_UKURAN_BADAN) sebagai <Bejana>
+        jika alok != (nihil sebagai <Bejana>) {
+            leb: b64 = (*b).lebar
+            kap: b64 = (*b).kapasitas
+            bytes: b64 = leb * kap
+            nbuf: <b8> = stdmemori::alokasi_nol(bytes)
+            jika nbuf != (nihil sebagai <b8>) {
+                stdmemori::salin_memori(nbuf, (*b).buf, bytes)
+            }
+            (*alok).kunci = 0
+            (*alok).kondisi = 0
+            (*alok).buf = nbuf
+            (*alok).lebar = leb
+            (*alok).kapasitas = kap
+            (*alok).jumlah = (*b).jumlah
+            (*alok).depan = (*b).depan
+            (*alok).belakang = (*b).belakang
+            (*alok).tutup = (*b).tutup
+        }
+    }
+    kembalikan alok
+}
+
+
+rahasia fs gertak(b: <Bejana>) := kosong {
+    stdsinkron::kondisi_beri_semua(pk_kondisi(b))
+}
+
+
+fs terisi(b: <Bejana>) := b64 {
+    kembalikan (*b).jumlah
+}
+
+fs ruang(b: <Bejana>) := b64 {
+    k: b64 = (*b).kapasitas
+    j: b64 = (*b).jumlah
+    kembalikan k - j
+}
+
+fs tertutup(b: <Bejana>) := bensal {
+    kembalikan (*b).tutup != 0
+}
+
+
+fs taruh_seketika(b: <Bejana>, src: <b8>) := bensal {
+    stdsinkron::kunci_masuk(pk(b))
+    jika (*b).tutup != 0 || (*b).jumlah >= (*b).kapasitas {
+        stdsinkron::kunci_keluar(pk(b))
+        kembalikan salah
+    }
+    ofs: b64 = (*b).belakang * (*b).lebar
+    bp: <b8> = (*b).buf
+    stdmemori::salin_memori(bp + ofs, src, (*b).lebar)
+    riskan {
+        (*b).belakang = (*b).belakang + 1
+        jika (*b).belakang >= (*b).kapasitas {
+            (*b).belakang = 0
+        }
+        (*b).jumlah = (*b).jumlah + 1
+    }
+    gertak(b)
+    stdsinkron::kunci_keluar(pk(b))
+    kembalikan benar
+}
+
+
+fs ambil_seketika(b: <Bejana>, dst: <b8>) := bensal {
+    stdsinkron::kunci_masuk(pk(b))
+    jika (*b).jumlah <= 0 {
+        stdsinkron::kunci_keluar(pk(b))
+        kembalikan salah
+    }
+    ofs: b64 = (*b).depan * (*b).lebar
+    bp: <b8> = (*b).buf
+    stdmemori::salin_memori(dst, bp + ofs, (*b).lebar)
+    riskan {
+        (*b).depan = (*b).depan + 1
+        jika (*b).depan >= (*b).kapasitas {
+            (*b).depan = 0
+        }
+        (*b).jumlah = (*b).jumlah - 1
+    }
+    gertak(b)
+    stdsinkron::kunci_keluar(pk(b))
+    kembalikan benar
+}
+
+
+fs taruh(b: <Bejana>, src: <b8>) := bensal {
+    stdsinkron::kunci_masuk(pk(b))
+    selagi (*b).jumlah >= (*b).kapasitas && (*b).tutup == 0 {
+        stdsinkron::kondisi_tunggu(pk_kondisi(b), pk(b))
+    }
+    jika (*b).tutup != 0 {
+        stdsinkron::kunci_keluar(pk(b))
+        kembalikan salah
+    }
+    jika (*b).jumlah >= (*b).kapasitas {
+        stdsinkron::kunci_keluar(pk(b))
+        kembalikan salah
+    }
+    ofs: b64 = (*b).belakang * (*b).lebar
+    bp: <b8> = (*b).buf
+    stdmemori::salin_memori(bp + ofs, src, (*b).lebar)
+    riskan {
+        (*b).belakang = (*b).belakang + 1
+        jika (*b).belakang >= (*b).kapasitas {
+            (*b).belakang = 0
+        }
+        (*b).jumlah = (*b).jumlah + 1
+    }
+    gertak(b)
+    stdsinkron::kunci_keluar(pk(b))
+    kembalikan benar
+}
+
+
+fs ambil(b: <Bejana>, dst: <b8>) := bensal {
+    stdsinkron::kunci_masuk(pk(b))
+    selagi (*b).jumlah <= 0 && (*b).tutup == 0 {
+        stdsinkron::kondisi_tunggu(pk_kondisi(b), pk(b))
+    }
+    jika (*b).jumlah <= 0 {
+
+        stdsinkron::kunci_keluar(pk(b))
+        kembalikan salah
+    }
+    ofs: b64 = (*b).depan * (*b).lebar
+    bp: <b8> = (*b).buf
+    stdmemori::salin_memori(dst, bp + ofs, (*b).lebar)
+    riskan {
+        (*b).depan = (*b).depan + 1
+        jika (*b).depan >= (*b).kapasitas {
+            (*b).depan = 0
+        }
+        (*b).jumlah = (*b).jumlah - 1
+    }
+    gertak(b)
+    stdsinkron::kunci_keluar(pk(b))
+    kembalikan benar
+}

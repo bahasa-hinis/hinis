@@ -1,0 +1,149 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Operasi atomik lintas utas dan tipe pembungkus Atomik. */
+
+butuh "std/stdmemori"
+butuh "std/stdsinkron"
+
+struktur Atomik {
+    kunci: b64,
+    nilai: b64
+}
+
+fs atomik_baru(awal: b64) := <Atomik> {
+    a: <Atomik> = nihil sebagai <Atomik>
+    riskan {
+        a = stdmemori::alokasi_nol(16) sebagai <Atomik>
+    }
+    jika a == (nihil sebagai <Atomik>) {
+        kembalikan nihil sebagai <Atomik>
+    }
+    riskan {
+        (*a).kunci = 0
+        (*a).nilai = awal
+    }
+    kembalikan a
+}
+
+fs atomik_lepas(a: <Atomik>) := kosong {
+    jika a == (nihil sebagai <Atomik>) {
+        kembalikan
+    }
+    riskan {
+        stdmemori::bebaskan(a sebagai <b8>)
+    }
+}
+
+rahasia fs _atomik_kunci(a: <Atomik>) := <b64> {
+    kembalikan (&(*a).kunci) sebagai <b64>
+}
+
+fs atomik_baca(a: <Atomik>) := b64 {
+    stdsinkron::kunci_masuk(_atomik_kunci(a))
+    v: b64 = (*a).nilai
+    stdsinkron::kunci_keluar(_atomik_kunci(a))
+    kembalikan v
+}
+
+fs atomik_tulis(a: <Atomik>, v: b64) := kosong {
+    stdsinkron::kunci_masuk(_atomik_kunci(a))
+    riskan {
+        (*a).nilai = v
+    }
+    stdsinkron::kunci_keluar(_atomik_kunci(a))
+}
+
+fs atomik_tambah(a: <Atomik>, delta: b64) := b64 {
+    stdsinkron::kunci_masuk(_atomik_kunci(a))
+    v: b64 = 0
+    riskan {
+        v = (*a).nilai + delta
+        (*a).nilai = v
+    }
+    stdsinkron::kunci_keluar(_atomik_kunci(a))
+    kembalikan v
+}
+
+fs atomik_banding_tukar(a: <Atomik>, harap: b64, baru: b64) := bensal {
+    stdsinkron::kunci_masuk(_atomik_kunci(a))
+    ok: bensal = salah
+    riskan {
+        jika (*a).nilai == harap {
+            (*a).nilai = baru
+            ok = benar
+        }
+    }
+    stdsinkron::kunci_keluar(_atomik_kunci(a))
+    kembalikan ok
+}
+
+
+fs atomik_pagar_baca() := kosong {
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "lfence" {
+                rusak: "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "dmb ishld" {
+                rusak: "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "fence r, r" {
+                rusak: "memory"
+            }
+        }
+    }
+}
+
+
+fs atomik_pagar_tulis() := kosong {
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "sfence" {
+                rusak: "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "dmb ishst" {
+                rusak: "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "fence w, w" {
+                rusak: "memory"
+            }
+        }
+    }
+}
+
+
+fs atomik_pagar_penuh() := kosong {
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "mfence" {
+                rusak: "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "dmb ish" {
+                rusak: "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "fence rw, rw" {
+                rusak: "memory"
+            }
+        }
+    }
+}

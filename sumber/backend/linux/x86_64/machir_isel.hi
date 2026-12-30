@@ -1,0 +1,2523 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Seleksi instruksi dari HinisIR ke MachIR untuk arsitektur x86_64. */
+
+butuh "../../../ir/hinisir"
+butuh "../../../ir/machir"
+butuh "./abi_sysv"
+butuh "../../../util/util"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdlarik"
+
+
+kekal MAKS_ISEL_REG: b64 = 4096
+
+
+g_isel_def_map: <b8>  = nihil sebagai <b8>
+g_isel_max_vreg: b64          = 0
+g_isel_uses_map: <b8> = nihil sebagai <b8>
+
+
+fs machir_isel_pred_ke_cond(pred: b64) := b64 {
+    jika pred == hinisir::HINIS_PRED_EQ { kembalikan machir::MACH_COND_E }
+    jika pred == hinisir::HINIS_PRED_NE { kembalikan machir::MACH_COND_NE }
+    jika pred == hinisir::HINIS_PRED_LT { kembalikan machir::MACH_COND_L }
+    jika pred == hinisir::HINIS_PRED_LE { kembalikan machir::MACH_COND_LE }
+    jika pred == hinisir::HINIS_PRED_GT { kembalikan machir::MACH_COND_G }
+    jika pred == hinisir::HINIS_PRED_GE { kembalikan machir::MACH_COND_GE }
+
+    kembalikan machir::MACH_COND_E
+}
+
+
+fs machir_isel_pred_ke_cond_float(pred: b64) := b64 {
+    jika pred == hinisir::HINIS_PRED_EQ { kembalikan machir::MACH_COND_E }
+    jika pred == hinisir::HINIS_PRED_NE { kembalikan machir::MACH_COND_NE }
+    jika pred == hinisir::HINIS_PRED_LT { kembalikan machir::MACH_COND_B }
+    jika pred == hinisir::HINIS_PRED_LE { kembalikan machir::MACH_COND_BE }
+    jika pred == hinisir::HINIS_PRED_GT { kembalikan machir::MACH_COND_A }
+    jika pred == hinisir::HINIS_PRED_GE { kembalikan machir::MACH_COND_AE }
+
+    kembalikan machir::MACH_COND_E
+}
+
+
+fs machir_isel_cari_cmp_pred(rb: <hinisir::HinisBlok>, cond_vreg: b64, cbr_idx: b64) := b64 {
+    jika rb == (nihil sebagai <hinisir::HinisBlok>) || cbr_idx <= 0 { kembalikan 0 }
+    res: b64 = 0
+    riskan {
+        prev_idx: b64 = cbr_idx - 1
+        si: <b64> = util::slot_pada((*rb).inst, prev_idx) sebagai <b64>
+        prev_inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+        jika prev_inst != (nihil sebagai <hinisir::HinisInst>) {
+            jika (*prev_inst).hasil_id == cond_vreg && (*prev_inst).op == hinisir::HIR_OP_CMP {
+                res = (*prev_inst).pred
+            }
+        }
+    }
+
+    kembalikan res
+}
+
+
+fs machir_isel_cari_fcmp_pred(rb: <hinisir::HinisBlok>, cond_vreg: b64, cbr_idx: b64) := b64 {
+    jika rb == (nihil sebagai <hinisir::HinisBlok>) || cbr_idx <= 0 { kembalikan 0 }
+    res: b64 = 0
+    riskan {
+        prev_idx: b64 = cbr_idx - 1
+        si: <b64> = util::slot_pada((*rb).inst, prev_idx) sebagai <b64>
+        prev_inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+        jika prev_inst != (nihil sebagai <hinisir::HinisInst>) {
+            jika (*prev_inst).hasil_id == cond_vreg && (*prev_inst).op == hinisir::HIR_OP_FCMP {
+                res = (*prev_inst).pred
+            }
+        }
+    }
+
+    kembalikan res
+}
+
+
+fs machir_isel_cari_sib(
+    rb:        <hinisir::HinisBlok>,
+    addr_vreg: b64,
+    curr_idx:  b64,
+    out_base:  <b64>,
+    out_disp:  <b64>,
+    out_index: <b64>,
+    out_scale: <b64>
+) := bensal {
+    jika rb == (nihil sebagai <hinisir::HinisBlok>) || curr_idx <= 0 { kembalikan salah }
+    riskan {
+        (*out_base) = 0
+        (*out_disp) = 0
+        (*out_index) = -1
+        (*out_scale) = 0
+    }
+
+    ki: b64 = curr_idx
+    selagi ki > 0 {
+        ki = ki - 1
+        inst_found: bensal = salah
+        inst_op: b64 = 0
+        a0: b64 = 0
+        a1: b64 = 0
+
+        riskan {
+            si: <b64> = util::slot_pada((*rb).inst, ki) sebagai <b64>
+            inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+            jika inst != (nihil sebagai <hinisir::HinisInst>) && (*inst).hasil_id == addr_vreg {
+                inst_found = benar
+                inst_op = (*inst).op
+                a0 = (*inst).arg0
+                a1 = (*inst).arg1
+            }
+        }
+
+        jika inst_found && inst_op == hinisir::HIR_OP_ADD {
+
+            ji: b64 = ki
+            found_const: bensal = salah
+            c_imm: b64 = 0
+            c_base: b64 = 0
+            selagi ji > 0 && found_const == salah {
+                ji = ji - 1
+                riskan {
+                    sj: <b64> = util::slot_pada((*rb).inst, ji) sebagai <b64>
+                    inst_j: <hinisir::HinisInst> = (*sj) sebagai <hinisir::HinisInst>
+                    jika inst_j != (nihil sebagai <hinisir::HinisInst>) {
+                        jika (*inst_j).hasil_id == a1 && (*inst_j).op == hinisir::HIR_OP_CONST_I64 {
+                            c_imm = (*inst_j).imm
+                            c_base = a0
+                            found_const = benar
+                        } lain jika (*inst_j).hasil_id == a0 && (*inst_j).op == hinisir::HIR_OP_CONST_I64 {
+                            c_imm = (*inst_j).imm
+                            c_base = a1
+                            found_const = benar
+                        }
+                    }
+                }
+            }
+            jika found_const && c_imm >= -2147483648 && c_imm <= 2147483647 {
+                riskan {
+                    (*out_base) = c_base
+                    (*out_disp) = c_imm
+                }
+                kembalikan benar
+            }
+
+
+            cand_scaled: b64 = a1
+            cand_base: b64 = a0
+            pass_k: b64 = 0
+            selagi pass_k < 2 {
+                jika pass_k == 1 {
+                    cand_scaled = a0
+                    cand_base = a1
+                }
+                mi: b64 = ki
+                selagi mi > 0 {
+                    mi = mi - 1
+                    inst_m_found: bensal = salah
+                    m_op: b64 = 0
+                    m0: b64 = 0
+                    m1: b64 = 0
+                    sh0: b64 = 0
+                    sh1: b64 = 0
+                    riskan {
+                        sm: <b64> = util::slot_pada((*rb).inst, mi) sebagai <b64>
+                        inst_m: <hinisir::HinisInst> = (*sm) sebagai <hinisir::HinisInst>
+                        jika inst_m != (nihil sebagai <hinisir::HinisInst>) && (*inst_m).hasil_id == cand_scaled {
+                            inst_m_found = benar
+                            m_op = (*inst_m).op
+                            m0 = (*inst_m).arg0
+                            m1 = (*inst_m).arg1
+                            sh0 = (*inst_m).arg0
+                            sh1 = (*inst_m).arg1
+                        }
+                    }
+                    jika inst_m_found {
+                        jika m_op == hinisir::HIR_OP_MUL {
+                            scale_val: b64 = 0
+                            idx_vreg: b64 = 0
+
+                            ni: b64 = mi
+                            selagi ni > 0 && scale_val == 0 {
+                                ni = ni - 1
+                                riskan {
+                                    sn: <b64> = util::slot_pada((*rb).inst, ni) sebagai <b64>
+                                    inst_n: <hinisir::HinisInst> = (*sn) sebagai <hinisir::HinisInst>
+                                    jika inst_n != (nihil sebagai <hinisir::HinisInst>) && (*inst_n).op == hinisir::HIR_OP_CONST_I64 {
+                                        jika (*inst_n).hasil_id == m1 {
+                                            scale_val = (*inst_n).imm
+                                            idx_vreg = m0
+                                        } lain jika (*inst_n).hasil_id == m0 {
+                                            scale_val = (*inst_n).imm
+                                            idx_vreg = m1
+                                        }
+                                    }
+                                }
+                            }
+                            jika scale_val == 1 || scale_val == 2 || scale_val == 4 || scale_val == 8 {
+                                riskan {
+                                    (*out_base) = cand_base
+                                    (*out_disp) = 0
+                                    (*out_index) = idx_vreg
+                                    (*out_scale) = scale_val
+                                }
+                                kembalikan benar
+                            }
+                        } lain jika m_op == hinisir::HIR_OP_SHL {
+                            shift_amt: b64 = -1
+                            ni2: b64 = mi
+                            selagi ni2 > 0 && shift_amt < 0 {
+                                ni2 = ni2 - 1
+                                riskan {
+                                    sn2: <b64> = util::slot_pada((*rb).inst, ni2) sebagai <b64>
+                                    inst_n2: <hinisir::HinisInst> = (*sn2) sebagai <hinisir::HinisInst>
+                                    jika inst_n2 != (nihil sebagai <hinisir::HinisInst>) && (*inst_n2).hasil_id == sh1 && (*inst_n2).op == hinisir::HIR_OP_CONST_I64 {
+                                        shift_amt = (*inst_n2).imm
+                                    }
+                                }
+                            }
+                            jika shift_amt == 0 || shift_amt == 1 || shift_amt == 2 || shift_amt == 3 {
+                                sc_calc: b64 = 1
+                                jika shift_amt == 1 { sc_calc = 2 }
+                                lain jika shift_amt == 2 { sc_calc = 4 }
+                                lain jika shift_amt == 3 { sc_calc = 8 }
+                                riskan {
+                                    (*out_base) = cand_base
+                                    (*out_disp) = 0
+                                    (*out_index) = sh0
+                                    (*out_scale) = sc_calc
+                                }
+                                kembalikan benar
+                            }
+                        }
+                    }
+                }
+                pass_k = pass_k + 1
+            }
+
+            riskan {
+                (*out_base) = a0
+                (*out_disp) = 0
+                (*out_index) = a1
+                (*out_scale) = 1
+            }
+            kembalikan benar
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs machir_isel_cari_add_const_fast(
+    def_map: <b8>,
+    max_vreg: b64,
+    addr_vreg: b64,
+    out_base: <b64>,
+    out_disp: <b64>
+) := bensal {
+    jika def_map == (nihil sebagai <b8>) { kembalikan salah }
+    jika addr_vreg < 0 || addr_vreg > max_vreg { kembalikan salah }
+    s_g: <b64> = util::slot_pada(def_map, addr_vreg) sebagai <b64>
+    inst_g: <hinisir::HinisInst> = (*s_g) sebagai <hinisir::HinisInst>
+    jika inst_g == (nihil sebagai <hinisir::HinisInst>) { kembalikan salah }
+    jika (*inst_g).op != hinisir::HIR_OP_ADD { kembalikan salah }
+    a0_g: b64 = (*inst_g).arg0
+    jika a0_g >= 0 && a0_g <= max_vreg {
+        sa0: <b64> = util::slot_pada(def_map, a0_g) sebagai <b64>
+        ia0: <hinisir::HinisInst> = (*sa0) sebagai <hinisir::HinisInst>
+        jika ia0 != (nihil sebagai <hinisir::HinisInst>) {
+            jika (*ia0).op == hinisir::HIR_OP_CONST_I64 {
+                imm: b64 = (*ia0).imm
+                jika imm >= -2147483648 && imm <= 2147483647 {
+                    riskan {
+                        (*out_base) = (*inst_g).arg1
+                        (*out_disp) = imm
+                    }
+                    kembalikan benar
+                }
+            }
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs machir_isel_def_const_imm(
+    def_map: <b8>,
+    max_vreg: b64,
+    vreg: b64,
+    out_imm: <b64>
+) := bensal {
+    jika def_map == (nihil sebagai <b8>) { kembalikan salah }
+    jika vreg < 0 || vreg > max_vreg { kembalikan salah }
+    s_c: <b64> = util::slot_pada(def_map, vreg) sebagai <b64>
+    inst_c: <hinisir::HinisInst> = (*s_c) sebagai <hinisir::HinisInst>
+    jika inst_c == (nihil sebagai <hinisir::HinisInst>) { kembalikan salah }
+    jika (*inst_c).op != hinisir::HIR_OP_CONST_I64 { kembalikan salah }
+    riskan { (*out_imm) = (*inst_c).imm }
+    kembalikan benar
+}
+
+
+fs machir_isel_cari_sib_fast(
+    def_map: <b8>,
+    max_vreg: b64,
+    addr_vreg: b64,
+    out_base: <b64>,
+    out_disp: <b64>,
+    out_index: <b64>,
+    out_scale: <b64>
+) := bensal {
+    riskan {
+        (*out_base) = 0
+        (*out_disp) = 0
+        (*out_index) = -1
+        (*out_scale) = 0
+    }
+    jika def_map == (nihil sebagai <b8>) { kembalikan salah }
+    jika addr_vreg < 0 || addr_vreg > max_vreg { kembalikan salah }
+    s_d: <b64> = util::slot_pada(def_map, addr_vreg) sebagai <b64>
+    inst_d: <hinisir::HinisInst> = (*s_d) sebagai <hinisir::HinisInst>
+    jika inst_d == (nihil sebagai <hinisir::HinisInst>) { kembalikan salah }
+    jika (*inst_d).op != hinisir::HIR_OP_ADD { kembalikan salah }
+    a0: b64 = (*inst_d).arg0
+    a1: b64 = (*inst_d).arg1
+    imm1: b64 = 0
+    jika machir_isel_def_const_imm(def_map, max_vreg, a1, &imm1) {
+        jika imm1 >= -2147483648 && imm1 <= 2147483647 {
+            riskan {
+                (*out_base) = a0
+                (*out_disp) = imm1
+            }
+            kembalikan benar
+        }
+    }
+    imm0: b64 = 0
+    jika machir_isel_def_const_imm(def_map, max_vreg, a0, &imm0) {
+        jika imm0 >= -2147483648 && imm0 <= 2147483647 {
+            riskan {
+                (*out_base) = a1
+                (*out_disp) = imm0
+            }
+            kembalikan benar
+        }
+    }
+    pass_k: b64 = 0
+    selagi pass_k < 2 {
+        cand_scaled: b64 = a1
+        cand_base: b64 = a0
+        jika pass_k == 1 {
+            cand_scaled = a0
+            cand_base = a1
+        }
+        jika cand_scaled >= 0 && cand_scaled <= max_vreg {
+            s_m: <b64> = util::slot_pada(def_map, cand_scaled) sebagai <b64>
+            inst_m: <hinisir::HinisInst> = (*s_m) sebagai <hinisir::HinisInst>
+            jika inst_m != (nihil sebagai <hinisir::HinisInst>) {
+                jika (*inst_m).op == hinisir::HIR_OP_MUL {
+                    m0: b64 = (*inst_m).arg0
+                    m1: b64 = (*inst_m).arg1
+                    sv: b64 = 0
+                    idx_v: b64 = 0
+                    ketemu_mul: bensal = salah
+                    jika machir_isel_def_const_imm(def_map, max_vreg, m1, &sv) {
+                        idx_v = m0
+                        ketemu_mul = benar
+                    } lain jika machir_isel_def_const_imm(def_map, max_vreg, m0, &sv) {
+                        idx_v = m1
+                        ketemu_mul = benar
+                    }
+                    jika ketemu_mul && (sv == 1 || sv == 2 || sv == 4 || sv == 8) {
+                        riskan {
+                            (*out_base) = cand_base
+                            (*out_disp) = 0
+                            (*out_index) = idx_v
+                            (*out_scale) = sv
+                        }
+                        kembalikan benar
+                    }
+                } lain jika (*inst_m).op == hinisir::HIR_OP_SHL {
+                    sh0: b64 = (*inst_m).arg0
+                    sh1: b64 = (*inst_m).arg1
+                    amt: b64 = 0
+                    jika machir_isel_def_const_imm(def_map, max_vreg, sh1, &amt) {
+                        jika amt == 0 || amt == 1 || amt == 2 || amt == 3 {
+                            sc: b64 = 1
+                            jika amt == 1 { sc = 2 }
+                            lain jika amt == 2 { sc = 4 }
+                            lain jika amt == 3 { sc = 8 }
+                            riskan {
+                                (*out_base) = cand_base
+                                (*out_disp) = 0
+                                (*out_index) = sh0
+                                (*out_scale) = sc
+                            }
+                            kembalikan benar
+                        }
+                    }
+                }
+            }
+        }
+        pass_k = pass_k + 1
+    }
+    riskan {
+        (*out_base) = a0
+        (*out_disp) = 0
+        (*out_index) = a1
+        (*out_scale) = 1
+    }
+    kembalikan benar
+}
+
+
+fs machir_isel_cari_add_const(
+    rb: <hinisir::HinisBlok>,
+    addr_vreg: b64,
+    curr_idx: b64,
+    out_base: <b64>,
+    out_disp: <b64>
+) := bensal {
+    dummy_idx: b64 = 0
+    dummy_sc: b64 = 0
+
+    kembalikan machir_isel_cari_sib(rb, addr_vreg, curr_idx, out_base, out_disp, &dummy_idx, &dummy_sc)
+}
+
+
+fs machir_isel_log2_power_of_two(val: b64) := b64 {
+    jika val <= 0 { kembalikan -1 }
+    jika (val & (val - 1)) != 0 { kembalikan -1 }
+    shift: b64 = 0
+    temp: b64 = val
+    selagi temp > 1 {
+        temp = temp >> 1
+        shift = shift + 1
+    }
+
+    kembalikan shift
+}
+
+
+fs machir_isel_cari_const_i64_fungsi(f: <hinisir::HinisFungsi>, vreg: b64, out_val: <b64>) := bensal {
+    jika g_isel_def_map != (nihil sebagai <b8>) && vreg >= 0 && vreg <= g_isel_max_vreg {
+        s_g: <b64> = util::slot_pada(g_isel_def_map, vreg) sebagai <b64>
+        inst_g: <hinisir::HinisInst> = (*s_g) sebagai <hinisir::HinisInst>
+        jika inst_g != (nihil sebagai <hinisir::HinisInst>) && (*inst_g).op == hinisir::HIR_OP_CONST_I64 {
+            (*out_val) = (*inst_g).imm
+            kembalikan benar
+        }
+        kembalikan salah
+    }
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) || vreg <= 0 { kembalikan salah }
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blk).jumlah {
+                si: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                inst_j: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst_j != (nihil sebagai <hinisir::HinisInst>) {
+                    jika (*inst_j).hasil_id == vreg && (*inst_j).op == hinisir::HIR_OP_CONST_I64 {
+                        (*out_val) = (*inst_j).imm
+                        kembalikan benar
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs machir_isel_vreg_pemakaian_tunggal(f: <hinisir::HinisFungsi>, vreg: b64) := bensal {
+    jika g_isel_uses_map != (nihil sebagai <b8>) && vreg >= 0 && vreg <= g_isel_max_vreg {
+        s_g: <b64> = util::slot_pada(g_isel_uses_map, vreg) sebagai <b64>
+        kembalikan (*s_g) <= 1
+    }
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    uses: b64 = 0
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blk).jumlah {
+                si: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                    jika (*inst).arg0 == vreg { uses = uses + 1 }
+                    jika (*inst).arg1 == vreg { uses = uses + 1 }
+                    jika (*inst).jumlah_arg > 0 && (*inst).arg_ids != (nihil sebagai <b8>) {
+                        ai: b64 = 0
+                        selagi ai < (*inst).jumlah_arg {
+                            sa: <b64> = util::slot_pada((*inst).arg_ids, ai) sebagai <b64>
+                            jika (*sa) == vreg { uses = uses + 1 }
+                            ai = ai + 1
+                        }
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan uses <= 1
+}
+
+
+fs machir_isel_param_reg(idx: b64) := b64 {
+
+    kembalikan abi_sysv::abi_sysv_arg_reg(idx)
+}
+
+
+kekal ASM_OP_POOL_JML: b64 = 8
+fs machir_isel_asm_pool(i: b64) := b64 {
+    jika i == 0 { kembalikan abi_sysv::REG_RAX }
+    jika i == 1 { kembalikan abi_sysv::REG_RCX }
+    jika i == 2 { kembalikan abi_sysv::REG_RDX }
+    jika i == 3 { kembalikan abi_sysv::REG_RSI }
+    jika i == 4 { kembalikan abi_sysv::REG_RDI }
+    jika i == 5 { kembalikan abi_sysv::REG_R8 }
+    jika i == 6 { kembalikan abi_sysv::REG_R9 }
+
+    kembalikan abi_sysv::REG_R10
+}
+
+
+fs machir_isel_asm_reg_nama(r: rangkaian) := b64 {
+    jika stdrangkaian::erangkaian(r, "rax") { kembalikan abi_sysv::REG_RAX }
+    jika stdrangkaian::erangkaian(r, "rcx") { kembalikan abi_sysv::REG_RCX }
+    jika stdrangkaian::erangkaian(r, "rdx") { kembalikan abi_sysv::REG_RDX }
+    jika stdrangkaian::erangkaian(r, "rbx") { kembalikan abi_sysv::REG_RBX }
+    jika stdrangkaian::erangkaian(r, "rsi") { kembalikan abi_sysv::REG_RSI }
+    jika stdrangkaian::erangkaian(r, "rdi") { kembalikan abi_sysv::REG_RDI }
+    jika stdrangkaian::erangkaian(r, "r8") { kembalikan abi_sysv::REG_R8 }
+    jika stdrangkaian::erangkaian(r, "r9") { kembalikan abi_sysv::REG_R9 }
+    jika stdrangkaian::erangkaian(r, "r10") { kembalikan abi_sysv::REG_R10 }
+    jika stdrangkaian::erangkaian(r, "r11") { kembalikan abi_sysv::REG_R11 }
+    jika stdrangkaian::erangkaian(r, "r12") { kembalikan abi_sysv::REG_R12 }
+    jika stdrangkaian::erangkaian(r, "r13") { kembalikan abi_sysv::REG_R13 }
+    jika stdrangkaian::erangkaian(r, "r14") { kembalikan abi_sysv::REG_R14 }
+    jika stdrangkaian::erangkaian(r, "r15") { kembalikan abi_sysv::REG_R15 }
+    jika stdrangkaian::erangkaian(r, "xmm0") { kembalikan abi_sysv::REG_XMM0 }
+    jika stdrangkaian::erangkaian(r, "xmm1") { kembalikan abi_sysv::REG_XMM0 + 1 }
+    jika stdrangkaian::erangkaian(r, "xmm2") { kembalikan abi_sysv::REG_XMM0 + 2 }
+    jika stdrangkaian::erangkaian(r, "xmm3") { kembalikan abi_sysv::REG_XMM0 + 3 }
+    jika stdrangkaian::erangkaian(r, "xmm4") { kembalikan abi_sysv::REG_XMM0 + 4 }
+    jika stdrangkaian::erangkaian(r, "xmm5") { kembalikan abi_sysv::REG_XMM0 + 5 }
+    jika stdrangkaian::erangkaian(r, "xmm6") { kembalikan abi_sysv::REG_XMM0 + 6 }
+    jika stdrangkaian::erangkaian(r, "xmm7") { kembalikan abi_sysv::REG_XMM0 + 7 }
+    jika stdrangkaian::erangkaian(r, "xmm8") { kembalikan abi_sysv::REG_XMM8 }
+    jika stdrangkaian::erangkaian(r, "xmm9") { kembalikan abi_sysv::REG_XMM8 + 1 }
+    jika stdrangkaian::erangkaian(r, "xmm10") { kembalikan abi_sysv::REG_XMM8 + 2 }
+    jika stdrangkaian::erangkaian(r, "xmm11") { kembalikan abi_sysv::REG_XMM8 + 3 }
+    jika stdrangkaian::erangkaian(r, "xmm12") { kembalikan abi_sysv::REG_XMM8 + 4 }
+    jika stdrangkaian::erangkaian(r, "xmm13") { kembalikan abi_sysv::REG_XMM8 + 5 }
+    jika stdrangkaian::erangkaian(r, "xmm14") { kembalikan abi_sysv::REG_XMM8 + 6 }
+    jika stdrangkaian::erangkaian(r, "xmm15") { kembalikan abi_sysv::REG_XMM8 + 7 }
+
+    kembalikan -1
+}
+
+
+fs machir_isel_asm_cons_fixed(cons: rangkaian) := rangkaian {
+    i0: b64 = stdrangkaian::indeks_dari(cons, "{")
+    jika i0 < 0 { kembalikan "" }
+    i1: b64 = stdrangkaian::indeks_dari(cons, "}")
+    jika i1 <= i0 { kembalikan "" }
+    n: b64 = i1 - i0 - 1
+    jika n <= 0 { kembalikan "" }
+
+    kembalikan stdrangkaian::salin_subrangkaian(cons, i0 + 1, n)
+}
+
+
+fs machir_isel_asm_subst(tmpl: rangkaian, operan: <b8>, n_op: b64) := rangkaian {
+    res: rangkaian = tmpl
+    oi: b64 = 0
+    selagi oi < n_op {
+        op_i: <hinisir::HinisAsmOperan> = ((operan sebagai b64) + oi * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+        lbl: rangkaian = (*op_i).nama
+        jika lbl.panjang() > 0 && (*op_i).reg_asm >= 0 {
+            cari: rangkaian = stdrangkaian::gabung("%[", stdrangkaian::gabung(lbl, "]"))
+            ganti: rangkaian = stdrangkaian::gabung("%", abi_sysv::abi_sysv_nama_reg((*op_i).reg_asm))
+            pos: b64 = stdrangkaian::indeks_dari(res, cari)
+            selagi pos >= 0 {
+                seb: rangkaian = stdrangkaian::salin_subrangkaian(res, 0, pos)
+                ses: rangkaian = ""
+                nr: b64 = res.panjang()
+                len_c: b64 = cari.panjang()
+                jika pos + len_c < nr {
+                    ses = stdrangkaian::salin_subrangkaian(res, pos + len_c, nr - (pos + len_c))
+                }
+                res = stdrangkaian::gabung(stdrangkaian::gabung(seb, ganti), ses)
+                pos = stdrangkaian::indeks_dari(res, cari)
+            }
+        }
+        oi = oi + 1
+    }
+
+    kembalikan res
+}
+
+
+fs machir_isel_asm_reg_rusak(reg_id: b64, operan: <b8>, n_op: b64) := b64 {
+    ri: b64 = 0
+    selagi ri < n_op {
+        op_r: <hinisir::HinisAsmOperan> = ((operan sebagai b64) + ri * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+        jika (*op_r).peran == hinisir::HINIS_ASM_RUSAK {
+            cnm: rangkaian = machir_isel_asm_cons_fixed((*op_r).cons)
+            rid: b64 = machir_isel_asm_reg_nama(cnm)
+            jika rid < 0 {
+                rid = machir_isel_asm_reg_nama((*op_r).cons)
+            }
+            jika rid == reg_id {
+                kembalikan 1
+            }
+        }
+        ri = ri + 1
+    }
+
+    kembalikan 0
+}
+
+
+fs machir_isel_asm_pool_idx(reg_id: b64) := b64 {
+    pj: b64 = 0
+    selagi pj < ASM_OP_POOL_JML {
+        jika machir_isel_asm_pool(pj) == reg_id {
+            kembalikan pj
+        }
+        pj = pj + 1
+    }
+
+    kembalikan -1
+}
+
+
+fs machir_isel_asm_lincah_op(
+    mb: <machir::MachBlok>,
+    inst: <hinisir::HinisInst>,
+    apakah_vreg: b64
+) := kosong {
+    n_op: b64 = (*inst).jumlah_operan
+    operan: <b8> = (*inst).asm_operan
+    tmpl: rangkaian = (*inst).nama_kal
+    jika n_op == 0 {
+        machir::machir_emit_asm_lincah(mb, tmpl)
+        kembalikan
+    }
+
+    jml_kel: b64 = 0
+    p1: b64 = 0
+    selagi p1 < n_op {
+        op_p1: <hinisir::HinisAsmOperan> = ((operan sebagai b64) + p1 * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+        jika (*op_p1).peran == hinisir::HINIS_ASM_KELUARAN {
+            jml_kel = jml_kel + 1
+        }
+        p1 = p1 + 1
+    }
+    dipakai: [b64 :> 8]
+    zi0: b64 = 0
+    selagi zi0 < ASM_OP_POOL_JML {
+        dipakai[zi0] = 0
+        zi0 = zi0 + 1
+    }
+    map_kel: stdlarik::Larik<b64> = stdlarik::buat_larik<b64>(jml_kel + 1)
+    zi1: b64 = 0
+    selagi zi1 <= jml_kel {
+        stdlarik::larik_tambah<b64>(map_kel, 0)
+        zi1 = zi1 + 1
+    }
+    ki: b64 = 0
+    idx_kel: b64 = 0
+    selagi ki < n_op {
+        op_k: <hinisir::HinisAsmOperan> = ((operan sebagai b64) + ki * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+        (*op_k).reg_asm = -1
+        jika (*op_k).peran == hinisir::HINIS_ASM_KELUARAN {
+            cnm_k: rangkaian = machir_isel_asm_cons_fixed((*op_k).cons)
+            rid_k: b64 = machir_isel_asm_reg_nama(cnm_k)
+            jika rid_k >= 0 {
+                (*op_k).reg_asm = rid_k
+                pki: b64 = machir_isel_asm_pool_idx(rid_k)
+                jika pki >= 0 {
+                    dipakai[pki] = 1
+                }
+            } lainnya {
+                ambil: b64 = -1
+                pi: b64 = 0
+                selagi pi < ASM_OP_POOL_JML {
+                    p_reg: b64 = machir_isel_asm_pool(pi)
+                    rus: b64 = machir_isel_asm_reg_rusak(p_reg, operan, n_op)
+                    jika dipakai[pi] == 0 && rus == 0 {
+                        ambil = p_reg
+                        dipakai[pi] = 1
+                        hentikan
+                    }
+                    pi = pi + 1
+                }
+                (*op_k).reg_asm = ambil
+            }
+            stdlarik::larik_set<b64>(map_kel, idx_kel, (*op_k).reg_asm)
+            idx_kel = idx_kel + 1
+        }
+        ki = ki + 1
+    }
+    mi: b64 = 0
+    selagi mi < n_op {
+        op_m: <hinisir::HinisAsmOperan> = ((operan sebagai b64) + mi * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+        jika (*op_m).peran == hinisir::HINIS_ASM_MASUKAN {
+            cnm_m: rangkaian = machir_isel_asm_cons_fixed((*op_m).cons)
+            rid_m: b64 = machir_isel_asm_reg_nama(cnm_m)
+            jika rid_m >= 0 {
+                (*op_m).reg_asm = rid_m
+                pmi: b64 = machir_isel_asm_pool_idx(rid_m)
+                jika pmi >= 0 {
+                    dipakai[pmi] = 1
+                }
+            } lainnya {
+                c_digit: bensal = salah
+                jika (*op_m).cons.panjang() == 1 {
+                    c0: b64 = 0
+                    riskan { c0 = (*op_m).cons[0] sebagai b64 }
+                    jika c0 >= 48 && c0 <= 57 {
+                        c_digit = benar
+                        idx_n: b64 = c0 - 48
+                        jika idx_n < jml_kel {
+                            (*op_m).reg_asm = stdlarik::larik_ambil<b64>(map_kel, idx_n)
+                        } lainnya {
+                            (*op_m).reg_asm = -1
+                        }
+                    }
+                }
+                jika !c_digit && (*op_m).reg_asm < 0 {
+                    ambil3: b64 = -1
+                    fase: b64 = 0
+                    selagi fase < 2 && ambil3 < 0 {
+                        pi3: b64 = 0
+                        selagi pi3 < ASM_OP_POOL_JML {
+                            p_reg3: b64 = machir_isel_asm_pool(pi3)
+                            dip3: b64 = dipakai[pi3]
+                            rus3: b64 = machir_isel_asm_reg_rusak(p_reg3, operan, n_op)
+                            ok3: b64 = 0
+                            jika fase == 0 {
+                                jika dip3 == 0 && rus3 == 0 { ok3 = 1 }
+                            } lainnya {
+                                jika dip3 == 0 { ok3 = 1 }
+                            }
+                            jika ok3 != 0 {
+                                ambil3 = p_reg3
+                                dipakai[pi3] = 1
+                                hentikan
+                            }
+                            pi3 = pi3 + 1
+                        }
+                        fase = fase + 1
+                    }
+                    (*op_m).reg_asm = ambil3
+                }
+            }
+        }
+        mi = mi + 1
+    }
+    d_idx: b64 = 0
+    selagi d_idx < n_op {
+        op_d: <hinisir::HinisAsmOperan> = ((operan sebagai b64) + d_idx * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+        jika (*op_d).peran != hinisir::HINIS_ASM_RUSAK {
+            jika (*op_d).reg_asm < 0 {
+                peran_s: rangkaian = "masukan"
+                jika (*op_d).peran == hinisir::HINIS_ASM_KELUARAN { peran_s = "keluaran" }
+                stdio::cetakmasalah("hinis: asm lincah: operan '")
+                stdio::cetakmasalah((*op_d).nama)
+                stdio::cetakmasalah("' (")
+                stdio::cetakmasalah(peran_s)
+                stdio::cetakmasalah(") constraint '")
+                stdio::cetakmasalah((*op_d).cons)
+                stdio::cetakmasalah("' tidak dapat register (pool 8 caller-saved penuh / constraint tak didukung)\n")
+            }
+        }
+        d_idx = d_idx + 1
+    }
+    li: b64 = 0
+    selagi li < n_op {
+        op_l: <hinisir::HinisAsmOperan> = ((operan sebagai b64) + li * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+        jika (*op_l).peran == hinisir::HINIS_ASM_MASUKAN && (*op_l).reg_asm >= 0 && (*op_l).vreg != 0 {
+            dst_p: <machir::MachOperan> = machir::machir_operan_preg((*op_l).reg_asm)
+            src_v: <machir::MachOperan> = nihil sebagai <machir::MachOperan>
+            jika apakah_vreg != 0 {
+                src_v = machir::machir_operan_vreg((*op_l).vreg)
+            } lainnya {
+                src_v = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*op_l).vreg))
+            }
+            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_p, src_v, "", "")
+        }
+        li = li + 1
+    }
+    tmpl2: rangkaian = machir_isel_asm_subst(tmpl, operan, n_op)
+    machir::machir_emit_asm_lincah(mb, tmpl2)
+    oo: b64 = 0
+    selagi oo < n_op {
+        op_o: <hinisir::HinisAsmOperan> = ((operan sebagai b64) + oo * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+        jika (*op_o).peran == hinisir::HINIS_ASM_KELUARAN && (*op_o).reg_asm >= 0 {
+            src_p: <machir::MachOperan> = machir::machir_operan_preg((*op_o).reg_asm)
+            jika (*op_o).apakah_mem != 0 {
+                rax_sm: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                rcx_sm: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                dst_mem: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RCX, 0)
+                addr_v: <machir::MachOperan> = nihil sebagai <machir::MachOperan>
+                jika apakah_vreg != 0 {
+                    addr_v = machir::machir_operan_vreg((*op_o).vreg)
+                } lainnya {
+                    addr_v = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*op_o).vreg))
+                }
+                jika (*op_o).reg_asm != abi_sysv::REG_RAX {
+                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sm, src_p, "", "")
+                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_sm, addr_v, "", "")
+                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_mem, rax_sm, "", "")
+                } lainnya {
+                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_sm, addr_v, "", "")
+                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_mem, rax_sm, "", "")
+                }
+            } lainnya {
+                dst_v: <machir::MachOperan> = nihil sebagai <machir::MachOperan>
+                jika apakah_vreg != 0 {
+                    dst_v = machir::machir_operan_vreg((*op_o).vreg)
+                } lainnya {
+                    dst_v = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*op_o).vreg))
+                }
+                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_v, src_p, "", "")
+            }
+        }
+        oo = oo + 1
+    }
+}
+
+
+fs machir_isel_vreg_offset(vreg_id: b64) := b64 {
+
+    kembalikan abi_sysv::abi_sysv_vreg_offset(vreg_id)
+}
+
+
+fs machir_isel_fungsi(
+    m_out: <machir::MachModul>,
+    f_in: <hinisir::HinisFungsi>
+) := <machir::MachFungsi> {
+    jika f_in == (nihil sebagai <hinisir::HinisFungsi>) {
+        kembalikan nihil sebagai <machir::MachFungsi>
+    }
+    mf: <machir::MachFungsi> = machir::machir_fungsi_baru(m_out, (*f_in).nama)
+    jika mf == (nihil sebagai <machir::MachFungsi>) {
+        kembalikan nihil sebagai <machir::MachFungsi>
+    }
+    riskan {
+        (*mf).baris = (*f_in).baris
+    }
+
+    n_bl: b64 = (*f_in).jumlah_blok
+    arr_bl: <b8> = (*f_in).blok
+
+
+    max_vreg: b64 = 0
+    bi: b64 = 0
+    selagi bi < n_bl {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        jika b_ptr != (nihil sebagai <b8>) {
+            bl: <hinisir::HinisBlok> = b_ptr sebagai <hinisir::HinisBlok>
+            n_inst: b64 = (*bl).jumlah
+            arr_inst: <b8> = (*bl).inst
+            ii: b64 = 0
+            selagi ii < n_inst {
+                slot_i: <b64> = util::slot_pada(arr_inst, ii) sebagai <b64>
+                i_ptr: <b8> = (*slot_i) sebagai <b8>
+                jika i_ptr != (nihil sebagai <b8>) {
+                    inst: <hinisir::HinisInst> = i_ptr sebagai <hinisir::HinisInst>
+                    hid: b64 = (*inst).hasil_id
+                    jika hid > max_vreg {
+                        max_vreg = hid
+                    }
+                }
+                ii = ii + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    frame_sz: b64 = abi_sysv::abi_sysv_align_frame((max_vreg + 1) * abi_sysv::SYSV_SLOT_SIZE + abi_sysv::SYSV_FRAME_BASE_OFFSET)
+    riskan { (*mf).ukuran_frame = frame_sz }
+
+    def_map: <b8> = nihil sebagai <b8>
+    uses_map: <b8> = nihil sebagai <b8>
+    jika max_vreg >= 0 {
+        def_map = stdmemori::alokasi_nol((max_vreg + 1) * 8)
+        uses_map = stdmemori::alokasi_nol((max_vreg + 1) * 8)
+        bi_dm: b64 = 0
+        selagi bi_dm < n_bl {
+            sb_dm: <b64> = util::slot_pada(arr_bl, bi_dm) sebagai <b64>
+            blk_dm: <hinisir::HinisBlok> = (*sb_dm) sebagai <hinisir::HinisBlok>
+            jika blk_dm != (nihil sebagai <hinisir::HinisBlok>) {
+                n_dm: b64 = (*blk_dm).jumlah
+                arr_dm: <b8> = (*blk_dm).inst
+                ii_dm: b64 = 0
+                selagi ii_dm < n_dm {
+                    si_dm: <b64> = util::slot_pada(arr_dm, ii_dm) sebagai <b64>
+                    inst_dm: <hinisir::HinisInst> = (*si_dm) sebagai <hinisir::HinisInst>
+                    jika inst_dm != (nihil sebagai <hinisir::HinisInst>) {
+                        hid_dm: b64 = (*inst_dm).hasil_id
+                        jika hid_dm >= 0 && hid_dm <= max_vreg {
+                            sl_dm: <b64> = util::slot_pada(def_map, hid_dm) sebagai <b64>
+                            (*sl_dm) = inst_dm sebagai b64
+                        }
+                        a0_dm: b64 = (*inst_dm).arg0
+                        a1_dm: b64 = (*inst_dm).arg1
+                        jika a0_dm >= 0 && a0_dm <= max_vreg {
+                            su0: <b64> = util::slot_pada(uses_map, a0_dm) sebagai <b64>
+                            (*su0) = (*su0) + 1
+                        }
+                        jika a1_dm >= 0 && a1_dm <= max_vreg {
+                            su1: <b64> = util::slot_pada(uses_map, a1_dm) sebagai <b64>
+                            (*su1) = (*su1) + 1
+                        }
+                        jika (*inst_dm).jumlah_arg > 0 && (*inst_dm).arg_ids != (nihil sebagai <b8>) {
+                            ai_dm: b64 = 0
+                            selagi ai_dm < (*inst_dm).jumlah_arg {
+                                sa_dm: <b64> = util::slot_pada((*inst_dm).arg_ids, ai_dm) sebagai <b64>
+                                av_dm: b64 = (*sa_dm)
+                                jika av_dm >= 0 && av_dm <= max_vreg {
+                                    suv: <b64> = util::slot_pada(uses_map, av_dm) sebagai <b64>
+                                    (*suv) = (*suv) + 1
+                                }
+                                ai_dm = ai_dm + 1
+                            }
+                        }
+                    }
+                    ii_dm = ii_dm + 1
+                }
+            }
+            bi_dm = bi_dm + 1
+        }
+    }
+    g_isel_def_map = def_map
+    g_isel_max_vreg = max_vreg
+    g_isel_uses_map = uses_map
+
+    bi = 0
+    selagi bi < n_bl {
+        slot_b2: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr2: <b8> = (*slot_b2) sebagai <b8>
+        jika b_ptr2 != (nihil sebagai <b8>) {
+            bl2: <hinisir::HinisBlok> = b_ptr2 sebagai <hinisir::HinisBlok>
+            mb: <machir::MachBlok> = machir::machir_blok_baru(mf, (*bl2).etiket)
+
+            n_inst2: b64 = (*bl2).jumlah
+            arr_inst2: <b8> = (*bl2).inst
+            ii2: b64 = 0
+            selagi ii2 < n_inst2 {
+                slot_i2: <b64> = util::slot_pada(arr_inst2, ii2) sebagai <b64>
+                i_ptr2: <b8> = (*slot_i2) sebagai <b8>
+                jika i_ptr2 != (nihil sebagai <b8>) {
+                    inst2: <hinisir::HinisInst> = i_ptr2 sebagai <hinisir::HinisInst>
+                    op: b64 = (*inst2).op
+                    hid: b64 = (*inst2).hasil_id
+
+                    jika op != hinisir::HIR_OP_ALLOCA {
+                        jika op == hinisir::HIR_OP_CONST_I64 {
+                        dst_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        src_i: <machir::MachOperan> = machir::machir_operan_imm((*inst2).imm)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_m, src_i, "", "")
+                    } lain jika op == hinisir::HIR_OP_LOAD {
+                        src_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_m2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax, src_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_m2, rax, "", "")
+                    } lain jika op == hinisir::HIR_OP_STORE {
+                        src_ms: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax_s: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_ms: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_s, src_ms, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_ms, rax_s, "", "")
+                    } lain jika op == hinisir::HIR_OP_LOAD_MEM || op == hinisir::HIR_OP_LOAD_MEM_B8 || op == hinisir::HIR_OP_LOAD_MEM_B16 || op == hinisir::HIR_OP_LOAD_MEM_B32 {
+                        a0_vreg2: b64 = (*inst2).arg0
+                        disp_lm2: b64 = 0
+                        base_lm2: b64 = 0
+                        has_disp2: bensal = salah
+                        jika g_isel_def_map != (nihil sebagai <b8>) {
+                            has_disp2 = machir_isel_cari_add_const_fast(g_isel_def_map, g_isel_max_vreg, a0_vreg2, &base_lm2, &disp_lm2)
+                        } lainnya {
+                            has_disp2 = machir_isel_cari_add_const(bl2, a0_vreg2, ii2, &base_lm2, &disp_lm2)
+                        }
+                        rax_lm2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        jika has_disp2 {
+                            base_m2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(base_lm2))
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_lm2, base_m2, "", "")
+                        } lainnya {
+                            a0_lm2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(a0_vreg2))
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_lm2, a0_lm2, "", "")
+                        }
+                        rcx_lm2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        mem_lm2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RAX, disp_lm2)
+                        dst_lm2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        inst_load2: b64 = machir::MACH_INST_MOV
+                        jika op == hinisir::HIR_OP_LOAD_MEM_B8 {
+                            inst_load2 = machir::MACH_INST_LOAD8
+                        } lain jika op == hinisir::HIR_OP_LOAD_MEM_B16 {
+                            inst_load2 = machir::MACH_INST_LOAD16
+                        } lain jika op == hinisir::HIR_OP_LOAD_MEM_B32 {
+                            inst_load2 = machir::MACH_INST_LOAD32
+                        }
+                        machir::machir_tambah_inst(mb, inst_load2, 0, rcx_lm2, mem_lm2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_lm2, rcx_lm2, "", "")
+                    } lain jika op == hinisir::HIR_OP_STORE_MEM || op == hinisir::HIR_OP_STORE_MEM_B8 || op == hinisir::HIR_OP_STORE_MEM_B16 || op == hinisir::HIR_OP_STORE_MEM_B32 {
+                        val_sm2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        addr_vreg2: b64 = (*inst2).arg1
+                        disp_sm2: b64 = 0
+                        base_sm2: b64 = 0
+                        has_disp_s2: bensal = salah
+                        jika g_isel_def_map != (nihil sebagai <b8>) {
+                            has_disp_s2 = machir_isel_cari_add_const_fast(g_isel_def_map, g_isel_max_vreg, addr_vreg2, &base_sm2, &disp_sm2)
+                        } lainnya {
+                            has_disp_s2 = machir_isel_cari_add_const(bl2, addr_vreg2, ii2, &base_sm2, &disp_sm2)
+                        }
+                        rcx_sm2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        jika has_disp_s2 {
+                            base_sm_op: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(base_sm2))
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_sm2, base_sm_op, "", "")
+                        } lainnya {
+                            addr_sm2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(addr_vreg2))
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_sm2, addr_sm2, "", "")
+                        }
+                        rax_sm2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        mem_sm2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RCX, disp_sm2)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sm2, val_sm2, "", "")
+                        inst_store2: b64 = machir::MACH_INST_MOV
+                        jika op == hinisir::HIR_OP_STORE_MEM_B8 {
+                            inst_store2 = machir::MACH_INST_STORE8
+                        } lain jika op == hinisir::HIR_OP_STORE_MEM_B16 {
+                            inst_store2 = machir::MACH_INST_STORE16
+                        } lain jika op == hinisir::HIR_OP_STORE_MEM_B32 {
+                            inst_store2 = machir::MACH_INST_STORE32
+                        }
+                        machir::machir_tambah_inst(mb, inst_store2, 0, mem_sm2, rax_sm2, "", "")
+                    } lain jika op == hinisir::HIR_OP_ADD {
+                        rax_a: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_a: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        a0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        a1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        h_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_a, a0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_a, a1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_ADD, 0, rax_a, rcx_a, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, h_m, rax_a, "", "")
+                    } lain jika op == hinisir::HIR_OP_SUB {
+                        rax_s2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_s2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        s0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        s1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hs_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_s2, s0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_s2, s1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_SUB, 0, rax_s2, rcx_s2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hs_m, rax_s2, "", "")
+                    } lain jika op == hinisir::HIR_OP_MUL {
+                        rax_m2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_m2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        m0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        m1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hm_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_m2, m0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_m2, m1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_IMUL, 0, rax_m2, rcx_m2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hm_m, rax_m2, "", "")
+                    } lain jika op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_UDIV || op == hinisir::HIR_OP_MOD || op == hinisir::HIR_OP_UMOD {
+                        d0_vreg2: b64 = (*inst2).arg0
+                        d1_vreg2: b64 = (*inst2).arg1
+                        c1_val2: b64 = 0
+                        is_c1_2: bensal = machir_isel_cari_const_i64_fungsi(f_in, d1_vreg2, &c1_val2)
+                        log2_k2: b64 = -1
+                        jika is_c1_2 {
+                            log2_k2 = machir_isel_log2_power_of_two(c1_val2)
+                        }
+                        jika log2_k2 >= 0 && !(op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_MOD) {
+                            rax_sr: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            r0_sr: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(d0_vreg2))
+                            hr_sr: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sr, r0_sr, "", "")
+                            jika op == hinisir::HIR_OP_MOD || op == hinisir::HIR_OP_UMOD {
+                                mask_val2: b64 = c1_val2 - 1
+                                mask_op2: <machir::MachOperan> = machir::machir_operan_imm(mask_val2)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_AND, 0, rax_sr, mask_op2, "", "")
+                            } lainnya {
+                                sh_op2: <machir::MachOperan> = machir::machir_operan_imm(log2_k2)
+                                inst_sh2: b64 = machir::MACH_INST_SHR
+                                jika op == hinisir::HIR_OP_DIV { inst_sh2 = machir::MACH_INST_SAR }
+                                machir::machir_tambah_inst(mb, inst_sh2, 0, rax_sr, sh_op2, "", "")
+                            }
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hr_sr, rax_sr, "", "")
+                        } lainnya {
+                            rax_d: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            rcx_d: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                            rdx_d2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RDX)
+                            d0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                            d1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                            hd_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                            udiv_d: bensal = op == hinisir::HIR_OP_UDIV || op == hinisir::HIR_OP_UMOD
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_d, d0_m, "", "")
+                            jika udiv_d {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_XOR, 0, rdx_d2, rdx_d2, "", "")
+                            } lainnya {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_CQO, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, "", "")
+                            }
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_d, d1_m, "", "")
+                            jika udiv_d {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_DIV, 0, rcx_d, nihil sebagai <machir::MachOperan>, "", "")
+                            } lainnya {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_IDIV, 0, rcx_d, nihil sebagai <machir::MachOperan>, "", "")
+                            }
+                            jika op == hinisir::HIR_OP_MOD || op == hinisir::HIR_OP_UMOD {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hd_m, rdx_d2, "", "")
+                            } lainnya {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hd_m, rax_d, "", "")
+                            }
+                        }
+                    } lain jika op == hinisir::HIR_OP_AND {
+                        rax_bw: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_bw: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        bw0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        bw1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hbw_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_bw, bw0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_bw, bw1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_AND, 0, rax_bw, rcx_bw, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hbw_m, rax_bw, "", "")
+                    } lain jika op == hinisir::HIR_OP_OR {
+                        rax_or: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_or: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        or0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        or1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hor_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_or, or0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_or, or1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_OR, 0, rax_or, rcx_or, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hor_m, rax_or, "", "")
+                    } lain jika op == hinisir::HIR_OP_XOR {
+                        rax_xr: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_xr: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        xr0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        xr1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hxr_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_xr, xr0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_xr, xr1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_XOR, 0, rax_xr, rcx_xr, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hxr_m, rax_xr, "", "")
+                    } lain jika op == hinisir::HIR_OP_SHL {
+                        rax_sl: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_sl: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        sl0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        sl1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hsl_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sl, sl0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_sl, sl1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_SHL, 0, rax_sl, rcx_sl, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hsl_m, rax_sl, "", "")
+                    } lain jika op == hinisir::HIR_OP_SHR {
+                        rax_sr: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_sr: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        sr0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        sr1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hsr_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sr, sr0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_sr, sr1_m, "", "")
+                        shr_op: b64 = machir::MACH_INST_SHR
+                        jika op == hinisir::HIR_OP_SAR { shr_op = machir::MACH_INST_SAR }
+                        machir::machir_tambah_inst(mb, shr_op, 0, rax_sr, rcx_sr, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hsr_m, rax_sr, "", "")
+                    } lain jika op == hinisir::HIR_OP_NOT {
+                        rax_nt: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        nt0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        hnt_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_nt, nt0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_NOT, 0, rax_nt, nihil sebagai <machir::MachOperan>, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hnt_m, rax_nt, "", "")
+                    } lain jika op == hinisir::HIR_OP_CMP {
+                        rax_c: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_c: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        c0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        c1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hc_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_c, c0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_c, c1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_CMP, 0, rax_c, rcx_c, "", "")
+                        omit_setcc_b3: bensal = salah
+                        jika ii2 + 1 < n_inst2 {
+                            next_slot2: <b64> = util::slot_pada(arr_inst2, ii2 + 1) sebagai <b64>
+                            next_i2: <hinisir::HinisInst> = (*next_slot2) sebagai <hinisir::HinisInst>
+                            jika next_i2 != (nihil sebagai <hinisir::HinisInst>) && (*next_i2).op == hinisir::HIR_OP_CBR && (*next_i2).arg0 == hid {
+                                jika machir_isel_vreg_pemakaian_tunggal(f_in, hid) {
+                                    omit_setcc_b3 = benar
+                                }
+                            }
+                        }
+                        jika omit_setcc_b3 == salah {
+                            m_cond: b64 = machir_isel_pred_ke_cond((*inst2).pred)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_SETCC, m_cond, rax_c, nihil sebagai <machir::MachOperan>, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOVZX, 0, rax_c, rax_c, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hc_m, rax_c, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_FCMP {
+                        rax_fc: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_fc: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        fc0_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        fc1_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        hfc_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_fc, fc0_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_fc, fc1_m, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCMP, 0, rax_fc, rcx_fc, "", "")
+                        omit_setcc_fb3: bensal = salah
+                        jika ii2 + 1 < n_inst2 {
+                            next_slot_f2: <b64> = util::slot_pada(arr_inst2, ii2 + 1) sebagai <b64>
+                            next_if2: <hinisir::HinisInst> = (*next_slot_f2) sebagai <hinisir::HinisInst>
+                            jika next_if2 != (nihil sebagai <hinisir::HinisInst>) && (*next_if2).op == hinisir::HIR_OP_CBR && (*next_if2).arg0 == hid {
+                                jika machir_isel_vreg_pemakaian_tunggal(f_in, hid) {
+                                    omit_setcc_fb3 = benar
+                                }
+                            }
+                        }
+                        jika omit_setcc_fb3 == salah {
+                            m_cond_f: b64 = machir_isel_pred_ke_cond_float((*inst2).pred)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_SETCC, m_cond_f, rax_fc, nihil sebagai <machir::MachOperan>, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOVZX, 0, rax_fc, rax_fc, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hfc_m, rax_fc, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_BR {
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, (*inst2).nama_kal, "")
+                    } lain jika op == hinisir::HIR_OP_CBR {
+                        cmp_pred_b3: b64 = machir_isel_cari_cmp_pred(bl2, (*inst2).arg0, ii2)
+                        fcmp_pred_b3: b64 = machir_isel_cari_fcmp_pred(bl2, (*inst2).arg0, ii2)
+                        jika cmp_pred_b3 != 0 {
+                            m_cond_cbr3: b64 = machir_isel_pred_ke_cond(cmp_pred_b3)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JCC, m_cond_cbr3, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, (*inst2).target0, "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, (*inst2).target1, "")
+                        } lain jika fcmp_pred_b3 != 0 {
+                            m_fcond_cbr3: b64 = machir_isel_pred_ke_cond_float(fcmp_pred_b3)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JCC, m_fcond_cbr3, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, (*inst2).target0, "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, (*inst2).target1, "")
+                        } lainnya {
+                            rax_br: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            cbr_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                            imm_z: <machir::MachOperan> = machir::machir_operan_imm(0)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_br, cbr_m, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_CMP, 0, rax_br, imm_z, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JCC, machir::MACH_COND_NE, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, (*inst2).target0, "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, (*inst2).target1, "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_RET {
+                        rax_ret: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        jika (*inst2).arg0 != 0 {
+                            ret_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_ret, ret_m, "", "")
+                        }
+                        ep_lbl: rangkaian = stdrangkaian::gabung("epilog_", (*f_in).nama)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, ep_lbl, "")
+                    } lain jika op == hinisir::HIR_OP_PARAM {
+                        p_idx: b64 = (*inst2).imm
+                        dst_pm: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        jika abi_sysv::abi_sysv_is_stack_arg(p_idx) == salah {
+                            param_reg: b64 = machir_isel_param_reg(p_idx)
+                            src_pm: <machir::MachOperan> = machir::machir_operan_preg(param_reg)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_pm, src_pm, "", "")
+                        } lainnya {
+                            stk_off: b64 = abi_sysv::abi_sysv_stack_arg_offset(p_idx)
+                            src_stk: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, stk_off)
+                            rax_pm: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_pm, src_stk, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_pm, rax_pm, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_RET_VOID {
+                        ep_lbl_rv: rangkaian = stdrangkaian::gabung("epilog_", (*f_in).nama)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, ep_lbl_rv, "")
+                    } lain jika op == hinisir::HIR_OP_CALL {
+                        n_ca: b64 = (*inst2).jumlah_arg
+                        k_ca: b64 = 0
+                        fp_ca: b64 = 0
+                        gp_ca: b64 = 0
+                        fpr_m_ca: b64 = (*inst2).fpr_mask
+                        selagi k_ca < n_ca {
+                            slot_f1: <b64> = util::slot_pada((*inst2).arg_ids, k_ca) sebagai <b64>
+                            arg_f1: b64 = (*slot_f1)
+                            jika k_ca < 55 && ((fpr_m_ca >> k_ca) & 1) != 0 {
+                                jika fp_ca >= 8 {
+                                    util::panik("machir_isel_x86: >8 arg FP dalam satu panggilan (belum didukung)")
+                                }
+                                dst_f1: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_XMM0 + fp_ca)
+                                src_f1: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(arg_f1))
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f1, src_f1, "", "")
+                                fp_ca = fp_ca + 1
+                            }
+                            k_ca = k_ca + 1
+                        }
+                        k_ca = 0
+                        selagi k_ca < n_ca {
+                            slot_ca: <b64> = util::slot_pada((*inst2).arg_ids, k_ca) sebagai <b64>
+                            arg_id: b64 = (*slot_ca)
+                            jika k_ca < 55 && ((fpr_m_ca >> k_ca) & 1) != 0 {
+                                gp_ca = gp_ca
+                            } lainnya {
+                                src_ca: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(arg_id))
+                                jika abi_sysv::abi_sysv_is_stack_arg(gp_ca) == salah {
+                                    arg_reg: b64 = machir_isel_param_reg(gp_ca)
+                                    dst_ca: <machir::MachOperan> = machir::machir_operan_preg(arg_reg)
+                                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_ca, src_ca, "", "")
+                                } lainnya {
+                                    scratch_op: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::SYSV_SCRATCH_REG)
+                                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, scratch_op, src_ca, "", "")
+                                    stk_disp: b64 = (gp_ca - abi_sysv::SYSV_N_ARG_REG) * abi_sysv::SYSV_SLOT_SIZE
+                                    dst_stk: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RSP, stk_disp)
+                                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_stk, scratch_op, "", "")
+                                }
+                                gp_ca = gp_ca + 1
+                            }
+                            k_ca = k_ca + 1
+                        }
+                        mi_ca: <machir::MachInst> = machir::machir_tambah_inst(mb, machir::MACH_INST_CALL, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, "", (*inst2).nama_kal)
+                        riskan {
+                            mask_emit_ca: b64 = fpr_m_ca
+                            jika (*inst2).apakah_extern != 0 {
+                                mask_emit_ca = mask_emit_ca | (((1 sebagai b64) << 55) | (fp_ca << 56))
+                            }
+                            (*mi_ca).fpr_mask = mask_emit_ca
+                        }
+                        jika hid != 0 {
+                            rax_call: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            call_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, call_m, rax_call, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_CALL_IND {
+                        rax_ia5: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        fnm_ia0: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_ia5, fnm_ia0, "", "")
+                        n_ia2: b64 = (*inst2).jumlah_arg
+                        k_ia2: b64 = 0
+                        selagi k_ia2 < n_ia2 {
+                            slot_ia2: <b64> = util::slot_pada((*inst2).arg_ids, k_ia2) sebagai <b64>
+                            arg_ia2: b64 = (*slot_ia2)
+                            src_ia2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(arg_ia2))
+                            jika abi_sysv::abi_sysv_is_stack_arg(k_ia2) == salah {
+                                areg_ia2: b64 = machir_isel_param_reg(k_ia2)
+                                dst_ia2: <machir::MachOperan> = machir::machir_operan_preg(areg_ia2)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_ia2, src_ia2, "", "")
+                            } lainnya {
+                                scr_ia2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::SYSV_SCRATCH_REG)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, scr_ia2, src_ia2, "", "")
+                                stkd_ia2: b64 = (k_ia2 - abi_sysv::SYSV_N_ARG_REG) * abi_sysv::SYSV_SLOT_SIZE
+                                dsts_ia2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RSP, stkd_ia2)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dsts_ia2, scr_ia2, "", "")
+                            }
+                            k_ia2 = k_ia2 + 1
+                        }
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_CALL_REG, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, "", "")
+                        jika hid != 0 {
+                            rax_ia4: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            hidm_ia: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hidm_ia, rax_ia4, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_GLOBAL_ADDR {
+                        ga_mangled: rangkaian = (*inst2).nama_kal
+                        ga_src: <machir::MachOperan> = machir::machir_operan_label(ga_mangled)
+                        ga_rax: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        ga_dst: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_LEA, 0, ga_rax, ga_src, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, ga_dst, ga_rax, "", "")
+                        machir::machir_tambah_global(m_out, ga_mangled)
+                    } lain jika op == hinisir::HIR_OP_ASM_LINCAH {
+                        machir_isel_asm_lincah_op(mb, inst2, 0)
+                    } lain jika op == hinisir::HIR_OP_ADDR_OF {
+                        src_ad: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax_ad: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_ad: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_LEA, 0, rax_ad, src_ad, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_ad, rax_ad, "", "")
+                    } lain jika op == hinisir::HIR_OP_CONST_F64 {
+                        src_f: <machir::MachOperan> = machir::machir_operan_imm((*inst2).imm)
+                        rax_f: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_f: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOVABSQ, 0, rax_f, src_f, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f, rax_f, "", "")
+                    } lain jika op == hinisir::HIR_OP_FADD || op == hinisir::HIR_OP_FSUB || op == hinisir::HIR_OP_FMUL || op == hinisir::HIR_OP_FDIV {
+                        rax_f2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rcx_f2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        a0_fm: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        a1_fm: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg1))
+                        h_fm: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_f2, a0_fm, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_f2, a1_fm, "", "")
+                        f_mach_op2: b64 = machir::MACH_INST_FADD
+                        jika op == hinisir::HIR_OP_FSUB { f_mach_op2 = machir::MACH_INST_FSUB }
+                        jika op == hinisir::HIR_OP_FMUL { f_mach_op2 = machir::MACH_INST_FMUL }
+                        jika op == hinisir::HIR_OP_FDIV { f_mach_op2 = machir::MACH_INST_FDIV }
+                        machir::machir_tambah_inst(mb, f_mach_op2, 0, rax_f2, rcx_f2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, h_fm, rax_f2, "", "")
+                    } lain jika op == hinisir::HIR_OP_SITOF {
+                        src_sf: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax_sf: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_sf: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sf, src_sf, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_SITOF, 0, rax_sf, rax_sf, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_sf, rax_sf, "", "")
+                    } lain jika op == hinisir::HIR_OP_FTOI {
+                        src_fi: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax_fi: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_fi: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_fi, src_fi, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FTOI, 0, rax_fi, rax_fi, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_fi, rax_fi, "", "")
+                    } lain jika op == hinisir::HIR_OP_FCVT_F32_TO_F64 {
+                        src_f3: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax_f3: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_f3: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_f3, src_f3, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCVT_F32_TO_F64, 0, rax_f3, rax_f3, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f3, rax_f3, "", "")
+                    } lain jika op == hinisir::HIR_OP_FCVT_F64_TO_F32 {
+                        src_f6: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax_f6: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_f6: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_f6, src_f6, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCVT_F64_TO_F32, 0, rax_f6, rax_f6, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f6, rax_f6, "", "")
+                    } lain jika op == hinisir::HIR_OP_FCVT_F16_TO_F64 {
+                        src_f1: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax_f1: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_f1: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_f1, src_f1, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCVT_F16_TO_F64, 0, rax_f1, rax_f1, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f1, rax_f1, "", "")
+                    } lain jika op == hinisir::HIR_OP_FCVT_F64_TO_F16 {
+                        src_f2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset((*inst2).arg0))
+                        rax_f2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_f2: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(hid))
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_f2, src_f2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCVT_F64_TO_F16, 0, rax_f2, rax_f2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f2, rax_f2, "", "")
+                    }
+                    }
+                }
+                ii2 = ii2 + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    bi = 0
+    selagi bi < n_bl {
+        slot_b3: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr3: <b8> = (*slot_b3) sebagai <b8>
+        jika b_ptr3 != (nihil sebagai <b8>) {
+            bl3: <hinisir::HinisBlok> = b_ptr3 sebagai <hinisir::HinisBlok>
+            n_inst3: b64 = (*bl3).jumlah
+            arr_inst3: <b8> = (*bl3).inst
+            ii3: b64 = 0
+            selagi ii3 < n_inst3 {
+                slot_i3: <b64> = util::slot_pada(arr_inst3, ii3) sebagai <b64>
+                i_ptr3: <b8> = (*slot_i3) sebagai <b8>
+                jika i_ptr3 != (nihil sebagai <b8>) {
+                    inst3: <hinisir::HinisInst> = i_ptr3 sebagai <hinisir::HinisInst>
+                    op3: b64 = (*inst3).op
+                    jika op3 == hinisir::HIR_OP_PHI {
+                        phi_hid: b64 = (*inst3).hasil_id
+                        n_phi: b64 = (*inst3).jumlah_arg
+                        phi_merge_lbl: rangkaian = (*bl3).etiket
+                        ki: b64 = 0
+                        selagi ki < n_phi {
+                            vp: <b64> = util::slot_pada((*inst3).arg_ids, ki) sebagai <b64>
+                            sl: <rangkaian> = util::slot_pada((*inst3).phi_labels, ki) sebagai <rangkaian>
+                            machir_isel_sisip_phi_mov_stack(mf, phi_hid, (*vp), (*sl), phi_merge_lbl)
+                            ki = ki + 1
+                        }
+                    }
+                }
+                ii3 = ii3 + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    g_isel_def_map = nihil sebagai <b8>
+    g_isel_uses_map = nihil sebagai <b8>
+    g_isel_max_vreg = 0
+    jika def_map != (nihil sebagai <b8>) { stdmemori::bebaskan(def_map) }
+    jika uses_map != (nihil sebagai <b8>) { stdmemori::bebaskan(uses_map) }
+
+    kembalikan mf
+}
+
+
+fs machir_isel_modul(rm: <hinisir::HinisModul>) := <machir::MachModul> {
+    jika rm == (nihil sebagai <hinisir::HinisModul>) {
+        kembalikan nihil sebagai <machir::MachModul>
+    }
+    mm: <machir::MachModul> = machir::machir_modul_baru((*rm).nama)
+    jika mm == (nihil sebagai <machir::MachModul>) {
+        kembalikan nihil sebagai <machir::MachModul>
+    }
+
+    n_fn: b64 = (*rm).jumlah_fungsi
+    arr_fn: <b8> = (*rm).fungsi
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada(arr_fn, fi) sebagai <b64>
+        f_ptr: <b8> = (*slot_f) sebagai <b8>
+        jika f_ptr != (nihil sebagai <b8>) {
+            fn: <hinisir::HinisFungsi> = f_ptr sebagai <hinisir::HinisFungsi>
+            machir_isel_fungsi(mm, fn)
+        }
+        fi = fi + 1
+    }
+
+    kembalikan mm
+}
+
+
+fs machir_isel_modul_vreg(rm: <hinisir::HinisModul>) := <machir::MachModul> {
+    jika rm == (nihil sebagai <hinisir::HinisModul>) {
+        kembalikan nihil sebagai <machir::MachModul>
+    }
+    mm: <machir::MachModul> = machir::machir_modul_baru((*rm).nama)
+    jika mm == (nihil sebagai <machir::MachModul>) {
+        kembalikan nihil sebagai <machir::MachModul>
+    }
+
+    n_fn: b64 = (*rm).jumlah_fungsi
+    arr_fn: <b8> = (*rm).fungsi
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada(arr_fn, fi) sebagai <b64>
+        f_ptr: <b8> = (*slot_f) sebagai <b8>
+        jika f_ptr != (nihil sebagai <b8>) {
+            fn: <hinisir::HinisFungsi> = f_ptr sebagai <hinisir::HinisFungsi>
+            machir_isel_fungsi_vreg(mm, fn)
+        }
+        fi = fi + 1
+    }
+    n_rd: b64 = 0
+    riskan { n_rd = (*rm).jumlah_rodata }
+    ri: b64 = 0
+    selagi ri < n_rd {
+        riskan {
+            slot_rn: <b64> = util::slot_pada((*rm).rodata_nama, ri) sebagai <b64>
+            rd_nama: rangkaian = (*slot_rn) sebagai rangkaian
+            slot_rd: <b64> = util::slot_pada((*rm).rodata_data, ri) sebagai <b64>
+            rd_data: <b8> = (*slot_rd) sebagai <b8>
+            slot_ru: <b64> = util::slot_pada((*rm).rodata_ukuran, ri) sebagai <b64>
+            rd_len: b64 = (*slot_ru)
+            machir::machir_tambah_rodata(mm, rd_nama, rd_data, rd_len)
+        }
+        ri = ri + 1
+    }
+    n_st: b64 = 0
+    riskan { n_st = (*rm).jumlah_stat }
+    sti: b64 = 0
+    selagi sti < n_st {
+        riskan {
+            slot_sn: <b64> = util::slot_pada((*rm).stat_nama, sti) sebagai <b64>
+            st_nama: rangkaian = (*slot_sn) sebagai rangkaian
+            slot_sv: <b64> = util::slot_pada((*rm).stat_nilai, sti) sebagai <b64>
+            st_nilai: b64 = (*slot_sv)
+            machir::machir_tambah_stat(mm, st_nama, st_nilai)
+        }
+        sti = sti + 1
+    }
+
+    kembalikan mm
+}
+
+
+fs machir_isel_sisip_phi_mov(
+    mf: <machir::MachFungsi>,
+    dst_vreg: b64,
+    src_vreg: b64,
+    pred_lbl: rangkaian,
+    merge_lbl: rangkaian
+) := kosong {
+    jika mf == (nihil sebagai <machir::MachFungsi>) { kembalikan }
+    n_bl: b64 = (*mf).jumlah_blok
+    arr_bl: <b8> = (*mf).blok
+    target_mb: <machir::MachBlok> = nihil sebagai <machir::MachBlok>
+    bi: b64 = 0
+    selagi bi < n_bl {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        jika b_ptr != (nihil sebagai <b8>) {
+            mb: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+            jika stdrangkaian::erangkaian((*mb).etiket, pred_lbl) {
+                target_mb = mb
+                bi = n_bl
+            }
+        }
+        bi = bi + 1
+    }
+
+    jika target_mb == (nihil sebagai <machir::MachBlok>) {
+        mf_n: rangkaian = ""
+        riskan { mf_n = (*mf).nama }
+        util::panik(stdrangkaian::gabung(
+            "machir_isel: pred phi tak ditemukan: ",
+            stdrangkaian::gabung(pred_lbl,
+            stdrangkaian::gabung(" -> ", stdrangkaian::gabung(merge_lbl,
+            stdrangkaian::gabung(" di fungsi ", mf_n))))))
+    }
+
+    dst_m: <machir::MachOperan> = machir::machir_operan_vreg(dst_vreg)
+    src_m: <machir::MachOperan> = machir::machir_operan_vreg(src_vreg)
+
+    n_inst: b64 = (*target_mb).jumlah
+    arr_inst: <b8> = (*target_mb).inst
+    term_idx: b64 = n_inst
+
+    jika n_inst > 0 {
+        si: b64 = n_inst
+        selagi si > 0 {
+            si = si - 1
+            slot_si: <b64> = util::slot_pada(arr_inst, si) sebagai <b64>
+            si_ptr: <b8> = (*slot_si) sebagai <b8>
+            jika si_ptr != (nihil sebagai <b8>) {
+                si_inst: <machir::MachInst> = si_ptr sebagai <machir::MachInst>
+                si_op: b64 = (*si_inst).op
+                jika (si_op == machir::MACH_INST_JCC || si_op == machir::MACH_INST_JMP) && stdrangkaian::erangkaian((*si_inst).etiket, merge_lbl) {
+                    term_idx = si
+                    si = 0
+                }
+            }
+        }
+        jika term_idx == n_inst {
+            last_slot: <b64> = util::slot_pada(arr_inst, n_inst - 1) sebagai <b64>
+            last_ptr: <b8> = (*last_slot) sebagai <b8>
+            jika last_ptr != (nihil sebagai <b8>) {
+                last_inst: <machir::MachInst> = last_ptr sebagai <machir::MachInst>
+                last_op: b64 = (*last_inst).op
+                jika last_op == machir::MACH_INST_JMP || last_op == machir::MACH_INST_JCC || last_op == machir::MACH_INST_RET {
+                    term_idx = n_inst - 1
+                }
+            }
+        }
+    }
+
+    new_inst: <machir::MachInst> = machir::machir_inst_baru()
+    jika new_inst != (nihil sebagai <machir::MachInst>) {
+        riskan {
+            (*new_inst).op = machir::MACH_INST_MOV
+            (*new_inst).dst = dst_m
+            (*new_inst).src = src_m
+        }
+        jika term_idx < n_inst {
+            machir::machir_tambah_inst(target_mb, 0, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, "", "")
+            riskan { arr_inst = (*target_mb).inst }
+            ig: b64 = n_inst - 1
+            selagi ig >= term_idx {
+                src_g: <b64> = util::slot_pada(arr_inst, ig) sebagai <b64>
+                dst_g: <b64> = util::slot_pada(arr_inst, ig + 1) sebagai <b64>
+                (*dst_g) = (*src_g)
+                ig = ig - 1
+            }
+            slot_ti: <b64> = util::slot_pada(arr_inst, term_idx) sebagai <b64>
+            (*slot_ti) = new_inst sebagai b64
+        } lainnya {
+            machir::machir_tambah_inst(target_mb, machir::MACH_INST_MOV, 0, dst_m, src_m, "", "")
+        }
+    }
+}
+
+
+fs machir_isel_sisip_phi_mov_stack(
+    mf: <machir::MachFungsi>,
+    dst_vreg: b64,
+    src_vreg: b64,
+    pred_lbl: rangkaian,
+    merge_lbl: rangkaian
+) := kosong {
+    jika mf == (nihil sebagai <machir::MachFungsi>) { kembalikan }
+    n_bl: b64 = (*mf).jumlah_blok
+    arr_bl: <b8> = (*mf).blok
+    target_mb: <machir::MachBlok> = nihil sebagai <machir::MachBlok>
+    bi: b64 = 0
+    selagi bi < n_bl {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        jika b_ptr != (nihil sebagai <b8>) {
+            mb: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+            jika stdrangkaian::erangkaian((*mb).etiket, pred_lbl) {
+                target_mb = mb
+                bi = n_bl
+            }
+        }
+        bi = bi + 1
+    }
+    jika target_mb == (nihil sebagai <machir::MachBlok>) {
+        mf_n2: rangkaian = ""
+        riskan { mf_n2 = (*mf).nama }
+        util::panik(stdrangkaian::gabung(
+            "machir_isel(stack): pred phi tak ditemukan: ",
+            stdrangkaian::gabung(pred_lbl,
+            stdrangkaian::gabung(" -> ", stdrangkaian::gabung(merge_lbl,
+            stdrangkaian::gabung(" di fungsi ", mf_n2))))))
+    }
+
+    rax_op: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+    src_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(src_vreg))
+    dst_m: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, machir_isel_vreg_offset(dst_vreg))
+
+    n_inst: b64 = (*target_mb).jumlah
+    arr_inst: <b8> = (*target_mb).inst
+    term_idx: b64 = n_inst
+
+    jika n_inst > 0 {
+        si: b64 = n_inst
+        selagi si > 0 {
+            si = si - 1
+            slot_si: <b64> = util::slot_pada(arr_inst, si) sebagai <b64>
+            si_ptr: <b8> = (*slot_si) sebagai <b8>
+            jika si_ptr != (nihil sebagai <b8>) {
+                si_inst: <machir::MachInst> = si_ptr sebagai <machir::MachInst>
+                si_op: b64 = (*si_inst).op
+                jika (si_op == machir::MACH_INST_JCC || si_op == machir::MACH_INST_JMP) && stdrangkaian::erangkaian((*si_inst).etiket, merge_lbl) {
+                    term_idx = si
+                    si = 0
+                }
+            }
+        }
+        jika term_idx == n_inst {
+            last_slot: <b64> = util::slot_pada(arr_inst, n_inst - 1) sebagai <b64>
+            last_ptr: <b8> = (*last_slot) sebagai <b8>
+            jika last_ptr != (nihil sebagai <b8>) {
+                last_inst: <machir::MachInst> = last_ptr sebagai <machir::MachInst>
+                last_op: b64 = (*last_inst).op
+                jika last_op == machir::MACH_INST_JMP || last_op == machir::MACH_INST_JCC || last_op == machir::MACH_INST_RET {
+                    term_idx = n_inst - 1
+                }
+            }
+        }
+    }
+
+    jika term_idx < n_inst {
+        machir::machir_tambah_inst(target_mb, 0, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, "", "")
+        machir::machir_tambah_inst(target_mb, 0, 0, nihil sebagai <machir::MachOperan>, nihil sebagai <machir::MachOperan>, "", "")
+        riskan { arr_inst = (*target_mb).inst }
+
+        ig2: b64 = n_inst - 1
+        selagi ig2 >= term_idx {
+            src_g2: <b64> = util::slot_pada(arr_inst, ig2) sebagai <b64>
+            dst_g2: <b64> = util::slot_pada(arr_inst, ig2 + 2) sebagai <b64>
+            (*dst_g2) = (*src_g2)
+            ig2 = ig2 - 1
+        }
+
+        new_inst1: <machir::MachInst> = machir::machir_inst_baru()
+        jika new_inst1 != (nihil sebagai <machir::MachInst>) {
+            riskan {
+                (*new_inst1).op = machir::MACH_INST_MOV
+                (*new_inst1).dst = rax_op
+                (*new_inst1).src = src_m
+            }
+            slot1: <b64> = util::slot_pada(arr_inst, term_idx) sebagai <b64>
+            (*slot1) = new_inst1 sebagai b64
+        }
+        new_inst2: <machir::MachInst> = machir::machir_inst_baru()
+        jika new_inst2 != (nihil sebagai <machir::MachInst>) {
+            riskan {
+                (*new_inst2).op = machir::MACH_INST_MOV
+                (*new_inst2).dst = dst_m
+                (*new_inst2).src = rax_op
+            }
+            slot2: <b64> = util::slot_pada(arr_inst, term_idx + 1) sebagai <b64>
+            (*slot2) = new_inst2 sebagai b64
+        }
+    } lainnya {
+        machir::machir_tambah_inst(target_mb, machir::MACH_INST_MOV, 0, rax_op, src_m, "", "")
+        machir::machir_tambah_inst(target_mb, machir::MACH_INST_MOV, 0, dst_m, rax_op, "", "")
+    }
+}
+
+
+fs machir_isel_fungsi_vreg(
+    m_out: <machir::MachModul>,
+    f_in: <hinisir::HinisFungsi>
+) := <machir::MachFungsi> {
+    jika f_in == (nihil sebagai <hinisir::HinisFungsi>) {
+        kembalikan nihil sebagai <machir::MachFungsi>
+    }
+    mf: <machir::MachFungsi> = machir::machir_fungsi_baru(m_out, (*f_in).nama)
+    jika mf == (nihil sebagai <machir::MachFungsi>) {
+        kembalikan nihil sebagai <machir::MachFungsi>
+    }
+    riskan {
+        (*mf).baris = (*f_in).baris
+
+        (*mf).param_nama = (*f_in).param_nama
+        (*mf).param_vreg = (*f_in).param_id
+        (*mf).jumlah_param = (*f_in).jumlah_param
+        (*mf).param_tipe = (*f_in).param_tipe
+        (*mf).lokal_nama = (*f_in).lokal_nama
+        (*mf).lokal_vreg = (*f_in).lokal_vreg
+        (*mf).jumlah_lokal = (*f_in).jumlah_lokal
+        (*mf).lokal_tipe = (*f_in).lokal_tipe
+    }
+    machir::machir_set_baris_mach((*f_in).baris)
+    n_bl: b64 = (*f_in).jumlah_blok
+    arr_bl: <b8> = (*f_in).blok
+
+    max_vreg_dm: b64 = 0
+    bi_mv: b64 = 0
+    selagi bi_mv < n_bl {
+        sb_mv: <b64> = util::slot_pada(arr_bl, bi_mv) sebagai <b64>
+        b_ptr_mv: <b8> = (*sb_mv) sebagai <b8>
+        jika b_ptr_mv != (nihil sebagai <b8>) {
+            bl_mv: <hinisir::HinisBlok> = b_ptr_mv sebagai <hinisir::HinisBlok>
+            n_mv: b64 = (*bl_mv).jumlah
+            arr_mv: <b8> = (*bl_mv).inst
+            ii_mv: b64 = 0
+            selagi ii_mv < n_mv {
+                si_mv: <b64> = util::slot_pada(arr_mv, ii_mv) sebagai <b64>
+                i_ptr_mv: <b8> = (*si_mv) sebagai <b8>
+                jika i_ptr_mv != (nihil sebagai <b8>) {
+                    inst_mv: <hinisir::HinisInst> = i_ptr_mv sebagai <hinisir::HinisInst>
+                    hid_mv: b64 = (*inst_mv).hasil_id
+                    jika hid_mv > max_vreg_dm { max_vreg_dm = hid_mv }
+                }
+                ii_mv = ii_mv + 1
+            }
+        }
+        bi_mv = bi_mv + 1
+    }
+    def_map: <b8> = nihil sebagai <b8>
+    uses_map: <b8> = nihil sebagai <b8>
+    jika max_vreg_dm >= 0 {
+        def_map = stdmemori::alokasi_nol((max_vreg_dm + 1) * 8)
+        uses_map = stdmemori::alokasi_nol((max_vreg_dm + 1) * 8)
+        bi_dm: b64 = 0
+        selagi bi_dm < n_bl {
+            sb_dm: <b64> = util::slot_pada(arr_bl, bi_dm) sebagai <b64>
+            blk_dm: <hinisir::HinisBlok> = (*sb_dm) sebagai <hinisir::HinisBlok>
+            jika blk_dm != (nihil sebagai <hinisir::HinisBlok>) {
+                n_dm: b64 = (*blk_dm).jumlah
+                arr_dm: <b8> = (*blk_dm).inst
+                ii_dm: b64 = 0
+                selagi ii_dm < n_dm {
+                    si_dm: <b64> = util::slot_pada(arr_dm, ii_dm) sebagai <b64>
+                    inst_dm: <hinisir::HinisInst> = (*si_dm) sebagai <hinisir::HinisInst>
+                    jika inst_dm != (nihil sebagai <hinisir::HinisInst>) {
+                        hid_dm: b64 = (*inst_dm).hasil_id
+                        jika hid_dm >= 0 && hid_dm <= max_vreg_dm {
+                            sl_dm: <b64> = util::slot_pada(def_map, hid_dm) sebagai <b64>
+                            (*sl_dm) = inst_dm sebagai b64
+                        }
+                        a0_dm: b64 = (*inst_dm).arg0
+                        a1_dm: b64 = (*inst_dm).arg1
+                        jika a0_dm >= 0 && a0_dm <= max_vreg_dm {
+                            su0: <b64> = util::slot_pada(uses_map, a0_dm) sebagai <b64>
+                            (*su0) = (*su0) + 1
+                        }
+                        jika a1_dm >= 0 && a1_dm <= max_vreg_dm {
+                            su1: <b64> = util::slot_pada(uses_map, a1_dm) sebagai <b64>
+                            (*su1) = (*su1) + 1
+                        }
+                        jika (*inst_dm).jumlah_arg > 0 && (*inst_dm).arg_ids != (nihil sebagai <b8>) {
+                            ai_dm: b64 = 0
+                            selagi ai_dm < (*inst_dm).jumlah_arg {
+                                sa_dm: <b64> = util::slot_pada((*inst_dm).arg_ids, ai_dm) sebagai <b64>
+                                av_dm: b64 = (*sa_dm)
+                                jika av_dm >= 0 && av_dm <= max_vreg_dm {
+                                    suv: <b64> = util::slot_pada(uses_map, av_dm) sebagai <b64>
+                                    (*suv) = (*suv) + 1
+                                }
+                                ai_dm = ai_dm + 1
+                            }
+                        }
+                    }
+                    ii_dm = ii_dm + 1
+                }
+            }
+            bi_dm = bi_dm + 1
+        }
+    }
+    g_isel_def_map = def_map
+    g_isel_max_vreg = max_vreg_dm
+    g_isel_uses_map = uses_map
+
+    bi: b64 = 0
+    selagi bi < n_bl {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        jika b_ptr != (nihil sebagai <b8>) {
+            bl: <hinisir::HinisBlok> = b_ptr sebagai <hinisir::HinisBlok>
+            mb: <machir::MachBlok> = machir::machir_blok_baru(mf, (*bl).etiket)
+
+            n_inst: b64 = (*bl).jumlah
+            arr_inst: <b8> = (*bl).inst
+            ii: b64 = 0
+            selagi ii < n_inst {
+                slot_i: <b64> = util::slot_pada(arr_inst, ii) sebagai <b64>
+                i_ptr: <b8> = (*slot_i) sebagai <b8>
+                jika i_ptr != (nihil sebagai <b8>) {
+                    inst: <hinisir::HinisInst> = i_ptr sebagai <hinisir::HinisInst>
+                    op: b64 = (*inst).op
+                    hid: b64 = (*inst).hasil_id
+
+                    jika (*inst).baris > 0 { machir::machir_set_baris_mach((*inst).baris) }
+
+                    jika op == hinisir::HIR_OP_ALLOCA {
+                        dst_al: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_al: <machir::MachOperan> = machir::machir_operan_imm(0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_al, src_al, "", "")
+                    } lain jika op == hinisir::HIR_OP_CONST_I64 {
+                        imm_v: b64 = (*inst).imm
+                        dst_c: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_c: <machir::MachOperan> = machir::machir_operan_imm(imm_v)
+                        m_op: b64 = machir::MACH_INST_MOV
+                        jika imm_v < -2147483648 || imm_v > 2147483647 {
+                            m_op = machir::MACH_INST_MOVABSQ
+                        }
+                        machir::machir_tambah_inst(mb, m_op, 0, dst_c, src_c, "", "")
+                    } lain jika op == hinisir::HIR_OP_LOAD {
+                        dst_l: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_id_l: b64 = (*inst).arg0
+                        src_l: <machir::MachOperan> = machir::machir_operan_vreg(src_id_l)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_l, src_l, "", "")
+                    } lain jika op == hinisir::HIR_OP_STORE {
+                        dst_id_s: b64 = (*inst).arg1
+                        dst_s: <machir::MachOperan> = machir::machir_operan_vreg(dst_id_s)
+                        src_s: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_s, src_s, "", "")
+                    } lain jika op == hinisir::HIR_OP_LOAD_MEM || op == hinisir::HIR_OP_LOAD_MEM_B8 || op == hinisir::HIR_OP_LOAD_MEM_B16 || op == hinisir::HIR_OP_LOAD_MEM_B32 {
+                        a0_vreg: b64 = (*inst).arg0
+                        disp_lm: b64 = 0
+                        base_lm: b64 = 0
+                        idx_lm: b64 = -1
+                        sc_lm: b64 = 0
+                        has_sib: bensal = salah
+                        jika g_isel_def_map != (nihil sebagai <b8>) {
+                            has_sib = machir_isel_cari_sib_fast(g_isel_def_map, g_isel_max_vreg, a0_vreg, &base_lm, &disp_lm, &idx_lm, &sc_lm)
+                        } lainnya {
+                            has_sib = machir_isel_cari_sib(bl, a0_vreg, ii, &base_lm, &disp_lm, &idx_lm, &sc_lm)
+                        }
+                        rax_lm: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        rdx_lm: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RDX)
+                        jika has_sib {
+                            base_op: <machir::MachOperan> = machir::machir_operan_vreg(base_lm)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_lm, base_op, "", "")
+                            jika idx_lm >= 0 && sc_lm > 0 {
+                                idx_op: <machir::MachOperan> = machir::machir_operan_vreg(idx_lm)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rdx_lm, idx_op, "", "")
+                            }
+                        } lainnya {
+                            a0_lm: <machir::MachOperan> = machir::machir_operan_vreg(a0_vreg)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_lm, a0_lm, "", "")
+                        }
+                        mem_lm: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RAX, disp_lm)
+                        jika has_sib && idx_lm >= 0 && sc_lm > 0 {
+                            (*mem_lm).reg_id = abi_sysv::REG_RDX
+                            (*mem_lm).imm = sc_lm
+                        }
+                        hid_lm: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        inst_load: b64 = machir::MACH_INST_MOV
+                        jika op == hinisir::HIR_OP_LOAD_MEM_B8 {
+                            inst_load = machir::MACH_INST_LOAD8
+                        } lain jika op == hinisir::HIR_OP_LOAD_MEM_B16 {
+                            inst_load = machir::MACH_INST_LOAD16
+                        } lain jika op == hinisir::HIR_OP_LOAD_MEM_B32 {
+                            inst_load = machir::MACH_INST_LOAD32
+                        }
+                        machir::machir_tambah_inst(mb, inst_load, 0, hid_lm, mem_lm, "", "")
+                    } lain jika op == hinisir::HIR_OP_STORE_MEM || op == hinisir::HIR_OP_STORE_MEM_B8 || op == hinisir::HIR_OP_STORE_MEM_B16 || op == hinisir::HIR_OP_STORE_MEM_B32 {
+                        rcx_sm: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                        rdx_sm: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RDX)
+                        val_sm: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        addr_vreg: b64 = (*inst).arg1
+                        disp_sm: b64 = 0
+                        base_sm: b64 = 0
+                        idx_sm: b64 = -1
+                        sc_sm: b64 = 0
+                        has_sib_s: bensal = salah
+                        jika g_isel_def_map != (nihil sebagai <b8>) {
+                            has_sib_s = machir_isel_cari_sib_fast(g_isel_def_map, g_isel_max_vreg, addr_vreg, &base_sm, &disp_sm, &idx_sm, &sc_sm)
+                        } lainnya {
+                            has_sib_s = machir_isel_cari_sib(bl, addr_vreg, ii, &base_sm, &disp_sm, &idx_sm, &sc_sm)
+                        }
+                        jika has_sib_s {
+                            base_sop: <machir::MachOperan> = machir::machir_operan_vreg(base_sm)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_sm, base_sop, "", "")
+                            jika idx_sm >= 0 && sc_sm > 0 {
+                                idx_sop: <machir::MachOperan> = machir::machir_operan_vreg(idx_sm)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rdx_sm, idx_sop, "", "")
+                            }
+                        } lainnya {
+                            addr_sm: <machir::MachOperan> = machir::machir_operan_vreg(addr_vreg)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_sm, addr_sm, "", "")
+                        }
+                        mem_sm: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RCX, disp_sm)
+                        jika has_sib_s && idx_sm >= 0 && sc_sm > 0 {
+                            (*mem_sm).reg_id = abi_sysv::REG_RDX
+                            (*mem_sm).imm = sc_sm
+                        }
+                        inst_store: b64 = machir::MACH_INST_MOV
+                        jika op == hinisir::HIR_OP_STORE_MEM_B8 {
+                            rax_sm: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sm, val_sm, "", "")
+                            inst_store = machir::MACH_INST_STORE8
+                            machir::machir_tambah_inst(mb, inst_store, 0, mem_sm, rax_sm, "", "")
+                        } lain jika op == hinisir::HIR_OP_STORE_MEM_B16 {
+                            rax_sm16: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sm16, val_sm, "", "")
+                            inst_store = machir::MACH_INST_STORE16
+                            machir::machir_tambah_inst(mb, inst_store, 0, mem_sm, rax_sm16, "", "")
+                        } lain jika op == hinisir::HIR_OP_STORE_MEM_B32 {
+                            rax_sm32: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_sm32, val_sm, "", "")
+                            inst_store = machir::MACH_INST_STORE32
+                            machir::machir_tambah_inst(mb, inst_store, 0, mem_sm, rax_sm32, "", "")
+                        } lainnya {
+                            machir::machir_tambah_inst(mb, inst_store, 0, mem_sm, val_sm, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_ADD || op == hinisir::HIR_OP_SUB || op == hinisir::HIR_OP_MUL || op == hinisir::HIR_OP_AND || op == hinisir::HIR_OP_OR || op == hinisir::HIR_OP_XOR || op == hinisir::HIR_OP_SHL || op == hinisir::HIR_OP_SHR || op == hinisir::HIR_OP_SAR {
+                        dst_a: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_a: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_a, src_a, "", "")
+                        dst_b: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        op_alu: b64 = machir::MACH_INST_ADD
+                        jika op == hinisir::HIR_OP_SUB { op_alu = machir::MACH_INST_SUB }
+                        jika op == hinisir::HIR_OP_MUL { op_alu = machir::MACH_INST_IMUL }
+                        jika op == hinisir::HIR_OP_AND { op_alu = machir::MACH_INST_AND }
+                        jika op == hinisir::HIR_OP_OR  { op_alu = machir::MACH_INST_OR }
+                        jika op == hinisir::HIR_OP_XOR { op_alu = machir::MACH_INST_XOR }
+                        jika op == hinisir::HIR_OP_SHL { op_alu = machir::MACH_INST_SHL }
+                        jika op == hinisir::HIR_OP_SHR { op_alu = machir::MACH_INST_SHR }
+                        jika op == hinisir::HIR_OP_SAR { op_alu = machir::MACH_INST_SAR }
+                        jika op_alu == machir::MACH_INST_ADD {
+                            kc: b64 = 0
+                            pakai_kc: bensal = salah
+                            jika machir_isel_cari_const_i64_fungsi(f_in, (*inst).arg1, &kc) {
+                                jika kc >= -2147483648 && kc <= 2147483647 {
+                                    pakai_kc = benar
+                                }
+                            }
+                            jika pakai_kc {
+                                src_imm: <machir::MachOperan> = machir::machir_operan_imm(kc)
+                                machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_imm, "", "")
+                            } lainnya {
+                                src_b: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg1)
+                                machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_b, "", "")
+                            }
+                        } lain jika op_alu == machir::MACH_INST_SUB {
+                            ks: b64 = 0
+                            pakai_ks: bensal = salah
+                            jika machir_isel_cari_const_i64_fungsi(f_in, (*inst).arg1, &ks) {
+                                jika ks >= -2147483648 && ks <= 2147483647 {
+                                    pakai_ks = benar
+                                }
+                            }
+                            jika pakai_ks {
+                                src_ims: <machir::MachOperan> = machir::machir_operan_imm(ks)
+                                machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_ims, "", "")
+                            } lainnya {
+                                src_bs: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg1)
+                                machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_bs, "", "")
+                            }
+                        } lain jika op_alu == machir::MACH_INST_IMUL {
+                            km: b64 = 0
+                            kk: b64 = -1
+                            ada_k: bensal = machir_isel_cari_const_i64_fungsi(f_in, (*inst).arg1, &km)
+                            jika ada_k && km > 1 {
+                                kk = machir_isel_log2_power_of_two(km)
+                            }
+                            jika kk >= 1 && kk <= 63 {
+                                src_imu: <machir::MachOperan> = machir::machir_operan_imm(kk)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_SHL, 0, dst_b, src_imu, "", "")
+                            } lain jika ada_k && km != 1 && km >= -2147483648 && km <= 2147483647 {
+                                src_v0: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                                src_im: <machir::MachOperan> = machir::machir_operan_imm(km)
+                                ii: <machir::MachInst> = machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_v0, "", "")
+                                riskan {
+                                    (*ii).src2 = src_im
+                                }
+                            } lainnya {
+                                src_bm: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg1)
+                                machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_bm, "", "")
+                            }
+                        } lain jika op_alu == machir::MACH_INST_AND || op_alu == machir::MACH_INST_OR || op_alu == machir::MACH_INST_XOR {
+                            kw: b64 = 0
+                            pakai_kw: bensal = salah
+                            jika machir_isel_cari_const_i64_fungsi(f_in, (*inst).arg1, &kw) {
+                                jika kw >= -2147483648 && kw <= 2147483647 {
+                                    pakai_kw = benar
+                                }
+                            }
+                            jika pakai_kw {
+                                src_imw: <machir::MachOperan> = machir::machir_operan_imm(kw)
+                                machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_imw, "", "")
+                            } lainnya {
+                                src_bw: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg1)
+                                machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_bw, "", "")
+                            }
+                        } lainnya {
+                            src_b: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg1)
+                            machir::machir_tambah_inst(mb, op_alu, 0, dst_b, src_b, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_NOT {
+                        dst_nt2: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_nt2: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_nt2, src_nt2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_NOT, 0, dst_nt2, nihil sebagai <machir::MachOperan>, "", "")
+                    } lain jika op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_MOD || op == hinisir::HIR_OP_UDIV || op == hinisir::HIR_OP_UMOD {
+                        d0_vreg: b64 = (*inst).arg0
+                        d1_vreg: b64 = (*inst).arg1
+                        c1_val: b64 = 0
+                        is_c1: bensal = machir_isel_cari_const_i64_fungsi(f_in, d1_vreg, &c1_val)
+                        log2_k: b64 = -1
+                        jika is_c1 {
+                            log2_k = machir_isel_log2_power_of_two(c1_val)
+                        }
+
+                        jika log2_k >= 0 && !(op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_MOD) {
+                            jika op == hinisir::HIR_OP_MOD || op == hinisir::HIR_OP_UMOD {
+                                mask_val: b64 = c1_val - 1
+                                dst_m: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                                src_m: <machir::MachOperan> = machir::machir_operan_vreg(d0_vreg)
+                                mask_op: <machir::MachOperan> = machir::machir_operan_imm(mask_val)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_m, src_m, "", "")
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_AND, 0, dst_m, mask_op, "", "")
+                            } lainnya {
+                                dst_d: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                                src_d: <machir::MachOperan> = machir::machir_operan_vreg(d0_vreg)
+                                sh_op: <machir::MachOperan> = machir::machir_operan_imm(log2_k)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_d, src_d, "", "")
+                                inst_sh: b64 = machir::MACH_INST_SHR
+                                jika op == hinisir::HIR_OP_DIV { inst_sh = machir::MACH_INST_SAR }
+                                machir::machir_tambah_inst(mb, inst_sh, 0, dst_d, sh_op, "", "")
+                            }
+                        } lain jika log2_k >= 1 && log2_k <= 62 && (op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_MOD) {
+                            rax_g: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            rdx_g: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RDX)
+                            n_g: <machir::MachOperan> = machir::machir_operan_vreg(d0_vreg)
+                            h_g: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                            b63: <machir::MachOperan> = machir::machir_operan_imm(63)
+                            bnk: <machir::MachOperan> = machir::machir_operan_imm(64 - log2_k)
+                            k_g: <machir::MachOperan> = machir::machir_operan_imm(log2_k)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_g, n_g, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rdx_g, rax_g, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_SAR, 0, rdx_g, b63, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_SHR, 0, rdx_g, bnk, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_ADD, 0, rax_g, rdx_g, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_SAR, 0, rax_g, k_g, "", "")
+                            jika op == hinisir::HIR_OP_MOD {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rdx_g, n_g, "", "")
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_SHL, 0, rax_g, k_g, "", "")
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_SUB, 0, rdx_g, rax_g, "", "")
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, h_g, rdx_g, "", "")
+                            } lainnya {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, h_g, rax_g, "", "")
+                            }
+                        } lainnya {
+                            rax_d: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            rcx_d: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RCX)
+                            rdx_d: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RDX)
+                            d0_d: <machir::MachOperan> = machir::machir_operan_vreg(d0_vreg)
+                            d1_d: <machir::MachOperan> = machir::machir_operan_vreg(d1_vreg)
+                            hid_d: <machir::MachOperan>
+                            unsigned_d: bensal = op == hinisir::HIR_OP_UDIV || op == hinisir::HIR_OP_UMOD
+                            jika op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_UDIV {
+                                hid_d = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            } lainnya {
+                                hid_d = machir::machir_operan_preg(abi_sysv::REG_RDX)
+                            }
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_d, d0_d, "", "")
+                            jika unsigned_d {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_XOR, 0, rdx_d, rdx_d, "", "")
+                            } lainnya {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_CQO, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), "", "")
+                            }
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rcx_d, d1_d, "", "")
+                            jika unsigned_d {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_DIV, 0, rcx_d, (nihil sebagai <machir::MachOperan>), "", "")
+                            } lainnya {
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_IDIV, 0, rcx_d, (nihil sebagai <machir::MachOperan>), "", "")
+                            }
+                            hid_v: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hid_v, hid_d, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_CMP {
+                        c0_c: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        val_cmp: b64 = 0
+                        c1_c: <machir::MachOperan>
+                        jika machir_isel_cari_const_i64_fungsi(f_in, (*inst).arg1, &val_cmp) {
+                            jika machir_isel_vreg_pemakaian_tunggal(f_in, (*inst).arg1) {
+                                jika val_cmp >= -2147483648 && val_cmp <= 2147483647 {
+                                    c1_c = machir::machir_operan_imm(val_cmp)
+                                } lainnya {
+                                    c1_c = machir::machir_operan_vreg((*inst).arg1)
+                                }
+                            } lainnya {
+                                c1_c = machir::machir_operan_vreg((*inst).arg1)
+                            }
+                        } lainnya {
+                            c1_c = machir::machir_operan_vreg((*inst).arg1)
+                        }
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_CMP, 0, c0_c, c1_c, "", "")
+                        omit_setcc_vr: bensal = salah
+                        jika ii + 1 < n_inst {
+                            next_slot_vr: <b64> = util::slot_pada(arr_inst, ii + 1) sebagai <b64>
+                            next_i_vr: <hinisir::HinisInst> = (*next_slot_vr) sebagai <hinisir::HinisInst>
+                            jika next_i_vr != (nihil sebagai <hinisir::HinisInst>) && (*next_i_vr).op == hinisir::HIR_OP_CBR && (*next_i_vr).arg0 == hid {
+                                jika machir_isel_vreg_pemakaian_tunggal(f_in, hid) {
+                                    omit_setcc_vr = benar
+                                }
+                            }
+                        }
+                        jika omit_setcc_vr == salah {
+                            rax_c: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            m_cond: b64 = machir_isel_pred_ke_cond((*inst).pred)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_SETCC, m_cond, rax_c, (nihil sebagai <machir::MachOperan>), "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOVZX, 0, rax_c, rax_c, "", "")
+                            hid_c: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hid_c, rax_c, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_FCMP {
+                        d0_fc: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        d1_fc: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg1)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCMP, 0, d0_fc, d1_fc, "", "")
+                        omit_setcc_fvr: bensal = salah
+                        jika ii + 1 < n_inst {
+                            next_slot_fvr: <b64> = util::slot_pada(arr_inst, ii + 1) sebagai <b64>
+                            next_if_vr: <hinisir::HinisInst> = (*next_slot_fvr) sebagai <hinisir::HinisInst>
+                            jika next_if_vr != (nihil sebagai <hinisir::HinisInst>) && (*next_if_vr).op == hinisir::HIR_OP_CBR && (*next_if_vr).arg0 == hid {
+                                jika machir_isel_vreg_pemakaian_tunggal(f_in, hid) {
+                                    omit_setcc_fvr = benar
+                                }
+                            }
+                        }
+                        jika omit_setcc_fvr == salah {
+                            rax_fc: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            m_cond_f: b64 = machir_isel_pred_ke_cond_float((*inst).pred)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_SETCC, m_cond_f, rax_fc, (nihil sebagai <machir::MachOperan>), "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOVZX, 0, rax_fc, rax_fc, "", "")
+                            hid_fc: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hid_fc, rax_fc, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_BR {
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), (*inst).nama_kal, "")
+                    } lain jika op == hinisir::HIR_OP_CBR {
+                        cmp_pred_vr: b64 = machir_isel_cari_cmp_pred(bl, (*inst).arg0, ii)
+                        fcmp_pred_vr: b64 = machir_isel_cari_fcmp_pred(bl, (*inst).arg0, ii)
+                        jika cmp_pred_vr != 0 {
+                            m_cond_cbr: b64 = machir_isel_pred_ke_cond(cmp_pred_vr)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JCC, m_cond_cbr, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), (*inst).target0, "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), (*inst).target1, "")
+                        } lain jika fcmp_pred_vr != 0 {
+                            m_fcond_cbr: b64 = machir_isel_pred_ke_cond_float(fcmp_pred_vr)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JCC, m_fcond_cbr, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), (*inst).target0, "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), (*inst).target1, "")
+                        } lainnya {
+                            rax_br: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            cbr_s: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                            imm_z: <machir::MachOperan> = machir::machir_operan_imm(0)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_br, cbr_s, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_CMP, 0, rax_br, imm_z, "", "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JCC, machir::MACH_COND_NE, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), (*inst).target0, "")
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), (*inst).target1, "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_RET {
+                        rax_r: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        ret_s: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_r, ret_s, "", "")
+                        ep_lbl: rangkaian = stdrangkaian::gabung("epilog_", (*f_in).nama)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), ep_lbl, "")
+                    } lain jika op == hinisir::HIR_OP_PARAM {
+                        p_idx: b64 = (*inst).imm
+                        dst_pm: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        jika abi_sysv::abi_sysv_is_stack_arg(p_idx) == salah {
+                            param_reg: b64 = abi_sysv::abi_sysv_arg_reg(p_idx)
+                            src_pm: <machir::MachOperan> = machir::machir_operan_preg(param_reg)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_pm, src_pm, "", "")
+                        } lainnya {
+                            stk_off: b64 = abi_sysv::abi_sysv_stack_arg_offset(p_idx)
+                            src_stk: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RBP, stk_off)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_pm, src_stk, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_RET_VOID {
+                        ep_lbl_rv: rangkaian = stdrangkaian::gabung("epilog_", (*f_in).nama)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_JMP, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), ep_lbl_rv, "")
+                    } lain jika op == hinisir::HIR_OP_CALL {
+                        n_ca: b64 = (*inst).jumlah_arg
+                        k_ca: b64 = 0
+                        fp_ca: b64 = 0
+                        gp_ca: b64 = 0
+                        fpr_m_ca: b64 = (*inst).fpr_mask
+                        selagi k_ca < n_ca {
+                            slot_f1: <b64> = util::slot_pada((*inst).arg_ids, k_ca) sebagai <b64>
+                            arg_f1: b64 = (*slot_f1)
+                            jika k_ca < 55 && ((fpr_m_ca >> k_ca) & 1) != 0 {
+                                jika fp_ca >= 8 {
+                                    util::panik("machir_isel_x86: >8 arg FP dalam satu panggilan (belum didukung)")
+                                }
+                                dst_f1: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_XMM0 + fp_ca)
+                                src_f1: <machir::MachOperan> = machir::machir_operan_vreg(arg_f1)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f1, src_f1, "", "")
+                                fp_ca = fp_ca + 1
+                            }
+                            k_ca = k_ca + 1
+                        }
+                        k_ca = 0
+                        selagi k_ca < n_ca {
+                            slot_ca: <b64> = util::slot_pada((*inst).arg_ids, k_ca) sebagai <b64>
+                            arg_id: b64 = (*slot_ca)
+                            jika k_ca < 55 && ((fpr_m_ca >> k_ca) & 1) != 0 {
+                                gp_ca = gp_ca
+                            } lainnya {
+                                jika abi_sysv::abi_sysv_is_stack_arg(gp_ca) == salah {
+                                    arg_reg: b64 = abi_sysv::abi_sysv_arg_reg(gp_ca)
+                                    dst_ca: <machir::MachOperan> = machir::machir_operan_preg(arg_reg)
+                                    src_ca: <machir::MachOperan> = machir::machir_operan_vreg(arg_id)
+                                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_ca, src_ca, "", "")
+                                } lainnya {
+                                    scratch_op: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::SYSV_SCRATCH_REG)
+                                    src_v: <machir::MachOperan> = machir::machir_operan_vreg(arg_id)
+                                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, scratch_op, src_v, "", "")
+
+                                    stk_disp: b64 = (gp_ca - abi_sysv::SYSV_N_ARG_REG) * abi_sysv::SYSV_SLOT_SIZE
+                                    dst_stk: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RSP, stk_disp)
+                                    machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_stk, scratch_op, "", "")
+                                    need_stk: b64 = stk_disp + abi_sysv::SYSV_SLOT_SIZE
+                                    jika need_stk > (*mf).arg_stack_maks {
+                                        (*mf).arg_stack_maks = need_stk
+                                    }
+                                }
+                                gp_ca = gp_ca + 1
+                            }
+                            k_ca = k_ca + 1
+                        }
+                        mi_ca: <machir::MachInst> = machir::machir_tambah_inst(mb, machir::MACH_INST_CALL, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), "", (*inst).nama_kal)
+                        riskan {
+                            mask_emit_ca: b64 = fpr_m_ca
+                            jika (*inst).apakah_extern != 0 {
+                                mask_emit_ca = mask_emit_ca | (((1 sebagai b64) << 55) | (fp_ca << 56))
+                            }
+                            (*mi_ca).fpr_mask = mask_emit_ca
+                        }
+                        jika hid != 0 {
+                            rax_call: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            hid_call: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hid_call, rax_call, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_CALL_IND {
+                        rax_ia0: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        fn_ia0: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_ia0, fn_ia0, "", "")
+                        n_ia: b64 = (*inst).jumlah_arg
+                        k_ia: b64 = 0
+                        selagi k_ia < n_ia {
+                            slot_ia: <b64> = util::slot_pada((*inst).arg_ids, k_ia) sebagai <b64>
+                            arg_ia: b64 = (*slot_ia)
+                            jika abi_sysv::abi_sysv_is_stack_arg(k_ia) == salah {
+                                areg_ia: b64 = abi_sysv::abi_sysv_arg_reg(k_ia)
+                                dst_ia: <machir::MachOperan> = machir::machir_operan_preg(areg_ia)
+                                src_ia: <machir::MachOperan> = machir::machir_operan_vreg(arg_ia)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_ia, src_ia, "", "")
+                            } lainnya {
+                                scr_ia: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::SYSV_SCRATCH_REG)
+                                srcv_ia: <machir::MachOperan> = machir::machir_operan_vreg(arg_ia)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, scr_ia, srcv_ia, "", "")
+                                stkd_ia: b64 = (k_ia - abi_sysv::SYSV_N_ARG_REG) * abi_sysv::SYSV_SLOT_SIZE
+                                dsts_ia: <machir::MachOperan> = machir::machir_operan_mem(abi_sysv::REG_RSP, stkd_ia)
+                                machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dsts_ia, scr_ia, "", "")
+                                need_ia: b64 = stkd_ia + abi_sysv::SYSV_SLOT_SIZE
+                                jika need_ia > (*mf).arg_stack_maks {
+                                    (*mf).arg_stack_maks = need_ia
+                                }
+                            }
+                            k_ia = k_ia + 1
+                        }
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_CALL_REG, 0, (nihil sebagai <machir::MachOperan>), (nihil sebagai <machir::MachOperan>), "", "")
+                        jika hid != 0 {
+                            rax_ia2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                            hid_ia: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                            machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, hid_ia, rax_ia2, "", "")
+                        }
+                    } lain jika op == hinisir::HIR_OP_PHI {
+                        nop_phi: b64 = 0
+                    } lain jika op == hinisir::HIR_OP_GLOBAL_ADDR {
+                        ga2_mangled: rangkaian = (*inst).nama_kal
+                        ga2_src: <machir::MachOperan> = machir::machir_operan_label(ga2_mangled)
+                        ga2_dst: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_LEA, 0, ga2_dst, ga2_src, "", "")
+                        machir::machir_tambah_global(m_out, ga2_mangled)
+                    } lain jika op == hinisir::HIR_OP_ASM_LINCAH {
+                        machir_isel_asm_lincah_op(mb, inst, 1)
+                    } lain jika op == hinisir::HIR_OP_ADDR_OF {
+                        dst_ad: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_ad: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_LEA, 0, dst_ad, src_ad, "", "")
+                    } lain jika op == hinisir::HIR_OP_CONST_F64 {
+                        f_val: b64 = (*inst).imm
+                        dst_f: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_f: <machir::MachOperan> = machir::machir_operan_imm(f_val)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOVABSQ, 0, dst_f, src_f, "", "")
+                    } lain jika op == hinisir::HIR_OP_FADD || op == hinisir::HIR_OP_FSUB || op == hinisir::HIR_OP_FMUL || op == hinisir::HIR_OP_FDIV {
+                        a_id_f: b64 = (*inst).arg0
+                        b_id_f: b64 = (*inst).arg1
+                        dst_f2: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_a_f: <machir::MachOperan> = machir::machir_operan_vreg(a_id_f)
+                        src_b_f: <machir::MachOperan> = machir::machir_operan_vreg(b_id_f)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f2, src_a_f, "", "")
+                        f_mach_op: b64 = machir::MACH_INST_FADD
+                        jika op == hinisir::HIR_OP_FSUB { f_mach_op = machir::MACH_INST_FSUB }
+                        jika op == hinisir::HIR_OP_FMUL { f_mach_op = machir::MACH_INST_FMUL }
+                        jika op == hinisir::HIR_OP_FDIV { f_mach_op = machir::MACH_INST_FDIV }
+                        machir::machir_tambah_inst(mb, f_mach_op, 0, dst_f2, src_b_f, "", "")
+                    } lain jika op == hinisir::HIR_OP_SITOF {
+                        dst_sf: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_sf: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_SITOF, 0, dst_sf, src_sf, "", "")
+                    } lain jika op == hinisir::HIR_OP_FTOI {
+                        dst_fi: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_fi: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FTOI, 0, dst_fi, src_fi, "", "")
+                    } lain jika op == hinisir::HIR_OP_FCVT_F32_TO_F64 {
+                        dst_v3: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_v3: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCVT_F32_TO_F64, 0, dst_v3, src_v3, "", "")
+                    } lain jika op == hinisir::HIR_OP_FCVT_F64_TO_F32 {
+                        dst_v6: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        src_v6: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCVT_F64_TO_F32, 0, dst_v6, src_v6, "", "")
+                    } lain jika op == hinisir::HIR_OP_FCVT_F16_TO_F64 {
+                        src_f1: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        rax_f1: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_f1: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_f1, src_f1, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCVT_F16_TO_F64, 0, rax_f1, rax_f1, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f1, rax_f1, "", "")
+                    } lain jika op == hinisir::HIR_OP_FCVT_F64_TO_F16 {
+                        src_f2: <machir::MachOperan> = machir::machir_operan_vreg((*inst).arg0)
+                        rax_f2: <machir::MachOperan> = machir::machir_operan_preg(abi_sysv::REG_RAX)
+                        dst_f2: <machir::MachOperan> = machir::machir_operan_vreg(hid)
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, rax_f2, src_f2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_FCVT_F64_TO_F16, 0, rax_f2, rax_f2, "", "")
+                        machir::machir_tambah_inst(mb, machir::MACH_INST_MOV, 0, dst_f2, rax_f2, "", "")
+                    }
+                }
+                ii = ii + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    bi2: b64 = 0
+    selagi bi2 < n_bl {
+        slot_b2: <b64> = util::slot_pada(arr_bl, bi2) sebagai <b64>
+        b_ptr2: <b8> = (*slot_b2) sebagai <b8>
+        jika b_ptr2 != (nihil sebagai <b8>) {
+            bl2: <hinisir::HinisBlok> = b_ptr2 sebagai <hinisir::HinisBlok>
+            n_inst2: b64 = (*bl2).jumlah
+            arr_inst2: <b8> = (*bl2).inst
+            ii2: b64 = 0
+            selagi ii2 < n_inst2 {
+                slot_i2: <b64> = util::slot_pada(arr_inst2, ii2) sebagai <b64>
+                i_ptr2: <b8> = (*slot_i2) sebagai <b8>
+                jika i_ptr2 != (nihil sebagai <b8>) {
+                    inst2: <hinisir::HinisInst> = i_ptr2 sebagai <hinisir::HinisInst>
+                    jika (*inst2).op == hinisir::HIR_OP_PHI {
+                        phi_hid: b64 = (*inst2).hasil_id
+                        n_phi: b64 = (*inst2).jumlah_arg
+                        phi_merge_lbl: rangkaian = (*bl2).etiket
+                        ki: b64 = 0
+                        selagi ki < n_phi {
+                            vp: <b64> = util::slot_pada((*inst2).arg_ids, ki) sebagai <b64>
+                            sl: <rangkaian> = util::slot_pada((*inst2).phi_labels, ki) sebagai <rangkaian>
+                            machir_isel_sisip_phi_mov(mf, phi_hid, (*vp), (*sl), phi_merge_lbl)
+                            ki = ki + 1
+                        }
+                    }
+                }
+                ii2 = ii2 + 1
+            }
+        }
+         bi2 = bi2 + 1
+    }
+
+    g_isel_def_map = nihil sebagai <b8>
+    g_isel_uses_map = nihil sebagai <b8>
+    g_isel_max_vreg = 0
+    jika def_map != (nihil sebagai <b8>) { stdmemori::bebaskan(def_map) }
+    jika uses_map != (nihil sebagai <b8>) { stdmemori::bebaskan(uses_map) }
+
+    kembalikan mf
+}

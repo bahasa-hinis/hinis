@@ -1,0 +1,133 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/struktur_susunan_kedalaman_12.hi
+ *
+ * Ketangguhan: rantai `struktur { data: susunan[StrukturSebelum :> 1] }`
+ * diulang sampai **12 tingkat** (paritas MAKS_KEDALAMAN_TIP_MAJEMUK).
+ *
+ * Pola tiap lapis: struktur membungkus susunan ber-elemen struktur.
+ * Ini bukan nest `susunan[susunan[…]]` murni (batas 4), dan bukan
+ * nest field struktur by-value murni (MAKS_KEDALAMAN_STRUKTUR = 4) —
+ * elemen lewat susunan, jadi rantai 12 diizinkan di front-end.
+ *
+ * Akses field terdalam: peel bertahap `tN.data[0]` (satu GEP per ekspresi).
+ * Rantai GEP panjang `o.data[0].data[0]…` ditolak codegen
+ * ("GEP field: rantai nested terlalu dalam", ≈ batas struktur+2).
+ *
+ * Negatif tip-majemuk anotasi 13 lapis: uji/bootstrap/tip_majemuk_kedalaman_lebih.hi
+ */
+
+struktur L0  { v: b64 }
+struktur L1  { data: [L0  :> 1] }
+struktur L2  { data: [L1  :> 1] }
+struktur L3  { data: [L2  :> 1] }
+struktur L4  { data: [L3  :> 1] }
+struktur L5  { data: [L4  :> 1] }
+struktur L6  { data: [L5  :> 1] }
+struktur L7  { data: [L6  :> 1] }
+struktur L8  { data: [L7  :> 1] }
+struktur L9  { data: [L8  :> 1] }
+struktur L10 { data: [L9  :> 1] }
+struktur L11 { data: [L10 :> 1] }
+struktur L12 { data: [L11 :> 1] }
+
+fs utama() := b64 {
+    /* Literal bersarang 12 lapis — uji parse + layout agregat. */
+     t12: L12 = L12 {
+        data: [L11 {
+            data: [L10 {
+                data: [L9 {
+                    data: [L8 {
+                        data: [L7 {
+                            data: [L6 {
+                                data: [L5 {
+                                    data: [L4 {
+                                        data: [L3 {
+                                            data: [L2 {
+                                                data: [L1 {
+                                                    data: [L0 { v: 42 }]
+                                                }]
+                                            }]
+                                        }]
+                                    }]
+                                }]
+                            }]
+                        }]
+                    }]
+                }]
+            }]
+        }]
+    }
+
+    /* Peel ke inti (field terdalam L0.v). */
+     t11: L11 = t12.data[0]
+     t10: L10 = t11.data[0]
+     t9:  L9  = t10.data[0]
+     t8:  L8  = t9.data[0]
+     t7:  L7  = t8.data[0]
+     t6:  L6  = t7.data[0]
+     t5:  L5  = t6.data[0]
+     t4:  L4  = t5.data[0]
+     t3:  L3  = t4.data[0]
+     t2:  L2  = t3.data[0]
+     t1:  L1  = t2.data[0]
+     t0:  L0  = t1.data[0]
+
+    stdio::cetak("inti L0.v = %{t0.v}")
+    jika t0.v != 42 {
+        kembalikan 1
+    }
+
+    /* Mutasi inti, bangkitkan ulang ke puncak, peel lagi. */
+    t0.v = 77
+    t1.data[0] = t0
+    t2.data[0] = t1
+    t3.data[0] = t2
+    t4.data[0] = t3
+    t5.data[0] = t4
+    t6.data[0] = t5
+    t7.data[0] = t6
+    t8.data[0] = t7
+    t9.data[0] = t8
+    t10.data[0] = t9
+    t11.data[0] = t10
+    t12.data[0] = t11
+
+     u11: L11 = t12.data[0]
+     u10: L10 = u11.data[0]
+     u9:  L9  = u10.data[0]
+     u8:  L8  = u9.data[0]
+     u7:  L7  = u8.data[0]
+     u6:  L6  = u7.data[0]
+     u5:  L5  = u6.data[0]
+     u4:  L4  = u5.data[0]
+     u3:  L3  = u4.data[0]
+     u2:  L2  = u3.data[0]
+     u1:  L1  = u2.data[0]
+     u0:  L0  = u1.data[0]
+
+    stdio::cetak("setelah tulis-balik = %{u0.v}")
+    jika u0.v != 77 {
+        kembalikan 2
+    }
+
+    stdio::cetak("struktur_susunan_kedalaman_12: OK")
+    kembalikan 0
+}

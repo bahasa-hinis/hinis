@@ -1,0 +1,132 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdopsi: flag, nilai inline & terpisah, posisional, bantuan. */
+butuh "std/stdlingkungan"
+butuh "std/stdopsi"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    stdopsi::opsi_bersih_def()
+    stdopsi::opsi_tambah("keluaran", 'o', benar, "berkas keluaran")
+    stdopsi::opsi_tambah("rincikan", 'v', salah, "mode rinci")
+    stdopsi::opsi_tambah("masukan", 'i', benar, "berkas masukan")
+
+     argv: [rangkaian] = ["prog", "--keluaran=keluar.txt", "-v", "sumber.txt", "-o", "lain.bin", "--rincikan", "tambahan"]
+
+    stdopsi::opsi_urai(argv, 8)
+
+    /* nilai pertama yang cocok menang (dokumentasi: first-match) */
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_nilai("keluaran"), "keluar.txt") { kembalikan 1 }
+    /* flag tanpa nilai → "benar" */
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_nilai("rincikan"), "benar") { kembalikan 2 }
+    /* opsi tiada → "" */
+    jika stdrangkaian::prangkaian(stdopsi::opsi_nilai("masukan")) != 0 { kembalikan 3 }
+    jika !stdopsi::opsi_ada("rincikan") { kembalikan 4 }
+    jika stdopsi::opsi_ada("tidakada") { kembalikan 5 }
+
+    /* posisional */
+    jika stdopsi::opsi_posisi_jumlah() != 2 { kembalikan 6 }
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_posisi(0), "sumber.txt") { kembalikan 7 }
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_posisi(1), "tambahan") { kembalikan 8 }
+
+    /* teks bantuan dari definisi pertama */
+     bantuan: rangkaian = stdopsi::opsi_bantuan("Judul", "prog")
+    jika !stdrangkaian::berisi(bantuan, "--keluaran NILAI") { kembalikan 10 }
+    jika !stdrangkaian::berisi(bantuan, "-v, --rincikan") || !stdrangkaian::berisi(bantuan, "mode rinci") {
+        kembalikan 11
+    }
+
+    /* bentuk -xNILAI rapat */
+     argv2: [rangkaian] = ["p", "-okeluar2.bin", "-i"]
+    stdopsi::opsi_bersih_def()
+    stdopsi::opsi_tambah("keluaran", 'o', benar, "kel")
+    stdopsi::opsi_tambah("masukan", 'i', benar, "mas")
+    stdopsi::opsi_urai(argv2, 3)
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_nilai("keluaran"), "keluar2.bin") { kembalikan 9 }
+
+    /* subperintah = posisional pertama */
+     argv3: [rangkaian] = ["p", "layani", "--port", "8080", "--rincikan=ya"]
+    stdopsi::opsi_bersih_def()
+    stdopsi::opsi_tambah("port", 'p', benar, "port")
+    stdopsi::opsi_tambah("rincikan", 'v', salah, "rinci")
+    stdopsi::opsi_urai(argv3, 5)
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_perintah(), "layani") { kembalikan 12 }
+    jika stdopsi::opsi_nilai_b64("port", 80) != 8080 { kembalikan 13 }
+    jika stdopsi::opsi_nilai_bensal("rincikan", salah) != benar { kembalikan 14 }
+    jika stdopsi::opsi_nilai_bensal("tidakada", benar) != benar { kembalikan 15 }
+    jika stdopsi::opsi_nilai_a64("tidakada", 1.5) != 1.5 { kembalikan 16 }
+
+    /* wajib + env */
+    jika stdopsi::opsi_tambah_wajib("port") == salah { kembalikan 17 }
+    jika stdrangkaian::prangkaian(stdopsi::opsi_wajib_hilang()) != 0 { kembalikan 18 }
+    stdopsi::opsi_tambah("token", 't', benar, "token")
+    jika stdopsi::opsi_tambah_wajib("token") == salah { kembalikan 19 }
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_wajib_hilang(), "token") { kembalikan 20 }
+    stdlingkungan::tetapkan("HINIS_UJI_TOKEN", "rahasiaku")
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_nilai_env("token", "HINIS_UJI_TOKEN", "baku"), "rahasiaku") { kembalikan 21 }
+    stdlingkungan::hapus("HINIS_UJI_TOKEN")
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_nilai_env("token", "HINIS_UJI_TOKEN", "baku"), "baku") { kembalikan 22 }
+
+    /* opsi daftar: semua kemunculan urut argv */
+     argv4: [rangkaian] = ["p", "--tag=a", "--tag", "b", "-t", "c", "--tag=d", "--", "--tag=z"]
+    stdopsi::opsi_bersih_def()
+    stdopsi::opsi_tambah("tag", 't', benar, "tanda")
+    stdopsi::opsi_urai(argv4, 8)
+     vals: [rangkaian :> 8]
+     jum: b64 = 0
+     tulis: b64 = stdopsi::opsi_nilai_semua("tag", (&vals) sebagai <rangkaian>, 8, &jum)
+    jika tulis != 4 || jum != 4 { kembalikan 23 }
+    jika !stdrangkaian::erangkaian(vals[0], "a") { kembalikan 24 }
+    jika !stdrangkaian::erangkaian(vals[1], "b") { kembalikan 25 }
+    jika !stdrangkaian::erangkaian(vals[2], "c") { kembalikan 26 }
+    jika !stdrangkaian::erangkaian(vals[3], "d") { kembalikan 27 }
+    /* kapasitas kecil: tertulis dibatasi, total utuh */
+     v2: [rangkaian :> 2]
+     jum2: b64 = 0
+    jika stdopsi::opsi_nilai_semua("tag", (&v2) sebagai <rangkaian>, 2, &jum2) != 2 { kembalikan 28 }
+    jika jum2 != 4 { kembalikan 29 }
+    jika stdopsi::opsi_nilai_semua("takada", (&v2) sebagai <rangkaian>, 2, &jum2) != 0 { kembalikan 30 }
+
+    /* eksklusif + pesan konsisten */
+    jika stdopsi::opsi_eksklusif("rincikan,diam") == salah { kembalikan 31 }
+    jika stdopsi::opsi_eksklusif("") == benar { kembalikan 32 }
+     argv5: [rangkaian] = ["p", "--rincikan", "--diam"]
+    stdopsi::opsi_bersih_def()
+    stdopsi::opsi_tambah("rincikan", 'v', salah, "rinci")
+    stdopsi::opsi_tambah("diam", 'q', salah, "hening")
+    jika stdopsi::opsi_eksklusif("rincikan,diam") == salah { kembalikan 33 }
+    stdopsi::opsi_urai(argv5, 3)
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_eksklusif_langgar(), "rincikan+diam") { kembalikan 34 }
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_eksklusif_pesan(), "opsi: eksklusif langgar: rincikan+diam") { kembalikan 35 }
+     argv6: [rangkaian] = ["p", "--rincikan"]
+    stdopsi::opsi_urai(argv6, 2)
+    jika stdrangkaian::prangkaian(stdopsi::opsi_eksklusif_langgar()) != 0 { kembalikan 36 }
+    jika stdrangkaian::prangkaian(stdopsi::opsi_eksklusif_pesan()) != 0 { kembalikan 37 }
+    /* wajib pesan + tak dikenal */
+    stdopsi::opsi_tambah("token", 't', benar, "token")
+    jika stdopsi::opsi_tambah_wajib("token") == salah { kembalikan 38 }
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_wajib_pesan(), "opsi: wajib hilang: token") { kembalikan 39 }
+     argv7: [rangkaian] = ["p", "--rincikan", "--aneh=x", "--token", "abc"]
+    stdopsi::opsi_urai(argv7, 5)
+    jika !stdrangkaian::erangkaian(stdopsi::opsi_takdikenal(), "aneh") { kembalikan 40 }
+    jika stdrangkaian::prangkaian(stdopsi::opsi_wajib_pesan()) != 0 { kembalikan 41 }
+     argv8: [rangkaian] = ["p", "--token", "abc", "--", "--aneh"]
+    stdopsi::opsi_urai(argv8, 5)
+    jika stdrangkaian::prangkaian(stdopsi::opsi_takdikenal()) != 0 { kembalikan 42 }
+
+    kembalikan 0
+}

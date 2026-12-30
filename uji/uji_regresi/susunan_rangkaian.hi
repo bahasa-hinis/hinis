@@ -1,0 +1,273 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* susunan_rangkaian.hi — suite susunan statis & dinamis berelemen
+ * rangkaian (string).
+ *
+ * Mencakup perilaku yang DIDUKUNG compiler saat ini:
+ *  1. STATIS (`susunan[rangkaian :> N]`): penuh — deklarasi, literal,
+ *     indeks baca/tulis, panjang, iterasi, parameter (+tulis-tembus),
+ *     nilai kembalian, salin elemen, operasi string elemen
+ *     (gabung/banding/panjang/interpolasi), global fana/kekal + lokal
+ *  2. DINAMIS (`susunan[rangkaian]`): deklarasi literal, panjang,
+ *     baca-longgar (banding/interpolasi), iterasi baca, oper ke
+ *     parameter, terima dari kembalian — global + lokal
+ *
+ * Batasan yang DIKETAHUI: tidak ada — statis & dinamis, global & lokal,
+ * parameter & kembalian tercakup penuh di bawah ini.
+ *
+ * Konvensi uji_campur: tiap kasus `jika salah { kembalikan KODE }`,
+ * sukses = exit 0 (syarat uji.sh).
+ */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+/* ============ GLOBAL ============ */
+kekal G_STAT: [rangkaian :> 3] = ["apel", "mangga", "jeruk"]
+ G_STAT_MUT: [rangkaian :> 2]
+ G_DIN: [rangkaian] = ["satu", "dua", "tiga", "empat"]
+kekal G_DIN_K: [rangkaian] = ["tetap", "abadi"]
+
+fs isi_global_stat() := kosong {
+    G_STAT_MUT[0] = "pagi"
+    G_STAT_MUT[1] = "sore"
+}
+
+fs cek_global() := b64 {
+    /* kekal statis */
+    jika G_STAT.panjang() != 3 { kembalikan 1 }
+    jika G_STAT[0] != "apel" { kembalikan 2 }
+    jika G_STAT[1] != "mangga" { kembalikan 3 }
+    jika G_STAT[2] != "jeruk" { kembalikan 4 }
+    jika stdrangkaian::prangkaian(G_STAT[0]) != 4 { kembalikan 5 }
+    jika stdrangkaian::erangkaian(G_STAT[2], "jeruk") == salah { kembalikan 6 }
+    /* fana statis */
+    isi_global_stat()
+    jika G_STAT_MUT.panjang() != 2 { kembalikan 10 }
+    jika G_STAT_MUT[0] != "pagi" { kembalikan 11 }
+    jika G_STAT_MUT[1] != "sore" { kembalikan 12 }
+    G_STAT_MUT[1] = "malam"
+    jika G_STAT_MUT[1] != "malam" { kembalikan 13 }
+    /* dinamis global: panjang + baca + tulis */
+    jika G_DIN.panjang() != 4 { kembalikan 20 }
+    jika G_DIN[0] != "satu" { kembalikan 21 }
+    jika G_DIN[3] != "empat" { kembalikan 22 }
+    G_DIN[2] = "TIGA"
+    jika G_DIN[2] != "TIGA" { kembalikan 23 }
+    jika G_DIN.panjang() != 4 { kembalikan 24 }
+     gv: rangkaian = G_DIN[1]
+    jika gv != "dua" { kembalikan 25 }
+    /* dinamis kekal global */
+    jika G_DIN_K.panjang() != 2 { kembalikan 30 }
+    jika G_DIN_K[0] != "tetap" { kembalikan 31 }
+    jika G_DIN_K[1] != "abadi" { kembalikan 32 }
+    kembalikan 0
+}
+
+/* ============ LOKAL STATIS (penuh) ============ */
+fs cek_lokal_statis() := b64 {
+     a: [rangkaian :> 3]
+    a[0] = "merah"
+    a[1] = "hijau"
+    a[2] = "biru"
+    jika a.panjang() != 3 { kembalikan 40 }
+    jika a[0] != "merah" { kembalikan 41 }
+    jika a[2] != "biru" { kembalikan 42 }
+    /* iterasi + gabung */
+     gab: rangkaian = ""
+     i: b64 = 0
+    selagi i < a.panjang() {
+        gab = stdrangkaian::gabung(gab, a[i])
+        i = i + 1
+    }
+    jika gab != "merahhijaubiru" { kembalikan 43 }
+    /* tulis ulang + interpolasi + panjang elemen */
+    a[1] = "kuning %{a[0]}"
+    jika a[1] != "kuning merah" { kembalikan 44 }
+    jika stdrangkaian::prangkaian(a[1]) != 12 { kembalikan 45 }
+     b: rangkaian = a[2]
+    jika b != "biru" { kembalikan 46 }
+    kembalikan 0
+}
+
+fs cek_lokal_kekal() := b64 {
+    kekal k: [rangkaian :> 2] = ["senin", "selasa"]
+    jika k.panjang() != 2 { kembalikan 60 }
+    jika k[0] != "senin" { kembalikan 61 }
+    jika k[1] != "selasa" { kembalikan 62 }
+     kb: rangkaian = k[0]
+    jika kb != "senin" { kembalikan 63 }
+    kembalikan 0
+}
+
+/* ============ LOKAL DINAMIS (baca-longgar) ============ */
+fs cek_lokal_dinamis() := b64 {
+     d: [rangkaian] = ["a", "bb", "ccc", "dddd"]
+    jika d.panjang() != 4 { kembalikan 70 }
+    jika d[0] != "a" { kembalikan 71 }
+    jika d[3] != "dddd" { kembalikan 72 }
+    /* tulis + baca-ketat + interpolasi + panjang-elemen */
+    d[0] = stdrangkaian::gabung(d[1], d[2])
+    jika d[0] != "bbccc" { kembalikan 73 }
+     v0: rangkaian = d[0]
+    jika v0 != "bbccc" { kembalikan 74 }
+    jika stdrangkaian::prangkaian(d[3]) != 4 { kembalikan 75 }
+     s9: rangkaian = "x=%{d[0]}"
+    jika s9 != "x=bbccc" { kembalikan 76 }
+    /* hitung elemen "bb" via iterasi (banding-longgar) */
+     nbb: b64 = 0
+     j: b64 = 0
+    selagi j < d.panjang() {
+        jika d[j] == "bb" { nbb = nbb + 1 }
+        j = j + 1
+    }
+    jika nbb != 1 { kembalikan 77 }
+    /* elemen string kosong */
+     e: [rangkaian] = ["", "isi"]
+    jika e.panjang() != 2 { kembalikan 78 }
+    jika e[0] != "" { kembalikan 79 }
+    jika e[1] != "isi" { kembalikan 80 }
+    e[0] = "penuh"
+    jika e[0] != "penuh" { kembalikan 81 }
+    kembalikan 0
+}
+
+/* ============ PARAMETER ============ */
+fs param_statis(arr: [rangkaian :> 3]) := b64 {
+    jika arr.panjang() != 3 { kembalikan 80 }
+    jika arr[0] != "apel" { kembalikan 81 }
+    jika arr[2] != "jeruk" { kembalikan 82 }
+    arr[1] = "PIR"
+    jika arr[1] != "PIR" { kembalikan 83 }
+    kembalikan 0
+}
+
+fs param_dinamis(arr: [rangkaian]) := b64 {
+    jika arr.panjang() != 4 { kembalikan 84 }
+    jika arr[1] != "dua" { kembalikan 85 }
+    jika arr[0] != "satu" { kembalikan 86 }
+    jika arr[3] != "empat" { kembalikan 87 }
+    arr[1] = "DUA"
+    jika arr[1] != "DUA" { kembalikan 88 }
+     w: rangkaian = arr[0]
+    jika w != "satu" { kembalikan 89 }
+    kembalikan 0
+}
+
+fs cek_param() := b64 {
+     s: [rangkaian :> 3] = ["apel", "pir", "jeruk"]
+    jika param_statis(s) != 0 { kembalikan 87 }
+    /* tulis-tembus statis terlihat pemanggil */
+    jika s[1] != "PIR" { kembalikan 88 }
+     d: [rangkaian] = ["satu", "dua", "tiga", "empat"]
+    jika param_dinamis(d) != 0 { kembalikan 90 }
+    kembalikan 0
+}
+
+/* ============ NILAI KEMBALIAN ============ */
+fs buat_statis() := [rangkaian :> 3] {
+    kembalikan ["aa", "bbb", "c"]
+}
+
+fs buat_dinamis() := [rangkaian] {
+    kembalikan ["satu-", "dua-"]
+}
+
+fs buat_statis_param(x: rangkaian, y: rangkaian) := [rangkaian] {
+     r: [rangkaian] = [x, y]
+    kembalikan r
+}
+
+fs buat_statis_rakit() := [rangkaian :> 2] {
+     r: [rangkaian :> 2]
+    r[0] = "aa"
+    r[1] = "bb"
+    kembalikan r
+}
+
+fs cek_balik() := b64 {
+     s: [rangkaian :> 3] = buat_statis()
+    jika s.panjang() != 3 { kembalikan 100 }
+    jika s[0] != "aa" { kembalikan 101 }
+    jika s[1] != "bbb" { kembalikan 102 }
+    jika s[2] != "c" { kembalikan 103 }
+     d: [rangkaian] = buat_dinamis()
+    jika d.panjang() != 2 { kembalikan 104 }
+    jika d[0] != "satu-" { kembalikan 105 }
+    jika d[1] != "dua-" { kembalikan 106 }
+     g: [rangkaian] = buat_statis_param("ab", "cd")
+    jika g.panjang() != 2 { kembalikan 107 }
+    jika g[0] != "ab" { kembalikan 108 }
+    jika g[1] != "cd" { kembalikan 109 }
+    /* hasil dipakai langsung (statis) + via lokal (dinamis) */
+    jika buat_statis()[1] != "bbb" { kembalikan 110 }
+     dd2: [rangkaian] = buat_dinamis()
+    jika dd2[1] != "dua-" { kembalikan 111 }
+    jika buat_dinamis()[0] != "satu-" { kembalikan 112 }
+    /* return lokal statis rakitan-elemen */
+     gr: [rangkaian :> 2] = buat_statis_rakit()
+    jika gr.panjang() != 2 { kembalikan 113 }
+    jika gr[0] != "aa" { kembalikan 114 }
+    jika gr[1] != "bb" { kembalikan 115 }
+    /* literal dinamis berisi hasil panggil */
+     gc: [rangkaian] = ["p", stdrangkaian::gabung("q", "r")]
+    jika gc.panjang() != 2 { kembalikan 116 }
+    jika gc[1] != "qr" { kembalikan 117 }
+    kembalikan 0
+}
+
+/* ============ SALIN & CAMPURAN (statis) ============ */
+fs cek_salin() := b64 {
+     src: [rangkaian :> 3] = ["satu", "dua", "tiga"]
+     dst: [rangkaian :> 3]
+     i: b64 = 0
+    selagi i < src.panjang() {
+        dst[i] = src[i]
+        i = i + 1
+    }
+    jika dst[0] != "satu" { kembalikan 120 }
+    jika dst[2] != "tiga" { kembalikan 121 }
+    /* independensi tulisan */
+    dst[0] = "SATU"
+    jika dst[0] != "SATU" { kembalikan 122 }
+    jika src[0] != "satu" { kembalikan 123 }
+    /* gabung lintas susunan */
+     campur: rangkaian = stdrangkaian::gabung(src[1], dst[2])
+    jika campur != "duatiga" { kembalikan 124 }
+    /* baca ketat ke variabel bertipe */
+     v: rangkaian = dst[0]
+    jika v != "SATU" { kembalikan 125 }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     r0: b64 = cek_global()
+    jika r0 != 0 { kembalikan 1000 + r0 }
+     r1: b64 = cek_lokal_statis()
+    jika r1 != 0 { kembalikan 2000 + r1 }
+     r2: b64 = cek_lokal_kekal()
+    jika r2 != 0 { kembalikan 3000 + r2 }
+     r3: b64 = cek_lokal_dinamis()
+    jika r3 != 0 { kembalikan 4000 + r3 }
+     r4: b64 = cek_param()
+    jika r4 != 0 { kembalikan 5000 + r4 }
+     r5: b64 = cek_balik()
+    jika r5 != 0 { kembalikan 6000 + r5 }
+     r6: b64 = cek_salin()
+    jika r6 != 0 { kembalikan 7000 + r6 }
+    stdio::cetak("susunan-rangkaian: ok\n")
+    kembalikan 0
+}

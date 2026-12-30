@@ -1,0 +1,146 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+butuh "std/stdargumen"
+butuh "std/stdungkit"
+
+rahasia fs simpan(jalur: rangkaian, p: <b8>, n: b64) := kosong {
+     fd: b64 = stdberkas::buka_tulis(jalur)
+    jika fd >= 0 {
+        stdberkas::tulis_buffer(fd, p, n)
+        stdberkas::tutup(fd)
+    }
+}
+
+fs utama() := b64 {
+     mode: rangkaian = stdargumen::argumen(1)
+    jika stdrangkaian::erangkaian(mode, "dec") {
+        /* baca raw deflate hasil python → kuncup → bandingkan */
+         src: <b8> = nihil sebagai <b8>
+        riskan {
+            src = stdmemori::arc_alokasi(262144)
+        }
+         n: b64 = stdberkas::baca_buffer("/tmp/ung_py.raw", src, 262144)
+         out: <b8> = nihil sebagai <b8>
+        riskan {
+            out = stdmemori::arc_alokasi(262144)
+        }
+         r: b64 = 0 - 1
+        coba {
+            r = stdungkit::kuncup(src, n, out, 262144)
+        } tangkap e {
+            r = 0 - e
+        }
+        jika r < 0 {
+            stdio::cetak("DECODE ERR %{r}\n")
+            kembalikan 1
+        }
+        simpan("/tmp/ung_py.out", out, r)
+        stdio::cetak("dec ok %{r} byte\n")
+        kembalikan 0
+    }
+    jika stdrangkaian::erangkaian(mode, "decgz") {
+         src: <b8> = nihil sebagai <b8>
+        riskan {
+            src = stdmemori::arc_alokasi(262144)
+        }
+         n: b64 = stdberkas::baca_buffer("/tmp/ung_py.gz", src, 262144)
+         out: <b8> = nihil sebagai <b8>
+        riskan {
+            out = stdmemori::arc_alokasi(262144)
+        }
+         r: b64 = 0 - 1
+        coba {
+            r = stdungkit::gzip_kuncup(src, n, out, 262144)
+        } tangkap e {
+            r = 0 - e
+        }
+        jika r < 0 {
+            stdio::cetak("GZ DECODE ERR %{r}\n")
+            kembalikan 1
+        }
+        simpan("/tmp/ung_gz.out", out, r)
+        stdio::cetak("decgz ok %{r} byte\n")
+        kembalikan 0
+    }
+    /* ENCODE dari /tmp/ung_source.bin */
+     src: <b8> = nihil sebagai <b8>
+    riskan {
+        src = stdmemori::arc_alokasi(262144)
+    }
+     n: b64 = stdberkas::baca_buffer("/tmp/ung_source.bin", src, 262144)
+    jika n <= 0 {
+        stdio::cetak("tak ada sumber\n")
+        kembalikan 1
+    }
+     def: <b8> = nihil sebagai <b8>
+    riskan {
+        def = stdmemori::arc_alokasi(262144)
+    }
+     dn: b64 = 0 - 1
+    coba {
+        dn = stdungkit::kembang(src, n, def, 262144)
+    } tangkap e {
+        dn = 0 - e
+    }
+    jika dn < 0 {
+        stdio::cetak("kembang ERR %{dn}\n")
+        kembalikan 1
+    }
+    simpan("/tmp/ung_raw.bin", def, dn)
+     gz: <b8> = nihil sebagai <b8>
+    riskan {
+        gz = stdmemori::arc_alokasi(262144)
+    }
+     gn: b64 = stdungkit::gzip_kembang(src, n, gz, 262144)
+    simpan("/tmp/ung_gz.bin", gz, gn)
+     zl: <b8> = nihil sebagai <b8>
+    riskan {
+        zl = stdmemori::arc_alokasi(262144)
+    }
+     zn: b64 = stdungkit::zlib_kembang(src, n, zl, 262144)
+    simpan("/tmp/ung_zl.bin", zl, zn)
+    /* roundtrip sendiri */
+     back: <b8> = nihil sebagai <b8>
+    riskan {
+        back = stdmemori::arc_alokasi(262144)
+    }
+     bn: b64 = stdungkit::kuncup(def, dn, back, 262144)
+    jika bn != n {
+        stdio::cetak("roundtrip PANJANG %{bn} != %{n}\n")
+        kembalikan 1
+    }
+     i: b64 = 0
+    selagi i < n {
+         a: b64 = 0
+         b: b64 = 0
+        riskan {
+            a = (*(back + i)) sebagai b64
+            b = (*(src + i)) sebagai b64
+        }
+        jika a != b {
+            stdio::cetak("roundtrip BYTE BEDA di %{i}\n")
+            kembalikan 1
+        }
+        i = i + 1
+    }
+    stdio::cetak("enc ok: def=%{dn} gz=%{gn} zl=%{zn} roundtrip-BENAR %{n} byte\n")
+    kembalikan 0
+}

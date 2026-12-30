@@ -1,0 +1,2077 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai argumen baris perintah (OpsiPengemudi) dan penentuan target/mode kompilasi. */
+
+butuh "../util/util"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdargumen"
+butuh "std/stdlingkungan"
+
+
+kekal MODE_OBJ: b64       = 1
+kekal MODE_EXE: b64       = 3
+kekal MODE_SO: b64        = 4
+kekal MODE_ASM: b64       = 5
+kekal MODE_A: b64         = 6
+
+kekal VERSI_HINIS: rangkaian = "0.5.0"
+kekal MODE_RIR: b64       = 7
+kekal MODE_ASM_HINIS: b64 = 9
+kekal MODE_OBJ_HINIS: b64 = 10
+kekal MODE_EXE_HINIS: b64 = 11
+
+
+struktur OpsiPengemudi {
+    perintah:               b64,
+    berkas_masukan:         rangkaian,
+    berkas_keluaran:        rangkaian,
+    hanya_sintaks:          b64,
+    verbose:                b64,
+    tingkat_opt:            b64,
+    ada_galat_parse:        b64,
+    mode_keluaran:          b64,
+    jalankan:               b64,
+    batas_galat:            b64,
+    tautan_statis:          b64,
+    pakai_lld:              b64,
+    tanpa_kompres:          b64,
+    arch:                   rangkaian,
+    triple_override:        rangkaian,
+    target_os:              rangkaian,
+    abi:                    rangkaian,
+    libc:                   rangkaian,
+    pakai_flag_k:           b64,
+    butuh_libc:             b64,
+    link_flags_c:           rangkaian,
+    simpan_temps:           b64,
+    sumber_tak_dipercaya:   b64,
+    pakai_ra:               b64,
+    warn_unused:            b64,
+    runtime_source:         b64,
+    pic:                    b64,
+    tanpa_runtime:          b64,
+
+    tampilkan_escape:       b64,
+    profil_rt:              b64,
+    cache_dir:              rangkaian,
+    berkas_asm:             rangkaian,
+    audit_riskan:           b64
+}
+
+
+kekal UKURAN_OPSI_BYTE: b64 = ukurandari(OpsiPengemudi)
+kekal BATAS_GALAT_DEFAULT: b64 = 20
+kekal MAKS_PANJANG_JALUR_KELUARAN: b64 = 4096
+
+
+g_opsi_raw: b64              = 0
+g_jalur_pencarian: rangkaian = ""
+g_root_cli: rangkaian        = ""
+
+
+fs cli_root_override() := rangkaian {
+
+    kembalikan g_root_cli
+}
+
+
+fs cli_jalur_pencarian() := rangkaian {
+
+    kembalikan g_jalur_pencarian
+}
+
+
+fs opsi_isi_awal(o: <OpsiPengemudi>) := kosong {
+    kosong_s: rangkaian = ""
+    riskan {
+        (*o).perintah        = 0
+        (*o).berkas_masukan  = kosong_s
+        (*o).berkas_keluaran = kosong_s
+        (*o).hanya_sintaks   = 0
+        (*o).verbose         = 0
+        (*o).tingkat_opt     = 0
+        (*o).ada_galat_parse = 0
+        (*o).mode_keluaran   = MODE_EXE_HINIS
+        (*o).jalankan        = 0
+        (*o).batas_galat     = BATAS_GALAT_DEFAULT
+        (*o).tautan_statis   = 1
+        (*o).pakai_lld       = 0
+        (*o).tanpa_kompres   = 0
+        (*o).arch            = kosong_s
+        (*o).triple_override = kosong_s
+        (*o).butuh_libc      = 0
+        (*o).link_flags_c    = kosong_s
+        (*o).target_os       = kosong_s
+        (*o).abi             = kosong_s
+        (*o).libc            = kosong_s
+        (*o).pakai_flag_k    = 0
+        (*o).simpan_temps    = 0
+        (*o).pic             = 0
+        (*o).tanpa_runtime   = 0
+        (*o).sumber_tak_dipercaya = 0
+        (*o).pakai_ra        = 1
+        (*o).warn_unused     = 1
+        (*o).runtime_source  = 1
+        (*o).cache_dir       = kosong_s
+        (*o).berkas_asm      = kosong_s
+        (*o).audit_riskan    = 0
+    }
+}
+
+
+fs opsi_slot() := <OpsiPengemudi> {
+    jika g_opsi_raw == 0 {
+        sz: b64 = util::ukuran_wajib(UKURAN_OPSI_BYTE, "OpsiPengemudi")
+        p: <OpsiPengemudi> = stdmemori::alokasi_nol(sz) sebagai <OpsiPengemudi>
+        jika p == (nihil sebagai <OpsiPengemudi>) {
+            cli_lapor("alokasi memori gagal (opsi)")
+            stdio::keluar(benar)
+        }
+        opsi_isi_awal(p)
+        g_opsi_raw = p sebagai b64
+    }
+
+    kembalikan g_opsi_raw sebagai <OpsiPengemudi>
+}
+
+
+fs opsi_perintah(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).perintah
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_berkas_masukan(o: <OpsiPengemudi>) := rangkaian {
+    s: rangkaian = ""
+    riskan {
+        s = (*o).berkas_masukan
+    }
+
+    kembalikan s
+}
+
+
+fs opsi_berkas_asm(o: <OpsiPengemudi>) := rangkaian {
+    s: rangkaian = ""
+    riskan {
+        s = (*o).berkas_asm
+    }
+
+    kembalikan s
+}
+
+
+fs opsi_tambah_asm(o: <OpsiPengemudi>, jalur: rangkaian) := kosong {
+    lama: rangkaian = opsi_berkas_asm(o)
+    baru: rangkaian = jalur
+    jika lama.panjang() > 0 {
+        baru = stdrangkaian::gabung(lama, stdrangkaian::gabung("\n", jalur))
+    }
+    riskan {
+        (*o).berkas_asm = baru
+    }
+}
+
+
+fs opsi_berkas_keluaran(o: <OpsiPengemudi>) := rangkaian {
+    s: rangkaian = ""
+    riskan {
+        s = (*o).berkas_keluaran
+    }
+
+    kembalikan s
+}
+
+
+fs opsi_hanya_sintaks(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).hanya_sintaks
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_verbose(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).verbose
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_ada_galat_parse(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).ada_galat_parse
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_mode_keluaran(o: <OpsiPengemudi>) := b64 {
+    v: b64 = MODE_EXE
+    riskan {
+        v = (*o).mode_keluaran
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_jalankan(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).jalankan
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_batas_galat(o: <OpsiPengemudi>) := b64 {
+    v: b64 = BATAS_GALAT_DEFAULT
+    riskan {
+        v = (*o).batas_galat
+    }
+    jika v == 0 {
+
+        kembalikan BATAS_GALAT_DEFAULT
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_tingkat_opt(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).tingkat_opt
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_tautan_statis(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).tautan_statis
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_tanpa_runtime(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).tanpa_runtime
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_set_tanpa_runtime(o: <OpsiPengemudi>, v: b64) := kosong {
+    riskan {
+        (*o).tanpa_runtime = v
+    }
+}
+
+
+fs opsi_tanpa_kompres(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).tanpa_kompres
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_set_tanpa_kompres(o: <OpsiPengemudi>, v: b64) := kosong {
+    riskan {
+        (*o).tanpa_kompres = v
+    }
+}
+
+
+fs opsi_pic(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).pic
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_set_pic(o: <OpsiPengemudi>, v: b64) := kosong {
+    riskan {
+        (*o).pic = v
+    }
+}
+
+
+fs opsi_simpan_temps(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).simpan_temps
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_sumber_tak_dipercaya(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).sumber_tak_dipercaya
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_profil_rt(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).profil_rt
+    }
+
+    kembalikan v
+}
+
+fs opsi_tampilkan_escape(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).tampilkan_escape
+    }
+
+    kembalikan v
+}
+
+fs opsi_audit_riskan(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).audit_riskan
+    }
+
+    kembalikan v
+}
+
+fs opsi_butuh_libc(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).butuh_libc
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_set_butuh_libc(o: <OpsiPengemudi>, v: b64) := kosong {
+    riskan {
+        (*o).butuh_libc = v
+    }
+}
+
+
+fs opsi_pakai_lld(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*o).pakai_lld
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_runtime_source(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 1
+    riskan {
+        v = (*o).runtime_source
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_set_runtime_source(o: <OpsiPengemudi>, v: b64) := kosong {
+    riskan {
+        (*o).runtime_source = v
+    }
+}
+
+
+fs opsi_link_flags_c(o: <OpsiPengemudi>) := rangkaian {
+    v: rangkaian = ""
+    riskan {
+        v = (*o).link_flags_c
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_set_link_flags_c(o: <OpsiPengemudi>, v: rangkaian) := kosong {
+    riskan {
+        (*o).link_flags_c = v
+    }
+}
+
+
+fs opsi_libc(o: <OpsiPengemudi>) := rangkaian {
+    v: rangkaian = ""
+    riskan {
+        v = (*o).libc
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_set_libc(o: <OpsiPengemudi>, v: rangkaian) := kosong {
+    riskan {
+        (*o).libc = v
+    }
+}
+
+
+fs opsi_cache_dir(o: <OpsiPengemudi>) := rangkaian {
+    v: rangkaian = ""
+    riskan {
+        v = (*o).cache_dir
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_pakai_ra(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 1
+    riskan {
+        v = (*o).pakai_ra
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_set_pakai_ra(o: <OpsiPengemudi>, v: b64) := kosong {
+    riskan {
+        (*o).pakai_ra = v
+    }
+}
+
+
+fs opsi_warn_unused(o: <OpsiPengemudi>) := b64 {
+    v: b64 = 1
+    riskan {
+        v = (*o).warn_unused
+    }
+
+    kembalikan v
+}
+
+
+fs opsi_arch(o: <OpsiPengemudi>) := rangkaian {
+    s: rangkaian = ""
+    riskan {
+        s = (*o).arch
+    }
+
+    kembalikan s
+}
+
+
+fs opsi_triple_override(o: <OpsiPengemudi>) := rangkaian {
+    s: rangkaian = ""
+    riskan {
+        s = (*o).triple_override
+    }
+
+    kembalikan s
+}
+
+
+fs opsi_target_os(o: <OpsiPengemudi>) := rangkaian {
+    s: rangkaian = ""
+    riskan {
+        s = (*o).target_os
+    }
+
+    kembalikan cli_norm_target_os(s)
+}
+
+
+fs opsi_abi(o: <OpsiPengemudi>) := rangkaian {
+    s: rangkaian = ""
+    riskan {
+        s = (*o).abi
+    }
+
+    kembalikan cli_norm_abi(s)
+}
+
+
+fs cli_norm_target_os(os: rangkaian) := rangkaian {
+    jika stdrangkaian::erangkaian(os, "android") {
+
+        kembalikan "linux"
+    }
+    jika stdrangkaian::erangkaian(os, "ios") {
+
+        kembalikan "macos"
+    }
+
+    kembalikan os
+}
+
+
+fs cli_norm_abi(abi: rangkaian) := rangkaian {
+    jika stdrangkaian::erangkaian(abi, "android") == benar || stdrangkaian::erangkaian(abi, "ios") == benar {
+
+        kembalikan "gnu"
+    }
+
+    kembalikan abi
+}
+
+
+fs cli_arch_dari_triple(triple: rangkaian) := rangkaian {
+    n: b64 = triple.panjang()
+    i: b64 = 0
+    selagi i < n {
+        riskan {
+            jika triple[i] == '-' {
+
+                kembalikan stdrangkaian::salin_subrangkaian(triple, 0, i)
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan stdrangkaian::salin_rangkaian(triple)
+}
+
+
+fs cli_arch_ke_triple(arch: rangkaian) := rangkaian {
+
+    kembalikan cli_arch_ke_triple_os(arch, "")
+}
+
+
+fs cli_arch_ke_triple_os(arch: rangkaian, os: rangkaian) := rangkaian {
+    jika arch.panjang() == 0 {
+
+        kembalikan ""
+    }
+    a: rangkaian = arch
+    jika stdrangkaian::erangkaian(a, "arm64") {
+        a = "aarch64"
+    }
+    jika stdrangkaian::erangkaian(a, "amd64") {
+        a = "x86_64"
+    }
+    jika stdrangkaian::erangkaian(os, "macos") == benar || stdrangkaian::erangkaian(os, "darwin") == benar {
+        jika stdrangkaian::erangkaian(a, "aarch64") {
+
+            kembalikan "aarch64-apple-darwin"
+        }
+        jika stdrangkaian::erangkaian(a, "x86_64") {
+
+            kembalikan "x86_64-apple-darwin"
+        }
+
+        kembalikan stdrangkaian::gabung(a, "-apple-darwin")
+    }
+    jika stdrangkaian::erangkaian(os, "windows") {
+        jika stdrangkaian::erangkaian(a, "aarch64") {
+
+            kembalikan "aarch64-pc-windows-gnu"
+        }
+        jika stdrangkaian::erangkaian(a, "x86_64") {
+
+            kembalikan "x86_64-pc-windows-gnu"
+        }
+
+        kembalikan stdrangkaian::gabung(a, "-pc-windows-gnu")
+    }
+    jika stdrangkaian::erangkaian(os, "freebsd") {
+        jika stdrangkaian::erangkaian(a, "aarch64") {
+
+            kembalikan "aarch64-unknown-freebsd"
+        }
+        jika stdrangkaian::erangkaian(a, "x86_64") {
+
+            kembalikan "x86_64-unknown-freebsd"
+        }
+
+        kembalikan stdrangkaian::gabung(a, "-unknown-freebsd")
+    }
+    jika stdrangkaian::erangkaian(os, "freestanding") == benar || stdrangkaian::erangkaian(os, "baremetal") == benar || stdrangkaian::erangkaian(os, "none") == benar {
+
+        kembalikan stdrangkaian::gabung(a, "-unknown-none")
+    }
+    jika stdrangkaian::erangkaian(a, "aarch64") == benar || stdrangkaian::erangkaian(a, "arm64") == benar {
+
+        kembalikan "aarch64-unknown-linux-gnu"
+    }
+    jika stdrangkaian::erangkaian(a, "riscv64") {
+
+        kembalikan "riscv64-unknown-linux-gnu"
+    }
+    jika stdrangkaian::erangkaian(a, "arm32") == benar || stdrangkaian::erangkaian(a, "arm") == benar {
+
+        kembalikan "arm-unknown-linux-gnueabihf"
+    }
+    jika stdrangkaian::erangkaian(a, "wasm32") {
+
+        kembalikan "wasm32-unknown-unknown"
+    }
+    jika stdrangkaian::erangkaian(a, "x86_64") == benar || stdrangkaian::erangkaian(a, "amd64") == benar {
+
+        kembalikan "x86_64-unknown-linux-gnu"
+    }
+    jika stdrangkaian::erangkaian(a, "x86") == benar || stdrangkaian::erangkaian(a, "i686") == benar {
+
+        kembalikan "i686-unknown-linux-gnu"
+    }
+
+    kembalikan stdrangkaian::gabung(a, "-unknown-linux-gnu")
+}
+
+
+fs cli_host_arch_nama() := rangkaian {
+    @@jika (target.arch == __x86_64__) {
+
+        kembalikan "x86_64"
+    } @@lainjika (target.arch == __aarch64__) {
+
+        kembalikan "aarch64"
+    } @@lainjika (target.arch == __riscv64__) {
+
+        kembalikan "riscv64"
+    } @@lainjika (target.arch == __arm32__) {
+
+        kembalikan "arm"
+    } @@lainjika (target.arch == __wasm32__) {
+
+        kembalikan "wasm32"
+    } @@lainjika (target.arch == __x86__) {
+
+        kembalikan "i686"
+    } @@lainnya {
+
+        kembalikan "unknown"
+    }
+}
+
+
+fs cli_host_os_nama() := rangkaian {
+    @@jika (target.os == __os_linux__) {
+
+        kembalikan "linux"
+    } @@lainjika (target.os == __os_windows__) {
+
+        kembalikan "windows"
+    } @@lainjika (target.os == __os_macos__) {
+
+        kembalikan "macos"
+    } @@lainjika (target.os == __os_freebsd__) {
+
+        kembalikan "freebsd"
+    } @@lainjika (target.os == __os_android__) {
+
+        kembalikan "android"
+    } @@lainnya {
+
+        kembalikan "freestanding"
+    }
+}
+
+
+fs cli_efektif_triple_atau_kosong(o: <OpsiPengemudi>) := rangkaian {
+    ov: rangkaian = opsi_triple_override(o)
+    jika ov.panjang() > 0 {
+
+        kembalikan ov
+    }
+    a: rangkaian = opsi_arch(o)
+    os: rangkaian = opsi_target_os(o)
+    jika a.panjang() == 0 {
+        jika os.panjang() > 0 {
+            jika stdrangkaian::erangkaian(os, "macos") == benar || stdrangkaian::erangkaian(os, "darwin") == benar {
+                a = cli_host_arch_nama()
+            }
+            jika stdrangkaian::erangkaian(os, "windows") {
+                a = cli_host_arch_nama()
+            }
+            jika stdrangkaian::erangkaian(os, "freebsd") {
+                a = cli_host_arch_nama()
+            }
+            jika stdrangkaian::erangkaian(os, "freestanding") == benar || stdrangkaian::erangkaian(os, "baremetal") == benar || stdrangkaian::erangkaian(os, "none") == benar {
+                a = cli_host_arch_nama()
+            }
+        }
+    }
+
+    kembalikan cli_arch_ke_triple_os(a, os)
+}
+
+
+fs cli_target_macos(o: <OpsiPengemudi>) := bensal {
+    t: rangkaian = opsi_target_os(o)
+    jika stdrangkaian::erangkaian(t, "macos") == benar || stdrangkaian::erangkaian(t, "darwin") == benar {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs cli_target_windows(o: <OpsiPengemudi>) := bensal {
+    t: rangkaian = opsi_target_os(o)
+    jika stdrangkaian::erangkaian(t, "windows") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs cli_target_freebsd(o: <OpsiPengemudi>) := bensal {
+    t: rangkaian = opsi_target_os(o)
+    jika stdrangkaian::erangkaian(t, "freebsd") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs cli_target_freestanding(o: <OpsiPengemudi>) := bensal {
+    t: rangkaian = opsi_target_os(o)
+    jika stdrangkaian::erangkaian(t, "freestanding") == benar || stdrangkaian::erangkaian(t, "baremetal") == benar || stdrangkaian::erangkaian(t, "none") == benar {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs cli_efektif_arch_nama(o: <OpsiPengemudi>) := rangkaian {
+    ov: rangkaian = opsi_triple_override(o)
+    jika ov.panjang() > 0 {
+
+        kembalikan cli_arch_dari_triple(ov)
+    }
+    a: rangkaian = opsi_arch(o)
+    jika a.panjang() > 0 {
+        jika stdrangkaian::erangkaian(a, "arm64") {
+
+            kembalikan "aarch64"
+        }
+        jika stdrangkaian::erangkaian(a, "amd64") {
+
+            kembalikan "x86_64"
+        }
+        jika stdrangkaian::erangkaian(a, "arm32") == benar || stdrangkaian::erangkaian(a, "arm") == benar {
+
+            kembalikan "arm"
+        }
+        jika stdrangkaian::erangkaian(a, "x86") == benar || stdrangkaian::erangkaian(a, "i686") == benar {
+
+            kembalikan "i686"
+        }
+
+        kembalikan a
+    }
+
+    kembalikan cli_host_arch_nama()
+}
+
+
+fs cli_arch_cocok_alias(a: rangkaian, b: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(a, b) {
+
+        kembalikan benar
+    }
+    a_a64: bensal = salah
+    b_a64: bensal = salah
+    a_x64: bensal = salah
+    b_x64: bensal = salah
+    jika stdrangkaian::erangkaian(a, "aarch64") == benar || stdrangkaian::erangkaian(a, "arm64") == benar {
+        a_a64 = benar
+    }
+    jika stdrangkaian::erangkaian(b, "aarch64") == benar || stdrangkaian::erangkaian(b, "arm64") == benar {
+        b_a64 = benar
+    }
+    jika a_a64 == benar && b_a64 == benar {
+
+        kembalikan benar
+    }
+    jika stdrangkaian::erangkaian(a, "x86_64") == benar || stdrangkaian::erangkaian(a, "amd64") == benar {
+        a_x64 = benar
+    }
+    jika stdrangkaian::erangkaian(b, "x86_64") == benar || stdrangkaian::erangkaian(b, "amd64") == benar {
+        b_x64 = benar
+    }
+    jika a_x64 == benar && b_x64 == benar {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs cli_arch_asing(o: <OpsiPengemudi>) := bensal {
+    eff: rangkaian = cli_efektif_arch_nama(o)
+    host: rangkaian = cli_host_arch_nama()
+    jika cli_arch_cocok_alias(eff, host) {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs cli_efektif_target_os(o: <OpsiPengemudi>) := rangkaian {
+
+    kembalikan opsi_target_os(o)
+}
+
+
+fs cli_target_hosted_linux(o: <OpsiPengemudi>) := bensal {
+    t: rangkaian = opsi_target_os(o)
+    jika stdrangkaian::erangkaian(t, "linux") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs cli_dimulai_dengan(s: rangkaian, awalan: rangkaian) := bensal {
+    ns: b64 = s.panjang()
+    na: b64 = awalan.panjang()
+    jika na > ns {
+
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < na {
+        riskan {
+            jika s[i] != awalan[i] {
+
+                kembalikan salah
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs cli_teks_ke_b64(s: rangkaian) := b64 {
+    len: b64 = s.panjang()
+    jika len == 0 {
+
+        kembalikan 0
+    }
+    n: b64 = 0
+    i: b64 = 0
+    selagi i < len {
+        c: b64 = 0
+        riskan {
+            c = s[i] sebagai b64
+        }
+        jika c < 48 {
+
+            kembalikan 0
+        }
+        jika c > 57 {
+
+            kembalikan 0
+        }
+        jika n > (9223372036854775807 - (c - 48)) / 10 {
+
+            kembalikan 0
+        }
+        n = n * 10 + (c - 48)
+        i = i + 1
+    }
+
+    kembalikan n
+}
+
+
+fs cli_lapor(pesan: rangkaian) := kosong {
+    stdio::cetakmasalah("Kesalahan: ")
+    stdio::cetakmasalah(pesan)
+    stdio::cetakmasalah("\n")
+}
+
+
+fs cli_jalur_keluaran_aman(jalur: rangkaian) := bensal {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+
+        kembalikan salah
+    }
+    jika n > MAKS_PANJANG_JALUR_KELUARAN {
+
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < n {
+        ch: karakter = jalur[i]
+        kode: b64 = ch sebagai b64
+        jika kode == 0 {
+
+            kembalikan salah
+        }
+        jika kode < 32 {
+
+            kembalikan salah
+        }
+        jika kode == 127 {
+
+            kembalikan salah
+        }
+        jika ch == ';' {
+
+            kembalikan salah
+        }
+        jika ch == '|' {
+
+            kembalikan salah
+        }
+        jika ch == '&' {
+
+            kembalikan salah
+        }
+        jika ch == '$' {
+
+            kembalikan salah
+        }
+        jika ch == '`' {
+            kembalikan salah
+        }
+        jika ch == '\\' {
+
+            kembalikan salah
+        }
+        jika ch == '(' {
+
+            kembalikan salah
+        }
+        jika ch == ')' {
+
+            kembalikan salah
+        }
+        jika ch == '{' {
+
+            kembalikan salah
+        }
+        jika ch == '}' {
+
+            kembalikan salah
+        }
+        jika ch == '<' {
+
+            kembalikan salah
+        }
+        jika ch == '>' {
+
+            kembalikan salah
+        }
+        jika ch == '!' {
+
+            kembalikan salah
+        }
+        jika ch == '*' {
+
+            kembalikan salah
+        }
+        jika ch == '?' {
+
+            kembalikan salah
+        }
+        jika ch == '[' {
+
+            kembalikan salah
+        }
+        jika ch == ']' {
+
+            kembalikan salah
+        }
+        jika ch == '~' {
+
+            kembalikan salah
+        }
+        jika ch == '#' {
+
+            kembalikan salah
+        }
+        jika ch == '\'' {
+
+            kembalikan salah
+        }
+        jika ch == '"' {
+
+            kembalikan salah
+        }
+        i = i + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs cli_cetak_bantuan() := kosong {
+    stdio::cetak("Hinis — compiler Hinis (rilis %{VERSI_HINIS})")
+    stdio::cetak("")
+    stdio::cetak("PENGGUNAAN UMUM")
+    stdio::cetak("  hinis <berkas.hi> [-ke|-o <exe>]       Kompilasi ke executable (TANPA -k)")
+    stdio::cetak("  hinis -k|-c <berkas.hi> -ke|-o <keluaran>  Artefak non-exe (.o/.s/.so/.a/.hir)")
+    stdio::cetak("")
+    stdio::cetak("MODE KELUARAN")
+    stdio::cetak("  --bagikan                         Shared library (.so) — wajib dengan -k")
+    stdio::cetak("  --emit-ir                         HinisIR teks (.hir) — wajib dengan -k")
+    stdio::cetak("  --emit-asm                        Assembly .s via HinisIR→MachIR — wajib dengan -k")
+    stdio::cetak("  --emit-obj                        Objek ELF64 .o via HinisIR→MachIR — wajib dengan -k")
+    stdio::cetak("  --ra                              Linear-Scan RA untuk --emit-asm (default)")
+    stdio::cetak("  --no-ra                           Stack-based tanpa RA untuk --emit-asm")
+    stdio::cetak("  --no-warn-unused                  Matikan peringatan simbol tak dipakai")
+    stdio::cetak("  --warn-unused                     Nyalakan peringatan simbol tak dipakai (default)")
+    stdio::cetak("  --pakai-gnu-as                   (dev) paksa lancah memakai GNU as (x86_64)")
+    stdio::cetak("  --pakai-lld                      Paksa linker ld.lld (default: linker native lancah)")
+    stdio::cetak("  --emit=<mode>                     exe|obj|so|asm|a|ir|rir")
+    stdio::cetak("  --cache-dir=<dir>               Cache inkremental (kosong = mati; HINIS_TANPA_CACHE=1 paksa mati)")
+    stdio::cetak("                                  (obj+exe O0 linux-x86_64; kunci flock dir, batas 8rb entri)")
+    stdio::cetak("  --check, -fsyntax-only            Hanya parse + semantic (tanpa codegen)")
+    stdio::cetak("  --audit-riskan                    Cetak tabel audit blok riskan per modul")
+    stdio::cetak("  -r, --jalankan                    Jalankan executable setelah kompilasi")
+    stdio::cetak("  --untrusted-source                Jail path + larang -r + larang asm")
+    stdio::cetak("  --statis, --static                Tautan statis CRT-less (tanpa ld.so)")
+    stdio::cetak("  --dinamis, --dynamic              Tautan dinamis (default; pakai ld.so)")
+    stdio::cetak("")
+    stdio::cetak("MODUL & PUSTAKA")
+    stdio::cetak("  -I <dir>                          Tambah direktori pencarian modul")
+    stdio::cetak("  --root=<dir>, --akar=<dir>        Set HINIS_ROOT (stdlib/pustaka)")
+    stdio::cetak("")
+    stdio::cetak("TARGET & OPTIMASI")
+    stdio::cetak("  --target=<os>     linux|windows|macos|freebsd|freestanding|baremetal")
+    stdio::cetak("  --arch=<arch>     x86_64|aarch64|arm32|riscv64|wasm32")
+    stdio::cetak("  --abi=<abi>       gnu|musl|msvc")
+    stdio::cetak("  --libc=<libc>     glibc|bionic|musl (kosong = deteksi host; default glibc)")
+    stdio::cetak("  --triple=<triple> Override triple target penuh (contoh: x86_64-pc-windows-gnu)")
+    stdio::cetak("  (tanpa flag)                      Tanpa optimasi (default — mode debug)")
+    stdio::cetak("  --rilis-cepat                     Optimasi cepat (ringan)")
+    stdio::cetak("  --rilis, --release                Mode rilis / produksi (optimasi penuh)")
+    stdio::cetak("  -g, --debug                       Mode debug / tanpa optimasi (default)")
+    stdio::cetak("  -v, --verbose                     Verbose (termasuk deskripsi link backend)")
+    stdio::cetak("  -ecount=N, --ecount=N             Batas cetak kesalahan (default: 20)")
+    stdio::cetak("  --save-temps                      Simpan .o sementara (exe/so/a/obj)")
+    stdio::cetak("  -Werror                           Anggap peringatan sebagai error")
+    stdio::cetak("")
+    stdio::cetak("MANAJEMEN PROYEK")
+    stdio::cetak("  Perintah baru / bangun → package manager 'semar' (bukan hinis).")
+    stdio::cetak("  Contoh: semar baru <nama_proyek>   |   semar bangun")
+    stdio::cetak("  Menjalankan hasil compile: hinis file.hi -r   atau   --jalankan")
+    stdio::cetak("")
+    stdio::cetak("LAINNYA")
+    stdio::cetak("  -h, --bantuan, --help             Tampilkan bantuan ini")
+    stdio::cetak("  -V, --versi, --version            Versi compiler")
+    stdio::cetak("")
+    stdio::cetak("CONTOH")
+    stdio::cetak("  hinis uji/statements/jika.hi")
+    stdio::cetak("  hinis file.hi -ke build/app --rilis")
+    stdio::cetak("  hinis -k modul.hi -ke modul.o --emit-obj --rilis")
+    stdio::cetak("  hinis -k lib.hi -ke lib.so --bagikan")
+    stdio::cetak("  hinis -k app.hi -ke app.s --emit-asm --rilis")
+    stdio::cetak("  hinis -k app.hi -ke app.hir --emit-ir")
+    stdio::cetak("  hinis file.hi -ke build/app --statis")
+}
+
+
+fs cli_cetak_versi() := kosong {
+    os_nama: rangkaian = cli_host_os_nama()
+    arch_nama: rangkaian = cli_host_arch_nama()
+    stdio::cetak("hinis %{VERSI_HINIS} %{os_nama}/%{arch_nama} (29-12-2026)")
+}
+
+
+fs cli_awalan_opsi_resmi(arg: rangkaian) := bensal {
+    jika cli_dimulai_dengan(arg, "-ecount=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--ecount=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--emit=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--target=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--arch=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--abi=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--libc=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--triple=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--root=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "--akar=") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "-I") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "-L") { kembalikan benar }
+    jika cli_dimulai_dengan(arg, "-l") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs cli_flag_tepat_resmi(arg: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(arg, "-k") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-c") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-ke") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-o") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-l") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-r") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--jalankan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-v") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--verbose") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--help") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--bantuan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-V") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--version") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--versi") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--check") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-fsyntax-only") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--bagikan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--emit-asm") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-g") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--debug") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--rilis") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--release") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--save-temps") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--untrusted-source") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--ra") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--no-ra") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-Werror") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "-I") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--emit-ir") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--emit-obj") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--rilis-cepat") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--statis") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--dinamis") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--static") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--dynamic") { kembalikan benar }
+    jika stdrangkaian::erangkaian(arg, "--audit-riskan") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs cli_opsi_resmi(arg: rangkaian) := bensal {
+    jika cli_flag_tepat_resmi(arg) {
+
+        kembalikan benar
+    }
+    jika cli_awalan_opsi_resmi(arg) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs berakhiran_re(path: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::berakhiran(path, ".hi")
+}
+
+
+fs berakhiran_so(path: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::berakhiran(path, ".so")
+}
+
+
+fs berakhiran_a(path: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::berakhiran(path, ".a")
+}
+
+
+fs berakhiran_s(path: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::berakhiran(path, ".s")
+}
+
+
+fs berakhiran_o(path: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::berakhiran(path, ".o")
+}
+
+
+fs berakhiran_rir(path: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::berakhiran(path, ".hir")
+}
+
+
+fs cli_selesaikan_keluaran(out: <OpsiPengemudi>) := kosong {
+    riskan {
+        ke: rangkaian = (*out).berkas_keluaran
+        jika ke.panjang() == 0 {
+            masuk: rangkaian = (*out).berkas_masukan
+            jika berakhiran_re(masuk) {
+                n: b64 = masuk.panjang()
+                (*out).berkas_keluaran = stdrangkaian::salin_subrangkaian(masuk, 0, n - 3)
+                jika (*out).mode_keluaran != MODE_OBJ_HINIS && (*out).mode_keluaran != MODE_SO && (*out).mode_keluaran != MODE_ASM_HINIS && (*out).mode_keluaran != MODE_A && (*out).mode_keluaran != MODE_RIR {
+                    (*out).mode_keluaran = MODE_EXE_HINIS
+                }
+            }
+
+            kembalikan
+        }
+        jika (*out).mode_keluaran == MODE_RIR || (*out).mode_keluaran == MODE_ASM_HINIS || (*out).mode_keluaran == MODE_OBJ_HINIS {
+
+            kembalikan
+        }
+        jika berakhiran_o(ke) {
+            (*out).mode_keluaran = MODE_OBJ_HINIS
+        } lain jika berakhiran_rir(ke) {
+            (*out).mode_keluaran = MODE_RIR
+        } lain jika berakhiran_so(ke) {
+            (*out).mode_keluaran = MODE_SO
+        } lain jika berakhiran_s(ke) {
+            (*out).mode_keluaran = MODE_ASM_HINIS
+        } lain jika berakhiran_a(ke) {
+            (*out).mode_keluaran = MODE_A
+        } lainnya {
+            (*out).mode_keluaran = MODE_EXE_HINIS
+        }
+    }
+}
+
+
+fs cli_terapkan_emit(out: <OpsiPengemudi>, mode: rangkaian) := b64 {
+    riskan {
+        jika stdrangkaian::erangkaian(mode, "exe") {
+            (*out).mode_keluaran = MODE_EXE_HINIS
+
+            kembalikan 0
+        }
+        jika stdrangkaian::erangkaian(mode, "obj") {
+            (*out).mode_keluaran = MODE_OBJ_HINIS
+
+            kembalikan 0
+        }
+        jika stdrangkaian::erangkaian(mode, "so") {
+            (*out).mode_keluaran = MODE_SO
+
+            kembalikan 0
+        }
+        jika stdrangkaian::erangkaian(mode, "shared") {
+            (*out).mode_keluaran = MODE_SO
+
+            kembalikan 0
+        }
+        jika stdrangkaian::erangkaian(mode, "ir") || stdrangkaian::erangkaian(mode, "hinisir") || stdrangkaian::erangkaian(mode, "rir") {
+            (*out).mode_keluaran = MODE_RIR
+
+            kembalikan 0
+        }
+        jika stdrangkaian::erangkaian(mode, "hinisir-asm") || stdrangkaian::erangkaian(mode, "asm-hinis") || stdrangkaian::erangkaian(mode, "rir-asm") {
+            (*out).mode_keluaran = MODE_ASM_HINIS
+
+            kembalikan 0
+        }
+        jika stdrangkaian::erangkaian(mode, "hinisir-obj") || stdrangkaian::erangkaian(mode, "obj-hinis") || stdrangkaian::erangkaian(mode, "rir-obj") {
+            (*out).mode_keluaran = MODE_OBJ_HINIS
+
+            kembalikan 0
+        }
+        jika stdrangkaian::erangkaian(mode, "asm") || stdrangkaian::erangkaian(mode, "s") {
+            (*out).mode_keluaran = MODE_ASM_HINIS
+
+            kembalikan 0
+        }
+        jika stdrangkaian::erangkaian(mode, "a") || stdrangkaian::erangkaian(mode, "ar") {
+            (*out).mode_keluaran = MODE_A
+
+            kembalikan 0
+        }
+    }
+    cli_lapor(stdrangkaian::gabung(
+        "Mode --emit tidak dikenal: ",
+        stdrangkaian::gabung(mode, " (pakai exe|obj|so|asm|a|hinisir)")
+    ))
+
+    kembalikan 1
+}
+
+
+fs cli_parse_ke() := <OpsiPengemudi> {
+    out: <OpsiPengemudi> = opsi_slot()
+    riskan {
+        tunggu_k: b64 = 0
+        tunggu_ke: b64 = 0
+        tunggu_i: b64 = 0
+        argc: b64 = stdargumen::jumlah()
+        argv: <b8> = stdargumen::argv_mentah()
+        arg1: rangkaian = nihil sebagai rangkaian
+        arg: rangkaian = nihil sebagai rangkaian
+        val: rangkaian = nihil sebagai rangkaian
+        val2: rangkaian = nihil sebagai rangkaian
+        em: rangkaian = nihil sebagai rangkaian
+
+        jika argv == (nihil sebagai <b8>) {
+            (*out).ada_galat_parse = 1
+            cli_lapor("Argumen proses tidak tersedia")
+
+            kembalikan out
+        }
+
+        g_jalur_pencarian = ""
+        g_root_cli = ""
+
+        jika argc < 2 {
+            (*out).perintah = 1
+
+            kembalikan out
+        }
+
+        arg1 = stdargumen::argumen(1)
+
+        jika stdrangkaian::erangkaian(arg1, "baru") {
+            (*out).perintah = 3
+            (*out).ada_galat_parse = 1
+            cli_lapor("Perintah 'baru' milik package manager 'semar', bukan compiler Hinis.")
+            cli_lapor("Contoh: semar baru <nama_proyek>")
+            cli_lapor("Bantuan compiler: hinis -h")
+
+            kembalikan out
+        }
+        jika stdrangkaian::erangkaian(arg1, "bangun") {
+            (*out).perintah = 4
+            (*out).ada_galat_parse = 1
+            cli_lapor("Perintah 'bangun' milik package manager 'semar', bukan compiler Hinis.")
+            cli_lapor("Contoh: semar bangun")
+            cli_lapor("Bantuan compiler: hinis -h")
+
+            kembalikan out
+        }
+        jika stdrangkaian::erangkaian(arg1, "jalankan") {
+            (*out).perintah = 5
+            (*out).ada_galat_parse = 1
+            cli_lapor("Subcommand 'jalankan' tidak didukung pada compiler Hinis.")
+            cli_lapor("Untuk menjalankan hasil kompilasi: hinis <berkas.hi> -r   atau   --jalankan")
+            cli_lapor("Manajemen proyek: pakai package manager 'semar' (bukan hinis jalankan).")
+
+            kembalikan out
+        }
+        jika stdrangkaian::erangkaian(arg1, "--versi") {
+            (*out).perintah = 2
+
+            kembalikan out
+        }
+        jika stdrangkaian::erangkaian(arg1, "--version") {
+            (*out).perintah = 2
+
+            kembalikan out
+        }
+        jika stdrangkaian::erangkaian(arg1, "-V") {
+            (*out).perintah = 2
+
+            kembalikan out
+        }
+        jika stdrangkaian::erangkaian(arg1, "--bantuan") {
+            (*out).perintah = 1
+
+            kembalikan out
+        }
+        jika stdrangkaian::erangkaian(arg1, "--help") {
+            (*out).perintah = 1
+
+            kembalikan out
+        }
+        jika stdrangkaian::erangkaian(arg1, "-h") {
+            (*out).perintah = 1
+
+            kembalikan out
+        }
+
+        jika cli_dimulai_dengan(arg1, "-") == salah {
+            jika berakhiran_re(arg1) == salah {
+                (*out).ada_galat_parse = 1
+                cli_lapor(stdrangkaian::gabung(
+                    "Perintah atau berkas tidak dikenal: ",
+                    arg1
+                ))
+                cli_lapor("Executable: hinis <berkas.hi> [-ke|-o <exe>] [-O2] [-r]")
+                cli_lapor("Artefak non-exe: hinis -k|-c <berkas.hi> -ke|-o <keluaran.o|.s|.so|.a|.hir>")
+                cli_lapor("Proyek (baru/bangun): package manager 'semar'")
+                cli_lapor("Bantuan: hinis -h")
+
+                kembalikan out
+            }
+        }
+
+        i: b64 = 1
+        selagi i < argc {
+            sudah: b64 = 0
+            arg = stdargumen::argumen(i)
+
+            jika tunggu_k != 0 {
+                (*out).berkas_masukan = arg
+                tunggu_k = 0
+                sudah = 1
+            }
+            jika sudah == 0 {
+                jika tunggu_ke != 0 {
+                    jika cli_jalur_keluaran_aman(arg) == salah {
+                        (*out).ada_galat_parse = 1
+                        cli_lapor("jalur keluaran (-ke/-o) tidak diizinkan")
+
+                        kembalikan out
+                    }
+                    (*out).berkas_keluaran = arg
+                    tunggu_ke = 0
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika tunggu_i != 0 {
+                    jika g_jalur_pencarian.panjang() > 0 {
+                        g_jalur_pencarian = stdrangkaian::gabung(g_jalur_pencarian, ":")
+                        g_jalur_pencarian = stdrangkaian::gabung(g_jalur_pencarian, arg)
+                    } lainnya {
+                        g_jalur_pencarian = arg
+                    }
+                    tunggu_i = 0
+                    sudah = 1
+                }
+            }
+
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-k") == benar || stdrangkaian::erangkaian(arg, "-c") == benar {
+                    tunggu_k = 1
+                    (*out).pakai_flag_k = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-ke") == benar || stdrangkaian::erangkaian(arg, "-o") == benar {
+                    tunggu_ke = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-r") {
+                    (*out).jalankan = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--jalankan") {
+                    (*out).jalankan = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--check") {
+                    (*out).hanya_sintaks = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-fsyntax-only") {
+                    (*out).hanya_sintaks = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-v") {
+                    (*out).verbose = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--verbose") {
+                    (*out).verbose = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-h") {
+                    (*out).perintah = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--help") {
+                    (*out).perintah = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--bantuan") {
+                    (*out).perintah = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-V") {
+                    (*out).perintah = 2
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--version") {
+                    (*out).perintah = 2
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--versi") {
+                    (*out).perintah = 2
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika cli_dimulai_dengan(arg, "-ecount=") {
+                    val = stdrangkaian::salin_subrangkaian(
+                        arg,
+                        8,
+                        arg.panjang() - 8
+                    )
+                    n: b64 = cli_teks_ke_b64(val)
+                    jika n < 1 {
+                        (*out).ada_galat_parse = 1
+                        cli_lapor("-ecount butuh nilai N ≥ 1")
+                    } lainnya {
+                        (*out).batas_galat = n
+                    }
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika cli_dimulai_dengan(arg, "--ecount=") {
+                    val2 = stdrangkaian::salin_subrangkaian(
+                        arg,
+                        9,
+                        arg.panjang() - 9
+                    )
+                    n2: b64 = cli_teks_ke_b64(val2)
+                    jika n2 < 1 {
+                        (*out).ada_galat_parse = 1
+                        cli_lapor("-ecount butuh nilai N ≥ 1")
+                    } lainnya {
+                        (*out).batas_galat = n2
+                    }
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--debug") || stdrangkaian::erangkaian(arg, "-g") {
+                    (*out).tingkat_opt = 0
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--rilis") || stdrangkaian::erangkaian(arg, "--release") {
+                    (*out).tingkat_opt = 2
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--rilis-cepat") {
+                    (*out).tingkat_opt = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika cli_dimulai_dengan(arg, "-I") {
+                    jika arg.panjang() > 2 {
+                        inc_jalur: rangkaian = stdrangkaian::salin_subrangkaian(arg, 2, arg.panjang() - 2)
+                        jika g_jalur_pencarian.panjang() > 0 {
+                            g_jalur_pencarian = stdrangkaian::gabung(g_jalur_pencarian, ":")
+                            g_jalur_pencarian = stdrangkaian::gabung(g_jalur_pencarian, inc_jalur)
+                        } lainnya {
+                            g_jalur_pencarian = inc_jalur
+                        }
+                        sudah = 1
+                    } lain jika stdrangkaian::erangkaian(arg, "-I") {
+                        jika (i + 1) < argc {
+                            tunggu_i = 1
+                        } lainnya {
+                            (*out).ada_galat_parse = 1
+                            cli_lapor("-I butuh direktori")
+                        }
+                        sudah = 1
+                    }
+                }
+            }
+            jika sudah == 0 {
+                jika cli_dimulai_dengan(arg, "-l") {
+                    jika arg.panjang() > 2 {
+                        (*out).butuh_libc = 1
+                        jika (*out).link_flags_c.panjang() == 0 {
+                            (*out).link_flags_c = arg
+                        } lainnya {
+                            (*out).link_flags_c = stdrangkaian::gabung(stdrangkaian::gabung((*out).link_flags_c, " "), arg)
+                        }
+                        sudah = 1
+                    }
+                }
+            }
+            jika sudah == 0 {
+                jika cli_dimulai_dengan(arg, "-L") {
+                    jika arg.panjang() > 2 {
+                        jika (*out).link_flags_c.panjang() == 0 {
+                            (*out).link_flags_c = arg
+                        } lainnya {
+                            (*out).link_flags_c = stdrangkaian::gabung(stdrangkaian::gabung((*out).link_flags_c, " "), arg)
+                        }
+                        sudah = 1
+                    }
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--bagikan") {
+                    (*out).mode_keluaran = MODE_SO
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--emit-ir") {
+                    (*out).mode_keluaran = MODE_RIR
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--emit-obj") {
+                    (*out).mode_keluaran = MODE_OBJ_HINIS
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--emit-asm") {
+                    (*out).mode_keluaran = MODE_ASM_HINIS
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--ra") {
+                    (*out).pakai_ra = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--no-ra") {
+                    (*out).pakai_ra = 0
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--warn-unused") {
+                    (*out).warn_unused = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--pakai-gnu-as") {
+                    stdlingkungan::tetapkan("HINIS_USE_GNU_AS", "1")
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--pakai-lld") {
+                    (*out).pakai_lld = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--no-warn-unused") {
+                    (*out).warn_unused = 0
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--runtime-object") {
+                    (*out).runtime_source = 0
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--tanpa-runtime") {
+                    (*out).runtime_source = 0
+                    (*out).tanpa_runtime = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika cli_dimulai_dengan(arg, "--emit=") {
+                    em = stdrangkaian::salin_subrangkaian(
+                        arg,
+                        7,
+                        arg.panjang() - 7
+                    )
+                    jika cli_terapkan_emit(out, em) != 0 {
+                        (*out).ada_galat_parse = 1
+                    }
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika cli_dimulai_dengan(arg, "--cache-dir=") {
+                    val_cd: rangkaian = stdrangkaian::salin_subrangkaian(
+                        arg,
+                        12,
+                        arg.panjang() - 12
+                    )
+                    (*out).cache_dir = val_cd
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika cli_dimulai_dengan(arg, "--target=") {
+                    val_tg: rangkaian = stdrangkaian::salin_subrangkaian(
+                        arg, 9, arg.panjang() - 9
+                    )
+                    riskan {
+                        (*out).target_os = val_tg
+                    }
+                    sudah = 1
+                } lain jika cli_dimulai_dengan(arg, "--arch=") {
+                    val_arch: rangkaian = stdrangkaian::salin_subrangkaian(
+                        arg, 7, arg.panjang() - 7
+                    )
+                    riskan {
+                        (*out).arch = val_arch
+                    }
+                    sudah = 1
+                } lain jika cli_dimulai_dengan(arg, "--abi=") {
+                    val_abi: rangkaian = stdrangkaian::salin_subrangkaian(
+                        arg, 6, arg.panjang() - 6
+                    )
+                    riskan {
+                        (*out).abi = val_abi
+                    }
+                    sudah = 1
+                } lain jika cli_dimulai_dengan(arg, "--libc=") {
+                    val_libc: rangkaian = stdrangkaian::salin_subrangkaian(
+                        arg, 7, arg.panjang() - 7
+                    )
+                    jika stdrangkaian::erangkaian(val_libc, "glibc") || stdrangkaian::erangkaian(val_libc, "bionic") || stdrangkaian::erangkaian(val_libc, "musl") {
+                        riskan {
+                            (*out).libc = val_libc
+                        }
+                        sudah = 1
+                    } lainnya {
+                        (*out).ada_galat_parse = 1
+                        cli_lapor("--libc hanya menerima glibc|bionic|musl")
+                    }
+                } lain jika cli_dimulai_dengan(arg, "--triple=") {
+                    val_tr: rangkaian = stdrangkaian::salin_subrangkaian(
+                        arg, 9, arg.panjang() - 9
+                    )
+                    riskan {
+                        (*out).triple_override = val_tr
+                    }
+                    sudah = 1
+                } lain jika cli_dimulai_dengan(arg, "--root=") || cli_dimulai_dengan(arg, "--akar=") {
+                    val_root: rangkaian = stdrangkaian::salin_subrangkaian(
+                        arg, 7, arg.panjang() - 7
+                    )
+                    g_root_cli = val_root
+                    sudah = 1
+                } lain jika cli_awalan_opsi_resmi(arg) {
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-g") {
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--debug") {
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--tanpa-kompres") == benar {
+                    (*out).tanpa_kompres = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--dinamis") == benar || stdrangkaian::erangkaian(arg, "--dynamic") == benar {
+                    (*out).tautan_statis = 0
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--save-temps") {
+                    (*out).simpan_temps = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--untrusted-source") {
+                    (*out).sumber_tak_dipercaya = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--tampilkan-escape") {
+                    (*out).tampilkan_escape = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--audit-riskan") {
+                    (*out).audit_riskan = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "--rt") {
+                    (*out).profil_rt = 1
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika stdrangkaian::erangkaian(arg, "-Werror") {
+                    sudah = 1
+                }
+            }
+            jika sudah == 0 {
+                jika berakhiran_re(arg) {
+                    jika (*out).berkas_masukan.panjang() == 0 {
+                        (*out).berkas_masukan = arg
+                    }
+                    sudah = 1
+                } lain jika berakhiran_s(arg) {
+                    opsi_tambah_asm(out, arg)
+                    sudah = 1
+                }
+            }
+
+            jika sudah == 0 {
+                (*out).ada_galat_parse = 1
+                jika cli_dimulai_dengan(arg, "-") {
+                    cli_lapor(stdrangkaian::gabung("Opsi tidak dikenal: ", arg))
+                    cli_lapor("Lihat: hinis -h   atau berkas CLI.txt")
+                } lainnya {
+                    cli_lapor(stdrangkaian::gabung("Argumen tidak dikenal: ", arg))
+                    cli_lapor("Executable: hinis <berkas.hi> [-ke|-o <exe>]")
+                    cli_lapor("Non-exe: hinis -k|-c <berkas.hi> -ke|-o <keluaran.o|.s|.so|.a|.hir>")
+                }
+
+                kembalikan out
+            }
+
+            i = i + 1
+        }
+
+        jika tunggu_k != 0 {
+            (*out).ada_galat_parse = 1
+            cli_lapor("-k/-c butuh berkas input (.hi)")
+            cli_lapor("Contoh: hinis -k modul.hi -ke modul.o --emit=obj")
+            cli_lapor("        hinis -c modul.hi -o modul.o --emit=obj")
+
+            kembalikan out
+        }
+        jika tunggu_ke != 0 {
+            (*out).ada_galat_parse = 1
+            cli_lapor("-ke/-o butuh jalur keluaran")
+            cli_lapor("Executable: hinis file.hi -ke build/app   (atau -o build/app)")
+            cli_lapor("Non-exe:    hinis -k file.hi -ke file.o --emit=obj")
+
+            kembalikan out
+        }
+        jika tunggu_i != 0 {
+            (*out).ada_galat_parse = 1
+            cli_lapor("-I butuh direktori pencarian modul")
+
+            kembalikan out
+        }
+
+        jika (*out).perintah == 1 {
+
+            kembalikan out
+        }
+        jika (*out).perintah == 2 {
+
+            kembalikan out
+        }
+
+        jika (*out).berkas_masukan.panjang() == 0 {
+            (*out).ada_galat_parse = 1
+            cli_lapor("Tidak ada berkas .hi untuk dikompilasi")
+            cli_lapor("Contoh: hinis program.hi")
+            cli_lapor("         hinis -k program.hi -ke program.o --emit=obj")
+            cli_lapor("         hinis -c program.hi -o program.o --emit=obj")
+
+            kembalikan out
+        }
+
+        cli_selesaikan_keluaran(out)
+        cli_validasi_aturan_k(out)
+        cli_validasi_untrusted(out)
+    }
+
+    kembalikan out
+}
+
+
+fs cli_validasi_untrusted(out: <OpsiPengemudi>) := kosong {
+    riskan {
+        jika (*out).ada_galat_parse != 0 {
+
+            kembalikan
+        }
+        jika (*out).sumber_tak_dipercaya == 0 {
+
+            kembalikan
+        }
+        jika (*out).jalankan != 0 {
+            (*out).ada_galat_parse = 1
+            cli_lapor("opsi -r dilarang dengan --untrusted-source")
+
+            kembalikan
+        }
+        masuk: rangkaian = (*out).berkas_masukan
+        jika masuk.panjang() > 0 {
+            jika util::util_jalur_dalam_jail(masuk) == salah {
+                (*out).ada_galat_parse = 1
+                cli_lapor("jalur di luar jail (--untrusted-source)")
+
+                kembalikan
+            }
+        }
+        ke: rangkaian = (*out).berkas_keluaran
+        jika ke.panjang() > 0 {
+            jika util::util_jalur_dalam_jail(ke) == salah {
+                (*out).ada_galat_parse = 1
+                cli_lapor("jalur di luar jail (--untrusted-source)")
+
+                kembalikan
+            }
+        }
+        inc: rangkaian = g_jalur_pencarian
+        ni: b64 = inc.panjang()
+        jika ni > 0 {
+            mulai: b64 = 0
+            j: b64 = 0
+            selagi j <= ni {
+                potong: bensal = salah
+                jika j == ni {
+                    potong = benar
+                } lainnya {
+                    riskan {
+                        jika inc[j] == ':' {
+                            potong = benar
+                        }
+                    }
+                }
+                jika potong {
+                    jika j > mulai {
+                        pot: rangkaian = stdrangkaian::salin_subrangkaian(inc, mulai, j - mulai)
+                        jika util::util_jalur_dalam_jail(pot) == salah {
+                            (*out).ada_galat_parse = 1
+                            cli_lapor("jalur di luar jail (--untrusted-source)")
+
+                            kembalikan
+                        }
+                    }
+                    mulai = j + 1
+                }
+                j = j + 1
+            }
+        }
+        jika g_root_cli.panjang() > 0 {
+            jika util::util_jalur_dalam_jail(g_root_cli) == salah {
+                (*out).ada_galat_parse = 1
+                cli_lapor("jalur di luar jail (--untrusted-source)")
+
+                kembalikan
+            }
+        }
+    }
+}
+
+
+fs cli_validasi_aturan_k(out: <OpsiPengemudi>) := kosong {
+    riskan {
+        jika (*out).hanya_sintaks != 0 {
+
+            kembalikan
+        }
+        jika (*out).ada_galat_parse != 0 {
+
+            kembalikan
+        }
+        mode: b64 = (*out).mode_keluaran
+        pakai_k: b64 = (*out).pakai_flag_k
+
+        jika pakai_k != 0 {
+            jika mode == MODE_EXE_HINIS {
+                (*out).ada_galat_parse = 1
+                cli_lapor("Flag -k/-c dilarang untuk keluaran executable.")
+                cli_lapor("Benar:  hinis file.hi")
+                cli_lapor("        hinis file.hi -ke build/app -O2")
+                cli_lapor("        hinis file.hi -ke build/app -r")
+                cli_lapor("-k hanya untuk artefak non-exe (.o / .s / .so / .a / .hir), misalnya:")
+                cli_lapor("        hinis -k file.hi -ke file.o --emit=obj")
+
+                kembalikan
+            }
+        } lainnya {
+            jika mode != MODE_EXE_HINIS {
+                (*out).ada_galat_parse = 1
+                cli_lapor("Artefak non-executable wajib memakai flag -k/-c.")
+                cli_lapor("Benar:  hinis -k file.hi -ke file.o --emit=obj")
+                cli_lapor("        hinis -k file.hi -ke file.hir --emit-ir")
+                cli_lapor("        hinis -k file.hi -ke file.s --emit=asm")
+                cli_lapor("        hinis -k lib.hi -ke lib.so --bagikan")
+                cli_lapor("Executable (tanpa -k): hinis file.hi [-ke|-o build/app]")
+
+                kembalikan
+            }
+        }
+    }
+}

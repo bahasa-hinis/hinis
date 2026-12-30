@@ -1,0 +1,157 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas pembuatan kunci dan pembandingan konstan-waktu (constant-time). */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdberkas"
+butuh "std/stdwaktu"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+
+
+kekal KUNCI_BACA: b64 = 1
+kekal KUNCI_TULIS: b64 = 2
+kekal KUNCI_COBA: b64 = 4
+kekal KUNCI_LEPAS: b64 = 8
+
+
+fs kunci(fd: b64, mods: b64) := b64 {
+    kembalikan osport::__flock(fd, mods)
+}
+
+fs kunci_baca(fd: b64) := b64 {
+    kembalikan kunci(fd, KUNCI_BACA)
+}
+
+fs kunci_tulis(fd: b64) := b64 {
+    kembalikan kunci(fd, KUNCI_TULIS)
+}
+
+
+fs coba_kunci_baca(fd: b64) := bensal {
+    kembalikan kunci(fd, KUNCI_BACA + KUNCI_COBA) == 0
+}
+
+fs coba_kunci_tulis(fd: b64) := bensal {
+    kembalikan kunci(fd, KUNCI_TULIS + KUNCI_COBA) == 0
+}
+
+
+fs lepas_kunci(fd: b64) := b64 {
+    kembalikan kunci(fd, KUNCI_LEPAS)
+}
+
+
+kekal UMUR_STALE_MS: b64 = 30000
+
+
+fs _tandai(jalur: rangkaian, isi: rangkaian) := kosong {
+    fd: b64 = stdberkas::buka_tulis(jalur)
+    jika fd < 0 {
+        kembalikan
+    }
+    stdberkas::tulis_penuh(fd, isi sebagai <b8>, isi.panjang())
+    stdberkas::tutup(fd)
+}
+
+
+fs _baca(jalur: rangkaian) := rangkaian {
+    jika !stdberkas::adaberkas(jalur) {
+        kembalikan ""
+    }
+    kembalikan stdberkas::bacaberkas(jalur)
+}
+
+
+fs _coba(jalur: rangkaian) := bensal {
+    fd: b64 = stdberkas::buka_eksklusif(jalur)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    stdberkas::tutup(fd)
+
+    _tandai(jalur, stdrangkaian::b64_ke_rangkaian(stdwaktu::waktuepoch() * 1000, 10))
+    kembalikan benar
+}
+
+
+fs _ke_b64(teks: rangkaian) := b64 {
+    n: b64 = 0
+    i: b64 = 0
+    len: b64 = teks.panjang()
+    selagi i < len {
+        c: karakter = teks[i]
+        jika c < '0' || c > '9' {
+            kembalikan 0
+        }
+        n = n * 10 + ((c sebagai b64) - 48)
+        i = i + 1
+    }
+    kembalikan n
+}
+
+
+fs _basi(jalur: rangkaian) := bensal {
+    isi: rangkaian = _baca(jalur)
+    dibuat: b64 = _ke_b64(isi)
+    jika dibuat <= 0 {
+        kembalikan benar
+    }
+    sekarang: b64 = stdwaktu::waktuepoch() * 1000
+    kembalikan (sekarang - dibuat) > UMUR_STALE_MS
+}
+
+
+fs kunci_ambil(jalur: rangkaian, batas_ms: b64) := bensal {
+    jika _coba(jalur) {
+        kembalikan benar
+    }
+
+    n: b64 = 0
+    selagi n < batas_ms {
+        stdwaktu::tidurmilidetik(25)
+        n = n + 25
+        jika !stdberkas::adaberkas(jalur) {
+            jika _coba(jalur) {
+                kembalikan benar
+            }
+        } lainnya {
+
+            jika _basi(jalur) {
+                stdberkas::hapusberkas(jalur)
+                jika _coba(jalur) {
+                    kembalikan benar
+                }
+            }
+        }
+    }
+    kembalikan salah
+}
+
+
+fs kunci_lepas(jalur: rangkaian) := kosong {
+    stdberkas::hapusberkas(jalur)
+}
+
+
+fs kunci_raii(jalur: rangkaian, batas_ms: b64) := kosong {
+    jika kunci_ambil(jalur, batas_ms) {
+        kembalikan
+    }
+    stdio::cetak("galat: tidak dapat mengambil kunci: %{jalur}\n")
+}

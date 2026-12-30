@@ -1,0 +1,185 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Modular multi-arch: lanjutan asm lincah —
+ *   1) matching constraint "0": hasil dan init berbagi reg
+ *   2) fixed {reg}: keluar ke rcx/x1, masuk dari rdx/x2
+ *   3) %% dan $$ escape
+ *   4) gabungan: masukan "r" biasa + keluaran banyak (pembagian)
+ *
+ * Cabang per arch dipilih compile-time via @@jika (pola stdmemori.hi):
+ *   - x86_64 : asm AT&T (rax/rcx/rdx/r9)
+ *   - aarch64: asm A64 (x0..x3 scratch, keluaran "=r" = X19..X28)
+ *   - riscv64: RV64 (bentuk langsung tanpa scratch; fixed {a1}/{a2})
+ *   - lainnya: no-op → assertion gagal (arch belum didukung)
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* 1) matching constraint "0": hasil dan init berbagi reg */
+     status: b64 = 5
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movq %[init], %%rax; movq $$7, %[out]" {
+                keluaran: [out] "=r" (status),
+                masukan:  [init] "0" (status),
+                rusak:    "rax"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "mov %[out], #7" {
+                keluaran: [out] "=r" (status),
+                masukan:  [init] "0" (status),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "addi %[out], zero, 7" {
+                keluaran: [out] "=r" (status),
+                masukan:  [init] "0" (status),
+                rusak:    "memory"
+            }
+        } @@lainnya {
+            /* arch belum didukung — assertion di bawah akan gagal */
+        }
+    }
+    jika status != 7 {
+        stdio::cetak("FAIL match0 status=%{status}\n")
+        kembalikan 1
+    }
+
+    /* 2) fixed {reg}: keluar ke rcx/x1, masuk dari rdx/x2 */
+     a_fix: b64 = 11
+     b_fix: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movq %[a_fix], %%rdx; movq %%rdx, %[b_fix]; incq %%rcx" {
+                keluaran: [b_fix] "={rcx}" (b_fix),
+                masukan:  [a_fix] "{rdx}" (a_fix),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "mov %[b_fix], %[a_fix]; add %[b_fix], %[b_fix], #1" {
+                keluaran: [b_fix] "={x1}" (b_fix),
+                masukan:  [a_fix] "{x2}" (a_fix),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "mv %[b_fix], %[a_fix]; addi %[b_fix], %[b_fix], 1" {
+                keluaran: [b_fix] "={a1}" (b_fix),
+                masukan:  [a_fix] "{a2}" (a_fix),
+                rusak:    "memory"
+            }
+        } @@lainnya {
+            /* arch belum didukung — assertion di bawah akan gagal */
+        }
+    }
+    jika b_fix != 12 {
+        stdio::cetak("FAIL fixed b_fix=%{b_fix}\n")
+        kembalikan 2
+    }
+
+    /* 3) %% dan $$ escape */
+     v_e: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movq $$123, %%r9; movq %%r9, %[v_e]" {
+                keluaran: [v_e] "=r" (v_e),
+                rusak:    "r9"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "mov %[v_e], #123" {
+                keluaran: [v_e] "=r" (v_e),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "addi %[v_e], zero, 123" {
+                keluaran: [v_e] "=r" (v_e),
+                rusak:    "memory"
+            }
+        } @@lainnya {
+            /* arch belum didukung — assertion di bawah akan gagal */
+        }
+    }
+    jika v_e != 123 {
+        stdio::cetak("FAIL escape v_e=%{v_e}\n")
+        kembalikan 3
+    }
+
+    /* 4) gabungan: masukan "r" biasa + keluaran banyak (pembagian) */
+     x: b64 = 4
+     y: b64 = 2
+     q: b64 = 0
+     r2: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah """
+                movq %[x], %%rax
+                movq %[y], %%rcx
+                movq %%rax, %%rdx
+                cqo
+                idivq %%rcx
+                movq %%rax, %[q]
+                movq %%rdx, %[r2]
+            """ {
+                keluaran: [q] "=r" (q),
+                keluaran: [r2] "=r" (r2),
+                masukan:  [x] "r" (x),
+                masukan:  [y] "r" (y),
+                rusak:    "rax",
+                rusak:    "rcx",
+                rusak:    "rdx"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah """
+                mov x0, %[x]
+                mov x1, %[y]
+                sdiv x2, x0, x1
+                msub x3, x2, x1, x0
+                mov %[q], x2
+                mov %[r2], x3
+            """ {
+                keluaran: [q] "=r" (q),
+                keluaran: [r2] "=r" (r2),
+                masukan:  [x] "r" (x),
+                masukan:  [y] "r" (y),
+                rusak:    "x0",
+                rusak:    "x1",
+                rusak:    "x2",
+                rusak:    "x3"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah """
+                div %[q], %[x], %[y]
+                rem %[r2], %[x], %[y]
+            """ {
+                keluaran: [q] "=r" (q),
+                keluaran: [r2] "=r" (r2),
+                masukan:  [x] "r" (x),
+                masukan:  [y] "r" (y),
+                rusak:    "memory"
+            }
+        } @@lainnya {
+            /* arch belum didukung — assertion di bawah akan gagal */
+        }
+    }
+    jika q != 2 || r2 != 0 {
+        stdio::cetak("FAIL multi x=%{x} y=%{y} q=%{q} r2=%{r2}\n")
+        kembalikan 4
+    }
+
+    stdio::cetak("OK asm_lincah_comprehensif\n")
+    kembalikan 0
+}

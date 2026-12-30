@@ -1,0 +1,350 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Abstraksi aliran baca/tulis byte (Alur) untuk komposisi I/O. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+struktur Alur {
+    buf: <b8>,
+    batas: b64,
+    posisi: b64,
+    menulis: bensal
+}
+
+
+fs mula_baca(a: <Alur>, buf: <b8>, panjang: b64) := kosong {
+    riskan {
+        (*a).buf = buf
+        (*a).batas = panjang
+        (*a).posisi = 0
+        (*a).menulis = salah
+    }
+}
+
+fs mula_tulis(a: <Alur>, buf: <b8>, kapasitas: b64) := kosong {
+    riskan {
+        (*a).buf = buf
+        (*a).batas = kapasitas
+        (*a).posisi = 0
+        (*a).menulis = benar
+    }
+}
+
+
+fs letak(a: <Alur>) := b64 {
+    kembalikan (*a).posisi
+}
+
+fs batas_alur(a: <Alur>) := b64 {
+    kembalikan (*a).batas
+}
+
+fs sisa_baca(a: <Alur>) := b64 {
+    jika (*a).menulis {
+        kembalikan 0
+    }
+    kembalikan (*a).batas - (*a).posisi
+}
+
+fs sisa_tulis(a: <Alur>) := b64 {
+    jika (*a).menulis == salah {
+        kembalikan 0
+    }
+    kembalikan (*a).batas - (*a).posisi
+}
+
+fs lompat(a: <Alur>, ke: b64) := bensal {
+    jika ke < 0 || ke > (*a).batas {
+        kembalikan salah
+    }
+    riskan { (*a).posisi = ke }
+    kembalikan benar
+}
+
+fs maju(a: <Alur>, n: b64) := bensal {
+    bari: b64 = (*a).posisi + n
+    kembalikan lompat(a, bari)
+}
+
+
+rahasia fs baca_byte(a: <Alur>) := b64 {
+    jika (*a).posisi >= (*a).batas {
+        kembalikan -1
+    }
+    v: b64 = 0
+    p: b64 = (*a).posisi
+    riskan {
+        v = (*((*a).buf + p)) sebagai b64
+        (*a).posisi = p + 1
+    }
+    kembalikan v & 255
+}
+
+rahasia fs tulis_byte(a: <Alur>, v: b64) := bensal {
+    jika (*a).posisi >= (*a).batas {
+        kembalikan salah
+    }
+    p: b64 = (*a).posisi
+    riskan {
+        *((*a).buf + p) = (v & 255) sebagai b8
+        (*a).posisi = p + 1
+    }
+    kembalikan benar
+}
+
+
+fs baca_b1(a: <Alur>, keluar: <b64>) := bensal {
+    v: b64 = baca_byte(a)
+    jika v < 0 {
+        kembalikan salah
+    }
+    *keluar = v
+    kembalikan benar
+}
+
+fs baca_b2_le(a: <Alur>, keluar: <b64>) := bensal {
+    jika sisa_baca(a) < 2 {
+        kembalikan salah
+    }
+    b0: b64 = 0
+    b1: b64 = 0
+    b0 = baca_byte(a)
+    b1 = baca_byte(a)
+    *keluar = (b0 & 255) | ((b1 & 255) << 8)
+    kembalikan benar
+}
+
+fs baca_b2_be(a: <Alur>, keluar: <b64>) := bensal {
+    jika sisa_baca(a) < 2 {
+        kembalikan salah
+    }
+    b0: b64 = 0
+    b1: b64 = 0
+    b0 = baca_byte(a)
+    b1 = baca_byte(a)
+    *keluar = ((b0 & 255) << 8) | (b1 & 255)
+    kembalikan benar
+}
+
+fs baca_b4_le(a: <Alur>, keluar: <b64>) := bensal {
+    jika sisa_baca(a) < 4 {
+        kembalikan salah
+    }
+    b0: b64 = 0
+    b1: b64 = 0
+    b2: b64 = 0
+    b3: b64 = 0
+    b0 = baca_byte(a)
+    b1 = baca_byte(a)
+    b2 = baca_byte(a)
+    b3 = baca_byte(a)
+    *keluar = ((b0 & 255) | ((b1 & 255) << 8)) | ((b2 & 255) << 16) | ((b3 & 255) << 24)
+    kembalikan benar
+}
+
+fs baca_b4_be(a: <Alur>, keluar: <b64>) := bensal {
+    jika sisa_baca(a) < 4 {
+        kembalikan salah
+    }
+    b0: b64 = 0
+    b1: b64 = 0
+    b2: b64 = 0
+    b3: b64 = 0
+    b0 = baca_byte(a)
+    b1 = baca_byte(a)
+    b2 = baca_byte(a)
+    b3 = baca_byte(a)
+    *keluar = (((b0 & 255) << 24) | ((b1 & 255) << 16)) | ((b2 & 255) << 8) | (b3 & 255)
+    kembalikan benar
+}
+
+
+fs baca_b8_le(a: <Alur>, keluar: <b64>) := bensal {
+    jika sisa_baca(a) < 8 {
+        kembalikan salah
+    }
+    v: b64 = 0
+    k: b64 = 0
+    selagi k < 8 {
+        b: b64 = baca_byte(a)
+        v = v | ((b & 255) << (k * 8))
+        k = k + 1
+    }
+    *keluar = v
+    kembalikan benar
+}
+
+fs baca_b8_be(a: <Alur>, keluar: <b64>) := bensal {
+    jika sisa_baca(a) < 8 {
+        kembalikan salah
+    }
+    v: b64 = 0
+    k: b64 = 0
+    selagi k < 8 {
+        b: b64 = baca_byte(a)
+        v = (v << 8) | (b & 255)
+        k = k + 1
+    }
+    *keluar = v
+    kembalikan benar
+}
+
+
+fs tulis_b1(a: <Alur>, v: b64) := bensal {
+    kembalikan tulis_byte(a, v)
+}
+
+fs tulis_b2_le(a: <Alur>, v: b64) := bensal {
+    jika sisa_tulis(a) < 2 {
+        kembalikan salah
+    }
+    jika tulis_byte(a, v & 255) == salah {
+        kembalikan salah
+    }
+    kembalikan tulis_byte(a, (v >> 8) & 255)
+}
+
+fs tulis_b2_be(a: <Alur>, v: b64) := bensal {
+    jika sisa_tulis(a) < 2 {
+        kembalikan salah
+    }
+    jika tulis_byte(a, (v >> 8) & 255) == salah {
+        kembalikan salah
+    }
+    kembalikan tulis_byte(a, v & 255)
+}
+
+fs tulis_b4_le(a: <Alur>, v: b64) := bensal {
+    jika sisa_tulis(a) < 4 {
+        kembalikan salah
+    }
+    k: b64 = 0
+    selagi k < 4 {
+        jika tulis_byte(a, (v >> (k * 8)) & 255) == salah {
+            kembalikan salah
+        }
+        k = k + 1
+    }
+    kembalikan benar
+}
+
+fs tulis_b4_be(a: <Alur>, v: b64) := bensal {
+    jika sisa_tulis(a) < 4 {
+        kembalikan salah
+    }
+    k: b64 = 4
+    selagi k > 0 {
+        jika tulis_byte(a, (v >> ((k - 1) * 8)) & 255) == salah {
+            kembalikan salah
+        }
+        k = k - 1
+    }
+    kembalikan benar
+}
+
+fs tulis_b8_le(a: <Alur>, v: b64) := bensal {
+    jika sisa_tulis(a) < 8 {
+        kembalikan salah
+    }
+    k: b64 = 0
+    selagi k < 8 {
+        jika tulis_byte(a, (v >> (k * 8)) & 255) == salah {
+            kembalikan salah
+        }
+        k = k + 1
+    }
+    kembalikan benar
+}
+
+fs tulis_b8_be(a: <Alur>, v: b64) := bensal {
+    jika sisa_tulis(a) < 8 {
+        kembalikan salah
+    }
+    k: b64 = 8
+    selagi k > 0 {
+        jika tulis_byte(a, (v >> ((k - 1) * 8)) & 255) == salah {
+            kembalikan salah
+        }
+        k = k - 1
+    }
+    kembalikan benar
+}
+
+
+fs baca_salin(a: <Alur>, tujuan: <b8>, n: b64) := b64 {
+    boleh: b64 = sisa_baca(a)
+    jika boleh > n {
+        boleh = n
+    }
+    i: b64 = 0
+    selagi i < boleh {
+        v: b64 = baca_byte(a)
+        jika v < 0 {
+            hentikan
+        }
+        riskan { *(tujuan + i) = v sebagai b8 }
+        i = i + 1
+    }
+    kembalikan i
+}
+
+
+fs tulis_salin(a: <Alur>, sumber: <b8>, n: b64) := b64 {
+    boleh: b64 = sisa_tulis(a)
+    jika boleh > n {
+        boleh = n
+    }
+    i: b64 = 0
+    selagi i < boleh {
+        v: b64 = 0
+        riskan { v = (*(sumber + i)) sebagai b64 }
+        jika tulis_byte(a, v) == salah {
+            hentikan
+        }
+        i = i + 1
+    }
+    kembalikan i
+}
+
+
+fs tulis_teks(a: <Alur>, s: rangkaian) := b64 {
+    pn: b64 = s.panjang()
+    jika pn == 0 {
+        kembalikan 0
+    }
+    kembalikan tulis_salin(a, s sebagai <b8>, pn)
+}
+
+
+fs baca_teks(a: <Alur>, n: b64) := rangkaian {
+    jika sisa_baca(a) < n {
+        kembalikan ""
+    }
+    b: <b8> = stdmemori::arc_alokasi(n + 1)
+    jika b == nihil sebagai <b8> {
+        kembalikan ""
+    }
+    tertangkap: b64 = baca_salin(a, b, n)
+    jika tertangkap != n {
+        stdmemori::arc_bebaskan(b)
+        kembalikan ""
+    }
+    riskan { *(b + n) = 0 sebagai b8 }
+    kembalikan b sebagai rangkaian
+}

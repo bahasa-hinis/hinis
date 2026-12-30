@@ -1,0 +1,30 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* FC1/Q5: argumen int ke parameter a64 dikonversi implisit (bukan bit). */
+butuh "std/stdio"
+fs dua(v: a64) := a64 {
+    kembalikan v + v
+}
+fs utama() := b64 {
+     dari_literal: a64 = dua(21)
+     sumber: b64 = 40
+     dari_var: a64 = dua(sumber)
+    jika !(dari_literal > 41.9 && dari_literal < 42.1) { kembalikan 1 }
+    jika !(dari_var > 79.9 && dari_var < 80.1) { kembalikan 2 }
+    stdio::cetak("q05 ok")
+    kembalikan 0
+}

@@ -1,0 +1,108 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konversi dan kode pelolosan warna ANSI untuk keluaran terminal. */
+
+
+butuh "std/stdrangkaian"
+
+
+rahasia fs esc() := rangkaian {
+    kembalikan "\x1b"
+}
+
+
+fs sgr(kode: b64) := rangkaian {
+    k: rangkaian = stdrangkaian::b64_ke_rangkaian(kode, 10)
+    kembalikan stdrangkaian::gabung(stdrangkaian::gabung(stdrangkaian::gabung(esc(), "["), k), "m")
+}
+
+
+fs warnakan(teks: rangkaian, kode: b64) := rangkaian {
+    kembalikan stdrangkaian::gabung(stdrangkaian::gabung(sgr(kode), teks), sgr(0))
+}
+
+fs tanpa_warna(teks: rangkaian) := rangkaian {
+    kembalikan teks
+}
+
+
+fs hitam(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 30) }
+fs merah(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 31) }
+fs hijau(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 32) }
+fs kuning(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 33) }
+fs biru(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 34) }
+fs ungu(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 35) }
+fs jingga(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 36) }
+fs putih(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 37) }
+
+
+fs terang_abu(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 90) }
+fs terang_merah(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 91) }
+fs terang_hijau(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 92) }
+fs terang_kuning(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 93) }
+fs terang_biru(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 94) }
+fs terang_ungu(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 95) }
+fs terang_jingga(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 96) }
+fs terang_putih(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 97) }
+
+
+fs tebal(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 1) }
+fs samar(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 2) }
+fs miring(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 3) }
+fs garis_bawah(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 4) }
+fs balik(teks: rangkaian) := rangkaian { kembalikan warnakan(teks, 7) }
+
+
+fs reset() := rangkaian {
+    kembalikan sgr(0)
+}
+
+
+fs bersihkan(teks: rangkaian) := rangkaian {
+    n: b64 = teks.panjang()
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < n {
+        c: karakter = teks[i]
+        jika (c sebagai b64) == 27 && (i + 1) < n {
+            c2: karakter = teks[i + 1]
+            jika c2 == '[' {
+
+                j: b64 = i + 2
+                selagi j < n {
+                    cc: karakter = teks[j]
+                    jika cc >= 'a' && cc <= 'z' {
+                        j = j + 1
+                        hentikan
+                    }
+                    jika cc >= 'A' && cc <= 'Z' {
+                        j = j + 1
+                        hentikan
+                    }
+                    j = j + 1
+                }
+                i = j
+            } lainnya {
+                i = i + 1
+            }
+        } lainnya {
+            hasil = stdrangkaian::gabung(hasil, "%{c}")
+            i = i + 1
+        }
+    }
+    kembalikan hasil
+}

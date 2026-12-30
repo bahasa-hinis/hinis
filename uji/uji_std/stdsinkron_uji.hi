@@ -1,0 +1,124 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdsinkron: semantik kunci putar (coba/masuk/keluar), rwlock,
+   kondisi (beri), futex berbata-waktu, dan penghalang rendezvous. */
+butuh "std/stdsinkron"
+butuh "std/stdatomik"
+butuh "std/stdkolam"
+
+ g_bar: <stdsinkron::Penghalang> = nihil sebagai <stdsinkron::Penghalang>
+ g_saksi: b64 = 0
+
+fs tugas_barrier(x: b64) := b64 {
+    g_saksi = 77
+    stdatomik::atomik_pagar_penuh()
+    kembalikan stdsinkron::penghalang_tunggu(g_bar)
+}
+
+fs utama() := b64 {
+     kunci: b64 = 0
+
+    /* kondisi awal bebas → dapat */
+    jika !stdsinkron::coba_kunci((&kunci)) { kembalikan 1 }
+    /* terkunci → tolak */
+    jika stdsinkron::coba_kunci((&kunci)) { kembalikan 2 }
+    /* kunci_masuk pada kunci terkunci akan memutar selamanya — tidak diuji;
+       lewatkan ke keluar lalu masuk lagi */
+    stdsinkron::kunci_keluar((&kunci))
+    jika !stdsinkron::coba_kunci((&kunci)) { kembalikan 3 }
+    stdsinkron::kunci_keluar((&kunci))
+
+    /* kunci_masuk dari keadaan bebas langsung sukses */
+    stdsinkron::kunci_masuk((&kunci))
+    jika stdsinkron::coba_kunci((&kunci)) { kembalikan 4 }
+    stdsinkron::kunci_keluar((&kunci))
+
+    /* double-free kunci (lepas dua kali) tak merusak: masih bisa dikunci */
+    stdsinkron::kunci_keluar((&kunci))
+    jika !stdsinkron::coba_kunci((&kunci)) { kembalikan 5 }
+    stdsinkron::kunci_keluar((&kunci))
+
+    /* ---------- RWLOCK (transisi keadaan tunggal-utas) ---------- */
+     rw: b64 = 0
+    /* baca 1 & 2 bertumpuk → penghitung pembaca = 2 */
+    stdsinkron::rw_baca_masuk((&rw))
+    stdsinkron::rw_baca_masuk((&rw))
+    jika rw != 2 { kembalikan 6 }
+    stdsinkron::rw_baca_keluar((&rw))
+    stdsinkron::rw_baca_keluar((&rw))
+    jika rw != 0 { kembalikan 7 }
+    /* tulis memegang → bit penulis */
+    stdsinkron::rw_tulis_masuk((&rw))
+    jika rw != stdsinkron::RW_TULIS_BIT { kembalikan 8 }
+    stdsinkron::rw_tulis_keluar((&rw))
+    jika rw != 0 { kembalikan 9 }
+    /* lepas baca tanpa pernah ambil → tahan-rusak, tidak minus */
+    stdsinkron::rw_baca_keluar((&rw))
+    jika rw != 0 { kembalikan 10 }
+
+    /* ---------- KONDISI: beri menaikkan tanda ---------- */
+     tanda: b64 = 0
+    stdsinkron::kondisi_beri((&tanda))
+    stdsinkron::kondisi_beri_semua((&tanda))
+    jika tanda != 2 { kembalikan 11 }
+    /* (kondisi_tunggu tak diuji langsung: satu-utas akan tidur selamanya —
+       jalur bangun-palsu EAGAIN teruji lewat futex_tunggu di bawah) */
+
+    /* ---------- futex: EAGAIN utk nilai basi ---------- */
+     kata: b64 = 5
+     r: b64 = stdsinkron::futex_tunggu((&kata), 4)
+    jika r >= 0 { kembalikan 12 }        /* -EAGAIN: nilai tak cocok → segera */
+
+    /* ---------- futex_tunggu_ms: kedaluwarsa -ETIMEDOUT ---------- */
+     t0: b64 = stdsinkron::futex_tunggu_ms((&kata), 5, 1)
+    jika t0 != 0 - 110 { kembalikan 13 } /* nilai cocok + tak dibangunkan → timeout */
+
+    /* ---------- PENGHALANG: validasi + kedaluwarsa ---------- */
+    jika stdsinkron::penghalang_baru(0) != (nihil sebagai <stdsinkron::Penghalang>) { kembalikan 14 }
+    jika stdsinkron::penghalang_baru(0 - 2) != (nihil sebagai <stdsinkron::Penghalang>) { kembalikan 15 }
+    jika stdsinkron::penghalang_tunggu(nihil sebagai <stdsinkron::Penghalang>) != (0 - 1) { kembalikan 16 }
+    jika stdsinkron::penghalang_tunggu_batas(nihil sebagai <stdsinkron::Penghalang>, 100) != (0 - 1) { kembalikan 17 }
+    stdsinkron::penghalang_lepas(nihil sebagai <stdsinkron::Penghalang>)
+     b2: <stdsinkron::Penghalang> = stdsinkron::penghalang_baru(2)
+    jika b2 == (nihil sebagai <stdsinkron::Penghalang>) { kembalikan 18 }
+    jika stdsinkron::penghalang_tunggu_batas(b2, 200) != (0 - 110) { kembalikan 19 }
+    stdsinkron::penghalang_lepas(b2)
+
+    /* ---------- rendezvous 2 pihak × 2 ronde (pasti satu pemimpin) ---------- */
+    g_bar = stdsinkron::penghalang_baru(2)
+    jika g_bar == (nihil sebagai <stdsinkron::Penghalang>) { kembalikan 20 }
+     kolam: <stdkolam::Kolam> = stdkolam::kolam_mulai(1)
+    jika kolam == (nihil sebagai <stdkolam::Kolam>) { kembalikan 21 }
+     ronde: b64 = 0
+    selagi ronde < 2 {
+        g_saksi = 0
+        jika stdkolam::kolam_kirim(kolam, ronde, tugas_barrier, ronde) == salah { kembalikan 22 }
+         r_utama: b64 = stdsinkron::penghalang_tunggu_batas(g_bar, 5000)
+        jika r_utama < 0 { kembalikan 23 }
+        jika g_saksi != 77 { kembalikan 24 }
+         id_k: b64 = 0
+         rc_k: b64 = 0 - 99
+        jika stdkolam::kolam_ambil(kolam, &id_k, &rc_k) == salah { kembalikan 25 }
+        jika id_k != ronde { kembalikan 26 }
+        jika r_utama + rc_k != 1 { kembalikan 27 }
+        ronde = ronde + 1
+    }
+    stdkolam::kolam_lepas(kolam)
+    stdsinkron::penghalang_lepas(g_bar)
+
+    kembalikan 0
+}

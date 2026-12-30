@@ -1,0 +1,129 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdpeta"
+
+/*
+ * uji/x86_64/stdpeta.hi — harness pustaka std/stdpeta (map dinamis).
+ * Host: Linux x86_64.
+ *
+ * Pola Gen2: penunjuk<stdpeta::Peta> lewat peta_baru (bukan susunan[Peta:>1] sebagai ref).
+ *
+ * STABIL:
+ *   - peta_baru (kapasitas < 8 → min 8)
+ *   - peta_sisip / peta_ambil / overwrite / miss
+ *   - peta_ada / peta_jumlah
+ *   - peta_hapus (tombstone) + sisip ulang
+ *   - peta_bebaskan
+ *
+ * Residual: tumbuh otomatis (rehash); salin kunci ke heap milik peta.
+ */
+
+fs cek_ambil(p: <stdpeta::Peta>, k: rangkaian, harap: b64) := b64 {
+     hasil: [b64 :> 1] = [0]
+     ketemu: b8 = stdpeta::peta_ambil(p, k, hasil)
+    jika ketemu != (1 sebagai b8) {
+        kembalikan 1
+    }
+    jika hasil[0] != harap {
+        kembalikan 2
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     p: <stdpeta::Peta> = stdpeta::peta_baru(4)
+    riskan {
+        jika (*p).kapasitas < 8 {
+            kembalikan 1
+        }
+    }
+
+     ok: b8 = stdpeta::peta_sisip(p, "a", 10)
+    jika ok != (1 sebagai b8) { kembalikan 2 }
+    ok = stdpeta::peta_sisip(p, "b", 20)
+    jika ok != (1 sebagai b8) { kembalikan 3 }
+    ok = stdpeta::peta_sisip(p, "c", 30)
+    jika ok != (1 sebagai b8) { kembalikan 4 }
+
+    jika stdpeta::peta_jumlah(p) != 3 { kembalikan 5 }
+    jika cek_ambil(p, "a", 10) != 0 { kembalikan 6 }
+    jika cek_ambil(p, "b", 20) != 0 { kembalikan 7 }
+    jika cek_ambil(p, "c", 30) != 0 { kembalikan 8 }
+
+     buang: [b64 :> 1] = [99]
+     ketemu: b8 = stdpeta::peta_ambil(p, "z", buang)
+    jika ketemu != (0 sebagai b8) { kembalikan 9 }
+    jika stdpeta::peta_ada(p, "z") != (0 sebagai b8) { kembalikan 10 }
+    jika stdpeta::peta_ada(p, "a") != (1 sebagai b8) { kembalikan 11 }
+
+    ok = stdpeta::peta_sisip(p, "b", 22)
+    jika ok != (1 sebagai b8) { kembalikan 12 }
+    jika stdpeta::peta_jumlah(p) != 3 { kembalikan 13 }
+    jika cek_ambil(p, "b", 22) != 0 { kembalikan 14 }
+
+    ok = stdpeta::peta_hapus(p, "a")
+    jika ok != (1 sebagai b8) { kembalikan 15 }
+    jika stdpeta::peta_jumlah(p) != 2 { kembalikan 16 }
+    jika stdpeta::peta_ada(p, "a") != (0 sebagai b8) { kembalikan 17 }
+    jika cek_ambil(p, "c", 30) != 0 { kembalikan 18 }
+    ok = stdpeta::peta_hapus(p, "a")
+    jika ok != (0 sebagai b8) { kembalikan 19 }
+
+    ok = stdpeta::peta_sisip(p, "a", 11)
+    jika ok != (1 sebagai b8) { kembalikan 20 }
+    jika stdpeta::peta_jumlah(p) != 3 { kembalikan 21 }
+    jika cek_ambil(p, "a", 11) != 0 { kembalikan 22 }
+
+    /* Banyak kunci (tanpa rehash — kapasitas cukup). */
+     q: <stdpeta::Peta> = stdpeta::peta_baru(32)
+    ok = stdpeta::peta_sisip(q, "k0", 0)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k1", 1)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k2", 2)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k3", 3)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k4", 4)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k5", 5)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k6", 6)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k7", 7)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k8", 8)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k9", 9)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k10", 10)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+    ok = stdpeta::peta_sisip(q, "k11", 11)
+    jika ok != (1 sebagai b8) { kembalikan 30 }
+
+    jika stdpeta::peta_jumlah(q) != 12 { kembalikan 31 }
+    jika cek_ambil(q, "k0", 0) != 0 { kembalikan 33 }
+    jika cek_ambil(q, "k11", 11) != 0 { kembalikan 34 }
+    jika cek_ambil(q, "k7", 7) != 0 { kembalikan 35 }
+
+    stdpeta::peta_bebaskan(p)
+    stdpeta::peta_bebaskan(q)
+
+    stdio::cetak("stdpeta: ok")
+    kembalikan 0
+}

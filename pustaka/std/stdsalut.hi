@@ -1,0 +1,371 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Struktur dan helper jabat tangan/sapaan protokol jaringan. */
+
+
+butuh "std/stdsandi"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+
+kekal SALUT_NONCE_LEN: b64 = 12
+kekal SALUT_TAG_LEN: b64 = 16
+
+kekal SALUT_PLAIN_MAKS: b64 = 65505
+
+
+rahasia fs u64tulis(p: <b8>, ofs: b64, v: b64) := kosong {
+    riskan {
+        *(p + ofs) = (v & 255) sebagai b8
+        *(p + ofs + 1) = ((v >> 8) & 255) sebagai b8
+        *(p + ofs + 2) = ((v >> 16) & 255) sebagai b8
+        *(p + ofs + 3) = ((v >> 24) & 255) sebagai b8
+        *(p + ofs + 4) = ((v >> 32) & 255) sebagai b8
+        *(p + ofs + 5) = ((v >> 40) & 255) sebagai b8
+        *(p + ofs + 6) = ((v >> 48) & 255) sebagai b8
+        *(p + ofs + 7) = ((v >> 56) & 255) sebagai b8
+    }
+}
+
+rahasia fs u64baca(p: <b8>, ofs: b64) := b64 {
+    r: b64 = 0
+    i: b64 = 8
+    selagi i > 0 {
+        b: b64 = 0
+        riskan { b = ((*(p + ofs + (i - 1))) sebagai b64) & 255 }
+        r = (r << 8) | b
+        i = i - 1
+    }
+    kembalikan r
+}
+
+rahasia fs bulat16(n: b64) := b64 {
+    kembalikan (n + 15) / 16 * 16
+}
+
+rahasia fs sama(a: <b8>, b: <b8>, n: b64) := bensal {
+    acc: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        x: b64 = 0
+        y: b64 = 0
+        riskan {
+            x = (*(a + i)) sebagai b64
+            y = (*(b + i)) sebagai b64
+        }
+        acc = acc | ((x ^ y) & 255)
+        i = i + 1
+    }
+    kembalikan acc == 0
+}
+
+
+rahasia fs poly_kunci(k: <b8>, nonce12: <b8>, keluar: <b8>) := kosong {
+    zs: [b8 :> 32]
+    stdmemori::isi_memori((&zs) sebagai <b8>, 0 sebagai b8, 32)
+    stdsandi::chacha20_alir_ptr(k, nonce12, 0, (&zs) sebagai <b8>, keluar, 32)
+}
+
+rahasia fs mac_bangun(mb: <b8>, aad: <b8>, na: b64, ct: <b8>, nc: b64) := kosong {
+    pa: b64 = bulat16(na)
+    pc: b64 = bulat16(nc)
+    stdmemori::isi_memori(mb, 0 sebagai b8, pa + pc + 16)
+    jika na > 0 {
+        stdmemori::salin_memori(mb, aad, na)
+    }
+    jika nc > 0 {
+        stdmemori::salin_memori(mb + pa, ct, nc)
+    }
+    u64tulis(mb, pa + pc, na)
+    u64tulis(mb, pa + pc + 8, nc)
+}
+
+rahasia fs _aead_kemas_plain(k: <b8>, nonce12: <b8>, pt: <b8>, n: b64, keluar: <b8>) := b64 {
+    stdsandi::chacha20_alir_ptr(k, nonce12, 1, pt, keluar, n)
+    kembalikan n
+}
+
+
+[[melempar]]
+fs aead_kemas(k: <b8>, nonce12: <b8>, aad: <b8>, na: b64, pt: <b8>, n: b64, keluar: <b8>) := b64 {
+    jika n < 0 || na < 0 || k == nihil sebagai <b8> {
+        lempar 1
+    }
+    pk32: [b8 :> 32]
+    poly_kunci(k, nonce12, (&pk32) sebagai <b8>)
+
+    jika n > 0 {
+        _aead_kemas_plain(k, nonce12, pt, n, keluar)
+    }
+    pa: b64 = bulat16(na)
+    pc: b64 = bulat16(n)
+    tot: b64 = pa + pc + 16
+    mb: <b8> = stdmemori::alokasi_nol(tot)
+    jika mb == nihil sebagai <b8> {
+        lempar 1
+    }
+    mac_bangun(mb, aad, na, keluar, n)
+    tag: [b8 :> 16]
+    stdsandi::poly1305_mac(pk32, mb, tot, tag)
+    stdmemori::salin_memori(keluar + n, (&tag) sebagai <b8>, 16)
+    riskan {
+        stdmemori::bebaskan(mb)
+    }
+    kembalikan n + 16
+}
+
+rahasia fs _aead_buka_plain(k: <b8>, nonce12: <b8>, rekaman: <b8>, nc: b64, keluar: <b8>) := b64 {
+    stdsandi::chacha20_alir_ptr(k, nonce12, 1, rekaman, keluar, nc)
+    kembalikan nc
+}
+
+
+[[melempar]]
+fs aead_buka(k: <b8>, nonce12: <b8>, aad: <b8>, na: b64, rekaman: <b8>, n: b64, keluar: <b8>) := b64 {
+    jika n < 16 || na < 0 || k == nihil sebagai <b8> {
+        lempar 1
+    }
+    nc: b64 = n - 16
+    pk32: [b8 :> 32]
+    poly_kunci(k, nonce12, (&pk32) sebagai <b8>)
+    pa: b64 = bulat16(na)
+    pc: b64 = bulat16(nc)
+    tot: b64 = pa + pc + 16
+    mb: <b8> = stdmemori::alokasi_nol(tot)
+    jika mb == nihil sebagai <b8> {
+        lempar 1
+    }
+    mac_bangun(mb, aad, na, rekaman, nc)
+    tag: [b8 :> 16]
+    stdsandi::poly1305_mac(pk32, mb, tot, tag)
+    riskan {
+        stdmemori::bebaskan(mb)
+    }
+    jika sama((&tag) sebagai <b8>, rekaman + nc, 16) == salah {
+        lempar 1
+    }
+    jika nc > 0 {
+        kembalikan _aead_buka_plain(k, nonce12, rekaman, nc, keluar)
+    }
+    kembalikan nc
+}
+
+
+struktur Salut {
+    ktx: [b8 :> 32],
+    krx: [b8 :> 32],
+    ntx: [b8 :> 12],
+    nrx: [b8 :> 12],
+    ctr_tx: b64,
+    ctr_rx: b64,
+    cacat: b64
+}
+
+
+rahasia fs nonce_isi(pn: <b8>, awal4: <b8>, ctr: b64) := kosong {
+    stdmemori::isi_memori(pn, 0 sebagai b8, 12)
+    stdmemori::salin_memori(pn, awal4, 4)
+    u64tulis(pn, 4, ctr)
+}
+
+
+[[melempar]]
+fs pasang(s: <Salut>, psk: <b8>, n: b64, klien: bensal) := kosong {
+    jika n <= 0 || psk == nihil sebagai <b8> {
+        lempar 1
+    }
+    salt: [b8 :> 16]
+    ps: <b8> = (&salt) sebagai <b8>
+    stdmemori::isi_memori(ps, 0 sebagai b8, 16)
+    stdmemori::salin_memori(ps, "hinis-salut-v1" sebagai <b8>, 14)
+    prk: [b8 :> 32]
+    stdsandi::hkdf_ekstrak(ps, 16, psk, n, (&prk) sebagai <b8>)
+    inf1: rangkaian = "hinis-salut-ktx"
+    inf2: rangkaian = "hinis-salut-krx"
+    infn: rangkaian = "hinis-salut-non"
+    k1: [b8 :> 32]
+    k2: [b8 :> 32]
+    nb: [b8 :> 64]
+    stdsandi::hkdf_kembang((&prk) sebagai <b8>, inf1 sebagai <b8>, 15, (&k1) sebagai <b8>, 32)
+    stdsandi::hkdf_kembang((&prk) sebagai <b8>, inf2 sebagai <b8>, 15, (&k2) sebagai <b8>, 32)
+
+    stdsandi::hkdf_kembang((&prk) sebagai <b8>, infn sebagai <b8>, 15, (&nb) sebagai <b8>, 8)
+    awtx: <b8> = (&nb) sebagai <b8>
+    awrx: <b8> = awtx + 4
+    jika klien {
+        stdmemori::salin_memori((&(*s).ktx) sebagai <b8>, (&k1) sebagai <b8>, 32)
+        stdmemori::salin_memori((&(*s).krx) sebagai <b8>, (&k2) sebagai <b8>, 32)
+        nonce_isi((&(*s).ntx) sebagai <b8>, awtx, 1)
+        nonce_isi((&(*s).nrx) sebagai <b8>, awrx, 1)
+    } lainnya {
+        stdmemori::salin_memori((&(*s).ktx) sebagai <b8>, (&k2) sebagai <b8>, 32)
+        stdmemori::salin_memori((&(*s).krx) sebagai <b8>, (&k1) sebagai <b8>, 32)
+        nonce_isi((&(*s).ntx) sebagai <b8>, awrx, 1)
+        nonce_isi((&(*s).nrx) sebagai <b8>, awtx, 1)
+    }
+    riskan {
+        (*s).ctr_tx = 1
+        (*s).ctr_rx = 1
+        (*s).cacat = 0
+    }
+}
+
+
+rahasia fs nonce_tx(s: <Salut>, keluar12: <b8>) := kosong {
+    src: <b8> = (&(*s).ntx) sebagai <b8>
+    stdmemori::salin_memori(keluar12, src, 4)
+    c: b64 = (*s).ctr_tx
+    u64tulis(keluar12, 4, c)
+}
+
+
+[[melempar]]
+rahasia fs rekaman_buat(s: <Salut>, pt: <b8>, n: b64, keluar: <b8>) := b64 {
+    jika (*s).cacat != 0 || n > SALUT_PLAIN_MAKS {
+        lempar 1
+    }
+    nonce_tx(s, keluar)
+    r: b64 = aead_kemas((&(*s).ktx) sebagai <b8>, keluar, keluar, 12, pt, n, keluar + 12)
+    c: b64 = (*s).ctr_tx + 1
+    riskan { (*s).ctr_tx = c }
+    kembalikan r + 12
+}
+
+
+[[melempar]]
+fs kirim(s: <Salut>, fd: b64, data: <b8>, n: b64) := kosong {
+    jika (*s).cacat != 0 || n < 0 {
+        lempar 1
+    }
+    ofs: b64 = 0
+    selagi ofs < n {
+        potong: b64 = n - ofs
+        jika potong > SALUT_PLAIN_MAKS {
+            potong = SALUT_PLAIN_MAKS
+        }
+
+        panjang_rek: b64 = potong + 12 + 16
+        fb: <b8> = stdmemori::alokasi_nol(panjang_rek + 2)
+        jika fb == nihil sebagai <b8> {
+            lempar 1
+        }
+        b0: b64 = (panjang_rek >> 8) & 255
+        b1: b64 = panjang_rek & 255
+        riskan {
+            (*fb) = b0 sebagai b8
+            (*(fb + 1)) = b1 sebagai b8
+        }
+        r: b64 = -1
+        coba {
+            r = rekaman_buat(s, data + ofs, potong, fb + 2)
+        } tangkap e {
+            riskan {
+                stdmemori::bebaskan(fb)
+            }
+            lempar e
+        }
+        w: b64 = stdberkas::tulis_penuh(fd, fb, r + 2)
+        riskan {
+            stdmemori::bebaskan(fb)
+        }
+        jika w != r + 2 {
+            lempar 1
+        }
+        ofs = ofs + potong
+    }
+}
+
+
+[[melempar]]
+fs sambut(s: <Salut>, fd: b64, keluar: <b8>, batas: b64) := b64 {
+    jika (*s).cacat != 0 {
+        lempar 1
+    }
+    hdr: [b8 :> 2]
+    php: <b8> = (&hdr) sebagai <b8>
+    g: b64 = stdberkas::baca_penuh(fd, php, 2)
+    jika g == 0 {
+        kembalikan 0
+    }
+    jika g != 2 {
+        lempar 1
+    }
+    h0: b64 = 0
+    h1: b64 = 0
+    riskan {
+        h0 = (*(php)) sebagai b64 & 255
+        h1 = ((*(php + 1)) sebagai b64) & 255
+    }
+
+    panjang_rek: b64 = (h0 << 8) | h1
+    jika panjang_rek < 28 {
+        riskan { (*s).cacat = 1 }
+        lempar 1
+    }
+    isih: b64 = panjang_rek
+    jika isih - 28 > batas {
+        riskan { (*s).cacat = 1 }
+        lempar 1
+    }
+    rb: <b8> = stdmemori::alokasi_nol(isih)
+    jika rb == nihil sebagai <b8> {
+        lempar 1
+    }
+    g = stdberkas::baca_penuh(fd, rb, isih)
+    jika g != isih {
+        riskan {
+            stdmemori::bebaskan(rb)
+        }
+        lempar 1
+    }
+
+    aw: <b8> = (&(*s).nrx) sebagai <b8>
+    jika sama(rb, aw, 4) == salah {
+        riskan {
+            stdmemori::bebaskan(rb)
+        }
+        riskan { (*s).cacat = 1 }
+        lempar 1
+    }
+    ctr: b64 = u64baca(rb, 4)
+    jika ctr != (*s).ctr_rx {
+        riskan {
+            stdmemori::bebaskan(rb)
+        }
+        riskan { (*s).cacat = 1 }
+        lempar 1
+    }
+    r: b64 = -1
+    coba {
+        r = aead_buka((&(*s).krx) sebagai <b8>, rb, rb, 12, rb + 12, isih - 12, keluar)
+    } tangkap e {
+        riskan {
+            stdmemori::bebaskan(rb)
+        }
+        riskan { (*s).cacat = 1 }
+        lempar e
+    }
+    riskan {
+        stdmemori::bebaskan(rb)
+    }
+    c: b64 = (*s).ctr_rx + 1
+    riskan { (*s).ctr_rx = c }
+    kembalikan r
+}
+
+fs cacat_benar(s: <Salut>) := bensal {
+    kembalikan (*s).cacat != 0
+}

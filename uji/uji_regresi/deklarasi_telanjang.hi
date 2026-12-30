@@ -1,0 +1,76 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/deklarasi_telanjang.hi — deklarasi mutable tanpa 'fana'.
+ * 'fana' kini opsional; `nama: Tipe [= nilai]` identik dengan INSTRUKSI_FANA.
+ * Pembedanya tetap tegas (strong-typed): deklarasi memakai ':', penugasan
+ * ulang tanpa ':' wajib merujuk binding lama (e04 bila tak ada).
+ */
+
+G_BARE: b64 = 42
+
+fs utama() := b64 {
+    /* 1. Deklarasi telanjang + reassignment. */
+    x: b32 = 2
+    jika x != 2 sebagai b32 {
+        kembalikan 1
+    }
+    x = 5
+    jika x != 5 sebagai b32 {
+        kembalikan 2
+    }
+
+    /* 2. Campuran fana + telanjang. */
+     a: b32 = 1
+    b: b32 = 2
+    jika a + b != 3 sebagai b32 {
+        kembalikan 3
+    }
+
+    /* 3. Telanjang tanpa nilai awal. */
+    c: b64
+    c = 9
+    jika c != 9 {
+        kembalikan 4
+    }
+
+    /* 4. Rangkaian telanjang. */
+    y: rangkaian = "Hai"
+    jika y != "Hai" {
+        kembalikan 5
+    }
+
+    /* 5. Global telanjang. */
+    jika G_BARE != 42 {
+        kembalikan 6
+    }
+    G_BARE = 7
+    jika G_BARE != 7 {
+        kembalikan 7
+    }
+
+    /* 6. kekal tak berubah (wajib 'kekal', wajib init). */
+    kekal k: b64 = 11
+    jika k != 11 {
+        kembalikan 8
+    }
+
+    stdio::cetak("deklarasi telanjang: ok")
+    kembalikan 0
+}

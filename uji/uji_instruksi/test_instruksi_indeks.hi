@@ -1,0 +1,166 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * test_instruksi_indeks.hi — cakupan EKSPRESI_INDEKS (pengindeksan a[i]) end-to-end.
+ * Jalur yang diuji:
+ *   1. Indeks konstan pada susunan 1D (baca/tulis)  — mangled slot "arr.k"
+ *   2. Indeks dalam ekspresi + penugasan majemuk
+ *   3. Indeks dinamis (variabel) baca                — rantai dispatch slot
+ *   4. Indeks dinamis di luar jangkauan → 0
+ *   5. Indeks dinamis TULIS
+ *   6. Susunan 2D: indeks konstan mat[i][j]
+ *   7. Susunan 2D: indeks dinamis mat[i][j]
+ *   8. Susunan 3D: indeks konstan
+ *   9. Irisansus: s[k]
+ *  10. Pasangan: x["k"] baca/tulis
+ *  11. Rangkaian: s[i] (karakter byte)
+ *  12. Penunjuk kontigu: p[i] baca/tulis (buffer heap)
+ * Gate: exit 0 + cetak OK_INDEKS.
+ */
+butuh "std/stdio"
+butuh "std/stdmemori"
+
+fs utama() := b64 {
+    /* ── 1. Indeks konstan susunan 1D: baca/tulis ── */
+     arr: [b64 :> 4] = [10, 20, 30, 40]
+    jika arr[0] != 10 { kembalikan 1 }
+    jika arr[3] != 40 { kembalikan 2 }
+    arr[2] = 99
+    jika arr[2] != 99 { kembalikan 3 }
+    jika arr[0] != 10 { kembalikan 4 }
+    jika arr[3] != 40 { kembalikan 5 }
+
+    /* ── 2. Indeks dalam ekspresi + penugasan majemuk ── */
+     sum2: b64 = arr[0] + arr[1] + arr[3]
+    jika sum2 != 70 { kembalikan 6 }
+    arr[1] += 5
+    jika arr[1] != 25 { kembalikan 7 }
+    arr[3] = arr[3] - 10
+    jika arr[3] != 30 { kembalikan 8 }
+
+    /* ── 3. Indeks dinamis baca (variabel) ── */
+     arr2: [b64 :> 5] = [1, 2, 3, 4, 5]
+     total3: b64 = 0
+     i3: b64 = 0
+    selagi i3 < 5 {
+        total3 = total3 + arr2[i3]
+        i3 = i3 + 1
+    }
+    jika total3 != 15 { kembalikan 9 }
+     i3b: b64 = 2
+    jika arr2[i3b] != 3 { kembalikan 10 }
+
+    /* ── 4. Indeks dinamis di luar jangkauan → 0 ── */
+     i4: b64 = 7
+    jika arr2[i4] != 0 { kembalikan 11 }
+     i4b: b64 = 100
+    jika arr2[i4b] != 0 { kembalikan 12 }
+
+    /* ── 5. Indeks dinamis TULIS ── */
+     arr5: [b64 :> 4] = [0, 0, 0, 0]
+     i5: b64 = 1
+    arr5[i5] = 77
+    jika arr5[1] != 77 { kembalikan 13 }
+     i5b: b64 = 3
+    arr5[i5b] = 88
+    jika arr5[3] != 88 { kembalikan 14 }
+    jika arr5[0] != 0 { kembalikan 15 }
+
+    /* ── 6. Susunan 2D: indeks konstan ── */
+     mat: [[b64 :> 2] :> 2] = [[1, 2], [3, 4]]
+    jika mat[0][0] != 1 { kembalikan 16 }
+    jika mat[0][1] != 2 { kembalikan 17 }
+    jika mat[1][0] != 3 { kembalikan 18 }
+    jika mat[1][1] != 4 { kembalikan 19 }
+     sum6: b64 = mat[0][0] + mat[0][1] + mat[1][0] + mat[1][1]
+    jika sum6 != 10 { kembalikan 20 }
+
+    /* ── 7. Susunan 2D: indeks dinamis ── */
+     i7r: b64 = 0
+     i7c: b64 = 1
+    jika mat[i7r][i7c] != 2 { kembalikan 21 }
+     sum7: b64 = 0
+     ir7: b64 = 0
+    selagi ir7 < 2 {
+         ic7: b64 = 0
+        selagi ic7 < 2 {
+            sum7 = sum7 + mat[ir7][ic7]
+            ic7 = ic7 + 1
+        }
+        ir7 = ir7 + 1
+    }
+    jika sum7 != 10 { kembalikan 22 }
+
+    /* ── 8. Susunan 3D: indeks konstan ── */
+     vol: [[[b64 :> 2] :> 2] :> 2] = [
+        [[1, 2], [3, 4]],
+        [[5, 6], [7, 8]]
+    ]
+    jika vol[0][0][0] != 1 { kembalikan 23 }
+    jika vol[1][1][1] != 8 { kembalikan 24 }
+    jika vol[0][1][0] != 3 { kembalikan 25 }
+     sum8: b64 = vol[0][0][0] + vol[1][1][1] + vol[0][1][0]
+    jika sum8 != 12 { kembalikan 26 }
+
+    /* ── 9. Irisansus: s[k] ── */
+     base9: [b64 :> 5] = [10, 20, 30, 40, 50]
+     sl9: irisan[b64] = base9[1..4]
+    jika sl9.panjang() != 3 { kembalikan 27 }
+    jika sl9[0] != 20 { kembalikan 28 }
+    jika sl9[2] != 40 { kembalikan 29 }
+
+    /* ── 10. Pasangan: x["k"] baca/tulis ── */
+     map10: pasangan[rangkaian => b64] = {
+        "a": 1,
+        "b": 2,
+        "c": 3
+    }
+    jika map10["a"] != 1 { kembalikan 30 }
+    jika map10["c"] != 3 { kembalikan 31 }
+    map10["b"] = 22
+    jika map10["b"] != 22 { kembalikan 32 }
+    jika map10["a"] != 1 { kembalikan 33 }
+
+    /* ── 11. Rangkaian: s[i] karakter ── */
+     str11: rangkaian = "abc"
+    jika str11[0] != 'a' { kembalikan 34 }
+    jika str11[1] != 'b' { kembalikan 35 }
+    jika str11[2] != 'c' { kembalikan 36 }
+     i11: b64 = 2
+    jika str11[i11] != 'c' { kembalikan 37 }
+
+    /* ── 12. Penunjuk kontigu: p[i] baca/tulis (buffer heap) ── */
+     buf12: <b8> = nihil sebagai <b8>
+    riskan {
+        buf12 = stdmemori::alokasi_nol(24)
+    }
+    riskan {
+         p12: <b64> = buf12 sebagai <b64>
+        p12[0] = 7
+        p12[1] = 8
+        p12[2] = 9
+        jika p12[0] != 7 { kembalikan 38 }
+        jika p12[1] != 8 { kembalikan 39 }
+        jika p12[2] != 9 { kembalikan 40 }
+         i12: b64 = 1
+        p12[i12] = 88
+        jika p12[i12] != 88 { kembalikan 41 }
+    }
+
+    stdio::cetak("OK_INDEKS\n")
+    kembalikan 0
+}

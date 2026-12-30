@@ -1,0 +1,130 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* L3 backend freestanding/bare-metal — alokator via bump heap crt0.
+ *
+ * low/freestanding/<arch>/mem.hi
+ * Membungkus __internal_hinis_alloc/realloc/free dari
+ * pustaka/internal/crt0/bare/<arch>/__hinis_runtime_bare.s
+ * (bump heap statik; free = no-op; OOM → nihil).
+ * API kompatibel low/linux/<arch>/mem.hi agar std/stdmemori
+ * terkompilasi tanpa cabang.
+ *
+ * (c) 2026 Heru Fancyson
+ */
+
+// ATURAN IMPOR §C: impor lokal wajib relatif — sesama direktori memakai ./
+butuh "./nosis"
+
+luar fs __internal_hinis_alloc(n: b64) := <b8>
+luar fs __internal_hinis_realloc(p: <b8>, n: b64) := <b8>
+luar fs __internal_hinis_free(p: <b8>) := kosong
+
+mem_hit_alokasi: b64 = 0
+mem_hit_bebas: b64 = 0
+mem_hit_mmap: b64 = 0
+
+fs mem_alokasi(ukuran: b64) := <b8> {
+    jika ukuran <= 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    mem_hit_alokasi = mem_hit_alokasi + 1
+    mem_hit_mmap = mem_hit_mmap + 1
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = __internal_hinis_alloc(ukuran)
+    }
+    kembalikan p
+}
+
+fs mem_alokasi_nol(ukuran: b64) := <b8> {
+    ptr: <b8> = mem_alokasi(ukuran)
+    jika ptr == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+    /* Nol-kan 32 byte per iterasi (4x8B; dulu 1 byte → ~125MB/s).
+     * Kepala/ekor byte demi selaras-8 (aman unaligned semua arch). */
+    i: b64 = 0
+    basis: b64 = ptr sebagai b64
+    selagi i < ukuran && ((basis + i) & 7) != 0 {
+        *(ptr + i) = 0 sebagai b8
+        i = i + 1
+    }
+    batas32: b64 = ukuran & -32
+    selagi i < batas32 {
+        w0: <b64> = (basis + i) sebagai <b64>
+        (*w0) = 0
+        w1: <b64> = (basis + i + 8) sebagai <b64>
+        (*w1) = 0
+        w2: <b64> = (basis + i + 16) sebagai <b64>
+        (*w2) = 0
+        w3: <b64> = (basis + i + 24) sebagai <b64>
+        (*w3) = 0
+        i = i + 32
+    }
+    batas8: b64 = ukuran & -8
+        selagi i < batas8 {
+            w: <b64> = (basis + i) sebagai <b64>
+            (*w) = 0
+            i = i + 8
+        }
+        selagi i < ukuran {
+            *(ptr + i) = 0 sebagai b8
+            i = i + 1
+        }
+    }
+    kembalikan ptr
+}
+
+fs mem_bebaskan(ptr: <b8>) := kosong {
+    jika ptr == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    mem_hit_bebas = mem_hit_bebas + 1
+    riskan {
+        __internal_hinis_free(ptr)
+    }
+}
+
+fs mem_alokasi_ulang(ptr: <b8>, ukuran_baru: b64) := <b8> {
+    jika ukuran_baru <= 0 {
+        mem_bebaskan(ptr)
+        kembalikan nihil sebagai <b8>
+    }
+    jika ptr == (nihil sebagai <b8>) {
+        kembalikan mem_alokasi(ukuran_baru)
+    }
+    mem_hit_alokasi = mem_hit_alokasi + 1
+    mem_hit_mmap = mem_hit_mmap + 1
+    q: <b8> = nihil sebagai <b8>
+    riskan {
+        q = __internal_hinis_realloc(ptr, ukuran_baru)
+    }
+    kembalikan q
+}
+
+fs mem_hit_alokasi_n() := b64 {
+    kembalikan mem_hit_alokasi
+}
+
+fs mem_hit_bebas_n() := b64 {
+    kembalikan mem_hit_bebas
+}
+
+fs mem_hit_mmap_n() := b64 {
+    kembalikan mem_hit_mmap
+}

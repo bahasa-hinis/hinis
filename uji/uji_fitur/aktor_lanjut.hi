@@ -1,0 +1,82 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Harness: mailbox a64 (float) + i128 heap-box + multi-arg semai.
+ */
+butuh "std/stdio"
+butuh "std/stdwaktu"
+
+ g_f_ok: b64 = 0
+ g_i_ok: b64 = 0
+ g_m_ok: b64 = 0
+
+fs pekerja_float(_id: b64) := kosong {
+    terima |pesan: a64| {
+        jika pesan > 1.0 {
+            jika pesan < 2.0 {
+                g_f_ok = 1
+            }
+        }
+    }
+}
+
+fs pekerja_i128(_id: b64) := kosong {
+    terima |pesan: tb128| {
+        jika pesan == 99 {
+            g_i_ok = 1
+        }
+    }
+}
+
+fs pekerja_multi(a: b64, b: b64) := kosong {
+    jika a == 3 {
+        jika b == 7 {
+            g_m_ok = 1
+        }
+    }
+}
+
+fs utama() := b64 {
+     af: <b8> = semai pekerja_float(0)
+    stdwaktu::tidurmilidetik(20)
+    af <- 1.5
+    stdwaktu::tidurmilidetik(80)
+
+     ai: <b8> = semai pekerja_i128(0)
+    stdwaktu::tidurmilidetik(20)
+     besar: tb128 = 99
+    ai <- besar
+    stdwaktu::tidurmilidetik(80)
+
+     am: <b8> = semai pekerja_multi(3, 7)
+    stdwaktu::tidurmilidetik(100)
+
+    jika g_f_ok != 1 {
+        stdio::cetak("FAIL float g_f_ok=%{g_f_ok}")
+        kembalikan 1
+    }
+    jika g_i_ok != 1 {
+        stdio::cetak("FAIL i128 g_i_ok=%{g_i_ok}")
+        kembalikan 2
+    }
+    jika g_m_ok != 1 {
+        stdio::cetak("FAIL multi g_m_ok=%{g_m_ok}")
+        kembalikan 3
+    }
+    stdio::cetak("OK_AKTOR_LANJUT")
+    kembalikan 0
+}

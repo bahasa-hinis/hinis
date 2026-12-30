@@ -1,0 +1,246 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai dan pemformat alamat jaringan IPv4/IPv6. */
+
+
+butuh "std/stdrangkaian"
+
+struktur Alamat {
+    sahih:    bensal,
+    skema:    rangkaian,
+    userinfo: rangkaian,
+    host:     rangkaian,
+    port:     b64,
+    jalur:    rangkaian,
+    kueri:    rangkaian,
+    fragmen:  rangkaian
+}
+
+rahasia fs digit(c: karakter) := bensal {
+    kembalikan c >= '0' && c <= '9'
+}
+
+rahasia fs char_skema(c: karakter) := bensal {
+    kembalikan (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        digit(c) || c == '+' || c == '-' || c == '.'
+}
+
+
+rahasia fs cari_titik_dua_skema(teks: rangkaian, n: b64) := b64 {
+    jika n == 0 {
+        kembalikan -1
+    }
+    c0: karakter = teks[0]
+    jika !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z')) {
+        kembalikan -1
+    }
+    i: b64 = 1
+    selagi i < n {
+        c: karakter = teks[i]
+        jika c == ':' {
+            kembalikan i
+        }
+        jika char_skema(c) == salah {
+            kembalikan -1
+        }
+        i = i + 1
+    }
+    kembalikan -1
+}
+
+
+fs urai(teks: rangkaian) := Alamat {
+    a: Alamat
+    a.sahih = salah
+    n: b64 = teks.panjang()
+    jika n == 0 {
+        kembalikan a
+    }
+
+
+    sisa: rangkaian = teks
+    pf: b64 = stdrangkaian::indeks_dari(sisa, "#")
+    jika pf >= 0 {
+        a.fragmen = stdrangkaian::potong(sisa, pf + 1, sisa.panjang() - pf - 1)
+        sisa = stdrangkaian::potong(sisa, 0, pf)
+    }
+
+    qf: b64 = stdrangkaian::indeks_dari(sisa, "?")
+    jika qf >= 0 {
+        a.kueri = stdrangkaian::potong(sisa, qf + 1, sisa.panjang() - qf - 1)
+        sisa = stdrangkaian::potong(sisa, 0, qf)
+    }
+
+    sn: b64 = sisa.panjang()
+    si: b64 = cari_titik_dua_skema(sisa, sn)
+    jika si > 0 {
+        a.skema = stdrangkaian::huruf_kecil(stdrangkaian::potong(sisa, 0, si))
+        sisa = stdrangkaian::potong(sisa, si + 1, sisa.panjang() - si - 1)
+
+        jika !stdrangkaian::mulai_dengan(sisa, "//") {
+
+            a.jalur = sisa
+            a.sahih = benar
+            kembalikan a
+        }
+        sisa = stdrangkaian::potong(sisa, 2, sisa.panjang() - 2)
+
+        sl: b64 = stdrangkaian::indeks_dari(sisa, "/")
+        auth: rangkaian = sisa
+        jika sl >= 0 {
+            auth = stdrangkaian::potong(sisa, 0, sl)
+            a.jalur = stdrangkaian::potong(sisa, sl, sisa.panjang() - sl)
+        } lainnya {
+            a.jalur = ""
+        }
+
+        ui: b64 = stdrangkaian::indeks_dari(auth, "@")
+        jika ui >= 0 {
+            a.userinfo = stdrangkaian::potong(auth, 0, ui)
+            auth = stdrangkaian::potong(auth, ui + 1, auth.panjang() - ui - 1)
+        }
+
+        hn: b64 = auth.panjang()
+        jika hn > 0 {
+            hk: karakter = auth[0]
+            jika hk == '[' {
+                kb: b64 = stdrangkaian::indeks_dari(auth, "]")
+                jika kb < 0 {
+                    kembalikan a
+                }
+                a.host = stdrangkaian::huruf_kecil(stdrangkaian::potong(auth, 1, kb - 1))
+                jika (kb + 1) < hn {
+                    sisa_p: karakter = auth[kb + 1]
+                    jika sisa_p != ':' {
+                        kembalikan a
+                    }
+                    a.port = stdrangkaian::ke_b64(stdrangkaian::potong(auth, kb + 2, hn - kb - 2))
+                }
+            } lainnya {
+                tc: b64 = -1
+                j: b64 = hn - 1
+                selagi j >= 0 {
+                    cj: karakter = auth[j]
+                    jika cj == ':' {
+                        tc = j
+                        hentikan
+                    }
+                    j = j - 1
+                }
+                jika tc >= 0 {
+                    a.host = stdrangkaian::huruf_kecil(stdrangkaian::potong(auth, 0, tc))
+                    a.port = stdrangkaian::ke_b64(stdrangkaian::potong(auth, tc + 1, hn - tc - 1))
+                    jika a.port < 0 {
+                        a.port = 0
+                    }
+                } lainnya {
+                    a.host = stdrangkaian::huruf_kecil(auth)
+                }
+            }
+        }
+        a.sahih = benar
+        kembalikan a
+    }
+
+
+    jika stdrangkaian::mulai_dengan(sisa, "//") {
+
+        sisa = stdrangkaian::potong(sisa, 2, sisa.panjang() - 2)
+        sl2: b64 = stdrangkaian::indeks_dari(sisa, "/")
+        jika sl2 >= 0 {
+            a.host = stdrangkaian::potong(sisa, 0, sl2)
+            a.jalur = stdrangkaian::potong(sisa, sl2, sisa.panjang() - sl2)
+        } lainnya {
+            a.host = sisa
+        }
+        a.sahih = benar
+        kembalikan a
+    }
+    jika sisa.panjang() > 0 {
+        cj0: karakter = sisa[0]
+        jika cj0 == '/' {
+            a.jalur = sisa
+            a.sahih = benar
+            kembalikan a
+        }
+    }
+    kembalikan a
+}
+
+
+rahasia fs bangun_otent(a: Alamat) := rangkaian {
+    h: rangkaian = a.host
+    jika stdrangkaian::berisi(h, ":") {
+        h = stdrangkaian::gabung(stdrangkaian::gabung("[", h), "]")
+    }
+    jika a.userinfo != "" {
+        h = stdrangkaian::gabung(stdrangkaian::gabung(a.userinfo, "@"), h)
+    }
+    jika a.port > 0 {
+        h = stdrangkaian::gabung(stdrangkaian::gabung(h, ":"), stdrangkaian::b64_ke_rangkaian(a.port, 10))
+    }
+    kembalikan h
+}
+
+
+fs bangun(a: Alamat) := rangkaian {
+    jika a.sahih == salah {
+        kembalikan ""
+    }
+    hasil: rangkaian = ""
+    jika a.skema != "" {
+        hasil = stdrangkaian::gabung(stdrangkaian::gabung(a.skema, ":"), hasil)
+    }
+    jika a.host != "" || a.userinfo != "" {
+        hasil = stdrangkaian::gabung(hasil, "//")
+        hasil = stdrangkaian::gabung(hasil, bangun_otent(a))
+    }
+    hasil = stdrangkaian::gabung(hasil, a.jalur)
+    jika a.kueri != "" {
+        hasil = stdrangkaian::gabung(stdrangkaian::gabung(hasil, "?"), a.kueri)
+    }
+    jika a.fragmen != "" {
+        hasil = stdrangkaian::gabung(stdrangkaian::gabung(hasil, "#"), a.fragmen)
+    }
+    kembalikan hasil
+}
+
+
+fs kueri_ambil(kueri: rangkaian, kunci: rangkaian) := rangkaian {
+    n: b64 = kueri.panjang()
+    awal: b64 = 0
+    i: b64 = 0
+    selagi i <= n {
+        c: b64 = 38
+        jika i < n {
+            c = (kueri[i]) sebagai b64
+        }
+        jika c == 38 {
+            pasang: rangkaian = stdrangkaian::salin_subrangkaian(kueri, awal, i - awal)
+            ps: b64 = stdrangkaian::indeks_dari(pasang, "=")
+            jika ps >= 0 {
+                kn: rangkaian = stdrangkaian::salin_subrangkaian(pasang, 0, ps)
+                jika stdrangkaian::erangkaian(kn, kunci) {
+                    kembalikan stdrangkaian::salin_subrangkaian(pasang, ps + 1, pasang.panjang() - ps - 1)
+                }
+            }
+            awal = i + 1
+        }
+        i = i + 1
+    }
+    kembalikan ""
+}

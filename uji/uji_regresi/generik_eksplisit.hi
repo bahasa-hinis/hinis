@@ -1,0 +1,110 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+/*
+ * uji/uji_campur/generik_eksplisit.hi — regresi untuk instansiasi tip generic
+ * eksplisit di call site: `f<T, U>(...)`.
+ *
+ *|latar Belakang|
+ * Semantik sudah punya monomorfisasi penuh (monomorf_instansiasi_panggil
+ * membaca `f<Args>` lalu mensintesis ulang badan fungsi per-kombinasi tipe).
+ * Tapi jalurnya tidak pernah tercapai: parser hanya mengenali `Nama<Arg>`
+ * postfix bila Nama = templat STRUKTUR, sehingga `f2<b64>(3)` gagal parse,
+ * dan kalau parser diteruskan, lookup simbol biasa lebih dulu melaporkan
+ * "Fungsi 'f2<b64>' tidak ditemukan" — nama sudah ter-encode `f2<b64>`, jadi
+ * memang tidak akan pernah ketemu sebagai simbol biasa.
+ *
+ * Yang diuji di sini:
+ *  1. parser membaca `f<T>` postfix pada nama fungsi generic
+ *  2. semantik mencoba sintesis SEBELUM melaporkan "tidak ditemukan"
+ *  3. instansiasi dengan 1 dan 2 param tip, tipe yang sama dan berbeda
+ *  4. komparasi biasa `a < b` tetap komparasi (guard parser)
+ *  5. kompilasi ulang menghasilkan fungsi terpisah per kombinasi tipe
+ */
+
+struktur Kotak<T> {
+    isi: T,
+    n: b64
+}
+
+struktur Pasangan<A, B> {
+    kiri: A,
+    kanan: B
+}
+
+fs satu<T>(x: T) := T {
+    kembalikan x
+}
+
+fs dua<A, B>(a: A, b: B) := Pasangan<A, B> {
+     p: Pasangan<A, B> = Pasangan { kiri: a, kanan: b }
+    kembalikan p
+}
+
+fs bungkus<T>(v: T) := Kotak<T> {
+     k: Kotak<T> = Kotak { isi: v, n: 1 }
+    kembalikan k
+}
+
+/* Fungsi generic dengan tipe di posisi nilai balik saja — inilah yang
+ * PALING butuh argumen eksplisit, karena T tidak muncul di parameter
+ * langsung sehingga tak bisa diinferensi dari argumen pemanggil. */
+fs nol_dari<T>() := T {
+     z: T = 0
+    kembalikan z
+}
+
+fs utama() := b64 {
+    /* 1. satu param tip, eksplisit */
+    jika (satu<b64>(7) != 7) { kembalikan 1 }
+    /* 2. dua param tip, eksplisit */
+    jika dua<b64, rangkaian>(1, "x").kiri != 1 { kembalikan 2 }
+    jika dua<b64, rangkaian>(1, "x").kanan != "x" { kembalikan 3 }
+    /* 3. tipe sama di dua slot (bukan hanya berbeda) */
+    jika dua<b64, b64>(2, 3).kanan != 3 { kembalikan 4 }
+    /* 4. tipe struct generic + field bertipe parameter */
+     k: Kotak<b64> = bungkus<b64>(9)
+    jika k.isi != 9 { kembalikan 5 }
+    jika k.n != 1 { kembalikan 6 }
+    /* 5. tipe nested: T berupa struct generic */
+     p: Pasangan<Kotak<b64>, b64> = dua<Kotak<b64>, b64>(k, 5)
+    jika p.kiri.isi != 9 { kembalikan 7 }
+    jika p.kanan != 5 { kembalikan 8 }
+    /* 6. tipe HANYA di nilai balik — wajib argumen eksplisit */
+    jika nol_dari<b64>() != 0 { kembalikan 9 }
+     zz: b64 = nol_dari<b64>()
+    jika zz != 0 { kembalikan 10 }
+    /* 7. komparasi biasa TIDAK boleh tertangkap sebagai instansiasi */
+     a: b64 = 3
+     b: b64 = 10
+    jika !(a < b) { kembalikan 11 }
+    jika !(a < b && b > a) { kembalikan 12 }
+    /* 8. eksplisit dan inferensi harus memberi nilai identik */
+    jika satu<b64>(7) != satu(7) { kembalikan 13 }
+    /* 9. dua instansiasi berbeda dari fungsi sama harus terpisah: nilai
+     * b64 dan nilai rangkaian. Bandingkan panjang, bukan `==`, karena tipe
+     * keduanya berbeda dan operator campur tidak bermakna. */
+     satu_b: b64 = satu<b64>(1)
+     satu_k: rangkaian = satu<rangkaian>("1")
+    jika satu_b != 1 { kembalikan 14 }
+    jika stdrangkaian::prangkaian(satu_k) != 1 { kembalikan 15 }
+
+    stdio::cetak("generic eksplisit: ok\n")
+    kembalikan 0
+}

@@ -1,0 +1,104 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* selagi_kondisi.hi — regresi kondisi `selagi` non-b64.
+ *
+ * Riwayat: sesi bring-up riscv64 mencatat compiler SEGV untuk
+ * `selagi <bensal-var>` dan `selagi <field-expr>` pada target riscv64
+ * (seharusnya galat yang jelas, bukan crash). Setelah perbaikan
+ * frame/scratch/RA riscv64 + checker, seluruh varian di bawah kompilasi
+ * dan jalan benar di x86_64 natif serta silang aarch64/riscv64.
+ * Berkas ini mengunci perilaku itu.
+ *
+ * Konvensi uji_campur: tiap kasus `jika salah { kembalikan KODE }`,
+ * sukses = exit 0 (syarat uji.sh).
+ */
+butuh "std/stdio"
+
+struktur Kotak {
+    jalan: bensal,
+    n: b64
+}
+
+fs cek_batas(n: b64) := bensal {
+    jika n > 2 {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+/* Kondisi variabel bensal langsung. */
+fs cek_var() := b64 {
+     jalan: bensal = benar
+     n: b64 = 0
+    selagi jalan {
+        n = n + 1
+        jika n >= 3 {
+            jalan = salah
+        }
+    }
+    jika n != 3 { kembalikan 1 }
+    kembalikan 0
+}
+
+/* Kondisi ekspresi field. */
+fs cek_field() := b64 {
+     k: Kotak
+    k.jalan = benar
+    k.n = 0
+    selagi k.jalan {
+        k.n = k.n + 1
+        jika k.n >= 3 {
+            k.jalan = salah
+        }
+    }
+    jika k.n != 3 { kembalikan 2 }
+    kembalikan 0
+}
+
+/* Kondisi hasil panggil. */
+fs cek_panggil() := b64 {
+     n: b64 = 0
+    selagi cek_batas(n) == salah {
+        n = n + 1
+    }
+    jika n != 3 { kembalikan 3 }
+    kembalikan 0
+}
+
+/* Kondisi bensal terbalik + badan kosong-tak-jalan. */
+fs cek_tak_masuk() := b64 {
+     jalan: bensal = salah
+     n: b64 = 0
+    selagi jalan {
+        n = n + 1
+    }
+    jika n != 0 { kembalikan 4 }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     r0: b64 = cek_var()
+    jika r0 != 0 { kembalikan 100 + r0 }
+     r1: b64 = cek_field()
+    jika r1 != 0 { kembalikan 200 + r1 }
+     r2: b64 = cek_panggil()
+    jika r2 != 0 { kembalikan 300 + r2 }
+     r3: b64 = cek_tak_masuk()
+    jika r3 != 0 { kembalikan 400 + r3 }
+    stdio::cetak("selagi-kondisi: ok\n")
+    kembalikan 0
+}

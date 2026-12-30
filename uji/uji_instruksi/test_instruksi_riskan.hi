@@ -1,0 +1,90 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * test_instruksi_riskan.hi — bukti nyata INSTRUKSI_RISKAN (blok unsafe).
+ * Cast pointer, baca/tulis memori via penunjuk, operasi mentah.
+ * Gate: exit 0 + cetak OK_RISKAN.
+ */
+butuh "std/stdio"
+butuh "std/stdmemori"
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+fs utama() := b64 {
+    /* 1. riskan: reinterpretasi integer sebagai penunjuk. */
+     v: b64 = 42
+    riskan {
+         p: <b64> = &v
+         baca: b64 = (*p)
+        jika baca != 42 { kembalikan 1 }
+        (*p) = 99
+    }
+    jika v != 99 { kembalikan 2 }
+
+    /* 2. riskan: struct via penunjuk heap. */
+     t: <Titik> = nihil sebagai <Titik>
+    riskan {
+        t = stdmemori::alokasi_nol(16) sebagai <Titik>
+    }
+    riskan {
+        (*t).x = 3
+        (*t).y = 4
+        jika (*t).x != 3 { kembalikan 3 }
+        jika (*t).y != 4 { kembalikan 4 }
+    }
+
+    /* 3. riskan: aritmetika penunjuk byte (heap buffer kontigu). */
+     buf3: <b8> = nihil sebagai <b8>
+    riskan {
+        buf3 = stdmemori::alokasi_nol(24)
+    }
+    riskan {
+         p0: <b64> = buf3 sebagai <b64>
+        (*p0) = 1
+         p2: <b64> = (buf3 + 8) sebagai <b64>
+        (*p2) = 2
+        jika (*p2) != 2 { kembalikan 5 }
+         p3: <b64> = (buf3 + 16) sebagai <b64>
+        (*p3) = 3
+    }
+    riskan {
+         cek0: <b64> = buf3 sebagai <b64>
+         cek2: <b64> = (buf3 + 8) sebagai <b64>
+        jika (*cek0) != 1 { kembalikan 6 }
+        jika (*cek2) != 2 { kembalikan 7 }
+    }
+
+    /* 4. riskan kosong aman. */
+    riskan {
+    }
+
+    /* 5. riskan: nol-kan memori via stdmemori. */
+     buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(8)
+    }
+    riskan {
+         p3: <b64> = buf sebagai <b64>
+        jika (*p3) != 0 { kembalikan 7 }
+    }
+
+    stdio::cetak("OK_RISKAN\n")
+    kembalikan 0
+}

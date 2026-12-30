@@ -1,0 +1,80 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * uji/x86_64/bit_balik.hi — ~\ (EKSPRESI_BIT_BALIK) balik urutan bit.
+ * Gate: suite x86_64 → cetak OK_BIT_BALIK · EC=0
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* b8: 0b00000001 → 0b10000000 = 128 */
+     a: b8 = 1
+     ra: b8 = ~\a
+    jika ra != 128 {
+        stdio::cetak("FAIL b8\n")
+        kembalikan 1
+    }
+
+    /* b8: 0b00001111 = 15 → 0b11110000 = 240 */
+     b: b8 = 15
+     rb: b8 = ~\b
+    jika rb != 240 {
+        stdio::cetak("FAIL b8_15\n")
+        kembalikan 2
+    }
+
+    /* b16: 1 → 0x8000 */
+     c: b16 = 1
+     rc: b16 = ~\c
+     ex16: b16 = 1
+    ex16 = ex16 << 15
+    jika rc != ex16 {
+        stdio::cetak("FAIL b16\n")
+        kembalikan 3
+    }
+
+    /* b32: 1 → bit 31 */
+     d: b32 = 1
+     rd: b32 = ~\d
+     ex32: b32 = 1
+    ex32 = ex32 << 31
+    jika rd != ex32 {
+        stdio::cetak("FAIL b32\n")
+        kembalikan 4
+    }
+
+    /* b64: 1 → bit 63 */
+     e: b64 = 1
+     hasil_balik: b64 = ~\e
+     ex64: b64 = 1
+    ex64 = ex64 << 63
+    jika hasil_balik != ex64 {
+        stdio::cetak("FAIL b64\n")
+        kembalikan 5
+    }
+
+    /* ~ komplemen: ~0 pada b8 → 255 */
+     z: b8 = 0
+     rz: b8 = ~z
+    jika rz != 255 {
+        stdio::cetak("FAIL bit_tidak\n")
+        kembalikan 6
+    }
+
+    stdio::cetak("OK_BIT_BALIK\n")
+    kembalikan 0
+}

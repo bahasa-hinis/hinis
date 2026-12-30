@@ -1,0 +1,63 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Jakarta, Sabtu, 25-04-2026 00.25 */
+
+
+butuh "std/stdio"
+
+
+fs utama() := b64 {
+     a: b8 = "ss" sebagai b8
+     b: b16 = "ss" sebagai b16
+     c: b32 = "ss" sebagai b32
+     d: b64 = "ss" sebagai b64
+     e: b128 = "ss" sebagai b128
+     f: bmatra = "ss" sebagai bmatra
+
+    stdio::cetak("%{a}")
+    stdio::cetak("%{b}")
+    stdio::cetak("%{c}")
+    stdio::cetak("%{d}")
+    stdio::cetak("%{e}")
+    stdio::cetak("%{f}")
+
+    // Test PtrToInt
+     x: b64 = 10
+     ptr: <b8> = &x
+     addr: b64 = ptr sebagai b64
+    stdio::cetak("Alamat x sebagai b64: %{addr}")
+
+    // Test IntToPtr
+     ptr2: <b8> = addr sebagai <b8>
+    riskan {
+         x_val: b8 = *ptr2
+        stdio::cetak("x_val = %{x_val}")
+        stdio::cetak("ptr2 sebagai b64: %{ptr2 sebagai b64}")
+    }
+
+    // Test Array to Int
+     arr: [b64 :> 3] = [1, 2, 3]
+     arr_addr: b64 = arr sebagai b64
+    stdio::cetak("Alamat arr sebagai b64: %{arr_addr}")
+
+    // Test String to Pointer
+     s: rangkaian = "Halo"
+     p_s: <b8> = s sebagai <b8>
+    stdio::cetak("Pointer dari string: %{p_s sebagai b64}")
+
+    kembalikan 0
+}

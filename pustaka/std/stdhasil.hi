@@ -1,0 +1,184 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Tipe nilai Hasil<T, E> dan Maybe<T> untuk membawa hasil atau galat tanpa alokasi heap. */
+
+butuh "std/stdrangkaian"
+
+
+struktur Hasil<T, E> {
+    tanda: b64,
+    nilai: T,
+    galat: E
+}
+
+struktur Maybe<T> {
+    ada: b64,
+    nilai: T
+}
+
+
+fs ok<T, E>(v: T) := Hasil<T, E> {
+    h: Hasil<T, E> = Hasil { tanda: 0, nilai: v, galat: 0 }
+    kembalikan h
+}
+
+fs gagal<T, E>(e: E) := Hasil<T, E> {
+    h: Hasil<T, E> = Hasil { tanda: 1, nilai: 0, galat: e }
+    kembalikan h
+}
+
+
+/* Hasil<T, E> menyalin nilai/pointer tanpa alokasi heap; pemanggil tetap mengelola kepemilikan pointer. */
+fs hasil_ada<T, E>(h: Hasil<T, E>) := b64 {
+    kembalikan 1 - h.tanda
+}
+
+fs hasil_gagal<T, E>(h: Hasil<T, E>) := b64 {
+    kembalikan h.tanda
+}
+
+fs hasil_nilai<T, E>(h: Hasil<T, E>) := T {
+    kembalikan h.nilai
+}
+
+fs hasil_nilai_atau<T, E>(h: Hasil<T, E>, bawaan: T) := T {
+    jika h.tanda != 0 {
+        kembalikan bawaan
+    }
+    kembalikan h.nilai
+}
+
+fs hasil_galat<T, E>(h: Hasil<T, E>) := E {
+    kembalikan h.galat
+}
+
+fs hasil_galat_atau<T, E>(h: Hasil<T, E>, bawaan: E) := E {
+    jika h.tanda == 0 {
+        kembalikan bawaan
+    }
+    kembalikan h.galat
+}
+
+
+fs hasil_ada_b64(h: Hasil<b64, b64>) := b64 {
+    kembalikan 1 - h.tanda
+}
+
+fs hasil_gagal_b64(h: Hasil<b64, b64>) := b64 {
+    kembalikan h.tanda
+}
+
+fs hasil_nilai_b64(h: Hasil<b64, b64>) := b64 {
+    kembalikan h.nilai
+}
+
+fs hasil_nilai_b64_atau(h: Hasil<b64, b64>, bawaan: b64) := b64 {
+    jika h.tanda != 0 {
+        kembalikan bawaan
+    }
+    kembalikan h.nilai
+}
+
+fs hasil_galat_b64(h: Hasil<b64, b64>) := b64 {
+    kembalikan h.galat
+}
+
+fs hasil_galat_b64_atau(h: Hasil<b64, b64>, bawaan: b64) := b64 {
+    jika h.tanda == 0 {
+        kembalikan bawaan
+    }
+    kembalikan h.galat
+}
+
+fs ok_b64(v: b64) := Hasil<b64, b64> {
+    h: Hasil<b64, b64> = Hasil { tanda: 0, nilai: v, galat: 0 }
+    kembalikan h
+}
+
+fs gagal_b64(e: b64) := Hasil<b64, b64> {
+    h: Hasil<b64, b64> = Hasil { tanda: 1, nilai: 0, galat: e }
+    kembalikan h
+}
+
+
+fs hasil_lanjut_b64<E>(h1: Hasil<b64, E>, h2: Hasil<b64, E>) := Hasil<b64, E> {
+    jika h1.tanda != 0 {
+        kembalikan h1
+    }
+    kembalikan h2
+}
+
+fs hasil_lanjut_rangkaian<E>(h1: Hasil<rangkaian, E>, h2: Hasil<rangkaian, E>) := Hasil<rangkaian, E> {
+    jika h1.tanda != 0 {
+        kembalikan h1
+    }
+    kembalikan h2
+}
+
+
+fs hasil_desimal_b64<E>(h: Hasil<b64, E>) := Hasil<rangkaian, E> {
+    jika h.tanda != 0 {
+        g: Hasil<rangkaian, E> = Hasil { tanda: 1, nilai: 0, galat: h.galat }
+        kembalikan g
+    }
+    o: Hasil<rangkaian, E> = Hasil { tanda: 0, nilai: stdrangkaian::b64_ke_rangkaian(h.nilai, 10), galat: 0 }
+    kembalikan o
+}
+
+fs hasil_teks_b64<E>(h: Hasil<b64, E>) := Hasil<rangkaian, E> {
+    jika h.tanda != 0 {
+        g: Hasil<rangkaian, E> = Hasil { tanda: 1, nilai: 0, galat: h.galat }
+        kembalikan g
+    }
+    o: Hasil<rangkaian, E> = Hasil { tanda: 0, nilai: stdrangkaian::b64_ke_rangkaian(h.nilai, 16), galat: 0 }
+    kembalikan o
+}
+
+
+fs hasil_buang_nilai<T, E>(h: Hasil<T, E>) := Hasil<T, E> {
+    jika h.tanda == 0 {
+        kembalikan h
+    }
+    h2: Hasil<T, E> = Hasil { tanda: 1, nilai: 0, galat: h.galat }
+    kembalikan h2
+}
+
+
+fs mungkin<T>(v: T) := Maybe<T> {
+    m: Maybe<T> = Maybe { ada: 1, nilai: v }
+    kembalikan m
+}
+
+fs tak_mungkin<T>() := Maybe<T> {
+    m: Maybe<T> = Maybe { ada: 0, nilai: 0 }
+    kembalikan m
+}
+
+fs mungkin_ada<T>(m: Maybe<T>) := b64 {
+    kembalikan m.ada
+}
+
+fs mungkin_nilai<T>(m: Maybe<T>) := T {
+    kembalikan m.nilai
+}
+
+fs mungkin_nilai_atau<T>(m: Maybe<T>, bawaan: T) := T {
+    jika m.ada == 0 {
+        kembalikan bawaan
+    }
+    kembalikan m.nilai
+}

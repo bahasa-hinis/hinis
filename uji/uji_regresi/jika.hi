@@ -1,0 +1,92 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Jakarta, Kamis, 02-04-2026 12.11 */
+butuh "std/stdio"
+
+
+/*
+ * Statement jika <kondisi> { ... }
+*/
+fs utama() := b64 {
+    /* Operasi Perbandingan */
+    
+    /* EXPR_EQ */
+    jika 3 == 3 {
+        stdio::cetak("3 sama dengan 3")
+    }
+
+    /* EXPR_NE */
+    jika 3 != 2 {
+        stdio::cetak("3 tidak sama dengan 2")
+    }
+
+    /* EXPR_LT */
+    jika 2 < 3 {
+        stdio::cetak("2 lebih kecil dari 3")
+    }
+
+
+    /* EXPR_GT */
+    jika 3 > 2 {
+        stdio::cetak("3 lebih besar dari 2")
+    }
+
+    /* EXPR_LE */
+    jika 2 <= 3 {
+        stdio::cetak("2 lebih kecil atau sama dengan 3")
+    }
+
+    /* EXPR_GE */
+    jika 3 >= 2 {
+        stdio::cetak("3 lebih besar atau sama dengan 2")
+    }
+
+    /* EXPR_LOG_AND */
+    jika 2 == 2 && 4 == 4 {
+        stdio::cetak("2 sama dengan 2 dan 4 sama dengan 4")
+    }
+
+    /* EXPR_LOG_OR */
+    jika 2 == 2 || 4 == 4 {
+        stdio::cetak("2 sama dengan 2 atau 4 sama dengan 4")
+    }
+    
+    // jika bersarang
+     d: b64 = 1000
+    //stdio::cetak("%{d}")
+    // Tambah
+    jika d + 2 == 1002 {
+        stdio::cetak("d + 2 = 1002")
+        // Bagi
+        jika d / 2 == 500 {
+            stdio::cetak("d / 2 = 500")
+            // Kurang
+            jika d - 2 == 998 {
+                stdio::cetak("d - 2 = 998")
+                // Kali
+                jika d * 2 == 2000 {
+                    stdio::cetak("d * 2 = 2000")
+                    // Penugasan ulang
+                    d = 500
+                }
+            }
+        }
+    }
+
+    //stdio::cetak("%{d}")
+    kembalikan 0
+}

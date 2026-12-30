@@ -1,0 +1,82 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembangkit dan pemformat UUID. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdacak"
+butuh "std/stdkode"
+butuh "std/stdmemori"
+
+
+fs acak_oktet(byte16: <b8>) := bensal {
+    jika byte16 == nihil {
+        kembalikan salah
+    }
+    r: b64 = stdacak::getrandom_ke(byte16, 16, 0)
+    jika r != 16 {
+        kembalikan salah
+    }
+
+    o6: b64 = (*(byte16 + 6) sebagai b64)
+    * (byte16 + 6) = (((o6 & 15) | 64)) sebagai b8
+
+    o8: b64 = (*(byte16 + 8) sebagai b64)
+    *(byte16 + 8) = (((o8 & 63) | 128)) sebagai b8
+    kembalikan benar
+}
+
+
+fs baru(keluar: <b8>) := bensal {
+    jika keluar == nihil {
+        kembalikan salah
+    }
+    b: [b8 :> 16]
+    bp: <b8> = (&b) sebagai <b8>
+    jika acak_oktet(bp) == salah {
+        kembalikan salah
+    }
+    h: rangkaian = stdkode::heksa_enkod(bp, 16)
+    jika h.panjang() != 32 {
+        kembalikan salah
+    }
+
+    t: b64 = 0
+    i: b64 = 0
+    selagi i < 32 {
+        jika i == 8 || i == 12 || i == 16 || i == 20 {
+            *(keluar + t) = '-' sebagai b8
+            t = t + 1
+        }
+        c: karakter = h[i]
+        *(keluar + t) = c sebagai b8
+        t = t + 1
+        i = i + 1
+    }
+    *(keluar + 36) = 0 sebagai b8
+    kembalikan benar
+}
+
+
+fs baru_teks() := rangkaian {
+    buf: [b8 :> 37]
+    p: <b8> = (&buf) sebagai <b8>
+    jika baru(p) == salah {
+        kembalikan ""
+    }
+    kembalikan stdrangkaian::salin_subrangkaian(p sebagai rangkaian, 0, 36)
+}

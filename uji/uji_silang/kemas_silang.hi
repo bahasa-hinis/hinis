@@ -1,0 +1,56 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+butuh "std/stdkemas"
+
+fs utama() := b64 {
+     nama: [rangkaian :> 64]
+     isi: [rangkaian :> 64]
+    nama[0 sebagai tbmatra] = "satu.txt"
+    isi[0 sebagai tbmatra] = "isi satu"
+    nama[1 sebagai tbmatra] = "dua/berkas.txt"
+     ulang: rangkaian = ""
+     k: b64 = 0
+    selagi k < 60 {
+        ulang = stdrangkaian::gabung(ulang, "pengulangan teks dua untuk kompresi. ")
+        k = k + 1
+    }
+    isi[1 sebagai tbmatra] = ulang
+    nama[2 sebagai tbmatra] = "manifest.toml"
+    isi[2 sebagai tbmatra] = "nama = 'silang'"
+
+     buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::arc_alokasi(65536)
+    }
+    jika buf == nihil sebagai <b8> { kembalikan 1 }
+     n: b64 = 0 - 1
+    coba {
+        n = stdkemas::kemas(buf, 65536, nama, isi, 3)
+    } tangkap e {
+        n = 0 - e
+    }
+    jika n <= 0 { stdio::cetak("ERR %{n}\n") kembalikan 1 }
+     fd: b64 = stdberkas::buka_tulis("/tmp/kemas_out.tar.gz")
+    stdberkas::tulis_buffer(fd, buf, n)
+    stdberkas::tutup(fd)
+    stdio::cetak("paket %{n} byte ditulis\n")
+    kembalikan 0
+}

@@ -1,0 +1,466 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* stdtls_server_uji — server TLS 1.3 loopback (hermetik, fork).
+ *
+ * PERINGATAN: kunci Ed25519 di berkas ini KHUSUS UJI (CA + server
+ * loopback localhost, dibuat via openssl untuk gate). BUKAN kunci
+ * produksi; kriteria §4 (tanpa private key produksi) tetap berlaku.
+ *
+ * Skenario (anak = server sekuensial, orangtua = klien):
+ *   1. penuh: verifikasi rantai + SAN + waktu, GET→200, tiket tersimpan
+ *   2. lanjutan-PSK: lanjut==1, gema data
+ *   3. tiket-rusak: fallback penuh (lanjut==0), data jalan
+ *   4. kini-kedaluwarsa: klien menolak (rc!=0)
+ * Anak dimatikan SIGTERM lalu dituai; kini tetap 1791000000 ( Okt 2026,
+ * dalam masa laku fixture Sep 2026–2051).
+ */
+butuh "std/stdio"
+butuh "std/stdacak"
+butuh "std/stdmemori"
+butuh "std/stdnet"
+butuh "std/stdproses"
+butuh "std/stdrangkaian"
+butuh "std/stdtls_conn"
+butuh "std/stdhttps"
+butuh "std/stdwaktu"
+
+kekal UJI_CA_DER_N: b64 = 345
+kekal UJI_CA_DER_NC: b64 = 2
+kekal UJI_CA_DER_00: [b64 :> 240] = [
+    48, 130, 1, 85, 48, 130, 1, 7, 160, 3, 2, 1,
+    2, 2, 20, 13, 39, 136, 112, 193, 144, 197, 193, 61,
+    119, 179, 124, 198, 109, 122, 60, 243, 105, 34, 74, 48,
+    5, 6, 3, 43, 101, 112, 48, 23, 49, 21, 48, 19,
+    6, 3, 85, 4, 3, 12, 12, 72, 105, 110, 105, 115,
+    32, 85, 106, 105, 32, 67, 65, 48, 32, 23, 13, 50,
+    54, 48, 57, 50, 55, 49, 51, 48, 56, 51, 54, 90,
+    24, 15, 50, 48, 53, 49, 48, 57, 50, 55, 49, 51,
+    48, 56, 51, 54, 90, 48, 23, 49, 21, 48, 19, 6,
+    3, 85, 4, 3, 12, 12, 72, 105, 110, 105, 115, 32,
+    85, 106, 105, 32, 67, 65, 48, 42, 48, 5, 6, 3,
+    43, 101, 112, 3, 33, 0, 254, 18, 249, 181, 103, 71,
+    34, 210, 143, 108, 161, 144, 14, 66, 221, 21, 125, 190,
+    233, 92, 38, 1, 3, 98, 103, 28, 39, 232, 191, 165,
+    214, 223, 163, 99, 48, 97, 48, 29, 6, 3, 85, 29,
+    14, 4, 22, 4, 20, 28, 172, 143, 155, 186, 136, 140,
+    26, 253, 37, 186, 33, 110, 19, 17, 25, 180, 253, 122,
+    151, 48, 31, 6, 3, 85, 29, 35, 4, 24, 48, 22,
+    128, 20, 28, 172, 143, 155, 186, 136, 140, 26, 253, 37,
+    186, 33, 110, 19, 17, 25, 180, 253, 122, 151, 48, 15
+]
+kekal UJI_CA_DER_01: [b64 :> 105] = [
+    6, 3, 85, 29, 19, 1, 1, 255, 4, 5, 48, 3,
+    1, 1, 255, 48, 14, 6, 3, 85, 29, 15, 1, 1,
+    255, 4, 4, 3, 2, 1, 134, 48, 5, 6, 3, 43,
+    101, 112, 3, 65, 0, 49, 20, 235, 203, 94, 125, 193,
+    113, 135, 83, 146, 248, 52, 10, 176, 130, 2, 243, 38,
+    202, 207, 75, 80, 55, 48, 228, 53, 234, 76, 22, 24,
+    247, 63, 89, 85, 204, 193, 30, 217, 216, 142, 220, 82,
+    133, 130, 113, 45, 213, 248, 1, 175, 76, 200, 0, 237,
+    206, 12, 182, 172, 125, 243, 124, 4, 7
+]
+rahasia fs muat_UJI_CA_DER(dst: <b8>) := kosong {
+     o: b64 = 0
+     i0: b64 = 0
+    selagi i0 < 240 {
+        riskan {
+            dst[o + i0] = (UJI_CA_DER_00[i0] & 255) sebagai b8
+        }
+        i0 = i0 + 1
+    }
+    o = o + 240
+     i1: b64 = 0
+    selagi i1 < 105 {
+        riskan {
+            dst[o + i1] = (UJI_CA_DER_01[i1] & 255) sebagai b8
+        }
+        i1 = i1 + 1
+    }
+    o = o + 105
+}
+kekal UJI_SRV_DER_N: b64 = 384
+kekal UJI_SRV_DER_NC: b64 = 2
+kekal UJI_SRV_DER_00: [b64 :> 240] = [
+    48, 130, 1, 124, 48, 130, 1, 46, 160, 3, 2, 1,
+    2, 2, 20, 31, 202, 230, 103, 69, 235, 144, 57, 63,
+    249, 170, 83, 44, 129, 89, 43, 202, 235, 38, 116, 48,
+    5, 6, 3, 43, 101, 112, 48, 23, 49, 21, 48, 19,
+    6, 3, 85, 4, 3, 12, 12, 72, 105, 110, 105, 115,
+    32, 85, 106, 105, 32, 67, 65, 48, 32, 23, 13, 50,
+    54, 48, 57, 50, 55, 49, 51, 48, 56, 51, 54, 90,
+    24, 15, 50, 48, 53, 49, 48, 57, 50, 55, 49, 51,
+    48, 56, 51, 54, 90, 48, 20, 49, 18, 48, 16, 6,
+    3, 85, 4, 3, 12, 9, 108, 111, 99, 97, 108, 104,
+    111, 115, 116, 48, 42, 48, 5, 6, 3, 43, 101, 112,
+    3, 33, 0, 186, 210, 111, 137, 217, 160, 138, 229, 190,
+    223, 45, 107, 60, 222, 120, 248, 159, 190, 60, 53, 251,
+    189, 167, 172, 12, 50, 149, 250, 165, 194, 29, 139, 163,
+    129, 140, 48, 129, 137, 48, 26, 6, 3, 85, 29, 17,
+    4, 19, 48, 17, 130, 9, 108, 111, 99, 97, 108, 104,
+    111, 115, 116, 135, 4, 127, 0, 0, 1, 48, 9, 6,
+    3, 85, 29, 19, 4, 2, 48, 0, 48, 11, 6, 3,
+    85, 29, 15, 4, 4, 3, 2, 7, 128, 48, 19, 6,
+    3, 85, 29, 37, 4, 12, 48, 10, 6, 8, 43, 6
+]
+kekal UJI_SRV_DER_01: [b64 :> 144] = [
+    1, 5, 5, 7, 3, 1, 48, 29, 6, 3, 85, 29,
+    14, 4, 22, 4, 20, 179, 74, 208, 229, 163, 202, 26,
+    247, 185, 32, 163, 157, 153, 177, 16, 18, 125, 23, 173,
+    147, 48, 31, 6, 3, 85, 29, 35, 4, 24, 48, 22,
+    128, 20, 28, 172, 143, 155, 186, 136, 140, 26, 253, 37,
+    186, 33, 110, 19, 17, 25, 180, 253, 122, 151, 48, 5,
+    6, 3, 43, 101, 112, 3, 65, 0, 173, 240, 249, 67,
+    148, 224, 183, 178, 58, 38, 108, 123, 98, 91, 106, 124,
+    192, 60, 0, 155, 158, 7, 105, 161, 157, 3, 194, 186,
+    89, 88, 79, 84, 51, 78, 172, 32, 136, 71, 178, 95,
+    65, 79, 167, 213, 127, 30, 75, 2, 232, 159, 213, 199,
+    120, 111, 245, 11, 169, 151, 56, 239, 26, 71, 170, 5
+]
+rahasia fs muat_UJI_SRV_DER(dst: <b8>) := kosong {
+     o: b64 = 0
+     i0: b64 = 0
+    selagi i0 < 240 {
+        riskan {
+            dst[o + i0] = (UJI_SRV_DER_00[i0] & 255) sebagai b8
+        }
+        i0 = i0 + 1
+    }
+    o = o + 240
+     i1: b64 = 0
+    selagi i1 < 144 {
+        riskan {
+            dst[o + i1] = (UJI_SRV_DER_01[i1] & 255) sebagai b8
+        }
+        i1 = i1 + 1
+    }
+    o = o + 144
+}
+kekal UJI_SRV_SEED_N: b64 = 32
+kekal UJI_SRV_SEED_NC: b64 = 1
+kekal UJI_SRV_SEED_00: [b64 :> 32] = [
+    56, 131, 229, 29, 120, 7, 199, 32, 164, 251, 182, 204,
+    103, 247, 166, 97, 62, 21, 67, 141, 227, 42, 139, 147,
+    98, 204, 196, 120, 188, 200, 164, 66
+]
+rahasia fs muat_UJI_SRV_SEED(dst: <b8>) := kosong {
+     o: b64 = 0
+     i0: b64 = 0
+    selagi i0 < 32 {
+        riskan {
+            dst[o + i0] = (UJI_SRV_SEED_00[i0] & 255) sebagai b8
+        }
+        i0 = i0 + 1
+    }
+    o = o + 32
+}
+kekal UJI_SRV_PUB_N: b64 = 32
+kekal UJI_SRV_PUB_NC: b64 = 1
+kekal UJI_SRV_PUB_00: [b64 :> 32] = [
+    186, 210, 111, 137, 217, 160, 138, 229, 190, 223, 45, 107,
+    60, 222, 120, 248, 159, 190, 60, 53, 251, 189, 167, 172,
+    12, 50, 149, 250, 165, 194, 29, 139
+]
+rahasia fs muat_UJI_SRV_PUB(dst: <b8>) := kosong {
+     o: b64 = 0
+     i0: b64 = 0
+    selagi i0 < 32 {
+        riskan {
+            dst[o + i0] = (UJI_SRV_PUB_00[i0] & 255) sebagai b8
+        }
+        i0 = i0 + 1
+    }
+    o = o + 32
+}
+kekal KINI_UJI: b64 = 1791000000
+kekal NM_HOST: rangkaian = "localhost"
+
+
+/* Alokasi + muat satu fixture ke heap. */
+rahasia fs muat_satu(nama: b64) := <b8> {
+     n: b64 = 0
+    jika nama == 1 {
+        n = UJI_CA_DER_N
+    } lain jika nama == 2 {
+        n = UJI_SRV_DER_N
+    } lain jika nama == 3 {
+        n = UJI_SRV_SEED_N
+    } lain jika nama == 4 {
+        n = UJI_SRV_PUB_N
+    } lainnya {
+        kembalikan nihil sebagai <b8>
+    }
+     dst: <b8> = nihil sebagai <b8>
+    riskan {
+        dst = stdmemori::alokasi_nol(n)
+    }
+    jika dst == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    jika nama == 1 {
+        muat_UJI_CA_DER(dst)
+    } lain jika nama == 2 {
+        muat_UJI_SRV_DER(dst)
+    } lain jika nama == 3 {
+        muat_UJI_SRV_SEED(dst)
+    } lainnya {
+        muat_UJI_SRV_PUB(dst)
+    }
+
+    kembalikan dst
+}
+
+
+fs utama() := b64 {
+     ca_der: <b8> = muat_satu(1)
+     srv_der: <b8> = muat_satu(2)
+     srv_seed: <b8> = muat_satu(3)
+     srv_pub: <b8> = muat_satu(4)
+    jika ca_der == (nihil sebagai <b8>) { kembalikan 1 }
+    jika srv_der == (nihil sebagai <b8>) { kembalikan 1 }
+    jika srv_seed == (nihil sebagai <b8>) { kembalikan 1 }
+    jika srv_pub == (nihil sebagai <b8>) { kembalikan 1 }
+    /* port bebas */
+     port: b64 = 0
+     p: b64 = 18980
+    selagi p < 19000 {
+         fd: b64 = stdnet::tcpstopkontak(1)
+        jika fd >= 0 {
+            jika stdnet::tcpjalin(fd, p sebagai tb16) == 0 && stdnet::tcpdengar(fd, 1) == 0 {
+                port = p
+            }
+            stdnet::tcptutup(fd)
+        }
+        jika port != 0 {
+            hentikan
+        }
+        p = p + 1
+    }
+    jika port == 0 {
+        kembalikan 2
+    }
+     pid: b64 = stdproses::proses_cabang()
+    jika pid < 0 {
+        kembalikan 3
+    }
+    jika pid == 0 {
+        /* anak: layani 4 koneksi sekuensial */
+         lfd: b64 = stdnet::tcpstopkontak(1)
+        jika lfd < 0 {
+            kembalikan 10
+        }
+         satu: b64 = 1
+        stdnet::tcpsetsockopt(lfd, 1, 2, &satu)
+        jika stdnet::tcpjalin(lfd, port sebagai tb16) != 0 {
+            kembalikan 11
+        }
+        jika stdnet::tcpdengar(lfd, 4) != 0 {
+            kembalikan 12
+        }
+         kt: [b8 :> 16]
+        stdacak::acak_isi((&kt) sebagai <b8>, 16)
+         nc: b64 = 0
+        selagi nc < 4 {
+             cfd: b64 = stdnet::tcpterima(lfd)
+            jika cfd < 0 {
+                kembalikan 13
+            }
+             hs: <stdhttps::HttpsServer> = stdhttps::https_server_baru()
+            jika hs == (nihil sebagai <stdhttps::HttpsServer>) {
+                kembalikan 14
+            }
+             rc: b64 = stdhttps::https_server_hubung(hs, cfd, srv_der, UJI_SRV_DER_N, srv_seed, srv_pub, KINI_UJI, (&kt) sebagai <b8>)
+            jika rc == 0 {
+                 buf: [b8 :> 4096]
+                 nr: b64 = stdhttps::https_server_terima(hs, (&buf) sebagai <b8>, 4096)
+                jika nr > 0 {
+                     is_get: bensal = salah
+                    riskan {
+                        jika nr >= 4 && buf[0] == 'G' && buf[1] == 'E' && buf[2] == 'T' && buf[3] == ' ' {
+                            is_get = benar
+                        }
+                    }
+                    jika is_get {
+                         resp: rangkaian = "HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok"
+                        stdhttps::https_server_kirim(hs, resp sebagai <b8>, stdrangkaian::prangkaian(resp))
+                    } lainnya {
+                        stdhttps::https_server_kirim(hs, (&buf) sebagai <b8>, nr)
+                    }
+                }
+            }
+            stdhttps::https_server_tutup(hs)
+            stdhttps::https_server_lepas(hs)
+            nc = nc + 1
+        }
+        stdnet::tcptutup(lfd)
+        kembalikan 0
+    }
+    /* orangtua */
+    stdwaktu::tidurmilidetik(300)
+     hasil: b64 = 0
+     blob: [b8 :> 512]
+     blob_n: b64 = 0
+    /* --- 1. penuh --- */
+     k1: <stdtls_conn::TlsKlien> = stdtls_conn::tls_klien_baru()
+    jika k1 == (nihil sebagai <stdtls_conn::TlsKlien>) {
+        hasil = 20
+    } lainnya {
+         ulang: b64 = 0
+         rc1: b64 = 0 - 1
+        selagi ulang < 50 && rc1 != 0 {
+             fd1: b64 = stdnet::tcpstopkontak(1)
+            jika fd1 >= 0 {
+                 ip: tb32 = 0
+                stdnet::ip_dari_teks("127.0.0.1", &ip)
+                jika stdnet::tcpsambung(fd1, ip, port sebagai tb16) == 0 {
+                     acak: [b8 :> 32]
+                     priv: [b8 :> 32]
+                    stdacak::acak_isi((&acak) sebagai <b8>, 32)
+                    stdacak::acak_isi((&priv) sebagai <b8>, 32)
+                    rc1 = stdtls_conn::tls_klien_hubung(k1, fd1, NM_HOST, (&acak) sebagai <b8>, (&priv) sebagai <b8>, ca_der, UJI_CA_DER_N, NM_HOST, KINI_UJI)
+                } lainnya {
+                    stdnet::tcptutup(fd1)
+                }
+            }
+            jika rc1 != 0 {
+                stdwaktu::tidurmilidetik(100)
+            }
+            ulang = ulang + 1
+        }
+        jika rc1 != 0 {
+            hasil = 21
+        } lainnya {
+             req: rangkaian = "GET / HTTP/1.0\r\n\r\n"
+            jika stdtls_conn::tls_klien_kirim(k1, req sebagai <b8>, stdrangkaian::prangkaian(req)) < 0 {
+                hasil = 22
+            } lainnya {
+                 rb: [b8 :> 4096]
+                 nr: b64 = stdtls_conn::tls_klien_terima(k1, (&rb) sebagai <b8>, 4096)
+                jika nr <= 0 {
+                    hasil = 23
+                } lainnya {
+                     resp: rangkaian = ""
+                    riskan {
+                         tmp: <b8> = stdmemori::arc_alokasi(nr + 1)
+                        stdmemori::salin_memori(tmp, (&rb) sebagai <b8>, nr)
+                        *(tmp + nr) = 0 sebagai b8
+                        resp = tmp sebagai rangkaian
+                    }
+                    jika !stdrangkaian::berisi(resp, "200 OK") || !stdrangkaian::berisi(resp, "ok") {
+                        hasil = 24
+                    }
+                }
+            }
+            blob_n = stdtls_conn::tls_klien_tiket(k1, (&blob) sebagai <b8>, 512)
+            jika blob_n <= 0 {
+                hasil = 25
+            }
+            stdtls_conn::tls_klien_tutup(k1)
+        }
+    }
+    /* --- 2. lanjutan PSK --- */
+    jika hasil == 0 {
+         k2: <stdtls_conn::TlsKlien> = stdtls_conn::tls_klien_baru()
+         fd2: b64 = stdnet::tcpstopkontak(1)
+         ip2: tb32 = 0
+        stdnet::ip_dari_teks("127.0.0.1", &ip2)
+        stdnet::tcpsambung(fd2, ip2, port sebagai tb16)
+         acak2: [b8 :> 32]
+         priv2: [b8 :> 32]
+        stdacak::acak_isi((&acak2) sebagai <b8>, 32)
+                    stdacak::acak_isi((&priv2) sebagai <b8>, 32)
+         lanjut: b64 = 0
+         rc2: b64 = stdtls_conn::tls_klien_hubung_psk(k2, fd2, NM_HOST, (&acak2) sebagai <b8>, (&priv2) sebagai <b8>, ca_der, UJI_CA_DER_N, NM_HOST, KINI_UJI, (&blob) sebagai <b8>, blob_n, &lanjut)
+        jika rc2 != 0 {
+            hasil = 26
+        } lain jika lanjut != 1 {
+            hasil = 27
+        } lainnya {
+             ping: rangkaian = "PING-PSK"
+            jika stdtls_conn::tls_klien_kirim(k2, ping sebagai <b8>, stdrangkaian::prangkaian(ping)) < 0 {
+                hasil = 28
+            } lainnya {
+                 eb: [b8 :> 64]
+                 ne: b64 = stdtls_conn::tls_klien_terima(k2, (&eb) sebagai <b8>, 64)
+                 ok_e: bensal = salah
+                riskan {
+                    jika ne == 8 && eb[0] == 'P' && eb[7] == 'K' {
+                        ok_e = benar
+                    }
+                }
+                jika !ok_e {
+                    hasil = 29
+                }
+            }
+            stdtls_conn::tls_klien_tutup(k2)
+        }
+    }
+    /* --- 3. tiket-rusak → fallback penuh --- */
+    jika hasil == 0 {
+        riskan {
+            blob[10] = (blob[10] + 1) sebagai b8
+        }
+         k3: <stdtls_conn::TlsKlien> = stdtls_conn::tls_klien_baru()
+         fd3: b64 = stdnet::tcpstopkontak(1)
+         ip3: tb32 = 0
+        stdnet::ip_dari_teks("127.0.0.1", &ip3)
+        stdnet::tcpsambung(fd3, ip3, port sebagai tb16)
+         acak3: [b8 :> 32]
+         priv3: [b8 :> 32]
+        stdacak::acak_isi((&acak3) sebagai <b8>, 32)
+                    stdacak::acak_isi((&priv3) sebagai <b8>, 32)
+         lanjut3: b64 = 9
+         rc3: b64 = stdtls_conn::tls_klien_hubung_psk(k3, fd3, NM_HOST, (&acak3) sebagai <b8>, (&priv3) sebagai <b8>, ca_der, UJI_CA_DER_N, NM_HOST, KINI_UJI, (&blob) sebagai <b8>, blob_n, &lanjut3)
+        jika rc3 != 0 {
+            hasil = 30
+        } lain jika lanjut3 != 0 {
+            hasil = 31
+        } lainnya {
+             ping3: rangkaian = "PING-FB"
+            jika stdtls_conn::tls_klien_kirim(k3, ping3 sebagai <b8>, stdrangkaian::prangkaian(ping3)) < 0 {
+                hasil = 32
+            } lainnya {
+                 fb: [b8 :> 64]
+                jika stdtls_conn::tls_klien_terima(k3, (&fb) sebagai <b8>, 64) != 7 {
+                    hasil = 33
+                }
+            }
+            stdtls_conn::tls_klien_tutup(k3)
+        }
+    }
+    /* --- 4. kini-kedaluwarsa ditolak --- */
+    jika hasil == 0 {
+         k4: <stdtls_conn::TlsKlien> = stdtls_conn::tls_klien_baru()
+         fd4: b64 = stdnet::tcpstopkontak(1)
+         ip4: tb32 = 0
+        stdnet::ip_dari_teks("127.0.0.1", &ip4)
+        stdnet::tcpsambung(fd4, ip4, port sebagai tb16)
+         acak4: [b8 :> 32]
+         priv4: [b8 :> 32]
+        stdacak::acak_isi((&acak4) sebagai <b8>, 32)
+                    stdacak::acak_isi((&priv4) sebagai <b8>, 32)
+         rc4: b64 = stdtls_conn::tls_klien_hubung(k4, fd4, NM_HOST, (&acak4) sebagai <b8>, (&priv4) sebagai <b8>, ca_der, UJI_CA_DER_N, NM_HOST, 0)
+        stdnet::tcptutup(fd4)
+        stdtls_conn::tls_klien_lepas(k4)
+        jika rc4 == 0 {
+            hasil = 34
+        }
+    }
+    stdproses::kirim_sinyal(pid, 15)
+    stdproses::tunggu_proses(pid)
+    stdio::cetak("tls-server: ok\n")
+    kembalikan hasil
+}

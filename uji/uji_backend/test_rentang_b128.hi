@@ -1,0 +1,145 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Rentang tipe 128-bit (Gen3 b128/tb128): CETAK + verifikasi MIN dan MAKS
+ * tiap tipe, diurai per-kata (hi = kata-tinggi 64 bit, lo = kata-rendah).
+ *
+ * Konvensi uji_terus: kembalikan 0 = lulus; !=0 = nomor tahap gagal.
+ *
+ * Nilai dasar (dihitung dari definisi, bukan hafalan):
+ *   b128  MIN  = -2^127   = 1<<127 (dua-kata)  → hi=0x8000000000000000, lo=0
+ *   b128  MAKS =  2^127-1 = MIN - 1 (wrap)     → hi=0x7FFFFFFFFFFFFFFF, lo=0xFFFFFFFFFFFFFFFF
+ *   tb128 MIN  = 0                             → hi=0, lo=0
+ *   tb128 MAKS =  2^128-1 = 0 - 1 (mod 2^128)  → hi=0xFFFFFFFFFFFFFFFF, lo=0xFFFFFFFFFFFFFFFF
+ * Relasi wrap diverifikasi: MAKS+1 == MIN (b128) dan MAKS+1 == 0 (tb128),
+ * dibandingkan kata penuh per-bit; MIN-1 == MAKS ikut lewat rantai wrap.
+ *
+ * KENAPA TAMPILAN DIPECAH 32-BIT: warisan era formatter hanya aman
+ * < 2^63 — dipertahankan sebagai verifikasi per-kata independen
+ * (R51-fmt menambah cetak desimal penuh %w/%W yang diassert string
+ * di test_b128_cetak.hi dan sebagian di bawah).
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* ── b128 MIN = -2^127 ── */
+     min_b: b128 = (1 sebagai b128) << 127
+     mb_hi: b64 = (min_b >> 64) sebagai b64
+     mb_lo: b64 = (min_b & 18446744073709551615) sebagai b64
+    jika mb_hi != 0 - 9223372036854775807 - 1 { kembalikan 1 }
+    jika mb_lo != 0 { kembalikan 2 }
+     mb_hh: b64 = ((mb_hi sebagai tb64) >> 32) sebagai b64
+     mb_hl: b64 = (mb_hi & 4294967295) sebagai b64
+     mb_lh: b64 = ((mb_lo sebagai tb64) >> 32) sebagai b64
+     mb_ll: b64 = (mb_lo & 4294967295) sebagai b64
+    stdio::cetak("b128  MIN  = -2^127        hi=%{mb_hh}:%{mb_hl} lo=%{mb_lh}:%{mb_ll}\n")
+
+    /* ── b128 MAKS = 2^127-1 = MIN - 1 (wrap) ── */
+     maks_b: b128 = min_b - 1
+     kb_hi: b64 = (maks_b >> 64) sebagai b64
+     kb_lo: b64 = (maks_b & 18446744073709551615) sebagai b64
+    jika kb_hi != 9223372036854775807 { kembalikan 3 }
+    jika (kb_lo sebagai b64) != 0 - 1 { kembalikan 4 }
+     kb_hh: b64 = ((kb_hi sebagai tb64) >> 32) sebagai b64
+     kb_hl: b64 = (kb_hi & 4294967295) sebagai b64
+     kb_lh: b64 = ((kb_lo sebagai tb64) >> 32) sebagai b64
+     kb_ll: b64 = (kb_lo & 4294967295) sebagai b64
+    stdio::cetak("b128  MAKS = 2^127-1       hi=%{kb_hh}:%{kb_hl} lo=%{kb_lh}:%{kb_ll}\n")
+
+    /* ── wrap b128: MAKS + 1 == MIN (kata penuh bit-per-bit) ── */
+     w_b: b128 = maks_b + 1
+     w_hi: b64 = (w_b >> 64) sebagai b64
+     w_lo: b64 = (w_b & 18446744073709551615) sebagai b64
+    jika w_hi != mb_hi { kembalikan 5 }
+    jika w_lo != mb_lo { kembalikan 6 }
+    stdio::cetak("b128  MAKS+1 == MIN        ok\n")
+
+    /* ── tb128 MIN = 0 ── */
+     min_t: tb128 = 0
+     tb_hi: tb64 = (min_t >> 64) sebagai tb64
+     tb_lo: tb64 = (min_t & 18446744073709551615) sebagai tb64
+    jika tb_hi != 0 { kembalikan 7 }
+    jika tb_lo != 0 { kembalikan 8 }
+    stdio::cetak("tb128 MIN  = 0             hi=0:0 lo=0:0\n")
+
+    /* ── tb128 MAKS = 2^128-1 = 0 - 1 (mod 2^128) ── */
+     maks_t: tb128 = min_t - 1
+     tt_hi: tb64 = (maks_t >> 64) sebagai tb64
+     tt_lo: tb64 = (maks_t & 18446744073709551615) sebagai tb64
+    jika (tt_hi sebagai b64) != 0 - 1 { kembalikan 9 }
+    jika (tt_lo sebagai b64) != 0 - 1 { kembalikan 10 }
+     tt_hh: b64 = (tt_hi >> 32) sebagai b64
+     tt_hl: b64 = (tt_hi & 4294967295) sebagai b64
+     tt_lh: b64 = (tt_lo >> 32) sebagai b64
+     tt_ll: b64 = (tt_lo & 4294967295) sebagai b64
+    stdio::cetak("tb128 MAKS = 2^128-1       hi=%{tt_hh}:%{tt_hl} lo=%{tt_lh}:%{tt_ll}\n")
+
+    /* ── wrap tb128: MAKS + 1 == 0 (kembali ke MIN) ── */
+     wt: tb128 = maks_t + 1
+     wt_hi: tb64 = (wt >> 64) sebagai tb64
+     wt_lo: tb64 = (wt & 18446744073709551615) sebagai tb64
+    jika wt_hi != 0 || wt_lo != 0 { kembalikan 11 }
+    stdio::cetak("tb128 MAKS+1 == 0          ok\n")
+
+    /* ══ L: LITERAL → variabel b128/tb128 → CETAK LANGSUNG stdio::cetak ══
+      * Literal integer dilipat parser ke DUA kata (lo,hi) dari teks
+      * (R51-fmt: parse_integer_teks_lohi) — nilai desimal penuh hingga
+      * 2^128-1, tanpa saturasi. Cetak langsung %{v} memakai %w/%W dua
+      * kata (lo,hi) → desimal penuh. */
+     l1: b128 = 0
+     l2: b128 = 42
+     l3: b128 = 0 - 42
+     l4: b128 = 1000000000000000000
+     l5: b128 = 0 - 1000000000000000000
+     l6: b128 = 9223372036854775807
+     lt1: tb128 = 7
+     lt2: tb128 = 18446744073709551615
+    stdio::cetak("lit b128: %{l1} %{l2} %{l3} %{l4} %{l5} %{l6}\n")
+    stdio::cetak("lit tb128: %{lt1} %{lt2}\n")
+    jika l2 != (42 sebagai b128) { kembalikan 12 }
+    jika l3 != ((0 - 42) sebagai b128) { kembalikan 13 }
+    jika l4 != (1000000000000000000 sebagai b128) { kembalikan 14 }
+    jika l5 != ((0 - 1000000000000000000) sebagai b128) { kembalikan 15 }
+    /* l6 = INT64_MAX: tepat ambang aman-cetak (< 2^63). */
+    jika ((l6 >> 64) sebagai b64) != 0 { kembalikan 16 }
+    jika l6 != (9223372036854775807 sebagai b128) { kembalikan 17 }
+    /* lt2 literal = UINT64_MAX (2^64-1): lipat dua-kata (hi=0, lo penuh).
+     * Cetak %{lt2} penuh "18446744073709551615" (dulu kosong). */
+     lt2_hi: b64 = (lt2 >> 64) sebagai b64
+     lt2_lo: b64 = (lt2 & 18446744073709551615) sebagai b64
+    jika lt2_hi != 0 { kembalikan 18 }
+    jika lt2_lo != (0 - 1) { kembalikan 19 }
+    jika ("%{lt2}" == "18446744073709551615") == salah { kembalikan 22 }
+
+    /* Literal > 2^64: lipat dua-kata persis (dulu saturasi+sext).
+     * 12345678901234567890123456789012345678 = hi 669260594276348691,
+     * lo 14143994781733811022. Cetak penuh kini diassert string. */
+     lb: b128 = 12345678901234567890123456789012345678
+     lb_hi: b64 = (lb >> 64) sebagai b64
+     lb_lo: b64 = (lb & 18446744073709551615) sebagai b64
+     lb_hh: b64 = ((lb_hi sebagai tb64) >> 32) sebagai b64
+     lb_hl: b64 = (lb_hi & 4294967295) sebagai b64
+     lb_lh: b64 = ((lb_lo sebagai tb64) >> 32) sebagai b64
+     lb_ll: b64 = (lb_lo & 4294967295) sebagai b64
+    stdio::cetak("lit >2^64 (lipat dua-kata persis): %{lb}  [hi=%{lb_hh}:%{lb_hl} lo=%{lb_lh}:%{lb_ll}]\n")
+    jika lb_hi != 669260594276348691 { kembalikan 20 }
+    jika lb_lo != (14143994781733811022 sebagai b64) { kembalikan 21 }
+    jika ("%{lb}" == "12345678901234567890123456789012345678") == salah { kembalikan 23 }
+
+    stdio::cetak("rentang-b128: ok\n")
+    kembalikan 0
+}

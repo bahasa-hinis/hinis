@@ -1,0 +1,56 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/jika_ekspresi.hi — jika-ekspresi (EKSPRESI_TERNARY) + unary !
+ * Host: Linux x86_64.
+ *
+ * Bentuk: `jika kond { eks } lainnya { eks }` sebagai nilai ekspresi.
+ * Juga cakup `!` / `tidak` (EKSPRESI_TIDAK).
+ */
+
+fs utama() := b64 {
+     a: b64 = 3
+     y: b64 = jika a == 3 { 10 } lainnya { 20 }
+    jika y != 10 { kembalikan 1 }
+
+     z: b64 = jika a != 3 { 1 } lainnya { 2 }
+    jika z != 2 { kembalikan 2 }
+
+     bersarang: b64 = jika a == 3 {
+        jika a > 0 { 7 } lainnya { 8 }
+    } lainnya {
+        9
+    }
+    jika bersarang != 7 { kembalikan 3 }
+
+     aktif: bensal = benar
+    jika !aktif { kembalikan 10 }
+    jika !(a == 3) { kembalikan 11 }
+    jika !salah == salah { kembalikan 12 }
+    jika !benar { kembalikan 13 }
+
+    /* Nama lokal `p` (ex-residual tip ptr) + ternary. */
+     p: b64 = 4
+     q: b64 = jika p == 4 { 40 } lainnya { 41 }
+    jika q != 40 { kembalikan 20 }
+    jika p != 4 { kembalikan 21 }
+
+    stdio::cetak("jika_ekspresi: ok")
+    kembalikan 0
+}

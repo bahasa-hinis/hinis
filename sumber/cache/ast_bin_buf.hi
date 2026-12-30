@@ -1,0 +1,1143 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Buffer baca/tulis biner, normalisasi jalur pustaka, dan penghitungan kunci cache AST (FNV-1a). */
+
+
+butuh "./cache"
+butuh "../util/util"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+butuh "std/stdlingkungan"
+
+
+kekal AST_BIN_AJAIB: b64 = 4785604138696710227
+kekal AST_BIN_VERSI: b64 = 3
+kekal AST_BIN_BATAS_HITUNG: b64 = 5000000
+kekal AST_BIN_BATAS_RENTAI: b64 = 134217728
+
+
+g_astbin_dir: rangkaian = ""
+g_astbin_stdlib_dir: rangkaian = ""
+g_astbin_terakhir_stdlib: bensal = salah
+g_astbin_kompiler: rangkaian = ""
+g_astbin_triple: rangkaian = ""
+
+
+fs ast_bin_atur_stdlib(dir: rangkaian) := kosong {
+    g_astbin_stdlib_dir = dir
+}
+
+
+fs ast_bin_terakhir_stdlib() := bensal {
+    kembalikan g_astbin_terakhir_stdlib
+}
+
+
+fs ast_bin_atur(dir: rangkaian, kompiler_hex: rangkaian, triple: rangkaian) := kosong {
+    g_astbin_dir = dir
+    g_astbin_kompiler = kompiler_hex
+    t: rangkaian = triple
+    n: b64 = t.panjang()
+    i: b64 = 0
+    keluar: rangkaian = ""
+    selagi i < n {
+        c: karakter = t[i]
+        jika c == '|' {
+            keluar = stdrangkaian::gabung(keluar, "-")
+        } lainnya {
+            satu: rangkaian = stdrangkaian::salin_subrangkaian(t, i, 1)
+            keluar = stdrangkaian::gabung(keluar, satu)
+        }
+        i = i + 1
+    }
+    g_astbin_triple = keluar
+    ast_idx_muat()
+}
+
+
+fs ast_bin_aktif() := bensal {
+    jika g_astbin_dir.panjang() > 0 {
+        kembalikan benar
+    }
+    jika g_astbin_stdlib_dir.panjang() > 0 {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+
+fs ast_bin_kompiler_hex() := rangkaian {
+    kembalikan g_astbin_kompiler
+}
+
+
+fs ast_bin_dir_aktif() := rangkaian {
+    kembalikan g_astbin_dir
+}
+
+
+fs ast_bin_fnv_mulai() := b64 {
+    kembalikan cache::cache_fnv_mulai()
+}
+
+
+fs ast_bin_fnv_rangkaian(h: b64, s: rangkaian) := b64 {
+    kembalikan cache::cache_fnv_rangkaian(h, s)
+}
+
+
+fs ast_bin_hex64(v: b64) := rangkaian {
+    kembalikan cache::cache_hex64(v)
+}
+
+
+g_jejak_kind: b64 = 0
+g_jejak_pos: b64 = 0
+
+
+fs bin_jejak(kind: b64, pos: b64) := kosong {
+    g_jejak_kind = kind
+    g_jejak_pos = pos
+}
+
+
+fs bin_jejak_kind() := b64 {
+    kembalikan g_jejak_kind
+}
+
+
+fs bin_jejak_pos() := b64 {
+    kembalikan g_jejak_pos
+}
+fs ast_bin_profil() := bensal {
+    aktif: bensal = salah
+    v: rangkaian = stdlingkungan::ambil("HINIS_PROFIL")
+    jika stdrangkaian::erangkaian(v, "1") {
+        aktif = benar
+    }
+
+    kembalikan aktif
+}
+
+
+/* Menormalisasi jalur di bawah pustaka/ ke suffix pustaka/... agar kunci FNV-1a
+ * konsisten lintas lokasi checkout. */
+fs ast_bin_normalisasi_jalur(jalur: rangkaian) := rangkaian {
+    pos: b64 = stdrangkaian::indeks_dari(jalur, "pustaka/")
+    jika pos >= 0 {
+        kembalikan stdrangkaian::salin_subrangkaian(jalur, pos, jalur.panjang() - pos)
+    }
+    kembalikan jalur
+}
+
+
+fs ast_bin_kunci(isi: rangkaian, nama: rangkaian) := rangkaian {
+    nama_norm: rangkaian = ast_bin_normalisasi_jalur(nama)
+    h1: b64 = cache::cache_fnv_mulai()
+    h1 = cache::cache_fnv_rangkaian(h1, isi)
+    h1 = cache::cache_fnv_rangkaian(h1, "\n")
+    h1 = cache::cache_fnv_rangkaian(h1, nama_norm)
+    h2: b64 = cache::CACHE_FNV_BASIS
+    n: b64 = isi.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        c = ((isi[i]) sebagai b64) & 255
+        h2 = (h2 * cache::CACHE_FNV_PRIMA) ^ c
+        i = i + 1
+    }
+    m: b64 = nama_norm.panjang()
+    j: b64 = 0
+    selagi j < m {
+        d: b64 = 0
+        d = ((nama_norm[j]) sebagai b64) & 255
+        h2 = (h2 * cache::CACHE_FNV_PRIMA) ^ d
+        j = j + 1
+    }
+
+    kembalikan stdrangkaian::gabung(cache::cache_hex64(h1), cache::cache_hex64(h2))
+}
+
+
+g_idx_paths: <b8> = nihil sebagai <b8>
+g_idx_mtime: <b8> = nihil sebagai <b8>
+g_idx_ukuran: <b8> = nihil sebagai <b8>
+g_idx_kunci: <b8> = nihil sebagai <b8>
+g_idx_n: b64 = 0
+g_idx_kotor: bensal = salah
+
+kekal AST_BIN_KAP_INDEKS: b64 = 512
+
+
+rahasia fs ast_idx_jalur() := rangkaian {
+    d: rangkaian = stdberkas::gabung_jalur(g_astbin_dir, "parse")
+    d = stdberkas::gabung_jalur(d, g_astbin_triple)
+
+    kembalikan stdberkas::gabung_jalur(d, "indeks")
+}
+
+
+rahasia fs ast_idx_baris(isi: rangkaian, idx: b64) := rangkaian {
+    n: b64 = isi.panjang()
+    cur: b64 = 0
+    awal: b64 = 0
+    i: b64 = 0
+    selagi i <= n {
+        akhir: bensal = salah
+        c: karakter = 0 sebagai karakter
+        jika i < n {
+            c = isi[i]
+        } lainnya {
+            akhir = benar
+        }
+        jika akhir || c == '\n' {
+            jika cur == idx {
+                kembalikan stdrangkaian::salin_subrangkaian(isi, awal, i - awal)
+            }
+            cur = cur + 1
+            awal = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+rahasia fs ast_idx_pecah(baris: rangkaian, mtime: <b64>, ukuran: <b64>, kunci: <rangkaian>, jalur: <rangkaian>) := bensal {
+    n: b64 = baris.panjang()
+    awal: b64 = 0
+    i: b64 = 0
+    kolom: b64 = 0
+    selagi i <= n && kolom < 3 {
+        akhir: bensal = salah
+        c: karakter = 0 sebagai karakter
+        jika i < n {
+            c = baris[i]
+        } lainnya {
+            akhir = benar
+        }
+        jika akhir || c == ' ' {
+            potong: rangkaian = stdrangkaian::salin_subrangkaian(baris, awal, i - awal)
+            jika kolom == 0 {
+                jika stdrangkaian::ke_b64_ketat(potong, 10, mtime) == salah {
+                    kembalikan salah
+                }
+            } lain jika kolom == 1 {
+                jika stdrangkaian::ke_b64_ketat(potong, 10, ukuran) == salah {
+                    kembalikan salah
+                }
+            } lainnya {
+                (*kunci) = potong
+                (*jalur) = stdrangkaian::salin_subrangkaian(baris, i + 1, n - i - 1)
+
+                kembalikan benar
+            }
+            kolom = kolom + 1
+            awal = i + 1
+            jika akhir {
+                hentikan
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs ast_idx_muat() := kosong {
+    riskan {
+        g_idx_paths = stdmemori::alokasi_nol(AST_BIN_KAP_INDEKS * 8)
+        g_idx_mtime = stdmemori::alokasi_nol(AST_BIN_KAP_INDEKS * 8)
+        g_idx_ukuran = stdmemori::alokasi_nol(AST_BIN_KAP_INDEKS * 8)
+        g_idx_kunci = stdmemori::alokasi_nol(AST_BIN_KAP_INDEKS * 8)
+    }
+    g_idx_n = 0
+    g_idx_kotor = salah
+    jika g_idx_paths == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    jika g_idx_kunci == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    isi: rangkaian = stdberkas::bacaberkas(ast_idx_jalur())
+    jika isi.panjang() == 0 {
+        kembalikan
+    }
+    jika stdrangkaian::erangkaian(ast_idx_baris(isi, 0), "HINIS-PARSE-INDEKS 1") == salah {
+        kembalikan
+    }
+    r: b64 = 1
+    selagi benar {
+        baris: rangkaian = ast_idx_baris(isi, r)
+        jika baris.panjang() == 0 {
+            hentikan
+        }
+        mt: b64 = 0
+        uk: b64 = 0
+        kk: rangkaian = ""
+        jl: rangkaian = ""
+        pmt: <b64> = (&mt) sebagai <b64>
+        puk: <b64> = (&uk) sebagai <b64>
+        pkk: <rangkaian> = (&kk) sebagai <rangkaian>
+        pj: <rangkaian> = (&jl) sebagai <rangkaian>
+        jika ast_idx_pecah(baris, pmt, puk, pkk, pj) == salah {
+            hentikan
+        }
+        jika g_idx_n >= AST_BIN_KAP_INDEKS {
+            hentikan
+        }
+        riskan {
+            d0: <rangkaian> = util::slot_pada(g_idx_paths, g_idx_n) sebagai <rangkaian>
+            (*d0) = jl
+            d1: <b64> = util::slot_pada(g_idx_mtime, g_idx_n) sebagai <b64>
+            (*d1) = mt
+            d2: <b64> = util::slot_pada(g_idx_ukuran, g_idx_n) sebagai <b64>
+            (*d2) = uk
+            d3: <rangkaian> = util::slot_pada(g_idx_kunci, g_idx_n) sebagai <rangkaian>
+            (*d3) = kk
+        }
+        g_idx_n = g_idx_n + 1
+        r = r + 1
+        jika r > 4096 {
+            hentikan
+        }
+    }
+}
+
+
+rahasia fs ast_idx_tulis_balik() := kosong {
+    jika g_astbin_dir.panjang() == 0 || g_idx_paths == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    jl: rangkaian = ast_idx_jalur()
+    ast_pastikan_induk(jl)
+    fd: b64 = stdberkas::buka_tulis(jl)
+    jika fd < 0 {
+        kembalikan
+    }
+    ok: bensal = benar
+    kepala: rangkaian = "HINIS-PARSE-INDEKS 1\n"
+    riskan {
+        jika stdberkas::tulis_penuh(fd, kepala sebagai <b8>, kepala.panjang()) < 0 {
+            ok = salah
+        }
+    }
+    i: b64 = 0
+    selagi i < g_idx_n && ok {
+        baris: rangkaian = ""
+        riskan {
+            sl_j: <rangkaian> = util::slot_pada(g_idx_paths, i) sebagai <rangkaian>
+            sl_m: <b64> = util::slot_pada(g_idx_mtime, i) sebagai <b64>
+            sl_u: <b64> = util::slot_pada(g_idx_ukuran, i) sebagai <b64>
+            sl_k: <rangkaian> = util::slot_pada(g_idx_kunci, i) sebagai <rangkaian>
+            baris = stdrangkaian::gabung(util::fmt_b64((*sl_m)), " ")
+            baris = stdrangkaian::gabung(baris, util::fmt_b64((*sl_u)))
+            baris = stdrangkaian::gabung(baris, " ")
+            baris = stdrangkaian::gabung(baris, (*sl_k))
+            baris = stdrangkaian::gabung(baris, " ")
+            baris = stdrangkaian::gabung(baris, (*sl_j))
+            baris = stdrangkaian::gabung(baris, "\n")
+            jika stdberkas::tulis_penuh(fd, baris sebagai <b8>, baris.panjang()) < 0 {
+                ok = salah
+            }
+        }
+        i = i + 1
+    }
+    stdberkas::tutup(fd)
+    jika ok {
+        g_idx_kotor = salah
+    }
+}
+
+
+g_abit_miss: <b8> = nihil sebagai <b8>
+g_abit_miss_n: b64 = 0
+g_abit_miss_cap: b64 = 0
+
+
+fs ast_bin_miss_reset() := kosong {
+    jika g_abit_miss == (nihil sebagai <b8>) {
+        riskan {
+            g_abit_miss = stdmemori::alokasi_nol(256 * 8)
+        }
+        g_abit_miss_n = 0
+        g_abit_miss_cap = 256
+        jika g_abit_miss == (nihil sebagai <b8>) {
+            kembalikan
+        }
+
+        kembalikan
+    }
+    g_abit_miss_n = 0
+}
+
+
+fs ast_bin_miss_catat(jalur: rangkaian) := kosong {
+    jika g_abit_miss == (nihil sebagai <b8>) {
+        ast_bin_miss_reset()
+    }
+    jika g_abit_miss == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    jika g_abit_miss_n >= g_abit_miss_cap {
+        cap_baru: b64 = g_abit_miss_cap * 2
+        nb: <b8> = nihil sebagai <b8>
+        riskan {
+            nb = stdmemori::alokasi_ulang(g_abit_miss, cap_baru * 8)
+        }
+        jika nb == (nihil sebagai <b8>) {
+            kembalikan
+        }
+        g_abit_miss = nb
+        g_abit_miss_cap = cap_baru
+    }
+    riskan {
+        sl: <b64> = util::slot_pada(g_abit_miss, g_abit_miss_n) sebagai <b64>
+        (*sl) = stdrangkaian::salin_rangkaian(jalur) sebagai b64
+    }
+    g_abit_miss_n = g_abit_miss_n + 1
+}
+
+
+fs ast_bin_miss_apakah(jalur: rangkaian) := bensal {
+    i: b64 = 0
+    selagi i < g_abit_miss_n {
+        ej: rangkaian = ""
+        riskan {
+            sl: <b64> = util::slot_pada(g_abit_miss, i) sebagai <b64>
+            ej = (*sl) sebagai rangkaian
+        }
+        jika stdrangkaian::erangkaian(ej, jalur) {
+            kembalikan benar
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+fs ast_bin_kunci_cepat(jalur: rangkaian, isi: rangkaian) := rangkaian {
+    jika g_idx_paths == (nihil sebagai <b8>) {
+        kembalikan ast_bin_kunci(isi, jalur)
+    }
+    mt: b64 = stdberkas::baca_mtime_nanos(jalur)
+    uk: b64 = isi.panjang()
+    jika mt >= 0 {
+        i: b64 = 0
+        selagi i < g_idx_n {
+            ej: rangkaian = ""
+            em: b64 = 0
+            eu: b64 = 0
+            ek: rangkaian = ""
+            riskan {
+                sl_j: <rangkaian> = util::slot_pada(g_idx_paths, i) sebagai <rangkaian>
+                ej = (*sl_j)
+                sl_m: <b64> = util::slot_pada(g_idx_mtime, i) sebagai <b64>
+                em = (*sl_m)
+                sl_u: <b64> = util::slot_pada(g_idx_ukuran, i) sebagai <b64>
+                eu = (*sl_u)
+                sl_k: <rangkaian> = util::slot_pada(g_idx_kunci, i) sebagai <rangkaian>
+                ek = (*sl_k)
+            }
+            jika stdrangkaian::erangkaian(ej, jalur) && em == mt && eu == uk {
+                kembalikan ek
+            }
+            i = i + 1
+        }
+    }
+    kunci: rangkaian = ast_bin_kunci(isi, jalur)
+    ketemu: bensal = salah
+    k: b64 = 0
+    selagi k < g_idx_n {
+        riskan {
+            sl_j2: <rangkaian> = util::slot_pada(g_idx_paths, k) sebagai <rangkaian>
+            jika stdrangkaian::erangkaian((*sl_j2), jalur) {
+                sl_m2: <b64> = util::slot_pada(g_idx_mtime, k) sebagai <b64>
+                (*sl_m2) = mt
+                sl_u2: <b64> = util::slot_pada(g_idx_ukuran, k) sebagai <b64>
+                (*sl_u2) = uk
+                sl_k2: <rangkaian> = util::slot_pada(g_idx_kunci, k) sebagai <rangkaian>
+                (*sl_k2) = kunci
+                ketemu = benar
+                pergike keluar_idx
+            }
+        }
+        k = k + 1
+    }
+    label keluar_idx {
+    }
+    jika ketemu == salah && g_idx_n < AST_BIN_KAP_INDEKS && mt >= 0 {
+        riskan {
+            d0: <rangkaian> = util::slot_pada(g_idx_paths, g_idx_n) sebagai <rangkaian>
+            (*d0) = stdrangkaian::salin_rangkaian(jalur)
+            d1: <b64> = util::slot_pada(g_idx_mtime, g_idx_n) sebagai <b64>
+            (*d1) = mt
+            d2: <b64> = util::slot_pada(g_idx_ukuran, g_idx_n) sebagai <b64>
+            (*d2) = uk
+            d3: <rangkaian> = util::slot_pada(g_idx_kunci, g_idx_n) sebagai <rangkaian>
+            (*d3) = kunci
+        }
+        g_idx_n = g_idx_n + 1
+    }
+    g_idx_kotor = benar
+    ast_idx_tulis_balik()
+
+    kembalikan kunci
+}
+
+
+fs ast_bin_jalur(kunci: rangkaian) := rangkaian {
+    d: rangkaian = stdberkas::gabung_jalur(g_astbin_dir, "parse")
+    d = stdberkas::gabung_jalur(d, g_astbin_triple)
+
+    kembalikan stdberkas::gabung_jalur(d, stdrangkaian::gabung(kunci, ".bin"))
+}
+
+
+struktur PembinaBin {
+    buf: <b8>,
+    len: b64,
+    cap: b64
+}
+
+
+fs bin_baru() := <PembinaBin> {
+    slot: <PembinaBin> = nihil sebagai <PembinaBin>
+    riskan {
+        slot = stdmemori::alokasi_nol(ukurandari(PembinaBin)) sebagai <PembinaBin>
+    }
+    jika slot == (nihil sebagai <PembinaBin>) {
+        kembalikan nihil sebagai <PembinaBin>
+    }
+    awal: <b8> = nihil sebagai <b8>
+    riskan {
+        awal = stdmemori::alokasi_nol(65536)
+    }
+    jika awal == (nihil sebagai <b8>) {
+        riskan {
+            stdmemori::bebaskan(slot sebagai <b8>)
+        }
+
+        kembalikan nihil sebagai <PembinaBin>
+    }
+    riskan {
+        (*slot).buf = awal
+        (*slot).len = 0
+        (*slot).cap = 65536
+    }
+
+    kembalikan slot
+}
+
+
+rahasia fs bin_butuh(b: <PembinaBin>, tambah: b64) := bensal {
+    perlu: b64 = 0
+    cap: b64 = 0
+    riskan {
+        perlu = (*b).len + tambah
+        cap = (*b).cap
+    }
+    jika perlu <= cap {
+        kembalikan benar
+    }
+    cap_baru: b64 = cap
+    selagi cap_baru < perlu {
+        cap_baru = cap_baru * 2
+    }
+    buf_baru: <b8> = nihil sebagai <b8>
+    riskan {
+        buf_baru = stdmemori::alokasi_nol(cap_baru)
+    }
+    jika buf_baru == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    riskan {
+        jika (*b).len > 0 && (*b).buf != (nihil sebagai <b8>) {
+            stdmemori::salin_memori(buf_baru, (*b).buf, (*b).len)
+        }
+        jika (*b).buf != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*b).buf)
+        }
+        (*b).buf = buf_baru
+        (*b).cap = cap_baru
+    }
+
+    kembalikan benar
+}
+
+
+fs bin_bebaskan(b: <PembinaBin>) := kosong {
+    jika b == (nihil sebagai <PembinaBin>) {
+        kembalikan
+    }
+    riskan {
+        jika (*b).buf != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*b).buf)
+            (*b).buf = nihil sebagai <b8>
+        }
+        (*b).len = 0
+        (*b).cap = 0
+        stdmemori::bebaskan(b sebagai <b8>)
+    }
+}
+
+
+fs PembinaBin_lepas(b: <PembinaBin>) := kosong {
+    bin_bebaskan(b)
+}
+
+
+fs bin_tulis_b64(b: <PembinaBin>, v: b64) := bensal {
+    jika bin_butuh(b, 8) == salah {
+        kembalikan salah
+    }
+
+    ok_langsung: bensal = salah
+    riskan {
+        adr: b64 = ((*b).buf sebagai b64) + (*b).len
+        jika (adr & 7) == 0 {
+            ok_langsung = benar
+        }
+    }
+    riskan {
+        jika ok_langsung {
+            dst: <b64> = ((*b).buf + (*b).len) sebagai <b64>
+            (*dst) = v
+            (*b).len = (*b).len + 8
+        } lainnya {
+            dst2: <b8> = (*b).buf + (*b).len
+            src: <b8> = (&v) sebagai <b8>
+            stdmemori::salin_memori(dst2, src, 8)
+            (*b).len = (*b).len + 8
+        }
+    }
+
+    kembalikan benar
+}
+
+
+fs bin_tulis_bytes(b: <PembinaBin>, src: <b8>, n: b64) := bensal {
+    jika n <= 0 {
+        kembalikan benar
+    }
+    jika bin_butuh(b, n) == salah {
+        kembalikan salah
+    }
+    riskan {
+        stdmemori::salin_memori((*b).buf + (*b).len, src, n)
+        (*b).len = (*b).len + n
+    }
+
+    kembalikan benar
+}
+
+
+fs bin_tulis_rangkaian(b: <PembinaBin>, s: rangkaian) := bensal {
+    n: b64 = s.panjang()
+    jika n < 0 || n > AST_BIN_BATAS_RENTAI {
+        kembalikan salah
+    }
+    jika bin_tulis_b64(b, n) == salah {
+        kembalikan salah
+    }
+    jika n == 0 {
+        kembalikan benar
+    }
+    p: <b8> = s sebagai <b8>
+
+    kembalikan bin_tulis_bytes(b, p, n)
+}
+
+
+fs bin_tulis_bensal(b: <PembinaBin>, v: bensal) := bensal {
+    jika v {
+        kembalikan bin_tulis_b64(b, 1)
+    }
+
+    kembalikan bin_tulis_b64(b, 0)
+}
+
+
+struktur PembacaBin {
+    ptr: <b8>,
+    pos: b64,
+    n: b64,
+    gagal: bensal
+}
+
+
+g_ab_b64: b64 = 0
+g_ab_str: b64 = 0
+g_ab_strb: b64 = 0
+g_ab_node: b64 = 0
+
+
+fs ab_stat_reset() := kosong {
+    g_ab_b64 = 0
+    g_ab_str = 0
+    g_ab_strb = 0
+    g_ab_node = 0
+}
+
+
+fs ab_cacah_node() := kosong {
+    g_ab_node = g_ab_node + 1
+}
+
+
+fs ab_stat_cetak(judul: rangkaian) := kosong {
+    util::cetak_rinci("TIMER codec stat %{judul}: node=%{g_ab_node} b64=%{g_ab_b64} str=%{g_ab_str} strb=%{g_ab_strb}\n")
+}
+
+
+fs bin_baca_bytes(r: <PembacaBin>, dst: <b8>, n: b64) := bensal {
+    jika r == (nihil sebagai <PembacaBin>) {
+        kembalikan salah
+    }
+    jika n <= 0 {
+        kembalikan benar
+    }
+    jika dst == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    ok: bensal = benar
+    riskan {
+        jika (*r).gagal {
+            ok = salah
+        }
+        jika ok && (*r).ptr == (nihil sebagai <b8>) {
+            (*r).gagal = benar
+            ok = salah
+        }
+        jika ok && ((*r).pos < 0 || (*r).pos + n > (*r).n) {
+            (*r).gagal = benar
+            ok = salah
+        }
+        jika ok {
+            stdmemori::salin_memori(dst, (*r).ptr + (*r).pos, n)
+            (*r).pos = (*r).pos + n
+        }
+    }
+
+    kembalikan ok
+}
+
+
+fs bin_baca_buka(ptr: <b8>, n: b64) := <PembacaBin> {     slot: <PembacaBin> = nihil sebagai <PembacaBin>
+    riskan {
+        slot = stdmemori::alokasi_nol(ukurandari(PembacaBin)) sebagai <PembacaBin>
+    }
+    jika slot == (nihil sebagai <PembacaBin>) {
+        kembalikan nihil sebagai <PembacaBin>
+    }
+    riskan {
+        (*slot).ptr = ptr
+        (*slot).pos = 0
+        (*slot).n = n
+        (*slot).gagal = salah
+    }
+
+    kembalikan slot
+}
+
+
+fs bin_baca_bebaskan(r: <PembacaBin>) := kosong {
+    jika r == (nihil sebagai <PembacaBin>) {
+        kembalikan
+    }
+    riskan {
+        stdmemori::bebaskan(r sebagai <b8>)
+    }
+}
+
+
+fs bin_baca_b64(r: <PembacaBin>) := b64 {
+    g_ab_b64 = g_ab_b64 + 1
+
+    v: b64 = 0
+    riskan {
+        jika (*r).gagal {
+            kembalikan 0
+        }
+        jika (*r).ptr == (nihil sebagai <b8>) {
+            (*r).gagal = benar
+
+            kembalikan 0
+        }
+        jika (*r).pos < 0 || (*r).pos + 8 > (*r).n {
+            (*r).gagal = benar
+
+            kembalikan 0
+        }
+        dst: <b8> = (&v) sebagai <b8>
+        stdmemori::salin_memori(dst, (*r).ptr + (*r).pos, 8)
+        (*r).pos = (*r).pos + 8
+    }
+
+    kembalikan v
+}
+
+
+fs bin_baca_rangkaian(r: <PembacaBin>) := rangkaian {
+    n: b64 = bin_baca_b64(r)
+    keluar: rangkaian = ""
+    riskan {
+        jika (*r).gagal {
+            kembalikan ""
+        }
+        jika n < 0 || n > AST_BIN_BATAS_RENTAI {
+            (*r).gagal = benar
+
+            kembalikan ""
+        }
+        jika n == 0 {
+            kembalikan ""
+        }
+        jika (*r).pos < 0 || (*r).pos + n > (*r).n {
+            (*r).gagal = benar
+
+            kembalikan ""
+        }
+        dst: <b8> = stdmemori::arc_alokasi(n + 1)
+        jika dst == (nihil sebagai <b8>) {
+            (*r).gagal = benar
+
+            kembalikan ""
+        }
+        g_ab_str = g_ab_str + 1
+        g_ab_strb = g_ab_strb + n
+        stdmemori::salin_memori(dst, (*r).ptr + (*r).pos, n)
+        (*(dst + n)) = 0 sebagai b8
+        (*r).pos = (*r).pos + n
+        keluar = dst sebagai rangkaian
+    }
+
+    kembalikan keluar
+}
+
+
+fs bin_baca_bensal(r: <PembacaBin>) := bensal {
+    v: b64 = bin_baca_b64(r)
+    jika v != 0 {
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs bin_baca_gagal(r: <PembacaBin>) := bensal {
+    g: bensal = benar
+    riskan {
+        g = (*r).gagal
+    }
+
+    kembalikan g
+}
+
+
+fs bin_baca_sisa(r: <PembacaBin>) := b64 {
+    s: b64 = 0
+    riskan {
+        s = (*r).n - (*r).pos
+    }
+
+    kembalikan s
+}
+
+
+fs bin_baca_pos(r: <PembacaBin>) := b64 {
+    s: b64 = 0
+    riskan {
+        s = (*r).pos
+    }
+
+    kembalikan s
+}
+
+
+fs bin_lompat(r: <PembacaBin>, pos_baru: b64) := bensal {
+    ok: bensal = salah
+    riskan {
+        jika pos_baru < 0 || pos_baru > (*r).n {
+            (*r).gagal = benar
+
+            kembalikan salah
+        }
+        (*r).pos = pos_baru
+        ok = benar
+    }
+
+    kembalikan ok
+}
+
+
+fs bin_backpatch_b64(b: <PembinaBin>, pos: b64, v: b64) := bensal {
+    ok: bensal = salah
+    riskan {
+        jika pos < 0 || pos + 8 > (*b).len {
+            kembalikan salah
+        }
+        dst: <b8> = (*b).buf + pos
+        src: <b8> = (&v) sebagai <b8>
+        stdmemori::salin_memori(dst, src, 8)
+        ok = benar
+    }
+
+    kembalikan ok
+}
+
+
+fs bin_pos_tulis(b: <PembinaBin>) := b64 {
+    s: b64 = 0
+    riskan {
+        s = (*b).len
+    }
+
+    kembalikan s
+}
+
+
+fs bin_bahan_ptr(b: <PembinaBin>) := <b8> {
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = (*b).buf
+    }
+
+    kembalikan p
+}
+
+
+fs bin_bahan_len(b: <PembinaBin>) := b64 {
+    s: b64 = 0
+    riskan {
+        s = (*b).len
+    }
+
+    kembalikan s
+}
+
+
+fs ast_bin_hash_ganda(ptr: <b8>, n: b64) := rangkaian {
+    h1: b64 = cache::cache_fnv_mulai()
+    h2: b64 = cache::CACHE_FNV_BASIS
+    prima: b64 = cache::CACHE_FNV_PRIMA
+    i: b64 = 0
+    selagi i + 8 <= n {
+        w: b64 = 0
+        riskan { w = (*(ptr + i)) sebagai b64 }
+        c0: b64 = w & 255
+        h1 = (h1 ^ c0) * prima
+        h2 = (h2 * prima) ^ c0
+        c1: b64 = (w >> 8) & 255
+        h1 = (h1 ^ c1) * prima
+        h2 = (h2 * prima) ^ c1
+        c2: b64 = (w >> 16) & 255
+        h1 = (h1 ^ c2) * prima
+        h2 = (h2 * prima) ^ c2
+        c3: b64 = (w >> 24) & 255
+        h1 = (h1 ^ c3) * prima
+        h2 = (h2 * prima) ^ c3
+        c4: b64 = (w >> 32) & 255
+        h1 = (h1 ^ c4) * prima
+        h2 = (h2 * prima) ^ c4
+        c5: b64 = (w >> 40) & 255
+        h1 = (h1 ^ c5) * prima
+        h2 = (h2 * prima) ^ c5
+        c6: b64 = (w >> 48) & 255
+        h1 = (h1 ^ c6) * prima
+        h2 = (h2 * prima) ^ c6
+        c7: b64 = (w >> 56) & 255
+        h1 = (h1 ^ c7) * prima
+        h2 = (h2 * prima) ^ c7
+        i = i + 8
+    }
+    selagi i < n {
+        c: b64 = 0
+        riskan { c = ((*(ptr + i)) sebagai b64) & 255 }
+        h1 = (h1 ^ c) * prima
+        h2 = (h2 * prima) ^ c
+        i = i + 1
+    }
+
+    kembalikan stdrangkaian::gabung(cache::cache_hex64(h1), cache::cache_hex64(h2))
+}
+
+
+fs bin_tandai_gagal(r: <PembacaBin>) := kosong {
+    riskan {
+        (*r).gagal = benar
+    }
+}
+
+
+fs ast_pastikan_induk(jalur_berkas: rangkaian) := kosong {
+    n: b64 = jalur_berkas.panjang()
+    i: b64 = n
+    selagi i > 0 {
+        i = i - 1
+        jika jalur_berkas[i] == '/' {
+            induk: rangkaian = stdrangkaian::salin_subrangkaian(jalur_berkas, 0, i)
+            m: b64 = induk.panjang()
+            k: b64 = 0
+            selagi k < m {
+                jika induk[k] == '/' && k > 0 {
+                    stdberkas::buatfolder(stdrangkaian::salin_subrangkaian(induk, 0, k), 493)
+                }
+                k = k + 1
+            }
+            stdberkas::buatfolder(induk, 493)
+            i = 0
+        }
+    }
+}
+
+
+fs ast_bin_simpan_blob(kunci: rangkaian, buf: <b8>, n: b64) := bensal {
+    jika g_astbin_dir.panjang() == 0 {
+        kembalikan salah
+    }
+    jika buf == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan salah
+    }
+    jl: rangkaian = ast_bin_jalur(kunci)
+    ast_pastikan_induk(jl)
+    fd: b64 = stdberkas::buka_tulis(jl)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    ok: bensal = benar
+    riskan {
+        nw: b64 = stdberkas::tulis_penuh(fd, buf, n)
+        jika nw != n {
+            ok = salah
+        }
+        stdberkas::tutup(fd)
+    }
+
+    kembalikan ok
+}
+
+
+fs ast_bin_ambil_mentah(kunci: rangkaian, keluar_ptr: <<b8>>, keluar_n: <b64>) := bensal {
+    jl: rangkaian = ""
+    n: b64 = 0
+    g_astbin_terakhir_stdlib = salah
+    jika g_astbin_dir.panjang() > 0 {
+        jl = ast_bin_jalur(kunci)
+        n = stdberkas::ukuran_berkas(jl)
+    }
+    jika (n <= 0 || n > 134217728) && g_astbin_stdlib_dir.panjang() > 0 {
+        jl_std: rangkaian = stdberkas::gabung_jalur(g_astbin_stdlib_dir, stdrangkaian::gabung(kunci, ".bin"))
+        n_std: b64 = stdberkas::ukuran_berkas(jl_std)
+        jika n_std > 0 && n_std <= 134217728 {
+            jl = jl_std
+            n = n_std
+            g_astbin_terakhir_stdlib = benar
+        }
+    }
+    jika n <= 0 || n > 134217728 {
+        kembalikan salah
+    }
+    fd: b64 = stdberkas::buka_baca(jl)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(n)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        stdberkas::tutup(fd)
+
+        kembalikan salah
+    }
+    terbaca: b64 = 0
+    ok: bensal = benar
+    riskan {
+        selagi terbaca < n {
+            nr: b64 = stdberkas::baca(fd, buf + terbaca, n - terbaca)
+            jika nr < 0 {
+                ok = salah
+                hentikan
+            }
+            jika nr == 0 {
+                hentikan
+            }
+            terbaca = terbaca + nr
+        }
+        stdberkas::tutup(fd)
+    }
+    jika ok == salah || terbaca != n {
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    riskan {
+        (*keluar_ptr) = buf
+        (*keluar_n) = n
+    }
+
+    kembalikan benar
+}
+
+
+fs ast_bin_uji_banding(kunci1: rangkaian, kunci2: rangkaian) := bensal {
+    j1: rangkaian = ast_bin_jalur(kunci1)
+    j2: rangkaian = ast_bin_jalur(kunci2)
+    n1: b64 = stdberkas::ukuran_berkas(j1)
+    n2: b64 = stdberkas::ukuran_berkas(j2)
+    jika n1 <= 0 || n1 != n2 {
+        kembalikan salah
+    }
+    p1: <b8> = nihil sebagai <b8>
+    p2: <b8> = nihil sebagai <b8>
+    m1: b64 = 0
+    m2: b64 = 0
+    pp1: <<b8>> = (&p1) sebagai <<b8>>
+    pm1: <b64> = (&m1) sebagai <b64>
+    pp2: <<b8>> = (&p2) sebagai <<b8>>
+    pm2: <b64> = (&m2) sebagai <b64>
+    jika ast_bin_ambil_mentah(kunci1, pp1, pm1) == salah {
+        kembalikan salah
+    }
+    jika ast_bin_ambil_mentah(kunci2, pp2, pm2) == salah {
+        riskan {
+            stdmemori::bebaskan(p1)
+        }
+
+        kembalikan salah
+    }
+    sama: bensal = salah
+    riskan {
+        jika m1 == m2 && m1 == n1 {
+            cmp: b64 = stdmemori::bandingkan_memori(p1, p2, n1)
+            jika cmp == 0 {
+                sama = benar
+            }
+        }
+        stdmemori::bebaskan(p1)
+        stdmemori::bebaskan(p2)
+    }
+
+    kembalikan sama
+}

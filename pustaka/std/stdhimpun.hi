@@ -1,0 +1,239 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Struktur data himpunan (set) berbasis tabel hash. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdpeta"
+
+
+kekal HIMPUNAN_KAPASITAS_MIN: b64 = 8
+
+
+struktur Himpunan {
+    peta: stdpeta::Peta
+}
+
+
+fs buat_himpunan(kapasitas_awal: b64) := Himpunan {
+    kap: b64 = kapasitas_awal
+    jika kap < HIMPUNAN_KAPASITAS_MIN {
+        kap = HIMPUNAN_KAPASITAS_MIN
+    }
+    kembalikan Himpunan {
+        peta: stdpeta::buat_peta(kap)
+    }
+}
+
+
+fs Himpunan_lepas(h: <Himpunan>) := kosong {
+    jika h == (nihil sebagai <Himpunan>) {
+        kembalikan
+    }
+    stdpeta::Peta_lepas(&(*h).peta)
+}
+
+
+fs Himpunan_klon(h: <Himpunan>) := <Himpunan> {
+    jika h == (nihil sebagai <Himpunan>) {
+        kembalikan nihil sebagai <Himpunan>
+    }
+    alok: <Himpunan> = nihil sebagai <Himpunan>
+    riskan {
+        alok = stdmemori::ec_alokasi(40) sebagai <Himpunan>
+        jika alok != (nihil sebagai <Himpunan>) {
+            pklon: <stdpeta::Peta> = stdpeta::Peta_klon(&(*h).peta)
+            jika pklon != (nihil sebagai <stdpeta::Peta>) {
+                (*alok).peta = *pklon
+                stdmemori::ec_bebaskan(pklon sebagai <b8>)
+            }
+        }
+    }
+    kembalikan alok
+}
+
+
+fs himpunan_tambah(h: <Himpunan>, anggota: rangkaian) := b8 {
+    jika h == (nihil sebagai <Himpunan>) {
+        kembalikan 0 sebagai b8
+    }
+    kembalikan stdpeta::peta_sisip(&(*h).peta, anggota, 1)
+}
+
+
+fs himpunan_ada(h: <Himpunan>, anggota: rangkaian) := b8 {
+    jika h == (nihil sebagai <Himpunan>) {
+        kembalikan 0 sebagai b8
+    }
+    kembalikan stdpeta::peta_ada(&(*h).peta, anggota)
+}
+
+
+fs himpunan_hapus(h: <Himpunan>, anggota: rangkaian) := b8 {
+    jika h == (nihil sebagai <Himpunan>) {
+        kembalikan 0 sebagai b8
+    }
+    kembalikan stdpeta::peta_hapus(&(*h).peta, anggota)
+}
+
+
+fs himpunan_jumlah(h: <Himpunan>) := b64 {
+    jika h == (nihil sebagai <Himpunan>) {
+        kembalikan 0
+    }
+    kembalikan stdpeta::peta_jumlah(&(*h).peta)
+}
+
+
+fs himpunan_tiap(h: <Himpunan>, f: fs(rangkaian) -> kosong) := kosong {
+    jika h == (nihil sebagai <Himpunan>) {
+        kembalikan
+    }
+    cur: b64 = stdpeta::peta_iter_mulai((*h).peta)
+    kk: rangkaian = ""
+    vv: b64 = 0
+    selagi stdpeta::peta_iter_lanjut(&(*h).peta, &cur, &kk, &vv) == (1 sebagai b8) {
+        f(kk)
+    }
+}
+
+
+fs himpunan_gabung(a: <Himpunan>, b: <Himpunan>) := Himpunan {
+    kap: b64 = HIMPUNAN_KAPASITAS_MIN
+    jika a != (nihil sebagai <Himpunan>) && b != (nihil sebagai <Himpunan>) {
+        kap = himpunan_jumlah(a) + himpunan_jumlah(b)
+    }
+    hasil: Himpunan = buat_himpunan(kap)
+    jika a != (nihil sebagai <Himpunan>) {
+        cur_a: b64 = stdpeta::peta_iter_mulai((*a).peta)
+        kk_a: rangkaian = ""
+        vv_a: b64 = 0
+        selagi stdpeta::peta_iter_lanjut(&(*a).peta, &cur_a, &kk_a, &vv_a) == (1 sebagai b8) {
+            stdpeta::peta_sisip(&hasil.peta, kk_a, 1)
+        }
+    }
+    jika b != (nihil sebagai <Himpunan>) {
+        cur_b: b64 = stdpeta::peta_iter_mulai((*b).peta)
+        kk_b: rangkaian = ""
+        vv_b: b64 = 0
+        selagi stdpeta::peta_iter_lanjut(&(*b).peta, &cur_b, &kk_b, &vv_b) == (1 sebagai b8) {
+            stdpeta::peta_sisip(&hasil.peta, kk_b, 1)
+        }
+    }
+    kembalikan hasil
+}
+
+
+fs himpunan_iris(a: <Himpunan>, b: <Himpunan>) := Himpunan {
+    kap: b64 = HIMPUNAN_KAPASITAS_MIN
+    jika a != (nihil sebagai <Himpunan>) {
+        kap = himpunan_jumlah(a)
+    }
+    hasil: Himpunan = buat_himpunan(kap)
+    jika a != (nihil sebagai <Himpunan>) && b != (nihil sebagai <Himpunan>) {
+        cur: b64 = stdpeta::peta_iter_mulai((*a).peta)
+        kk: rangkaian = ""
+        vv: b64 = 0
+        selagi stdpeta::peta_iter_lanjut(&(*a).peta, &cur, &kk, &vv) == (1 sebagai b8) {
+            jika stdpeta::peta_ada(&(*b).peta, kk) != (0 sebagai b8) {
+                stdpeta::peta_sisip(&hasil.peta, kk, 1)
+            }
+        }
+    }
+    kembalikan hasil
+}
+
+
+fs himpun_baru(kapasitas_awal: b64) := <stdpeta::Peta> {
+    kembalikan stdpeta::peta_baru(kapasitas_awal)
+}
+
+
+fs himpun_lepas(h: <stdpeta::Peta>) := kosong {
+    stdpeta::peta_bebaskan(h)
+}
+
+
+fs himpun_tambah(h: <stdpeta::Peta>, anggota: rangkaian) := b8 {
+    kembalikan stdpeta::peta_sisip(h, anggota, 1)
+}
+
+
+fs himpun_ada(h: <stdpeta::Peta>, anggota: rangkaian) := b8 {
+    kembalikan stdpeta::peta_ada(h, anggota)
+}
+
+
+fs himpun_hapus(h: <stdpeta::Peta>, anggota: rangkaian) := b8 {
+    kembalikan stdpeta::peta_hapus(h, anggota)
+}
+
+
+fs himpun_jumlah(h: <stdpeta::Peta>) := b64 {
+    kembalikan stdpeta::peta_jumlah(h)
+}
+
+
+fs himpun_tiap(h: <stdpeta::Peta>, f: fs(rangkaian) -> kosong) := kosong {
+    jika h == (nihil sebagai <stdpeta::Peta>) {
+        kembalikan
+    }
+    kursor: b64 = stdpeta::peta_iter_mulai(h)
+    kunci: rangkaian = ""
+    nilai: b64 = 0
+    selagi stdpeta::peta_iter_lanjut(h, &kursor, &kunci, &nilai) != (0 sebagai b8) {
+        f(kunci)
+    }
+}
+
+
+fs himpun_gabung(a: <stdpeta::Peta>, b: <stdpeta::Peta>) := <stdpeta::Peta> {
+    hasil: <stdpeta::Peta> = stdpeta::peta_baru(himpun_jumlah(a) + himpun_jumlah(b))
+    jika hasil == (nihil sebagai <stdpeta::Peta>) {
+        kembalikan nihil sebagai <stdpeta::Peta>
+    }
+    himpun_salin_ke(a, hasil)
+    himpun_salin_ke(b, hasil)
+    kembalikan hasil
+}
+
+
+fs himpun_iris(a: <stdpeta::Peta>, b: <stdpeta::Peta>) := <stdpeta::Peta> {
+    hasil: <stdpeta::Peta> = stdpeta::peta_baru(himpun_jumlah(a))
+    jika hasil == (nihil sebagai <stdpeta::Peta>) {
+        kembalikan nihil sebagai <stdpeta::Peta>
+    }
+    kursor: b64 = stdpeta::peta_iter_mulai(a)
+    kunci: rangkaian = ""
+    nilai: b64 = 0
+    selagi stdpeta::peta_iter_lanjut(a, &kursor, &kunci, &nilai) != (0 sebagai b8) {
+        jika stdpeta::peta_ada(b, kunci) != (0 sebagai b8) {
+            stdpeta::peta_sisip(hasil, kunci, 1)
+        }
+    }
+    kembalikan hasil
+}
+
+
+rahasia fs himpun_salin_ke(asal: <stdpeta::Peta>, tujuan: <stdpeta::Peta>) := kosong {
+    kursor: b64 = stdpeta::peta_iter_mulai(asal)
+    kunci: rangkaian = ""
+    nilai: b64 = 0
+    selagi stdpeta::peta_iter_lanjut(asal, &kursor, &kunci, &nilai) != (0 sebagai b8) {
+        stdpeta::peta_sisip(tujuan, kunci, 1)
+    }
+}

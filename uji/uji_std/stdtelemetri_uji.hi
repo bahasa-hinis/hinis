@@ -1,0 +1,123 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdtelemetri"
+
+fs utama() := b64 {
+     g: b64 = 0
+
+    /* metrik: counter bertambah, gauge dapat diatur, nama+jenis unik */
+     c: <stdtelemetri::Meter> = stdtelemetri::metrik_counter("http_hit")
+    jika c == (nihil sebagai <stdtelemetri::Meter>) { kembalikan 1 }
+    stdtelemetri::counter_tambah(c, 3)
+    stdtelemetri::counter_tambah(c, 4)
+    jika stdtelemetri::counter_baca(c) != 7 { kembalikan 2 }
+    jika stdtelemetri::metrik_counter("http_hit") != c { kembalikan 3 }
+     au: <stdtelemetri::Meter> = stdtelemetri::metrik_gauge("antre_aktif")
+    jika au == (nihil sebagai <stdtelemetri::Meter>) { kembalikan 4 }
+    stdtelemetri::gauge_atur(au, 9)
+    jika stdtelemetri::gauge_baca(au) != 9 { kembalikan 5 }
+    stdtelemetri::gauge_atur(au, 2)
+    jika stdtelemetri::gauge_baca(au) != 2 { kembalikan 6 }
+     cg: <stdtelemetri::Meter> = stdtelemetri::metrik_gauge("http_hit")
+    jika cg == (nihil sebagai <stdtelemetri::Meter>) { kembalikan 7 }
+    jika cg == c { kembalikan 8 }
+     tulis: rangkaian = stdtelemetri::metrik_tulis()
+    jika !stdrangkaian::berisi(tulis, "counter http_hit 7") { g = g + 9 }
+    jika !stdrangkaian::berisi(tulis, "gauge antre_aktif 2") { g = g + 10 }
+    jika !stdrangkaian::berisi(tulis, "gauge http_hit 0") { g = g + 11 }
+    jika stdtelemetri::metrik_counter("") != (nihil sebagai <stdtelemetri::Meter>) { g = g + 12 }
+    stdtelemetri::counter_tambah(nihil sebagai <stdtelemetri::Meter>, 1)
+    stdtelemetri::gauge_atur(nihil sebagai <stdtelemetri::Meter>, 1)
+    jika stdtelemetri::counter_baca(nihil sebagai <stdtelemetri::Meter>) != 0 { g = g + 13 }
+    stdtelemetri::metrik_lepas(cg)
+    stdtelemetri::metrik_lepas(c)
+    stdtelemetri::metrik_lepas(au)
+    stdtelemetri::metrik_lepas(nihil sebagai <stdtelemetri::Meter>)
+
+    /* pembatas laju: kapasitas 2, isi 1/detik, jam eksplisit */
+     b: <stdtelemetri::Batas> = stdtelemetri::batas_baru(2, 1)
+    jika b == (nihil sebagai <stdtelemetri::Batas>) { kembalikan 14 }
+    jika stdtelemetri::batas_ambil(b, 0) != 1 { kembalikan 15 }
+    jika stdtelemetri::batas_ambil(b, 0) != 1 { kembalikan 16 }
+    jika stdtelemetri::batas_ambil(b, 0) != 0 { kembalikan 17 }
+    jika stdtelemetri::batas_sisa(b) != 0 { kembalikan 18 }
+    jika stdtelemetri::batas_ditolak(b) != 1 { kembalikan 19 }
+    jika stdtelemetri::batas_ambil(b, 1000) != 1 { kembalikan 20 }
+    jika stdtelemetri::batas_ambil(b, 1000) != 0 { kembalikan 21 }
+    jika stdtelemetri::batas_ambil(b, 3000) != 1 { kembalikan 22 }
+    jika stdtelemetri::batas_sisa(b) != 1 { kembalikan 23 }
+    jika stdtelemetri::batas_ambil(nihil sebagai <stdtelemetri::Batas>, 0) != 0 { kembalikan 24 }
+    jika stdtelemetri::batas_baru(0, 1) != (nihil sebagai <stdtelemetri::Batas>) { kembalikan 25 }
+     b0: <stdtelemetri::Batas> = stdtelemetri::batas_baru(2, 0)
+    jika b0 == (nihil sebagai <stdtelemetri::Batas>) { kembalikan 26 }
+    jika stdtelemetri::batas_ambil(b0, 0) != 1 { kembalikan 27 }
+    jika stdtelemetri::batas_ambil(b0, 0) != 1 { kembalikan 28 }
+    jika stdtelemetri::batas_ambil(b0, 99999) != 0 { kembalikan 29 }
+    stdtelemetri::batas_lepas(b)
+    stdtelemetri::batas_lepas(b0)
+    stdtelemetri::batas_lepas(nihil sebagai <stdtelemetri::Batas>)
+
+    /* backpressure: kapasitas 2, buang saat penuh */
+     t: <stdtelemetri::Tekanan> = stdtelemetri::tekanan_baru(2)
+    jika t == (nihil sebagai <stdtelemetri::Tekanan>) { kembalikan 30 }
+    jika stdtelemetri::tekanan_masuk(t) != 1 { kembalikan 31 }
+    jika stdtelemetri::tekanan_masuk(t) != 1 { kembalikan 32 }
+    jika stdtelemetri::tekanan_masuk(t) != 0 { kembalikan 33 }
+    jika stdtelemetri::tekanan_isi(t) != 2 { kembalikan 34 }
+    jika stdtelemetri::tekanan_jatuh(t) != 1 { kembalikan 35 }
+    jika stdtelemetri::tekanan_keluar(t) != 1 { kembalikan 36 }
+    jika stdtelemetri::tekanan_masuk(t) != 1 { kembalikan 37 }
+    jika stdtelemetri::tekanan_keluar(t) != 1 { kembalikan 38 }
+    jika stdtelemetri::tekanan_keluar(t) != 1 { kembalikan 39 }
+    jika stdtelemetri::tekanan_keluar(t) != 0 { kembalikan 40 }
+    jika stdtelemetri::tekanan_masuk(nihil sebagai <stdtelemetri::Tekanan>) != 0 { kembalikan 41 }
+    jika stdtelemetri::tekanan_baru(0) != (nihil sebagai <stdtelemetri::Tekanan>) { kembalikan 42 }
+    stdtelemetri::tekanan_lepas(t)
+    stdtelemetri::tekanan_lepas(nihil sebagai <stdtelemetri::Tekanan>)
+
+    /* access log: format deterministik + emisi */
+     baris: rangkaian = stdtelemetri::akses_format("GET", "/profil", 200, 512, 3)
+    jika baris != "GET /profil 200 512b 3ms" { kembalikan 43 }
+     baris_nol: rangkaian = stdtelemetri::akses_format("POST", "/masuk", 401, 0, 0)
+    jika baris_nol != "POST /masuk 401 0b 0ms" { kembalikan 44 }
+    jika stdtelemetri::akses_catat("GET", "/profil", 200, 512, 3) == salah { kembalikan 45 }
+
+    /* span: id unik monoton, durasi eksplisit, nihil-aman */
+     s1: <stdtelemetri::Span> = stdtelemetri::span_mulai("tangani", 1000)
+    jika s1 == (nihil sebagai <stdtelemetri::Span>) { kembalikan 46 }
+     s2: <stdtelemetri::Span> = stdtelemetri::span_mulai("tulis", 1005)
+    jika s2 == (nihil sebagai <stdtelemetri::Span>) { kembalikan 47 }
+    jika stdtelemetri::span_id(s2) != stdtelemetri::span_id(s1) + 1 { kembalikan 48 }
+    jika stdtelemetri::span_nama(s1) != "tangani" { kembalikan 49 }
+    jika stdtelemetri::span_durasi(s1) != 0 { kembalikan 50 }
+    jika stdtelemetri::span_selesai(s1, 1025) != 25 { kembalikan 51 }
+    jika stdtelemetri::span_durasi(s1) != 25 { kembalikan 52 }
+    jika stdtelemetri::span_selesai(s1, 1000) != 0 { kembalikan 53 }
+    jika stdtelemetri::span_selesai(nihil sebagai <stdtelemetri::Span>, 9) != 0 { kembalikan 54 }
+    jika stdtelemetri::span_durasi(nihil sebagai <stdtelemetri::Span>) != 0 { kembalikan 55 }
+    jika stdtelemetri::span_id(nihil sebagai <stdtelemetri::Span>) != 0 { kembalikan 56 }
+    jika stdtelemetri::span_nama(nihil sebagai <stdtelemetri::Span>) != "" { kembalikan 57 }
+    jika stdtelemetri::span_mulai("", 0) != (nihil sebagai <stdtelemetri::Span>) { kembalikan 58 }
+    stdtelemetri::span_lepas(s1)
+    stdtelemetri::span_lepas(s2)
+    stdtelemetri::span_lepas(nihil sebagai <stdtelemetri::Span>)
+
+    jika g > 0 { stdio::cetak("telemetri: %{g} gagal\n") }
+    kembalikan g
+}

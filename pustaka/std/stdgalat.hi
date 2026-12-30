@@ -1,0 +1,301 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Representasi kode galat POSIX/errno dan pemetaannya ke pesan teks. */
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+kekal GALAT_KAPASITAS: b64 = 8
+
+rahasia  _galat_kode: <b64> = nihil sebagai <b64>
+rahasia  _galat_konteks: <rangkaian> = nihil sebagai <rangkaian>
+rahasia  _galat_atas: b64 = 0
+rahasia  _galat_jumlah: b64 = 0
+
+rahasia fs _galat_siap() := bensal {
+    jika _galat_kode != (nihil sebagai <b64>) {
+        kembalikan benar
+    }
+    riskan {
+        _galat_kode = stdmemori::alokasi_nol(GALAT_KAPASITAS * 8) sebagai <b64>
+        _galat_konteks = stdmemori::alokasi_nol(GALAT_KAPASITAS * 8) sebagai <rangkaian>
+    }
+    jika _galat_kode == (nihil sebagai <b64>) {
+        kembalikan salah
+    }
+    jika _galat_konteks == (nihil sebagai <rangkaian>) {
+        riskan {
+            stdmemori::bebaskan(_galat_kode sebagai <b8>)
+            _galat_kode = nihil sebagai <b64>
+        }
+        kembalikan salah
+    }
+    kembalikan benar
+}
+
+fs galat_bungkus(kode: b64, konteks: rangkaian) := b64 {
+    jika _galat_siap() == salah {
+        kembalikan kode
+    }
+    riskan {
+        *(_galat_kode + _galat_atas) = kode
+        *(_galat_konteks + _galat_atas) = konteks
+    }
+    _galat_atas = (_galat_atas + 1) % GALAT_KAPASITAS
+    jika _galat_jumlah < GALAT_KAPASITAS {
+        _galat_jumlah = _galat_jumlah + 1
+    }
+    kembalikan kode
+}
+
+
+fs galat_tempat(berkas: rangkaian, baris: b64, kolom: b64) := rangkaian {
+    kembalikan "%{berkas}:%{baris}:%{kolom}"
+}
+
+
+fs galat_bungkus_lokasi(kode: b64, konteks: rangkaian, berkas: rangkaian, baris: b64, kolom: b64) := b64 {
+    teks: rangkaian = "%{konteks} @ %{berkas}:%{baris}:%{kolom}"
+    kembalikan galat_bungkus(kode, teks)
+}
+
+rahasia fs _galat_pos(i: b64) := b64 {
+    kembalikan (_galat_atas + GALAT_KAPASITAS - 1 - i) % GALAT_KAPASITAS
+}
+
+fs galat_terakhir() := rangkaian {
+    jika _galat_jumlah == 0 {
+        kembalikan ""
+    }
+    hasil: rangkaian = ""
+    riskan {
+        hasil = *(_galat_konteks + _galat_pos(0))
+    }
+    kembalikan hasil
+}
+
+fs galat_kode_terakhir() := b64 {
+    jika _galat_jumlah == 0 {
+        kembalikan 0
+    }
+    hasil: b64 = 0
+    riskan {
+        hasil = *(_galat_kode + _galat_pos(0))
+    }
+    kembalikan hasil
+}
+
+fs galat_lacak() := rangkaian {
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < _galat_jumlah {
+        at: b64 = _galat_pos(i)
+        kk: b64 = 0
+        kv: rangkaian = ""
+        riskan {
+            kk = *(_galat_kode + at)
+            kv = *(_galat_konteks + at)
+        }
+        hasil = stdrangkaian::gabung(hasil, "[%{kk}] %{kv}\n")
+        i = i + 1
+    }
+    kembalikan hasil
+}
+
+fs galat_bersihkan() := kosong {
+    _galat_atas = 0
+    _galat_jumlah = 0
+}
+
+
+rahasia kekal JEJAK_MAKS_DAFTAR: b64 = 256
+rahasia kekal JEJAK_MAKS_TANGKAP: b64 = 64
+
+rahasia  _j_nama: [rangkaian :> 256]
+rahasia  _j_alamat: [b64 :> 256]
+rahasia  _j_n: b64 = 0
+
+
+fs jejak_daftarkan(nama: rangkaian, alamat: b64) := kosong {
+    jika nama.panjang() == 0 || alamat == 0 {
+        kembalikan
+    }
+    riskan {
+        i: b64 = 0
+        selagi i < _j_n {
+            jika _j_alamat[i] == alamat {
+                kembalikan
+            }
+            i = i + 1
+        }
+        jika _j_n >= JEJAK_MAKS_DAFTAR {
+            kembalikan
+        }
+        _j_nama[_j_n] = stdrangkaian::salin_rangkaian(nama)
+        _j_alamat[_j_n] = alamat
+        _j_n = _j_n + 1
+    }
+}
+
+
+fs jejak_jumlah() := b64 {
+    kembalikan _j_n
+}
+
+
+fs jejak_alamat(alamat: b64) := b64 {
+    d: b64 = alamat
+    jika d == 0 {
+        kembalikan 0
+    }
+    a: b64 = 0
+    riskan {
+        a = ((d sebagai <b64>)[0]) sebagai b64
+    }
+
+    kembalikan a
+}
+
+
+fs jejak_ambil(keluar: <b64>, kapasitas: b64) := b64 {
+    jika keluar == (nihil sebagai <b64>) || kapasitas <= 0 {
+        kembalikan 0
+    }
+    fp: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movq %rbp, %[fp]" {
+                keluaran: [fp] "=r" (fp),
+                rusak: "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "mov %[fp], x29" {
+                keluaran: [fp] "=r" (fp),
+                rusak: "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "mv %[fp], s0" {
+                keluaran: [fp] "=r" (fp),
+                rusak: "memory"
+            }
+        }
+    }
+    tulis: b64 = 0
+    ronde: b64 = 0
+    hidup: bensal = fp != 0
+    selagi hidup && ronde < JEJAK_MAKS_TANGKAP && tulis < kapasitas {
+        berikut: b64 = 0
+        ret: b64 = 0
+        riskan {
+            berikut = (*(fp sebagai <b64>)) sebagai b64
+            ret = (*((fp + 8) sebagai <b64>)) sebagai b64
+        }
+        jika berikut == 0 || ret == 0 {
+            hidup = salah
+        } lain jika berikut <= fp || berikut - fp > 1048576 {
+            hidup = salah
+        } lainnya {
+            riskan {
+                keluar[tulis] = ret
+            }
+            tulis = tulis + 1
+            fp = berikut
+            ronde = ronde + 1
+        }
+    }
+
+    kembalikan tulis
+}
+
+
+rahasia fs _jejak_idx(pc: b64) := b64 {
+    idx: b64 = -1
+    i: b64 = 0
+    selagi i < _j_n {
+        a: b64 = 0
+        riskan {
+            a = _j_alamat[i]
+        }
+        jika a != 0 && a <= pc {
+            lebih: bensal = benar
+            jika idx >= 0 {
+                b: b64 = 0
+                riskan {
+                    b = _j_alamat[idx]
+                }
+                jika a <= b {
+                    lebih = salah
+                }
+            }
+            jika lebih {
+                idx = i
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan idx
+}
+
+
+fs jejak_nama(pc: b64) := rangkaian {
+    idx: b64 = _jejak_idx(pc)
+    jika idx < 0 {
+        kembalikan ""
+    }
+    nm: rangkaian = ""
+    riskan {
+        nm = _j_nama[idx]
+    }
+
+    kembalikan nm
+}
+
+
+fs jejak_tulis() := rangkaian {
+    pcs: [b64 :> 64]
+    n: b64 = jejak_ambil((&pcs) sebagai <b64>, 32)
+    keluar: rangkaian = ""
+    i: b64 = 0
+    selagi i < n {
+        pc: b64 = pcs[i]
+        nm: rangkaian = jejak_nama(pc)
+        baris: rangkaian = ""
+        jika nm.panjang() == 0 {
+            baris = "#%{i} ?? (0x%{stdrangkaian::b64_ke_rangkaian(pc, 16)})\n"
+        } lainnya {
+            basis: b64 = pc
+            ix: b64 = _jejak_idx(pc)
+            jika ix >= 0 {
+                riskan {
+                    basis = _j_alamat[ix]
+                }
+            }
+            off: rangkaian = stdrangkaian::b64_ke_rangkaian(pc - basis, 16)
+            baris = "#%{i} %{nm}+0x%{off} (0x%{stdrangkaian::b64_ke_rangkaian(pc, 16)})\n"
+        }
+        keluar = stdrangkaian::gabung(keluar, baris)
+        i = i + 1
+    }
+
+    kembalikan keluar
+}
+
+
+fs galat_jejak_balik() := rangkaian {
+    kembalikan jejak_tulis()
+}

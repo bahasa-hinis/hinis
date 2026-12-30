@@ -1,0 +1,54 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Jakarta, Kamis, 02-04-2026 11.23 */
+/*
+ * Statement didalam blok { ... }
+ * terisolir.
+*/
+butuh "std/stdio"
+
+
+fs utama() := b64 {
+     s: rangkaian = "Halo, dunia!"
+    stdio::cetak(s)
+    
+    {
+        stdio::cetak("%{10 * 2}")
+        kekal x: bensal = benar
+        stdio::cetak("%{x}")
+        jika x {
+            stdio::cetak("x benar")
+        } lainnya {
+            stdio::cetak("x salah")
+        }
+    }
+
+    {
+        //stdio::cetak("%{X}") // -> Salah, karena x dideklarasikan didalam blok yang lain
+         c: b32 = 20
+        stdio::cetak("%{c}")
+        c = 50 sebagai b32
+        stdio::cetak("%{c}")
+        stdio::cetak(s) // Bisa, karena variabel s tidak dideklarasikan didalam blok yang lain
+    }
+    
+    // stdio::cetak("%{c}") -> error, karena setiap
+    // deklarasi didalam blok bersifat isolasi.
+    
+    // Boleh ditulis, boleh tidak.
+    kembalikan 0
+}

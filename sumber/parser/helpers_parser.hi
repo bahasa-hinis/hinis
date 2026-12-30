@@ -1,0 +1,824 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas bantu pengurai untuk daftar bertipe dipisah koma dan pengenalan bentuk penunjuk. */
+
+butuh "../ast/token"
+butuh "../lexer/lexer_kind"
+butuh "../ast/ast"
+butuh "std/stdrangkaian"
+butuh "std/stdformat"
+
+
+fs gabung_koma(a: rangkaian, b: rangkaian) := rangkaian {
+    na: b64 = a.panjang()
+    nb: b64 = b.panjang()
+    jika na == 0 {
+        kembalikan b
+    }
+    jika nb == 0 {
+        kembalikan a
+    }
+    kembalikan "%{a},%{b}"
+}
+
+
+fs elemen_koma(s: rangkaian, indeks: b64) := rangkaian {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    mulai: b64 = 0
+    lihat: b64 = 0
+    i: b64 = 0
+    selagi i <= n {
+        batas: bensal = salah
+        jika i == n {
+            batas = benar
+        } lainnya {
+            jika s[i] == ',' {
+                batas = benar
+            }
+        }
+        jika batas {
+            jika lihat == indeks {
+                kembalikan stdrangkaian::salin_subrangkaian(s, mulai, i - mulai)
+            }
+            lihat = lihat + 1
+            mulai = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs hitung_elemen_koma(s: rangkaian) := b64 {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan 0
+    }
+    jumlah: b64 = 1
+    i: b64 = 0
+    selagi i < n {
+        jika s[i] == ',' {
+            jumlah = jumlah + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan jumlah
+}
+
+
+fs hitung_elemen_koma_dalam(s: rangkaian) := b64 {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan 0
+    }
+    jumlah: b64 = 1
+    depth: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        ch: karakter = s[i]
+        jika ch == '(' || ch == '<' || ch == '[' {
+            depth = depth + 1
+        } lain jika ch == ')' || ch == '>' || ch == ']' {
+            jika depth > 0 {
+                depth = depth - 1
+            }
+        } lain jika ch == ',' {
+            jika depth == 0 {
+                jumlah = jumlah + 1
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan jumlah
+}
+
+
+fs elemen_koma_dalam(s: rangkaian, indeks: b64) := rangkaian {
+    n: b64 = s.panjang()
+    mulai: b64 = 0
+    lihat: b64 = 0
+    depth: b64 = 0
+    i: b64 = 0
+    selagi i <= n {
+        batas: bensal = salah
+        jika i == n {
+            batas = benar
+        } lainnya {
+            ch: karakter = s[i]
+            jika ch == '(' || ch == '<' || ch == '[' {
+                depth = depth + 1
+            } lain jika ch == ')' || ch == '>' || ch == ']' {
+                jika depth > 0 {
+                    depth = depth - 1
+                }
+            } lain jika ch == ',' {
+                jika depth == 0 {
+                    batas = benar
+                }
+            }
+        }
+        jika batas {
+            jika lihat == indeks {
+                kembalikan stdrangkaian::salin_subrangkaian(s, mulai, i - mulai)
+            }
+            lihat = lihat + 1
+            mulai = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs tipe_adalah_penunjuk(nm: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(nm, "penunjuk") {
+
+        kembalikan benar
+    }
+    jika nm.panjang() >= 9 {
+        aw: rangkaian = stdrangkaian::salin_subrangkaian(nm, 0, 9)
+        jika stdrangkaian::erangkaian(aw, "penunjuk<") {
+
+            kembalikan benar
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs apakah_nama_berkualifikasi(nama: rangkaian) := bensal {
+    n: b64 = nama.panjang()
+    jika n < 2 {
+        kembalikan salah
+    }
+    i: b64 = 0
+    max_i: b64 = n - 1
+    selagi i < max_i {
+        jika nama[i] == ':' && nama[i + 1] == ':' {
+            kembalikan benar
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs gabung_kualifikasi(a: rangkaian, b: rangkaian) := rangkaian {
+    na: b64 = a.panjang()
+    nb: b64 = b.panjang()
+    jika na == 0 {
+        kembalikan b
+    }
+    jika nb == 0 {
+        kembalikan a
+    }
+    kembalikan "%{a}::%{b}"
+}
+
+
+fs mangle_kualifikasi(nama: rangkaian) := rangkaian {
+    n: b64 = nama.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(n + 4)
+    i: b64 = 0
+    selagi i < n {
+        c: b8 = (nama[i]) sebagai b8
+        i1: b64 = i + 1
+        jika c == (':' sebagai b8) && i1 < n {
+            c2: b8 = (nama[i1]) sebagai b8
+            jika c2 == (':' sebagai b8) {
+                stdformat::pembangun_tambah_b8(&pb, '_' sebagai b8)
+                stdformat::pembangun_tambah_b8(&pb, '_' sebagai b8)
+                i = i + 2
+                lanjutkan
+            }
+        }
+        stdformat::pembangun_tambah_b8(&pb, c)
+        i = i + 1
+    }
+    kembalikan stdformat::pembangun_ke_rangkaian(&pb)
+}
+
+
+fs nama_setelah_kualifikasi(nama: rangkaian) := rangkaian {
+    n: b64 = nama.panjang()
+    jika n < 2 {
+        kembalikan nama
+    }
+    i: b64 = n
+    selagi i > 1 {
+        i = i - 1
+        jika nama[i] == ':' {
+            jika nama[i - 1] == ':' {
+                kembalikan stdrangkaian::salin_subrangkaian(nama, i + 1, n - (i + 1))
+            }
+        }
+    }
+
+    kembalikan nama
+}
+
+
+fs dapatkan_preseden(op: token::JenisToken) := b64 {
+    v: b64 = op sebagai b64
+    jika v == (token::LOGIKA_ATAU sebagai b64) { kembalikan 1 }
+    jika v == (token::LOGIKA_DAN sebagai b64) { kembalikan 2 }
+    jika v == (token::BIT_ATAU sebagai b64) { kembalikan 3 }
+    jika v == (token::XOR sebagai b64) { kembalikan 4 }
+    jika v == (token::DAN sebagai b64) { kembalikan 5 }
+    jika v == (token::SAMA_PERSIS sebagai b64) { kembalikan 6 }
+    jika v == (token::TIDAK_SAMA sebagai b64) { kembalikan 6 }
+    jika v == (token::LEBIH_KECIL sebagai b64) { kembalikan 7 }
+    jika v == (token::LEBIH_KECIL_SAMA sebagai b64) { kembalikan 7 }
+    jika v == (token::LEBIH_BESAR sebagai b64) { kembalikan 7 }
+    jika v == (token::LEBIH_BESAR_SAMA sebagai b64) { kembalikan 7 }
+    jika v == (token::GESER_KIRI sebagai b64) { kembalikan 8 }
+    jika v == (token::GESER_KANAN sebagai b64) { kembalikan 8 }
+    jika v == (token::TAMBAH sebagai b64) { kembalikan 9 }
+    jika v == (token::KURANG sebagai b64) { kembalikan 9 }
+    jika v == (token::KALI sebagai b64) { kembalikan 10 }
+    jika v == (token::BAGI sebagai b64) { kembalikan 10 }
+    jika v == (token::MODULO sebagai b64) { kembalikan 10 }
+    jika v == (token::PANGKAT sebagai b64) { kembalikan 11 }
+    jika v == (token::TAMBAH_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::KURANG_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::KALI_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::BAGI_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::MODULO_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::DAN_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::ATAU_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::XOR_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::GESER_KIRI_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::GESER_KANAN_SAMA sebagai b64) { kembalikan 1 }
+    jika v == (token::KIRIM sebagai b64) { kembalikan 1 }
+
+    kembalikan 0
+}
+
+
+fs apakah_asosiatif_kanan_ordinal(jenis_ord: b64) := bensal {
+    jika jenis_ord == (ast::EKSPRESI_PANGKAT sebagai b64) {
+
+        kembalikan benar
+    }
+    jika jenis_ord >= (ast::EKSPRESI_SAMA_DENGAN sebagai b64) && jenis_ord <= (ast::EKSPRESI_GESER_KANAN_SAMA sebagai b64) {
+
+        kembalikan benar
+    }
+    jika jenis_ord == (ast::EKSPRESI_KIRIM sebagai b64) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs token_ke_ekspresi_ordinal(op: token::JenisToken) := b64 {
+    v: b64 = op sebagai b64
+    jika v == (token::TAMBAH sebagai b64) { kembalikan ast::EKSPRESI_TAMBAH sebagai b64 }
+    jika v == (token::KURANG sebagai b64) { kembalikan ast::EKSPRESI_KURANG sebagai b64 }
+    jika v == (token::KALI sebagai b64) { kembalikan ast::EKSPRESI_KALI sebagai b64 }
+    jika v == (token::BAGI sebagai b64) { kembalikan ast::EKSPRESI_BAGI sebagai b64 }
+    jika v == (token::MODULO sebagai b64) { kembalikan ast::EKSPRESI_MODULO sebagai b64 }
+    jika v == (token::PANGKAT sebagai b64) { kembalikan ast::EKSPRESI_PANGKAT sebagai b64 }
+    jika v == (token::DAN sebagai b64) { kembalikan ast::EKSPRESI_BIT_DAN sebagai b64 }
+    jika v == (token::BIT_ATAU sebagai b64) { kembalikan ast::EKSPRESI_BIT_ATAU sebagai b64 }
+    jika v == (token::XOR sebagai b64) { kembalikan ast::EKSPRESI_XOR sebagai b64 }
+    jika v == (token::GESER_KIRI sebagai b64) { kembalikan ast::EKSPRESI_GESER_KIRI sebagai b64 }
+    jika v == (token::GESER_KANAN sebagai b64) { kembalikan ast::EKSPRESI_GESER_KANAN sebagai b64 }
+    jika v == (token::LOGIKA_DAN sebagai b64) { kembalikan ast::EKSPRESI_LOGIKA_DAN sebagai b64 }
+    jika v == (token::LOGIKA_ATAU sebagai b64) { kembalikan ast::EKSPRESI_LOGIKA_ATAU sebagai b64 }
+    jika v == (token::SAMA_PERSIS sebagai b64) { kembalikan ast::EKSPRESI_SAMA_PERSIS sebagai b64 }
+    jika v == (token::TIDAK_SAMA sebagai b64) { kembalikan ast::EKSPRESI_TIDAK_SAMA sebagai b64 }
+    jika v == (token::LEBIH_KECIL sebagai b64) { kembalikan ast::EKSPRESI_LEBIH_KECIL sebagai b64 }
+    jika v == (token::LEBIH_KECIL_SAMA sebagai b64) { kembalikan ast::EKSPRESI_LEBIH_KECIL_SAMA sebagai b64 }
+    jika v == (token::LEBIH_BESAR sebagai b64) { kembalikan ast::EKSPRESI_LEBIH_BESAR sebagai b64 }
+    jika v == (token::LEBIH_BESAR_SAMA sebagai b64) { kembalikan ast::EKSPRESI_LEBIH_BESAR_SAMA sebagai b64 }
+    jika v == (token::TAMBAH_SAMA sebagai b64) { kembalikan ast::EKSPRESI_TAMBAH_SAMA sebagai b64 }
+    jika v == (token::KURANG_SAMA sebagai b64) { kembalikan ast::EKSPRESI_KURANG_SAMA sebagai b64 }
+    jika v == (token::KALI_SAMA sebagai b64) { kembalikan ast::EKSPRESI_KALI_SAMA sebagai b64 }
+    jika v == (token::BAGI_SAMA sebagai b64) { kembalikan ast::EKSPRESI_BAGI_SAMA sebagai b64 }
+    jika v == (token::MODULO_SAMA sebagai b64) { kembalikan ast::EKSPRESI_MODULO_SAMA sebagai b64 }
+    jika v == (token::DAN_SAMA sebagai b64) { kembalikan ast::EKSPRESI_DAN_SAMA sebagai b64 }
+    jika v == (token::ATAU_SAMA sebagai b64) { kembalikan ast::EKSPRESI_ATAU_SAMA sebagai b64 }
+    jika v == (token::XOR_SAMA sebagai b64) { kembalikan ast::EKSPRESI_XOR_SAMA sebagai b64 }
+    jika v == (token::GESER_KIRI_SAMA sebagai b64) { kembalikan ast::EKSPRESI_GESER_KIRI_SAMA sebagai b64 }
+    jika v == (token::GESER_KANAN_SAMA sebagai b64) { kembalikan ast::EKSPRESI_GESER_KANAN_SAMA sebagai b64 }
+    jika v == (token::KIRIM sebagai b64) { kembalikan ast::EKSPRESI_KIRIM sebagai b64 }
+
+    kembalikan ast::EKSPRESI_TIDAK_DIKETAHUI sebagai b64
+}
+
+
+fs apakah_digit_hex(c: karakter) := bensal {
+    jika c >= '0' {
+        jika c <= '9' {
+
+            kembalikan benar
+        }
+    }
+    jika c >= 'a' {
+        jika c <= 'f' {
+
+            kembalikan benar
+        }
+    }
+    jika c >= 'A' {
+        jika c <= 'F' {
+
+            kembalikan benar
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs digit_hex_ke_nilai(c: karakter) := b64 {
+    jika c == '0' { kembalikan 0 }
+    jika c == '1' { kembalikan 1 }
+    jika c == '2' { kembalikan 2 }
+    jika c == '3' { kembalikan 3 }
+    jika c == '4' { kembalikan 4 }
+    jika c == '5' { kembalikan 5 }
+    jika c == '6' { kembalikan 6 }
+    jika c == '7' { kembalikan 7 }
+    jika c == '8' { kembalikan 8 }
+    jika c == '9' { kembalikan 9 }
+    jika c == 'a' { kembalikan 10 }
+    jika c == 'b' { kembalikan 11 }
+    jika c == 'c' { kembalikan 12 }
+    jika c == 'd' { kembalikan 13 }
+    jika c == 'e' { kembalikan 14 }
+    jika c == 'f' { kembalikan 15 }
+    jika c == 'A' { kembalikan 10 }
+    jika c == 'B' { kembalikan 11 }
+    jika c == 'C' { kembalikan 12 }
+    jika c == 'D' { kembalikan 13 }
+    jika c == 'E' { kembalikan 14 }
+    jika c == 'F' { kembalikan 15 }
+
+    kembalikan 0
+}
+
+
+fs apakah_digit_desimal(c: karakter) := bensal {
+    jika c >= '0' {
+        jika c <= '9' {
+
+            kembalikan benar
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs apakah_digit_basis(c: karakter, basis: b64) := bensal {
+    jika c == '_' {
+
+        kembalikan benar
+    }
+    jika basis == 2 {
+        jika c == '0' { kembalikan benar }
+        jika c == '1' { kembalikan benar }
+
+        kembalikan salah
+    }
+    jika basis == 8 {
+        jika c >= '0' {
+            jika c <= '7' {
+
+                kembalikan benar
+            }
+        }
+
+        kembalikan salah
+    }
+    jika basis == 16 {
+
+        kembalikan apakah_digit_hex(c)
+    }
+    jika apakah_digit_desimal(c) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs digit_desimal_nilai(c: karakter) := b64 {
+    jika c == '0' { kembalikan 0 }
+    jika c == '1' { kembalikan 1 }
+    jika c == '2' { kembalikan 2 }
+    jika c == '3' { kembalikan 3 }
+    jika c == '4' { kembalikan 4 }
+    jika c == '5' { kembalikan 5 }
+    jika c == '6' { kembalikan 6 }
+    jika c == '7' { kembalikan 7 }
+    jika c == '8' { kembalikan 8 }
+    jika c == '9' { kembalikan 9 }
+
+    kembalikan 0
+}
+
+
+fs digit_basis_ke_nilai(c: karakter, basis: b64) := b64 {
+    jika c == '_' {
+
+        kembalikan 0
+    }
+    jika basis == 16 {
+        jika apakah_digit_hex(c) {
+
+            kembalikan digit_hex_ke_nilai(c)
+        }
+
+        kembalikan 0
+    }
+    jika apakah_digit_desimal(c) {
+
+        kembalikan digit_desimal_nilai(c)
+    }
+
+    kembalikan 0
+}
+
+
+fs parse_integer_teks(teks: rangkaian) := b64 {
+    n: b64 = teks.panjang()
+    jika n == 0 {
+
+        kembalikan 0
+    }
+    i: b64 = 0
+    basis: b64 = 10
+    jika teks[0] == '0' {
+        jika n >= 2 {
+            nx: karakter = teks[1]
+            jika nx == 'b' {
+                basis = 2
+                i = 2
+            } lain jika nx == 'B' {
+                basis = 2
+                i = 2
+            } lain jika nx == 'x' {
+                basis = 16
+                i = 2
+            } lain jika nx == 'X' {
+                basis = 16
+                i = 2
+            } lain jika nx == 'o' {
+                basis = 8
+                i = 2
+            } lain jika nx == 'O' {
+                basis = 8
+                i = 2
+            }
+        }
+    }
+    hasil: tb64 = 0
+    ada_digit: bensal = salah
+    selagi i < n {
+        c: karakter = teks[i]
+        jika c == '_' {
+            i = i + 1
+            lanjutkan
+        }
+        jika apakah_digit_basis(c, basis) == salah {
+            hentikan
+        }
+        ada_digit = benar
+        digit_tb: tb64 = digit_basis_ke_nilai(c, basis) sebagai tb64
+        basis_tb: tb64 = basis sebagai tb64
+        jika hasil > (((-1) sebagai tb64) - digit_tb) / basis_tb {
+
+            kembalikan -1
+        }
+        hasil = hasil * basis_tb + digit_tb
+        i = i + 1
+    }
+    jika ada_digit == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan hasil sebagai b64
+}
+
+
+fs parse_integer_teks_lohi(teks: rangkaian, keluar_hi: <b64>) := b64 {
+    n: b64 = teks.panjang()
+    riskan { (*keluar_hi) = 0 }
+    jika n == 0 {
+
+        kembalikan 0
+    }
+    i: b64 = 0
+    basis: b64 = 10
+    jika teks[0] == '0' {
+        jika n >= 2 {
+            nx: karakter = teks[1]
+            jika nx == 'b' || nx == 'B' {
+                basis = 2
+                i = 2
+            } lain jika nx == 'x' || nx == 'X' {
+                basis = 16
+                i = 2
+            } lain jika nx == 'o' || nx == 'O' {
+                basis = 8
+                i = 2
+            }
+        }
+    }
+    lo: tb64 = 0
+    hi: tb64 = 0
+    m1: tb64 = (-1) sebagai tb64
+    selagi i < n {
+        c: karakter = teks[i]
+        jika c == '_' {
+            i = i + 1
+            lanjutkan
+        }
+        jika apakah_digit_basis(c, basis) == salah {
+            hentikan
+        }
+        alo: tb64 = 0
+        ahi: tb64 = 0
+        j: b64 = 0
+        selagi j < basis {
+            s0: tb64 = alo + lo
+            ns0: tb64 = m1 ^ s0
+            t0: tb64 = (alo | lo) & ns0
+            g0: tb64 = (alo & lo) | t0
+            c0: tb64 = g0 >> 63
+            ahi = ahi + hi + c0
+            alo = s0
+            j = j + 1
+        }
+        d: tb64 = digit_basis_ke_nilai(c, basis) sebagai tb64
+        s1: tb64 = alo + d
+        ns1: tb64 = m1 ^ s1
+        t1: tb64 = (alo | d) & ns1
+        g1: tb64 = (alo & d) | t1
+        c1: tb64 = g1 >> 63
+        lo = s1
+        hi = ahi + c1
+        i = i + 1
+    }
+    riskan {
+        ph: <b64> = keluar_hi sebagai <b64>
+        (*ph) = hi sebagai b64
+    }
+
+    kembalikan lo sebagai b64
+}
+
+
+fs parse_float_teks(teks: rangkaian) := a64 {
+    n: b64 = teks.panjang()
+    jika n == 0 {
+
+        kembalikan 0.0
+    }
+    i: b64 = 0
+
+    bagian_int: a64 = 0.0
+    selagi i < n {
+        c: karakter = teks[i]
+        jika c == '_' {
+            i = i + 1
+            lanjutkan
+        }
+        jika apakah_digit_desimal(c) == salah {
+            hentikan
+        }
+        bagian_int = bagian_int * 10.0 + (digit_desimal_nilai(c) sebagai a64)
+        i = i + 1
+    }
+
+    bagian_frc: a64 = 0.0
+    pembagi: a64 = 1.0
+    jika i < n {
+        jika teks[i] == '.' {
+            i = i + 1
+            selagi i < n {
+                c: karakter = teks[i]
+                jika c == '_' {
+                    i = i + 1
+                    lanjutkan
+                }
+                jika apakah_digit_desimal(c) == salah {
+                    hentikan
+                }
+                bagian_frc = bagian_frc * 10.0 + (digit_desimal_nilai(c) sebagai a64)
+                pembagi = pembagi * 10.0
+                i = i + 1
+            }
+        }
+    }
+
+    eksponen: b64 = 0
+    eksponen_negatif: bensal = salah
+    jika i < n {
+        ec: karakter = teks[i]
+        jika ec == 'e' || ec == 'E' {
+            i = i + 1
+            jika i < n {
+                sc: karakter = teks[i]
+                jika sc == '-' {
+                    eksponen_negatif = benar
+                    i = i + 1
+                } lain jika sc == '+' {
+                    i = i + 1
+                }
+            }
+            selagi i < n {
+                c: karakter = teks[i]
+                jika c == '_' {
+                    i = i + 1
+                    lanjutkan
+                }
+                jika apakah_digit_desimal(c) == salah {
+                    hentikan
+                }
+                eksponen = eksponen * 10 + digit_desimal_nilai(c)
+                i = i + 1
+            }
+        }
+    }
+
+    hasil: a64 = bagian_int + (bagian_frc / pembagi)
+
+    jika eksponen > 0 {
+        basis_exp: a64 = 10.0
+        j: b64 = 0
+        selagi j < eksponen {
+            hasil = hasil * basis_exp
+            j = j + 1
+        }
+    }
+    jika eksponen_negatif {
+        basis_exp: a64 = 10.0
+        j: b64 = 0
+        selagi j < eksponen {
+            hasil = hasil / basis_exp
+            j = j + 1
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs apakah_train_case(nama: rangkaian) := bensal {
+    n: b64 = nama.panjang()
+    jika n == 0 {
+
+        kembalikan salah
+    }
+
+    i: b64 = 0
+    selagi i < n {
+        c: karakter = nama[i]
+        jika c >= 'a' && c <= 'z' {
+
+            kembalikan salah
+        }
+        i1: b64 = i + 1
+        jika c == '_' && i1 >= n {
+
+            kembalikan salah
+        }
+        jika c == '_' {
+            c2: karakter = nama[i1]
+            jika c2 == '_' {
+
+                kembalikan salah
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs binding_power(op: token::JenisToken) := b64 {
+
+    kembalikan dapatkan_preseden(op)
+}
+
+
+fs pesan_pengenal_buruk(teks: rangkaian, konteks: rangkaian) := rangkaian {
+    kata: bensal = lexer_kind::lexer_adalah_kata_kunci(teks)
+
+    jika lexer_kind::lexer_adalah_kata_kunci_cadangan(teks) {
+        kembalikan stdrangkaian::gabung(
+            stdrangkaian::gabung("'",
+            stdrangkaian::gabung(teks,
+            "' adalah kata kunci cadangan Hinis (belum didukung) — dilarang digunakan sebagai ")),
+            stdrangkaian::gabung(konteks, " (pilih nama lain)")
+        )
+    }
+
+    jika kata {
+
+        kembalikan stdrangkaian::gabung(
+            stdrangkaian::gabung("'",
+            stdrangkaian::gabung(teks,
+            "' adalah kata kunci Hinis — dilarang digunakan sebagai ")),
+            stdrangkaian::gabung(konteks, " (pilih nama lain)")
+        )
+    }
+
+    kembalikan stdrangkaian::gabung(
+        stdrangkaian::gabung(konteks, ", didapat token '"),
+        stdrangkaian::gabung(teks, "'")
+    )
+}
+
+
+fs pesan_modul_kata_kunci(nama: rangkaian) := rangkaian {
+
+    kembalikan stdrangkaian::gabung(
+        stdrangkaian::gabung("'", nama),
+        "' adalah kata kunci. Namai ulang modul dengan nama yang lain atau gunakan 'sebagai' untuk aliasing agar modul dapat digunakan"
+    )
+}
+
+
+fs pesan_kw_nama_deklarasi(nama: rangkaian) := rangkaian {
+    jika lexer_kind::lexer_adalah_kata_kunci_cadangan(nama) {
+        kembalikan stdrangkaian::gabung(
+            stdrangkaian::gabung("'", nama),
+            "' adalah kata kunci cadangan Hinis (belum didukung) — dilarang digunakan sebagai nama deklarasi (pilih nama lain)"
+        )
+    }
+
+    kembalikan stdrangkaian::gabung(
+        stdrangkaian::gabung("'", nama),
+        "' adalah kata kunci Hinis — dilarang digunakan sebagai nama deklarasi"
+    )
+}
+
+
+fs pesan_kw_nama_varian(nama: rangkaian) := rangkaian {
+    jika lexer_kind::lexer_adalah_kata_kunci_cadangan(nama) {
+        kembalikan stdrangkaian::gabung(
+            stdrangkaian::gabung("'", nama),
+            "' adalah kata kunci cadangan Hinis (belum didukung) — dilarang digunakan sebagai nama varian (pilih nama lain)"
+        )
+    }
+
+    kembalikan stdrangkaian::gabung(
+        stdrangkaian::gabung("'", nama),
+        "' adalah kata kunci Hinis — dilarang digunakan sebagai nama varian"
+    )
+}
+
+
+fs apakah_kata_kunci(teks: rangkaian) := bensal {
+    kembalikan lexer_kind::lexer_adalah_kata_kunci(teks)
+}
+
+
+fs apakah_kata_kunci_cadangan(teks: rangkaian) := bensal {
+    kembalikan lexer_kind::lexer_adalah_kata_kunci_cadangan(teks)
+}
+
+
+fs pesan_as_bukan_kata_kunci(konteks: rangkaian) := rangkaian {
+
+    kembalikan stdrangkaian::gabung(
+        "'as' bukan kata kunci Hinis — gunakan 'sebagai' untuk ",
+        konteks
+    )
+}

@@ -1,0 +1,1521 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembungkus koneksi TLS klien (TlsKlien) dan server (TlsServer) di atas soket TCP. */
+
+butuh "std/stdmemori"
+butuh "std/stdnet"
+butuh "std/stdsandi"
+butuh "std/stdtls"
+butuh "std/stdx509"
+butuh "std/stdacak"
+butuh "std/stdhashkripto"
+
+struktur TlsKlien {
+    fd: b64,
+    seq_kirim: b64,
+    seq_terima: b64,
+    kunci_kirim: <b8>,
+    iv_kirim: <b8>,
+    kunci_terima: <b8>,
+    iv_terima: <b8>,
+    pub_server: <b8>,
+    pub_ca: <b8>,
+    rah_hs: <b8>,
+    t_klien: <b8>,
+    t_server: <b8>,
+    transkrip: <b8>,
+    rekam: <b8>,
+    polos: <b8>,
+    tiket: <b8>,
+    tiket_n: b64,
+    tiket_nonce: <b8>,
+    tiket_nonce_n: b64,
+    tiket_rms: <b8>,
+    tiket_dibuat: b64,
+    tiket_hidup: b64,
+    tiket_ada: b64
+}
+
+fs tls_klien_baru() := <TlsKlien> {
+    k: <TlsKlien> = nihil sebagai <TlsKlien>
+    riskan {
+        k = stdmemori::alokasi_nol(184) sebagai <TlsKlien>
+    }
+    jika k == (nihil sebagai <TlsKlien>) {
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    (*k).fd = -1
+    (*k).seq_kirim = 0
+    (*k).seq_terima = 0
+    (*k).kunci_kirim = nihil sebagai <b8>
+    (*k).iv_kirim = nihil sebagai <b8>
+    (*k).kunci_terima = nihil sebagai <b8>
+    (*k).iv_terima = nihil sebagai <b8>
+    (*k).pub_server = nihil sebagai <b8>
+    (*k).pub_ca = nihil sebagai <b8>
+    (*k).rah_hs = nihil sebagai <b8>
+    (*k).t_klien = nihil sebagai <b8>
+    (*k).t_server = nihil sebagai <b8>
+    (*k).transkrip = nihil sebagai <b8>
+    (*k).rekam = nihil sebagai <b8>
+    (*k).polos = nihil sebagai <b8>
+    riskan {
+        (*k).kunci_kirim = stdmemori::alokasi_nol(32)
+        (*k).iv_kirim = stdmemori::alokasi_nol(12)
+        (*k).kunci_terima = stdmemori::alokasi_nol(32)
+        (*k).iv_terima = stdmemori::alokasi_nol(12)
+        (*k).pub_server = stdmemori::alokasi_nol(32)
+        (*k).pub_ca = stdmemori::alokasi_nol(32)
+        (*k).rah_hs = stdmemori::alokasi_nol(32)
+        (*k).t_klien = stdmemori::alokasi_nol(32)
+        (*k).t_server = stdmemori::alokasi_nol(32)
+        (*k).rekam = stdmemori::alokasi_nol(20000)
+        (*k).polos = stdmemori::alokasi_nol(20000)
+    }
+    (*k).tiket = nihil sebagai <b8>
+    (*k).tiket_n = 0
+    (*k).tiket_nonce = nihil sebagai <b8>
+    (*k).tiket_nonce_n = 0
+    (*k).tiket_rms = nihil sebagai <b8>
+    (*k).tiket_dibuat = 0
+    (*k).tiket_hidup = 0
+    (*k).tiket_ada = 0
+    riskan {
+        (*k).tiket = stdmemori::alokasi_nol(256)
+        (*k).tiket_nonce = stdmemori::alokasi_nol(64)
+        (*k).tiket_rms = stdmemori::alokasi_nol(32)
+    }
+    (*k).transkrip = stdtls::tls13_transkrip_baru()
+    jika (*k).tiket == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).tiket_nonce == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).tiket_rms == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).kunci_kirim == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).iv_kirim == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).kunci_terima == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).iv_terima == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).pub_server == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).pub_ca == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).rah_hs == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).t_klien == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).t_server == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).rekam == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).polos == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    jika (*k).transkrip == (nihil sebagai <b8>) {
+        tls_klien_lepas(k)
+        kembalikan nihil sebagai <TlsKlien>
+    }
+    kembalikan k
+}
+
+fs tls_klien_lepas(k: <TlsKlien>) := kosong {
+    jika k == (nihil sebagai <TlsKlien>) {
+        kembalikan
+    }
+    riskan {
+        jika (*k).kunci_kirim != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).kunci_kirim)
+        }
+        jika (*k).iv_kirim != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).iv_kirim)
+        }
+        jika (*k).kunci_terima != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).kunci_terima)
+        }
+        jika (*k).iv_terima != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).iv_terima)
+        }
+        jika (*k).pub_server != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).pub_server)
+        }
+        jika (*k).pub_ca != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).pub_ca)
+        }
+        jika (*k).rah_hs != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).rah_hs)
+        }
+        jika (*k).t_klien != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).t_klien)
+        }
+        jika (*k).t_server != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).t_server)
+        }
+        jika (*k).rekam != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).rekam)
+        }
+        jika (*k).polos != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).polos)
+        }
+        jika (*k).tiket != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).tiket)
+        }
+        jika (*k).tiket_nonce != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).tiket_nonce)
+        }
+        jika (*k).tiket_rms != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*k).tiket_rms)
+        }
+    }
+    jika (*k).transkrip != (nihil sebagai <b8>) {
+        stdtls::tls13_transkrip_lepas((*k).transkrip)
+    }
+    riskan {
+        stdmemori::bebaskan(k sebagai <b8>)
+    }
+}
+
+
+rahasia fs _tls_kirim_ptr(fd: b64, buf: <b8>, n: b64) := b64 {
+    w: b64 = 0
+    riskan {
+        w = stdnet::tcpkirim_penuh_ptr(fd, buf, n)
+    }
+    kembalikan w
+}
+
+rahasia fs _tls_baca_tepat(fd: b64, buf: <b8>, n: b64) := b64 {
+    got: b64 = 0
+    selagi got < n {
+        r: b64 = stdnet::tcpbaca_ptr(fd, buf + got, n - got)
+        jika r <= 0 {
+            kembalikan got
+        }
+        got = got + r
+    }
+    kembalikan got
+}
+
+
+rahasia fs _tls_rekam_baca(fd: b64, buf: <b8>) := b64 {
+    jika _tls_baca_tepat(fd, buf, 5) != 5 {
+        kembalikan -1
+    }
+    len: b64 = 0
+    riskan {
+        len = ((((*(buf + 3)) sebagai b64) & 255) << 8) | (((*(buf + 4)) sebagai b64) & 255)
+    }
+    jika len < 0 || len > 19000 {
+        kembalikan -2
+    }
+    jika _tls_baca_tepat(fd, buf + 5, len) != len {
+        kembalikan -1
+    }
+    kembalikan 5 + len
+}
+
+rahasia fs _tls_baca_rekaman(k: <TlsKlien>) := b64 {
+    kembalikan _tls_rekam_baca((*k).fd, (*k).rekam)
+}
+
+rahasia fs _tls_hubung_hello(k: <TlsKlien>, sni: rangkaian, acak32: <b8>, priv32: <b8>) := b64 {
+    dasar: [b8 :> 32]
+    pub: [b8 :> 32]
+    berbagi: [b8 :> 32]
+    s_pub: [b8 :> 32]
+    s_acak: [b8 :> 32]
+    chash: [b8 :> 32]
+    stdmemori::isi_memori((&dasar) sebagai <b8>, 0 sebagai b8, 32)
+    *((&dasar) sebagai <b8>) = 9 sebagai b8
+    jika stdsandi::x25519((&pub) sebagai <b8>, priv32, (&dasar) sebagai <b8>) == salah {
+        kembalikan -11
+    }
+    chn: b64 = stdtls::tls13_clienthello(acak32, (&pub) sebagai <b8>, sni, (*k).rekam)
+    jika chn < 0 {
+        kembalikan -12
+    }
+    jika _tls_kirim_ptr((*k).fd, (*k).rekam, chn) != chn {
+        kembalikan -13
+    }
+    stdtls::tls13_transkrip_tambah((*k).transkrip, (*k).rekam + 5, chn - 5)
+    rn: b64 = _tls_baca_rekaman(k)
+    jika rn < 0 {
+        kembalikan -14
+    }
+    jika stdtls::tls13_serverhello_urai((*k).rekam + 5, rn - 5, (&s_acak) sebagai <b8>, (&s_pub) sebagai <b8>) != 0 {
+        kembalikan -15
+    }
+    stdtls::tls13_transkrip_tambah((*k).transkrip, (*k).rekam + 5, rn - 5)
+    jika stdtls::tls13_rah_berbagi(priv32, (&s_pub) sebagai <b8>, (&berbagi) sebagai <b8>) != (1 sebagai b8) {
+        kembalikan -16
+    }
+    stdtls::tls13_rahasia_handshake((&berbagi) sebagai <b8>, (*k).rah_hs)
+    stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&chash) sebagai <b8>)
+    stdtls::tls13_rahasia_trafik((*k).rah_hs, (&chash) sebagai <b8>, (*k).t_klien, (*k).t_server)
+    stdtls::tls13_kunci_trafik((*k).t_klien, (*k).kunci_kirim, (*k).iv_kirim)
+    stdtls::tls13_kunci_trafik((*k).t_server, (*k).kunci_terima, (*k).iv_terima)
+    kembalikan 0
+}
+
+rahasia fs _tls_sertifikat_ok(k: <TlsKlien>, ca_der: <b8>, ca_n: b64, hostname: rangkaian, kini: b64) := b64 {
+    frag: <b8> = (*k).polos
+    cert_n: b64 = (((*(frag + 8) sebagai b64) << 16) | (((*(frag + 9) sebagai b64) << 8) | ((*(frag + 10)) sebagai b64)))
+    cert: <b8> = frag + 11
+    sigp: <b8> = nihil sebagai <b8>
+    tbs: <b8> = nihil sebagai <b8>
+    tbs_n: b64 = 0
+    pub: <b8> = nihil sebagai <b8>
+    riskan {
+        pub = stdmemori::alokasi_nol(32)
+    }
+    jika pub == (nihil sebagai <b8>) {
+        kembalikan -31
+    }
+    rc: b64 = stdx509::x509_ed25519_urai(ca_der, ca_n, &tbs, &tbs_n, pub, &sigp)
+    jika rc != 0 {
+        riskan {
+            stdmemori::bebaskan(pub)
+        }
+        kembalikan -31
+    }
+    riskan {
+        stdmemori::salin_memori((*k).pub_ca, pub, 32)
+    }
+    riskan {
+        stdmemori::bebaskan(pub)
+    }
+    jika stdx509::x509_signature_ok(cert, cert_n, (*k).pub_ca, (*k).pub_server, &sigp) != 1 {
+        kembalikan -32
+    }
+    jika stdx509::x509_san_hostname(cert, cert_n, hostname) != 0 {
+        kembalikan -33
+    }
+    kembalikan stdx509::x509_periksa_waktu(cert, cert_n, kini)
+}
+
+rahasia fs _tls_cv_ok(k: <TlsKlien>) := b64 {
+    frag: <b8> = (*k).polos
+    cv_n: b64 = (((*(frag + 6) sebagai b64) << 8) | ((*(frag + 7)) sebagai b64))
+    jika cv_n != 64 {
+        kembalikan -34
+    }
+    tctx: [b8 :> 130]
+    thash: [b8 :> 32]
+    stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&thash) sebagai <b8>)
+    jika stdx509::x509_cv_konteks((&thash) sebagai <b8>, (&tctx) sebagai <b8>) != 130 {
+        kembalikan -35
+    }
+    jika stdsandi::ed_periksa(frag + 8, (&tctx) sebagai <b8>, 130, (*k).pub_server) != 1 {
+        kembalikan -36
+    }
+    kembalikan 0
+}
+
+rahasia fs _tls_server_finished_ok(k: <TlsKlien>) := b64 {
+    fhash: [b8 :> 32]
+    fkey: [b8 :> 32]
+    stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&fhash) sebagai <b8>)
+    stdtls::tls13_kunci_finished((*k).t_server, (&fkey) sebagai <b8>)
+    jika stdtls::tls13_periksa_finished((&fkey) sebagai <b8>, (&fhash) sebagai <b8>, (*k).polos + 4, 32) != (1 sebagai b8) {
+        kembalikan -37
+    }
+    kembalikan 0
+}
+
+rahasia fs _tls_hubung_server(k: <TlsKlien>, ca_der: <b8>, ca_n: b64, hostname: rangkaian, kini: b64) := b64 {
+    seq: b64 = 0
+    dapat: b64 = 0
+    selagi dapat < 8 {
+        rn: b64 = _tls_baca_rekaman(k)
+        jika rn < 0 {
+            kembalikan -41
+        }
+        jika (*((*k).rekam)) == (20 sebagai b8) {
+            dapat = dapat + 1
+        } lainnya {
+            tp: b64 = 0
+            pn: b64 = 0
+            buka: b64 = stdtls::tls13_rekaman_buka((*k).kunci_terima, (*k).iv_terima, seq, (*k).rekam, rn, &tp, (*k).polos, &pn)
+            jika buka < 0 {
+                kembalikan -42
+            }
+            seq = seq + 1
+            jenis: b64 = ((*((*k).polos)) sebagai b64)
+            jika jenis == 11 {
+                rc: b64 = _tls_sertifikat_ok(k, ca_der, ca_n, hostname, kini)
+                jika rc != 0 {
+                    kembalikan rc
+                }
+            } lain jika jenis == 15 {
+                rc: b64 = _tls_cv_ok(k)
+                jika rc != 0 {
+                    kembalikan rc
+                }
+            } lain jika jenis == 20 {
+                rc: b64 = _tls_server_finished_ok(k)
+                jika rc != 0 {
+                    kembalikan rc
+                }
+                stdtls::tls13_transkrip_tambah((*k).transkrip, (*k).polos, buka)
+                kembalikan 0
+            }
+            stdtls::tls13_transkrip_tambah((*k).transkrip, (*k).polos, buka)
+            dapat = dapat + 1
+        }
+    }
+    kembalikan -43
+}
+
+rahasia fs _tls_hubung_selesai(k: <TlsKlien>) := b64 {
+    thash: [b8 :> 32]
+    fmsg: [b8 :> 36]
+    ckunci: [b8 :> 32]
+    civ: [b8 :> 12]
+    master: [b8 :> 32]
+    capp: [b8 :> 32]
+    sapp: [b8 :> 32]
+    rec: [b8 :> 128]
+    stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&thash) sebagai <b8>)
+    jika stdtls::tls13_finished_bangun((*k).t_klien, (&thash) sebagai <b8>, (&fmsg) sebagai <b8>) != 36 {
+        kembalikan -51
+    }
+    ccs: [b8 :> 6]
+    *((&ccs) sebagai <b8>) = 20 sebagai b8
+    *(((&ccs) sebagai <b8> + 1) sebagai <b8>) = 3 sebagai b8
+    *(((&ccs) sebagai <b8> + 2) sebagai <b8>) = 3 sebagai b8
+    *(((&ccs) sebagai <b8> + 3) sebagai <b8>) = 0 sebagai b8
+    *(((&ccs) sebagai <b8> + 4) sebagai <b8>) = 1 sebagai b8
+    *(((&ccs) sebagai <b8> + 5) sebagai <b8>) = 1 sebagai b8
+    jika _tls_kirim_ptr((*k).fd, (&ccs) sebagai <b8>, 6) != 6 {
+        kembalikan -50
+    }
+    stdtls::tls13_kunci_trafik((*k).t_klien, (&ckunci) sebagai <b8>, (&civ) sebagai <b8>)
+    frn: b64 = stdtls::tls13_rekaman_lindung((&ckunci) sebagai <b8>, (&civ) sebagai <b8>, 0, 22, (&fmsg) sebagai <b8>, 36, (&rec) sebagai <b8>)
+    jika frn != 58 {
+        kembalikan -52
+    }
+    jika _tls_kirim_ptr((*k).fd, (&rec) sebagai <b8>, frn) != frn {
+        kembalikan -53
+    }
+    stdtls::tls13_transkrip_tambah((*k).transkrip, (&fmsg) sebagai <b8>, 36)
+    stdtls::tls13_rahasia_master((*k).rah_hs, (&master) sebagai <b8>)
+    stdtls::tls13_rahasia_trafik_aplikasi((&master) sebagai <b8>, (&thash) sebagai <b8>, (&capp) sebagai <b8>, (&sapp) sebagai <b8>)
+    stdtls::tls13_kunci_trafik((&capp) sebagai <b8>, (*k).kunci_kirim, (*k).iv_kirim)
+    stdtls::tls13_kunci_trafik((&sapp) sebagai <b8>, (*k).kunci_terima, (*k).iv_terima)
+    (*k).seq_kirim = 0
+    (*k).seq_terima = 0
+    kembalikan 0
+}
+
+fs tls_klien_hubung(k: <TlsKlien>, fd: b64, sni: rangkaian, acak32: <b8>, priv32: <b8>, ca_der: <b8>, ca_n: b64, hostname: rangkaian, kini: b64) := b64 {
+    jika k == (nihil sebagai <TlsKlien>) {
+        kembalikan -1
+    }
+    (*k).fd = fd
+    rc: b64 = _tls_hubung_hello(k, sni, acak32, priv32)
+    jika rc != 0 {
+        kembalikan rc
+    }
+    rc = _tls_hubung_server(k, ca_der, ca_n, hostname, kini)
+    jika rc != 0 {
+        kembalikan rc
+    }
+    rc = _tls_hubung_selesai(k)
+    jika rc != 0 {
+        kembalikan rc
+    }
+
+    master: [b8 :> 32]
+    thf: [b8 :> 32]
+    stdtls::tls13_rahasia_master((*k).rah_hs, (&master) sebagai <b8>)
+    stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&thf) sebagai <b8>)
+    _tls_klien_nst_drain(k, (&master) sebagai <b8>, (&thf) sebagai <b8>, kini)
+
+    kembalikan 0
+}
+
+
+fs tls_klien_tiket(k: <TlsKlien>, keluar: <b8>, kap: b64) := b64 {
+    jika k == (nihil sebagai <TlsKlien>) {
+        kembalikan 0
+    }
+    ada: b64 = 0
+    tn: b64 = 0
+    nn: b64 = 0
+    riskan {
+        ada = (*k).tiket_ada
+        tn = (*k).tiket_n
+        nn = (*k).tiket_nonce_n
+    }
+    jika ada == 0 {
+        kembalikan 0
+    }
+    perlu: b64 = 2 + tn + 1 + nn + 32 + 8 + 4
+    jika kap < perlu {
+        kembalikan 0
+    }
+    riskan {
+        *(keluar) = ((tn >> 8) & 255) sebagai b8
+        *(keluar + 1) = (tn & 255) sebagai b8
+    }
+    stdmemori::salin_memori((keluar sebagai b64 + 2) sebagai <b8>, (*k).tiket, tn)
+    riskan {
+        *(keluar + 2 + tn) = nn sebagai b8
+    }
+    stdmemori::salin_memori((keluar sebagai b64 + 3 + tn) sebagai <b8>, (*k).tiket_nonce, nn)
+    stdmemori::salin_memori((keluar sebagai b64 + 3 + tn + nn) sebagai <b8>, (*k).tiket_rms, 32)
+    db: b64 = 0
+    hd: b64 = 0
+    riskan {
+        db = (*k).tiket_dibuat
+        hd = (*k).tiket_hidup
+    }
+    o: b64 = 3 + tn + nn + 32
+    riskan {
+        *(keluar + o) = ((db >> 56) & 255) sebagai b8
+        *(keluar + o + 1) = ((db >> 48) & 255) sebagai b8
+        *(keluar + o + 2) = ((db >> 40) & 255) sebagai b8
+        *(keluar + o + 3) = ((db >> 32) & 255) sebagai b8
+        *(keluar + o + 4) = ((db >> 24) & 255) sebagai b8
+        *(keluar + o + 5) = ((db >> 16) & 255) sebagai b8
+        *(keluar + o + 6) = ((db >> 8) & 255) sebagai b8
+        *(keluar + o + 7) = (db & 255) sebagai b8
+        *(keluar + o + 8) = ((hd >> 24) & 255) sebagai b8
+        *(keluar + o + 9) = ((hd >> 16) & 255) sebagai b8
+        *(keluar + o + 10) = ((hd >> 8) & 255) sebagai b8
+        *(keluar + o + 11) = (hd & 255) sebagai b8
+    }
+
+    kembalikan perlu
+}
+
+fs tls_klien_kirim(k: <TlsKlien>, data: <b8>, n: b64) := b64 {
+    jika k == (nihil sebagai <TlsKlien>) {
+        kembalikan -1
+    }
+    keluar: [b8 :> 17000]
+    rn: b64 = stdtls::tls13_rekaman_lindung((*k).kunci_kirim, (*k).iv_kirim, (*k).seq_kirim, 23, data, n, (&keluar) sebagai <b8>)
+    jika rn < 0 {
+        kembalikan rn
+    }
+    jika _tls_kirim_ptr((*k).fd, (&keluar) sebagai <b8>, rn) != rn {
+        kembalikan -2
+    }
+    (*k).seq_kirim = (*k).seq_kirim + 1
+    kembalikan n
+}
+
+fs tls_klien_terima(k: <TlsKlien>, keluar: <b8>, n: b64) := b64 {
+    jika k == (nihil sebagai <TlsKlien>) {
+        kembalikan -1
+    }
+    jaga: b64 = 0
+    tp: b64 = 0
+    pn: b64 = 0
+    selagi jaga < 16 {
+        jaga = jaga + 1
+        rn: b64 = _tls_baca_rekaman(k)
+        jika rn < 0 {
+            kembalikan rn
+        }
+        buka: b64 = stdtls::tls13_rekaman_buka((*k).kunci_terima, (*k).iv_terima, (*k).seq_terima, (*k).rekam, rn, &tp, (*k).polos, &pn)
+        jika buka < 0 {
+            kembalikan buka
+        }
+        (*k).seq_terima = (*k).seq_terima + 1
+        jika tp == 23 {
+            hentikan
+        }
+        jika tp != 22 {
+            kembalikan -3
+        }
+    }
+    jika tp != 23 {
+        kembalikan -3
+    }
+    jika pn > n {
+        kembalikan -4
+    }
+    riskan {
+        stdmemori::salin_memori(keluar, (*k).polos, pn)
+    }
+    kembalikan pn
+}
+
+fs tls_klien_tutup(k: <TlsKlien>) := kosong {
+    jika k == (nihil sebagai <TlsKlien>) {
+        kembalikan
+    }
+    tutup: [b8 :> 2]
+    *((&tutup) sebagai <b8>) = 1 sebagai b8
+    *(((&tutup) sebagai <b8> + 1) sebagai <b8>) = 0 sebagai b8
+    keluar: [b8 :> 64]
+    rn: b64 = stdtls::tls13_rekaman_lindung((*k).kunci_kirim, (*k).iv_kirim, (*k).seq_kirim, 21, (&tutup) sebagai <b8>, 2, (&keluar) sebagai <b8>)
+    jika rn > 0 {
+        _tls_kirim_ptr((*k).fd, (&keluar) sebagai <b8>, rn)
+    }
+    stdnet::tcptutup((*k).fd)
+    tls_klien_lepas(k)
+}
+
+
+struktur TlsServer {
+    fd: b64,
+    seq_kirim: b64,
+    seq_terima: b64,
+    kunci_kirim: <b8>,
+    iv_kirim: <b8>,
+    kunci_terima: <b8>,
+    iv_terima: <b8>,
+    tiket_cacah: b64,
+    dilanjutkan: b64,
+    rekam: <b8>,
+    polos: <b8>,
+    transkrip: <b8>
+}
+
+
+fs tls_server_baru() := <TlsServer> {
+    s: <TlsServer> = nihil sebagai <TlsServer>
+    riskan {
+        s = stdmemori::alokasi_nol(96) sebagai <TlsServer>
+    }
+    jika s == (nihil sebagai <TlsServer>) {
+        kembalikan nihil sebagai <TlsServer>
+    }
+    (*s).fd = -1
+    (*s).seq_kirim = 0
+    (*s).seq_terima = 0
+    (*s).kunci_kirim = nihil sebagai <b8>
+    (*s).iv_kirim = nihil sebagai <b8>
+    (*s).kunci_terima = nihil sebagai <b8>
+    (*s).iv_terima = nihil sebagai <b8>
+    (*s).tiket_cacah = 0
+    (*s).dilanjutkan = 0
+    (*s).rekam = nihil sebagai <b8>
+    (*s).polos = nihil sebagai <b8>
+    (*s).transkrip = nihil sebagai <b8>
+    riskan {
+        (*s).kunci_kirim = stdmemori::alokasi_nol(32)
+        (*s).iv_kirim = stdmemori::alokasi_nol(12)
+        (*s).kunci_terima = stdmemori::alokasi_nol(32)
+        (*s).iv_terima = stdmemori::alokasi_nol(12)
+        (*s).rekam = stdmemori::alokasi_nol(20000)
+        (*s).polos = stdmemori::alokasi_nol(20000)
+    }
+    (*s).transkrip = stdtls::tls13_transkrip_baru()
+    jika (*s).kunci_kirim == (nihil sebagai <b8>) {
+        tls_server_lepas(s)
+        kembalikan nihil sebagai <TlsServer>
+    }
+    jika (*s).iv_kirim == (nihil sebagai <b8>) {
+        tls_server_lepas(s)
+        kembalikan nihil sebagai <TlsServer>
+    }
+    jika (*s).kunci_terima == (nihil sebagai <b8>) {
+        tls_server_lepas(s)
+        kembalikan nihil sebagai <TlsServer>
+    }
+    jika (*s).iv_terima == (nihil sebagai <b8>) {
+        tls_server_lepas(s)
+        kembalikan nihil sebagai <TlsServer>
+    }
+    jika (*s).rekam == (nihil sebagai <b8>) {
+        tls_server_lepas(s)
+        kembalikan nihil sebagai <TlsServer>
+    }
+    jika (*s).polos == (nihil sebagai <b8>) {
+        tls_server_lepas(s)
+        kembalikan nihil sebagai <TlsServer>
+    }
+    jika (*s).transkrip == (nihil sebagai <b8>) {
+        tls_server_lepas(s)
+        kembalikan nihil sebagai <TlsServer>
+    }
+    kembalikan s
+}
+
+
+fs tls_server_lepas(s: <TlsServer>) := kosong {
+    jika s == (nihil sebagai <TlsServer>) {
+        kembalikan
+    }
+    riskan {
+        jika (*s).kunci_kirim != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*s).kunci_kirim)
+        }
+        jika (*s).iv_kirim != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*s).iv_kirim)
+        }
+        jika (*s).kunci_terima != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*s).kunci_terima)
+        }
+        jika (*s).iv_terima != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*s).iv_terima)
+        }
+        jika (*s).rekam != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*s).rekam)
+        }
+        jika (*s).polos != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*s).polos)
+        }
+    }
+    jika (*s).transkrip != (nihil sebagai <b8>) {
+        stdtls::tls13_transkrip_lepas((*s).transkrip)
+    }
+    riskan {
+        stdmemori::bebaskan(s sebagai <b8>)
+    }
+}
+
+
+rahasia fs _tls_server_cv(seed32: <b8>, pub32: <b8>, hash32: <b8>, keluar: <b8>) := b64 {
+    tctx: [b8 :> 130]
+    jika stdx509::x509_cv_konteks(hash32, (&tctx) sebagai <b8>) != 130 {
+        kembalikan -1
+    }
+    sig: [b8 :> 64]
+    jika stdsandi::ed_tanda((&sig) sebagai <b8>, (&tctx) sebagai <b8>, 130, seed32, pub32) != 1 {
+        kembalikan -2
+    }
+    riskan {
+        *keluar = 15 sebagai b8
+        *(keluar + 1) = 0 sebagai b8
+        *(keluar + 2) = 0 sebagai b8
+        *(keluar + 3) = 68 sebagai b8
+        *(keluar + 4) = 8 sebagai b8
+        *(keluar + 5) = 7 sebagai b8
+        *(keluar + 6) = 0 sebagai b8
+        *(keluar + 7) = 64 sebagai b8
+    }
+    stdmemori::salin_memori((keluar sebagai b64 + 8) sebagai <b8>, (&sig) sebagai <b8>, 64)
+
+    kembalikan 72
+}
+
+
+rahasia fs _tls_tiket_kemas(s: <TlsServer>, kt16: <b8>, rms32: <b8>, tnonce16: <b8>, dibuat: b64, hidup: b64, keluar: <b8>) := b64 {
+    pt: [b8 :> 60]
+    stdmemori::salin_memori((&pt) sebagai <b8>, rms32, 32)
+    stdmemori::salin_memori(((&pt) sebagai <b8> + 32) sebagai <b8>, tnonce16, 16)
+    riskan {
+        pb: <b8> = (&pt) sebagai <b8>
+        *(pb + 48) = ((dibuat >> 56) & 255) sebagai b8
+        *(pb + 49) = ((dibuat >> 48) & 255) sebagai b8
+        *(pb + 50) = ((dibuat >> 40) & 255) sebagai b8
+        *(pb + 51) = ((dibuat >> 32) & 255) sebagai b8
+        *(pb + 52) = ((dibuat >> 24) & 255) sebagai b8
+        *(pb + 53) = ((dibuat >> 16) & 255) sebagai b8
+        *(pb + 54) = ((dibuat >> 8) & 255) sebagai b8
+        *(pb + 55) = (dibuat & 255) sebagai b8
+        *(pb + 56) = ((hidup >> 24) & 255) sebagai b8
+        *(pb + 57) = ((hidup >> 16) & 255) sebagai b8
+        *(pb + 58) = ((hidup >> 8) & 255) sebagai b8
+        *(pb + 59) = (hidup & 255) sebagai b8
+    }
+    gcmn: [b8 :> 12]
+    riskan {
+        cc: b64 = (*s).tiket_cacah
+        gb: <b8> = (&gcmn) sebagai <b8>
+        *(gb) = ((cc >> 24) & 255) sebagai b8
+        *(gb + 1) = ((cc >> 16) & 255) sebagai b8
+        *(gb + 2) = ((cc >> 8) & 255) sebagai b8
+        *(gb + 3) = (cc & 255) sebagai b8
+        stdmemori::isi_memori(gb + 4, 0 sebagai b8, 8)
+        (*s).tiket_cacah = cc + 1
+    }
+    stdmemori::salin_memori(keluar, (&gcmn) sebagai <b8>, 12)
+    tag: [b8 :> 16]
+    w: b64 = stdsandi::aes_gcm_kemas(kt16, 16, (&gcmn) sebagai <b8>, nihil sebagai <b8>, 0, (&pt) sebagai <b8>, 60, keluar + 12, (&tag) sebagai <b8>)
+    jika w != 60 {
+        kembalikan -1
+    }
+    stdmemori::salin_memori((keluar sebagai b64 + 72) sebagai <b8>, (&tag) sebagai <b8>, 16)
+
+    kembalikan 88
+}
+
+
+rahasia fs _tls_u64be(p: <b8>, off: b64) := b64 {
+    v: b64 = 0
+    i: b64 = 0
+    selagi i < 8 {
+        c: b64 = 0
+        riskan {
+            c = (*(p + off + i)) sebagai b64
+        }
+        v = (v << 8) | (c & 255)
+        i = i + 1
+    }
+
+    kembalikan v
+}
+
+
+rahasia fs _tls_u32be(p: <b8>, off: b64) := b64 {
+    v: b64 = 0
+    i: b64 = 0
+    selagi i < 4 {
+        c: b64 = 0
+        riskan {
+            c = (*(p + off + i)) sebagai b64
+        }
+        v = (v << 8) | (c & 255)
+        i = i + 1
+    }
+
+    kembalikan v
+}
+
+
+rahasia fs _tls_tiket_buka(s: <TlsServer>, kt16: <b8>, blob: <b8>, nblob: b64, rms32: <b8>, nonce16: <b8>, dibuat_k: <b64>, hidup_k: <b64>) := b64 {
+    jika blob == (nihil sebagai <b8>) || nblob != 88 {
+        kembalikan -1
+    }
+    pt: [b8 :> 60]
+    w: b64 = stdsandi::aes_gcm_buka(kt16, 16, blob, nihil sebagai <b8>, 0, blob + 12, 60, blob + 72, (&pt) sebagai <b8>)
+    jika w != 60 {
+        kembalikan -2
+    }
+    stdmemori::salin_memori(rms32, (&pt) sebagai <b8>, 32)
+    stdmemori::salin_memori(nonce16, ((&pt) sebagai <b8> + 32) sebagai <b8>, 16)
+    riskan {
+        *dibuat_k = _tls_u64be((&pt) sebagai <b8>, 48)
+        *hidup_k = _tls_u32be((&pt) sebagai <b8>, 56)
+    }
+
+    kembalikan 0
+}
+
+
+rahasia fs _tls_server_kirim_hs(s: <TlsServer>, kunci: <b8>, iv: <b8>, seq: b64, msg: <b8>, nmsg: b64) := b64 {
+    rec: [b8 :> 17000]
+    rn: b64 = stdtls::tls13_rekaman_lindung(kunci, iv, seq, 22, msg, nmsg, (&rec) sebagai <b8>)
+    jika rn < 0 {
+        kembalikan rn
+    }
+    jika _tls_kirim_ptr((*s).fd, (&rec) sebagai <b8>, rn) != rn {
+        kembalikan -1
+    }
+    stdtls::tls13_transkrip_tambah((*s).transkrip, msg, nmsg)
+
+    kembalikan 0
+}
+
+
+fs tls_server_hubung(
+    s: <TlsServer>,
+    fd: b64,
+    sert_der: <b8>,
+    sert_n: b64,
+    kunci_seed32: <b8>,
+    kunci_pub32: <b8>,
+    acak32: <b8>,
+    priv32: <b8>,
+    kini: b64,
+    tiket_kunci16: <b8>
+) := b64 {
+    jika s == (nihil sebagai <TlsServer>) {
+        kembalikan -1
+    }
+    jika tiket_kunci16 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika sert_der == (nihil sebagai <b8>) || sert_n <= 0 {
+        kembalikan -1
+    }
+    jika kunci_seed32 == (nihil sebagai <b8>) || kunci_pub32 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika acak32 == (nihil sebagai <b8>) || priv32 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    (*s).fd = fd
+    (*s).dilanjutkan = 0
+
+    rn: b64 = _tls_rekam_baca(fd, (*s).rekam)
+    jika rn < 0 {
+        kembalikan -61
+    }
+    t0: b64 = 0
+    riskan { t0 = (*((*s).rekam)) sebagai b64 }
+    jika (t0 & 255) != 22 {
+        kembalikan -62
+    }
+    ch: <b8> = ((*s).rekam sebagai b64 + 5) sebagai <b8>
+    ch_n: b64 = rn - 5
+    c_acak: [b8 :> 32]
+    c_pub: [b8 :> 32]
+    sni_b: [b8 :> 256]
+    sni_n: b64 = 0
+    sid_b: [b8 :> 32]
+    sid_n: b64 = 0
+    jika stdtls::tls13_clienthello_urai(ch, ch_n, (&c_acak) sebagai <b8>, (&c_pub) sebagai <b8>, (&sni_b) sebagai <b8>, 256, &sni_n, (&sid_b) sebagai <b8>, &sid_n) != 0 {
+        kembalikan -63
+    }
+    stdtls::tls13_transkrip_tambah((*s).transkrip, ch, ch_n)
+
+    psk_mode: bensal = salah
+    psk: [b8 :> 32]
+    off_psk: b64 = 0
+    n_psk: b64 = 0
+    jika stdtls::tls13_psk_cari(ch, ch_n, &off_psk, &n_psk) == 0 {
+        pv: <b8> = (ch sebagai b64 + off_psk) sebagai <b8>
+        idn: b64 = ((((*(pv)) sebagai b64) & 255) << 8) | (((*(pv + 1)) sebagai b64) & 255)
+        tlen: b64 = ((((*(pv + 2)) sebagai b64) & 255) << 8) | (((*(pv + 3)) sebagai b64) & 255)
+        jika 2 + idn + 2 + 33 <= n_psk && tlen == 88 {
+            tkt: <b8> = (pv sebagai b64 + 4) sebagai <b8>
+            umur_o: b64 = ((((*(pv + 4 + tlen)) sebagai b64) & 255) << 24) | ((((*(pv + 5 + tlen)) sebagai b64) & 255) << 16) | ((((*(pv + 6 + tlen)) sebagai b64) & 255) << 8) | (((*(pv + 7 + tlen)) sebagai b64) & 255)
+            blen: b64 = ((((*(pv + 8 + tlen)) sebagai b64) & 255) << 8) | ((((*(pv + 9 + tlen)) sebagai b64) & 255))
+            jika blen == 33 {
+                bl: b64 = 0
+                riskan { bl = (*(pv + 10 + tlen)) sebagai b64 }
+                jika (bl & 255) == 32 {
+                    binder: <b8> = (pv sebagai b64 + 11 + tlen) sebagai <b8>
+                    rms_t: [b8 :> 32]
+                    nonce_t: [b8 :> 16]
+                    dibuat_t: b64 = 0
+                    hidup_t: b64 = 0
+                    jika _tls_tiket_buka(s, tiket_kunci16, tkt, tlen, (&rms_t) sebagai <b8>, (&nonce_t) sebagai <b8>, &dibuat_t, &hidup_t) == 0 {
+                        jika kini >= dibuat_t && kini - dibuat_t <= hidup_t && umur_o / 1000 <= hidup_t {
+                            psk_t: [b8 :> 32]
+                            stdtls::tls13_label_kembang((&rms_t) sebagai <b8>, "resumption", (&nonce_t) sebagai <b8>, 16, (&psk_t) sebagai <b8>, 32)
+                            dini: [b8 :> 32]
+                            stdtls::tls13_ekstrak(nihil sebagai <b8>, 0, (&psk_t) sebagai <b8>, 32, (&dini) sebagai <b8>)
+                            kosong_h: [b8 :> 32]
+                            stdhashkripto::sha256_satu(nihil sebagai <b8>, 0, (&kosong_h) sebagai <b8>)
+                            bkey: [b8 :> 32]
+                            stdtls::tls13_label_kembang((&dini) sebagai <b8>, "res binder", (&kosong_h) sebagai <b8>, 32, (&bkey) sebagai <b8>, 32)
+                            boff: b64 = off_psk + 11 + tlen
+                            pre_h: [b8 :> 32]
+                            stdhashkripto::sha256_satu(ch, boff, (&pre_h) sebagai <b8>)
+                            jika stdtls::tls13_periksa_finished((&bkey) sebagai <b8>, (&pre_h) sebagai <b8>, binder, 32) == (1 sebagai b8) {
+                                stdmemori::salin_memori((&psk) sebagai <b8>, (&psk_t) sebagai <b8>, 32)
+                                psk_mode = benar
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    dasar: [b8 :> 32]
+    pub_srv: [b8 :> 32]
+    berbagi: [b8 :> 32]
+    hs: [b8 :> 32]
+    stdmemori::isi_memori((&dasar) sebagai <b8>, 0 sebagai b8, 32)
+    *((&dasar) sebagai <b8>) = 9 sebagai b8
+    jika stdsandi::x25519((&pub_srv) sebagai <b8>, priv32, (&dasar) sebagai <b8>) == salah {
+        kembalikan -64
+    }
+    jika stdtls::tls13_rah_berbagi(priv32, (&c_pub) sebagai <b8>, (&berbagi) sebagai <b8>) != (1 sebagai b8) {
+        kembalikan -65
+    }
+    jika psk_mode {
+        stdtls::tls13_rahasia_handshake_psk((&psk) sebagai <b8>, (&hs) sebagai <b8>)
+    } lainnya {
+        stdtls::tls13_rahasia_handshake((&berbagi) sebagai <b8>, (&hs) sebagai <b8>)
+    }
+
+    sh_b: [b8 :> 256]
+    sh_n: b64 = stdtls::tls13_serverhello_bangun(acak32, (&pub_srv) sebagai <b8>, (&sid_b) sebagai <b8>, sid_n, (&sh_b) sebagai <b8>)
+    jika sh_n < 0 {
+        kembalikan -66
+    }
+    jika _tls_kirim_ptr(fd, (&sh_b) sebagai <b8>, sh_n) != sh_n {
+        kembalikan -67
+    }
+    stdtls::tls13_transkrip_tambah((*s).transkrip, (&sh_b) sebagai <b8> + 5, sh_n - 5)
+    chash: [b8 :> 32]
+    c_hs: [b8 :> 32]
+    s_hs: [b8 :> 32]
+    stdtls::tls13_transkrip_ringkasan((*s).transkrip, (&chash) sebagai <b8>)
+    stdtls::tls13_rahasia_trafik((&hs) sebagai <b8>, (&chash) sebagai <b8>, (&c_hs) sebagai <b8>, (&s_hs) sebagai <b8>)
+    k_hs_k: [b8 :> 32]
+    iv_hs_k: [b8 :> 12]
+    k_hs_s: [b8 :> 32]
+    iv_hs_s: [b8 :> 12]
+    stdtls::tls13_kunci_trafik((&c_hs) sebagai <b8>, (&k_hs_k) sebagai <b8>, (&iv_hs_k) sebagai <b8>)
+    stdtls::tls13_kunci_trafik((&s_hs) sebagai <b8>, (&k_hs_s) sebagai <b8>, (&iv_hs_s) sebagai <b8>)
+    seq_s: b64 = 0
+    seq_c: b64 = 0
+    jika !psk_mode {
+
+        ee: [b8 :> 8]
+        jika stdtls::tls13_ee_bangun((&ee) sebagai <b8>) != 6 {
+            kembalikan -68
+        }
+        jika _tls_server_kirim_hs(s, (&k_hs_s) sebagai <b8>, (&iv_hs_s) sebagai <b8>, seq_s, (&ee) sebagai <b8>, 6) != 0 {
+            kembalikan -69
+        }
+        seq_s = seq_s + 1
+        cb: [b8 :> 17000]
+        cn: b64 = stdtls::tls13_sertifikat_bangun(sert_der, sert_n, (&cb) sebagai <b8>)
+        jika cn < 0 {
+            kembalikan -70
+        }
+        jika _tls_server_kirim_hs(s, (&k_hs_s) sebagai <b8>, (&iv_hs_s) sebagai <b8>, seq_s, (&cb) sebagai <b8>, cn) != 0 {
+            kembalikan -71
+        }
+        seq_s = seq_s + 1
+        stdtls::tls13_transkrip_ringkasan((*s).transkrip, (&chash) sebagai <b8>)
+        cv: [b8 :> 80]
+        cvn: b64 = _tls_server_cv(kunci_seed32, kunci_pub32, (&chash) sebagai <b8>, (&cv) sebagai <b8>)
+        jika cvn < 0 {
+            kembalikan -72
+        }
+        jika _tls_server_kirim_hs(s, (&k_hs_s) sebagai <b8>, (&iv_hs_s) sebagai <b8>, seq_s, (&cv) sebagai <b8>, cvn) != 0 {
+            kembalikan -73
+        }
+        seq_s = seq_s + 1
+    }
+
+    stdtls::tls13_transkrip_ringkasan((*s).transkrip, (&chash) sebagai <b8>)
+    sfin: [b8 :> 40]
+    jika stdtls::tls13_finished_bangun((&s_hs) sebagai <b8>, (&chash) sebagai <b8>, (&sfin) sebagai <b8>) != 36 {
+        kembalikan -74
+    }
+    jika _tls_server_kirim_hs(s, (&k_hs_s) sebagai <b8>, (&iv_hs_s) sebagai <b8>, seq_s, (&sfin) sebagai <b8>, 36) != 0 {
+        kembalikan -75
+    }
+    seq_s = seq_s + 1
+
+    dapat_fin: bensal = salah
+    ronde: b64 = 0
+    selagi !dapat_fin && ronde < 8 {
+        ronde = ronde + 1
+        crn: b64 = _tls_rekam_baca(fd, (*s).rekam)
+        jika crn < 0 {
+            kembalikan -76
+        }
+        ct: b64 = 0
+        riskan { ct = (*((*s).rekam)) sebagai b64 }
+        jika (ct & 255) == 20 {
+            lanjutkan
+        }
+        tp: b64 = 0
+        pn: b64 = 0
+        buka: b64 = stdtls::tls13_rekaman_buka((&k_hs_k) sebagai <b8>, (&iv_hs_k) sebagai <b8>, seq_c, (*s).rekam, crn, &tp, (*s).polos, &pn)
+        jika buka < 0 {
+            kembalikan -77
+        }
+        seq_c = seq_c + 1
+        jika tp != 22 {
+            kembalikan -78
+        }
+        mt: b64 = 0
+        riskan { mt = (*((*s).polos)) sebagai b64 }
+        jika (mt & 255) != 20 {
+            kembalikan -79
+        }
+        stdtls::tls13_transkrip_ringkasan((*s).transkrip, (&chash) sebagai <b8>)
+        fkey: [b8 :> 32]
+        stdtls::tls13_kunci_finished((&c_hs) sebagai <b8>, (&fkey) sebagai <b8>)
+        jika stdtls::tls13_periksa_finished((&fkey) sebagai <b8>, (&chash) sebagai <b8>, (*s).polos + 4, 32) != (1 sebagai b8) {
+            kembalikan -80
+        }
+        stdtls::tls13_transkrip_ringkasan((*s).transkrip, (&chash) sebagai <b8>)
+        fmaster: [b8 :> 32]
+        fcapp: [b8 :> 32]
+        fsapp: [b8 :> 32]
+        stdtls::tls13_rahasia_master((&hs) sebagai <b8>, (&fmaster) sebagai <b8>)
+        stdtls::tls13_rahasia_trafik_aplikasi((&fmaster) sebagai <b8>, (&chash) sebagai <b8>, (&fcapp) sebagai <b8>, (&fsapp) sebagai <b8>)
+        stdtls::tls13_kunci_trafik((&fcapp) sebagai <b8>, (*s).kunci_terima, (*s).iv_terima)
+        stdtls::tls13_kunci_trafik((&fsapp) sebagai <b8>, (*s).kunci_kirim, (*s).iv_kirim)
+        (*s).seq_kirim = 0
+        (*s).seq_terima = 0
+        stdtls::tls13_transkrip_tambah((*s).transkrip, (*s).polos, buka)
+        dapat_fin = benar
+    }
+    jika !dapat_fin {
+        kembalikan -81
+    }
+
+    master: [b8 :> 32]
+    stdtls::tls13_rahasia_master((&hs) sebagai <b8>, (&master) sebagai <b8>)
+
+    stdtls::tls13_transkrip_ringkasan((*s).transkrip, (&chash) sebagai <b8>)
+    rms: [b8 :> 32]
+    stdtls::tls13_label_kembang((&master) sebagai <b8>, "res master", (&chash) sebagai <b8>, 32, (&rms) sebagai <b8>, 32)
+    th2: [b8 :> 32]
+    stdhashkripto::sha256_satu((&chash) sebagai <b8>, 32, (&th2) sebagai <b8>)
+    tnonce: [b8 :> 16]
+    stdmemori::salin_memori((&tnonce) sebagai <b8>, (&th2) sebagai <b8>, 16)
+    tblob: [b8 :> 128]
+    tblen: b64 = _tls_tiket_kemas(s, tiket_kunci16, (&rms) sebagai <b8>, (&tnonce) sebagai <b8>, kini, 604800, (&tblob) sebagai <b8>)
+    jika tblen < 0 {
+        kembalikan -82
+    }
+    nstm: [b8 :> 256]
+    nstn: b64 = stdtls::tls13_tiket_bangun(604800, 0, (&tnonce) sebagai <b8>, 16, (&tblob) sebagai <b8>, tblen, (&nstm) sebagai <b8>)
+    jika nstn < 0 {
+        kembalikan -83
+    }
+    nrec: [b8 :> 512]
+    nrn: b64 = stdtls::tls13_rekaman_lindung((*s).kunci_kirim, (*s).iv_kirim, (*s).seq_kirim, 22, (&nstm) sebagai <b8>, nstn, (&nrec) sebagai <b8>)
+    jika nrn < 0 {
+        kembalikan -84
+    }
+    jika _tls_kirim_ptr(fd, (&nrec) sebagai <b8>, nrn) != nrn {
+        kembalikan -85
+    }
+    (*s).seq_kirim = (*s).seq_kirim + 1
+    jika psk_mode {
+        (*s).dilanjutkan = 1
+    }
+
+    kembalikan 0
+}
+
+
+fs tls_server_kirim(s: <TlsServer>, data: <b8>, n: b64) := b64 {
+    jika s == (nihil sebagai <TlsServer>) {
+        kembalikan -1
+    }
+    keluar: [b8 :> 17000]
+    rn: b64 = stdtls::tls13_rekaman_lindung((*s).kunci_kirim, (*s).iv_kirim, (*s).seq_kirim, 23, data, n, (&keluar) sebagai <b8>)
+    jika rn < 0 {
+        kembalikan rn
+    }
+    jika _tls_kirim_ptr((*s).fd, (&keluar) sebagai <b8>, rn) != rn {
+        kembalikan -2
+    }
+    (*s).seq_kirim = (*s).seq_kirim + 1
+    kembalikan n
+}
+
+
+fs tls_server_terima(s: <TlsServer>, keluar: <b8>, n: b64) := b64 {
+    jika s == (nihil sebagai <TlsServer>) {
+        kembalikan -1
+    }
+    jaga: b64 = 0
+    tp: b64 = 0
+    pn: b64 = 0
+    selagi jaga < 16 {
+        jaga = jaga + 1
+        rn: b64 = _tls_rekam_baca((*s).fd, (*s).rekam)
+        jika rn < 0 {
+            kembalikan rn
+        }
+        buka: b64 = stdtls::tls13_rekaman_buka((*s).kunci_terima, (*s).iv_terima, (*s).seq_terima, (*s).rekam, rn, &tp, (*s).polos, &pn)
+        jika buka < 0 {
+            kembalikan buka
+        }
+        (*s).seq_terima = (*s).seq_terima + 1
+        jika tp == 23 {
+            hentikan
+        }
+        jika tp != 22 {
+            kembalikan -3
+        }
+    }
+    jika tp != 23 {
+        kembalikan -3
+    }
+    jika pn > n {
+        kembalikan -4
+    }
+    riskan {
+        stdmemori::salin_memori(keluar, (*s).polos, pn)
+    }
+    kembalikan pn
+}
+
+
+fs tls_server_tutup(s: <TlsServer>) := kosong {
+    jika s == (nihil sebagai <TlsServer>) {
+        kembalikan
+    }
+    tutup: [b8 :> 2]
+    *((&tutup) sebagai <b8>) = 1 sebagai b8
+    *(((&tutup) sebagai <b8> + 1) sebagai <b8>) = 0 sebagai b8
+    keluar: [b8 :> 64]
+    rn: b64 = stdtls::tls13_rekaman_lindung((*s).kunci_kirim, (*s).iv_kirim, (*s).seq_kirim, 21, (&tutup) sebagai <b8>, 2, (&keluar) sebagai <b8>)
+    jika rn > 0 {
+        _tls_kirim_ptr((*s).fd, (&keluar) sebagai <b8>, rn)
+    }
+    stdnet::tcptutup((*s).fd)
+    tls_server_lepas(s)
+}
+
+
+rahasia fs _tls_klien_nst_simpan(k: <TlsKlien>, msg: <b8>, nmsg: b64, master32: <b8>, thash32: <b8>, kini: b64) := b64 {
+    t0: b64 = 0
+    riskan { t0 = (*msg) sebagai b64 }
+    jika (t0 & 255) != 4 {
+        kembalikan -1
+    }
+    hlen: b64 = 0
+    riskan {
+        hlen = ((((*(msg + 1)) sebagai b64) & 255) << 16) | ((((*(msg + 2)) sebagai b64) & 255) << 8) | (((*(msg + 3)) sebagai b64) & 255)
+    }
+    jika hlen + 4 != nmsg {
+        kembalikan -1
+    }
+    b: <b8> = (msg sebagai b64 + 4) sebagai <b8>
+    hidup: b64 = 0
+    i: b64 = 0
+    selagi i < 4 {
+        c: b64 = 0
+        riskan { c = (*(b + i)) sebagai b64 }
+        hidup = (hidup << 8) | (c & 255)
+        i = i + 1
+    }
+    nn: b64 = 0
+    riskan { nn = (*(b + 8)) sebagai b64 }
+    nn = nn & 255
+    jika nn <= 0 || nn > 64 {
+        kembalikan -1
+    }
+    tn: b64 = 0
+    riskan {
+        tn = ((((*(b + 9 + nn)) sebagai b64) & 255) << 8) | ((((*(b + 10 + nn)) sebagai b64) & 255))
+    }
+    jika tn <= 0 || tn > 240 {
+        kembalikan -1
+    }
+    rms: [b8 :> 32]
+    stdtls::tls13_label_kembang(master32, "res master", thash32, 32, (&rms) sebagai <b8>, 32)
+    riskan {
+        stdmemori::salin_memori((*k).tiket, (b sebagai b64 + 11 + nn) sebagai <b8>, tn)
+        (*k).tiket_n = tn
+        stdmemori::salin_memori((*k).tiket_nonce, (b sebagai b64 + 9) sebagai <b8>, nn)
+        (*k).tiket_nonce_n = nn
+        stdmemori::salin_memori((*k).tiket_rms, (&rms) sebagai <b8>, 32)
+        (*k).tiket_dibuat = kini
+        (*k).tiket_hidup = hidup
+        (*k).tiket_ada = 1
+    }
+
+    kembalikan 0
+}
+
+
+rahasia fs _tls_klien_nst_drain(k: <TlsKlien>, master32: <b8>, thash32: <b8>, kini: b64) := b64 {
+    stdnet::tcpbatas_waktu((*k).fd, 1500, 0)
+    putar: b64 = 0
+    selagi putar < 2 {
+        rn: b64 = _tls_baca_rekaman(k)
+        jika rn < 0 {
+            hentikan
+        }
+        tp: b64 = 0
+        pn: b64 = 0
+        sq: b64 = 0
+        riskan { sq = (*k).seq_terima }
+        buka: b64 = stdtls::tls13_rekaman_buka((*k).kunci_terima, (*k).iv_terima, (*k).seq_terima, (*k).rekam, rn, &tp, (*k).polos, &pn)
+        jika buka < 0 {
+            hentikan
+        }
+        (*k).seq_terima = (*k).seq_terima + 1
+        jika tp != 22 {
+            hentikan
+        }
+        mt: b64 = 0
+        riskan { mt = (*((*k).polos)) sebagai b64 }
+        jika (mt & 255) != 4 {
+            hentikan
+        }
+        sv: b64 = _tls_klien_nst_simpan(k, (*k).polos, buka, master32, thash32, kini)
+        putar = putar + 1
+    }
+    stdnet::tcpbatas_waktu((*k).fd, 0, 0)
+
+    kembalikan 0
+}
+
+
+fs tls_klien_hubung_psk(
+    k: <TlsKlien>,
+    fd: b64,
+    sni: rangkaian,
+    acak32: <b8>,
+    priv32: <b8>,
+    ca_der: <b8>,
+    ca_n: b64,
+    hostname: rangkaian,
+    kini: b64,
+    blob: <b8>,
+    blob_n: b64,
+    lanjut_keluar: <b64>
+) := b64 {
+    jika k == (nihil sebagai <TlsKlien>) {
+        kembalikan -1
+    }
+    jika lanjut_keluar != (nihil sebagai <b64>) {
+        riskan { *lanjut_keluar = 0 }
+    }
+
+    jika blob == (nihil sebagai <b8>) || blob_n < 2 + 1 + 32 + 8 + 4 {
+        kembalikan -90
+    }
+    tlen: b64 = 0
+    riskan {
+        tlen = ((((*(blob)) sebagai b64) & 255) << 8) | ((((*(blob + 1)) sebagai b64) & 255))
+    }
+    jika 2 + tlen + 1 > blob_n {
+        kembalikan -90
+    }
+    tkt: <b8> = (blob sebagai b64 + 2) sebagai <b8>
+    nnb: b64 = 0
+    riskan { nnb = (*(blob + 2 + tlen)) sebagai b64 }
+    nnb = nnb & 255
+    jika 2 + tlen + 1 + nnb + 32 + 8 + 4 > blob_n {
+        kembalikan -90
+    }
+    nonce_b: <b8> = (blob sebagai b64 + 3 + tlen) sebagai <b8>
+    rms_b: <b8> = (blob sebagai b64 + 3 + tlen + nnb) sebagai <b8>
+    dibuat_b: b64 = 0
+    o0: b64 = 3 + tlen + nnb + 32
+    qi: b64 = 0
+    selagi qi < 8 {
+        qc: b64 = 0
+        riskan { qc = (*(blob + o0 + qi)) sebagai b64 }
+        dibuat_b = (dibuat_b << 8) | (qc & 255)
+        qi = qi + 1
+    }
+    (*k).fd = fd
+
+    dasar: [b8 :> 32]
+    pub: [b8 :> 32]
+    stdmemori::isi_memori((&dasar) sebagai <b8>, 0 sebagai b8, 32)
+    *((&dasar) sebagai <b8>) = 9 sebagai b8
+    jika stdsandi::x25519((&pub) sebagai <b8>, priv32, (&dasar) sebagai <b8>) == salah {
+        kembalikan -91
+    }
+
+    psk: [b8 :> 32]
+    stdtls::tls13_label_kembang(rms_b, "resumption", nonce_b, nnb, (&psk) sebagai <b8>, 32)
+    dini: [b8 :> 32]
+    stdtls::tls13_ekstrak(nihil sebagai <b8>, 0, (&psk) sebagai <b8>, 32, (&dini) sebagai <b8>)
+    umur_ms: b64 = 0
+    jika kini > dibuat_b {
+        umur_ms = (kini - dibuat_b) * 1000
+    }
+    chb: [b8 :> 4096]
+    boff: b64 = 0
+    chn: b64 = stdtls::tls13_clienthello_psk(acak32, (&pub) sebagai <b8>, sni, tkt, tlen, umur_ms, (&chb) sebagai <b8>, &boff)
+    jika chn < 0 {
+        kembalikan -92
+    }
+    kosong_h: [b8 :> 32]
+    stdhashkripto::sha256_satu(nihil sebagai <b8>, 0, (&kosong_h) sebagai <b8>)
+    bkey: [b8 :> 32]
+    stdtls::tls13_label_kembang((&dini) sebagai <b8>, "res binder", (&kosong_h) sebagai <b8>, 32, (&bkey) sebagai <b8>, 32)
+    pre_h: [b8 :> 32]
+    stdhashkripto::sha256_satu(((&chb) sebagai <b8> + 5) sebagai <b8>, boff - 5, (&pre_h) sebagai <b8>)
+    binder: [b8 :> 32]
+    stdhashkripto::hmac_sha256((&bkey) sebagai <b8>, 32, (&pre_h) sebagai <b8>, 32, (&binder) sebagai <b8>)
+    stdmemori::salin_memori(((&chb) sebagai <b8> + boff) sebagai <b8>, (&binder) sebagai <b8>, 32)
+    jika _tls_kirim_ptr(fd, (&chb) sebagai <b8>, chn) != chn {
+        kembalikan -93
+    }
+    stdtls::tls13_transkrip_tambah((*k).transkrip, (&chb) sebagai <b8> + 5, chn - 5)
+
+    rn: b64 = _tls_baca_rekaman(k)
+    jika rn < 0 {
+        kembalikan -94
+    }
+    s_acak: [b8 :> 32]
+    s_pub: [b8 :> 32]
+    jika stdtls::tls13_serverhello_urai((*k).rekam + 5, rn - 5, (&s_acak) sebagai <b8>, (&s_pub) sebagai <b8>) != 0 {
+        kembalikan -95
+    }
+    stdtls::tls13_transkrip_tambah((*k).transkrip, (*k).rekam + 5, rn - 5)
+
+    hs_psk: [b8 :> 32]
+    stdtls::tls13_rahasia_handshake_psk((&psk) sebagai <b8>, (&hs_psk) sebagai <b8>)
+    th0: [b8 :> 32]
+    stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&th0) sebagai <b8>)
+    c_psk: [b8 :> 32]
+    s_psk: [b8 :> 32]
+    stdtls::tls13_rahasia_trafik((&hs_psk) sebagai <b8>, (&th0) sebagai <b8>, (&c_psk) sebagai <b8>, (&s_psk) sebagai <b8>)
+    k_psk_k: [b8 :> 32]
+    iv_psk_k: [b8 :> 12]
+    k_psk_s: [b8 :> 32]
+    iv_psk_s: [b8 :> 12]
+    stdtls::tls13_kunci_trafik((&c_psk) sebagai <b8>, (&k_psk_k) sebagai <b8>, (&iv_psk_k) sebagai <b8>)
+    stdtls::tls13_kunci_trafik((&s_psk) sebagai <b8>, (&k_psk_s) sebagai <b8>, (&iv_psk_s) sebagai <b8>)
+
+    r0: b64 = _tls_baca_rekaman(k)
+    jika r0 < 0 {
+        kembalikan -96
+    }
+    tp0: b64 = 0
+    pn0: b64 = 0
+    psk_ok: bensal = salah
+    buka0: b64 = stdtls::tls13_rekaman_buka((&k_psk_s) sebagai <b8>, (&iv_psk_s) sebagai <b8>, 0, (*k).rekam, r0, &tp0, (*k).polos, &pn0)
+    jika buka0 >= 0 && tp0 == 22 {
+        m0: b64 = 0
+        riskan { m0 = (*((*k).polos)) sebagai b64 }
+        jika (m0 & 255) == 20 {
+            psk_ok = benar
+        }
+    }
+    jika psk_ok {
+
+        stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&th0) sebagai <b8>)
+        fkey: [b8 :> 32]
+        stdtls::tls13_kunci_finished((&s_psk) sebagai <b8>, (&fkey) sebagai <b8>)
+        jika stdtls::tls13_periksa_finished((&fkey) sebagai <b8>, (&th0) sebagai <b8>, (*k).polos + 4, 32) != (1 sebagai b8) {
+            kembalikan -97
+        }
+        stdtls::tls13_transkrip_tambah((*k).transkrip, (*k).polos, buka0)
+        stdmemori::salin_memori((*k).rah_hs, (&hs_psk) sebagai <b8>, 32)
+        stdmemori::salin_memori((*k).t_klien, (&c_psk) sebagai <b8>, 32)
+        stdmemori::salin_memori((*k).t_server, (&s_psk) sebagai <b8>, 32)
+        rc: b64 = _tls_hubung_selesai(k)
+        jika rc != 0 {
+            kembalikan rc
+        }
+        jika lanjut_keluar != (nihil sebagai <b64>) {
+            riskan { *lanjut_keluar = 1 }
+        }
+    } lainnya {
+
+        berbagi: [b8 :> 32]
+        jika stdtls::tls13_rah_berbagi(priv32, (&s_pub) sebagai <b8>, (&berbagi) sebagai <b8>) != (1 sebagai b8) {
+            kembalikan -98
+        }
+        hs2: [b8 :> 32]
+        stdtls::tls13_rahasia_handshake((&berbagi) sebagai <b8>, (&hs2) sebagai <b8>)
+        stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&th0) sebagai <b8>)
+        c2: [b8 :> 32]
+        s2: [b8 :> 32]
+        stdtls::tls13_rahasia_trafik((&hs2) sebagai <b8>, (&th0) sebagai <b8>, (&c2) sebagai <b8>, (&s2) sebagai <b8>)
+        kk2: [b8 :> 32]
+        iv2k: [b8 :> 12]
+        ks2: [b8 :> 32]
+        iv2s: [b8 :> 12]
+        stdtls::tls13_kunci_trafik((&c2) sebagai <b8>, (&kk2) sebagai <b8>, (&iv2k) sebagai <b8>)
+        stdtls::tls13_kunci_trafik((&s2) sebagai <b8>, (&ks2) sebagai <b8>, (&iv2s) sebagai <b8>)
+        stdmemori::salin_memori((*k).rah_hs, (&hs2) sebagai <b8>, 32)
+        stdmemori::salin_memori((*k).t_klien, (&c2) sebagai <b8>, 32)
+        stdmemori::salin_memori((*k).t_server, (&s2) sebagai <b8>, 32)
+        seq_r: b64 = 0
+        dapat_cert: bensal = salah
+        selesai: bensal = salah
+        pertama: bensal = benar
+        crn: b64 = r0
+        selagi !selesai {
+            tp: b64 = 0
+            pn: b64 = 0
+            buka: b64 = 0
+            jika pertama {
+                pertama = salah
+                tp = tp0
+                pn = pn0
+                buka = stdtls::tls13_rekaman_buka((&ks2) sebagai <b8>, (&iv2s) sebagai <b8>, seq_r, (*k).rekam, crn, &tp, (*k).polos, &pn)
+            } lainnya {
+                crn = _tls_baca_rekaman(k)
+                jika crn < 0 {
+                    kembalikan -99
+                }
+                ct: b64 = 0
+                riskan { ct = (*((*k).rekam)) sebagai b64 }
+                jika (ct & 255) == 20 {
+                    lanjutkan
+                }
+                buka = stdtls::tls13_rekaman_buka((&ks2) sebagai <b8>, (&iv2s) sebagai <b8>, seq_r, (*k).rekam, crn, &tp, (*k).polos, &pn)
+            }
+            jika buka < 0 {
+                kembalikan -100
+            }
+            seq_r = seq_r + 1
+            jika tp != 22 {
+                kembalikan -101
+            }
+            mt: b64 = 0
+            riskan { mt = (*((*k).polos)) sebagai b64 }
+            mt = mt & 255
+            jika mt == 11 {
+                dapat_cert = benar
+                rc: b64 = _tls_sertifikat_ok(k, ca_der, ca_n, hostname, kini)
+                jika rc != 0 {
+                    kembalikan rc
+                }
+            } lain jika mt == 15 {
+                rc: b64 = _tls_cv_ok(k)
+                jika rc != 0 {
+                    kembalikan rc
+                }
+            } lain jika mt == 20 {
+                dh: [b8 :> 32]
+                stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&dh) sebagai <b8>)
+                rc: b64 = _tls_server_finished_ok(k)
+                jika rc != 0 {
+                    kembalikan rc
+                }
+                stdtls::tls13_transkrip_tambah((*k).transkrip, (*k).polos, buka)
+                selesai = benar
+            }
+            jika !selesai {
+                stdtls::tls13_transkrip_tambah((*k).transkrip, (*k).polos, buka)
+            }
+        }
+        jika !dapat_cert {
+            kembalikan -102
+        }
+        stdmemori::salin_memori((*k).rah_hs, (&hs2) sebagai <b8>, 32)
+        stdmemori::salin_memori((*k).t_klien, (&c2) sebagai <b8>, 32)
+        stdmemori::salin_memori((*k).t_server, (&s2) sebagai <b8>, 32)
+        rc: b64 = _tls_hubung_selesai(k)
+        jika rc != 0 {
+            kembalikan rc
+        }
+    }
+
+    master: [b8 :> 32]
+    thf: [b8 :> 32]
+    stdtls::tls13_rahasia_master((*k).rah_hs, (&master) sebagai <b8>)
+    stdtls::tls13_transkrip_ringkasan((*k).transkrip, (&thf) sebagai <b8>)
+    _tls_klien_nst_drain(k, (&master) sebagai <b8>, (&thf) sebagai <b8>, kini)
+
+    kembalikan 0
+}

@@ -1,0 +1,152 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/susunan_dinamis_lengkap.hi — REGRESI P1 tipe susunan dinamis
+ * (susunan[T]) + statik (susunan[T :> N]).
+ *
+ * Baseline (sebelum P1): dinamis scalar `.panjang()` = 0 (B2/B3),
+ * dinamis struct akses elemen rusak (B4). Setelah P1 seluruhnya harus
+ * PASS (exit 0).
+ *
+ * Pola: setiap cek salah → `kembalikan <kode>` (kode unik) → panic/exit≠0
+ * sehingga uji_semua.sh menandai bukan PASS.
+ */
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+/* ---------- STATIK (guard: tidak boleh regresi) ---------- */
+
+fs statik_param(arr: [b64 :> 3]) := b64 {
+    jika arr.panjang() != 3 { kembalikan 1 }
+    jika arr[0] != 10 { kembalikan 2 }
+    jika arr[2] != 30 { kembalikan 3 }
+    kembalikan 0
+}
+
+fs statik_buat() := [b64 :> 3] {
+    kembalikan [11, 22, 33]
+}
+
+fs statik_struct_param(arr: [Titik :> 2]) := b64 {
+    jika arr.panjang() != 2 { kembalikan 4 }
+    jika arr[0].x != 1 { kembalikan 5 }
+    jika arr[1].y != 4 { kembalikan 6 }
+    kembalikan 0
+}
+
+/* ---------- DINAMIS SCALAR ---------- */
+
+fs ds_param(arr: [b64]) := b64 {
+    jika arr.panjang() != 4 { kembalikan 100 }
+    jika arr[0] != 100 { kembalikan 101 }
+    jika arr[3] != 400 { kembalikan 102 }
+    kembalikan 0
+}
+
+fs ds_buat() := [b64] {
+    kembalikan [7, 8, 9, 10]
+}
+
+fs ds_param_tulis(arr: [b64]) := b64 {
+    /* tulis elemen lewat param (jalur blok_var) */
+    arr[1] = 555
+    jika arr.panjang() != 4 { kembalikan 103 }
+    jika arr[1] != 555 { kembalikan 104 }
+    kembalikan 0
+}
+
+/* ---------- DINAMIS STRUCT ---------- */
+
+fs dt_local() := b64 {
+     a: [Titik] = [
+        Titik{ x: 1, y: 2 },
+        Titik{ x: 3, y: 4 },
+        Titik{ x: 5, y: 6 }
+    ]
+    jika a.panjang() != 3 { kembalikan 200 }
+    jika a[0].x != 1 { kembalikan 201 }
+    jika a[0].y != 2 { kembalikan 202 }
+    jika a[2].x != 5 { kembalikan 203 }
+    jika a[2].y != 6 { kembalikan 204 }
+    /* tulis elemen struct */
+    a[1].x = 30
+    jika a[1].x != 30 { kembalikan 205 }
+    kembalikan 0
+}
+
+fs dt_param(arr: [Titik]) := b64 {
+    jika arr.panjang() != 3 { kembalikan 210 }
+    jika arr[0].x != 1 { kembalikan 211 }
+    jika arr[2].y != 6 { kembalikan 212 }
+    arr[0].y = 20
+    jika arr[0].y != 20 { kembalikan 213 }
+    kembalikan 0
+}
+
+fs dt_buat() := [Titik] {
+    kembalikan [
+        Titik{ x: 10, y: 20 },
+        Titik{ x: 30, y: 40 }
+    ]
+}
+
+fs utama() := b64 {
+    /* === STATIK guard === */
+     s: [b64 :> 3] = [10, 20, 30]
+    jika s.panjang() != 3 { kembalikan 1 }
+    jika statik_param(s) != 0 { kembalikan 2 }
+     sb: [b64 :> 3] = statik_buat()
+    jika sb.panjang() != 3 { kembalikan 3 }
+    jika sb[1] != 22 { kembalikan 4 }
+     st: [Titik :> 2] = [Titik{ x: 1, y: 2 }, Titik{ x: 3, y: 4 }]
+    jika statik_struct_param(st) != 0 { kembalikan 5 }
+
+    /* === DINAMIS SCALAR === */
+     ds: [b64] = [100, 200, 300, 400]
+    jika ds.panjang() != 4 { kembalikan 100 }       /* B3: local .panjang()=0 */
+    jika ds[0] != 100 { kembalikan 101 }
+    jika ds[3] != 400 { kembalikan 102 }
+    ds[1] = 999
+    jika ds[1] != 999 { kembalikan 103 }
+    jika ds.panjang() != 4 { kembalikan 104 }
+
+    jika ds_param(ds) != 0 { kembalikan 105 }       /* B2: param .panjang()=0 */
+    jika ds_param_tulis(ds) != 0 { kembalikan 106 }
+
+     dr: [b64] = ds_buat()
+    jika dr.panjang() != 4 { kembalikan 107 }       /* B2: return .panjang()=0 */
+    jika dr[0] != 7 { kembalikan 108 }
+    jika dr[3] != 10 { kembalikan 109 }
+
+    /* === DINAMIS STRUCT === */
+    jika dt_local() != 0 { kembalikan 200 }         /* B4: akses elemen rusak */
+     dt: [Titik] = [Titik{ x: 1, y: 2 }, Titik{ x: 3, y: 4 }, Titik{ x: 5, y: 6 }]
+    jika dt_param(dt) != 0 { kembalikan 201 }        /* B2/B4 param struct */
+     dtr: [Titik] = dt_buat()
+    jika dtr.panjang() != 2 { kembalikan 202 }       /* B2/B4 return struct */
+    jika dtr[0].x != 10 { kembalikan 203 }
+    jika dtr[1].y != 40 { kembalikan 204 }
+
+    stdio::cetak("susunan_dinamis_lengkap: ok")
+    kembalikan 0
+}

@@ -1,0 +1,231 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/takbertanda.hi — cakupan lengkap tipe integer tak bertanda (unsigned):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *   tb8, tb16, tb32, tb64, tb128, tbmatra
+ *
+ * Meliputi:
+ *   - parameter fungsi tiap tip
+ *   - tipe kembalian fungsi tiap tip
+ *   - susunan[T :> N] untuk tiap tip
+ *   - field struktur untuk tiap tip
+ *   - batas max / nol (termasuk tb128 penuh)
+ *
+ * Unsigned hanya non-negatif. Inisialisasi negatif harus error kompilasi
+ * (lihat blok dikomentari).
+ *
+ * Catatan Gen2:
+ *   - bandingkan tip sempit dengan cast ke tip yang sama (hindari sext→i64
+ *     lalu bandingkan ke 255/65535/…)
+ */
+
+struktur AngkaTakBertanda {
+    a: tb8,
+    b: tb16,
+    c: tb32,
+    d: tb64,
+    e: tb128,
+    f: tbmatra
+}
+
+fs terima_takbertanda(
+    a: tb8,
+    b: tb16,
+    c: tb32,
+    d: tb64,
+    e: tb128,
+    f: tbmatra
+) := kosong {
+     xa: tb8 = a
+     xb: tb16 = b
+     xc: tb32 = c
+     xd: tb64 = d
+     xe: tb128 = e
+     xf: tbmatra = f
+}
+
+fs ambil_tb8() := tb8 { kembalikan 255 sebagai tb8 }
+fs ambil_tb16() := tb16 { kembalikan 65535 sebagai tb16 }
+fs ambil_tb32() := tb32 { kembalikan 4294967295 sebagai tb32 }
+fs ambil_tb64() := tb64 { kembalikan 9223372036854775807 sebagai tb64 }
+fs ambil_tb128() := tb128 { kembalikan 42 sebagai tb128 }
+fs ambil_tbmatra() := tbmatra { kembalikan 9223372036854775807 sebagai tbmatra }
+
+fs jumlah_tiga_u(s: [tb64 :> 3]) := tb64 {
+    kembalikan s[0] + s[1] + s[2]
+}
+
+fs buat_tiga_u() := [tb64 :> 3] {
+    kembalikan [10 sebagai tb64, 20 sebagai tb64, 30 sebagai tb64]
+}
+
+fs utama() := b64 {
+    /*
+     * Harus error kompilasi bila diaktifkan (unsigned ≠ negatif):
+     */
+    // kekal u8_a: tb8 = -2
+    // kekal u16_a: tb16 = -6
+    // kekal u32_a: tb32 = -4
+    // fana u64_a: tb64 = -1
+    // kekal u128_a: tb128 = -3
+    // fana usize_a: tbmatra = -100
+
+    terima_takbertanda(
+        1 sebagai tb8,
+        2 sebagai tb16,
+        3 sebagai tb32,
+        4 sebagai tb64,
+        5 sebagai tb128,
+        6 sebagai tbmatra
+    )
+
+    /* Batas maksimum (tb128 = 2^128−1). */
+    kekal u8: tb8 = 255
+    kekal u16: tb16 = 65535
+     u32: tb32 = 4_294_967_295
+     u64: tb64 = 9_223_372_036_854_775_807 sebagai tb64
+    kekal u128: tb128 = 340_282_366_920_938_463_463_374_607_431_768_211_455 sebagai tb128
+     usize: tbmatra = 9_223_372_036_854_775_807 sebagai tbmatra
+
+    jika u8 != (255 sebagai tb8) { kembalikan 100 }
+    jika u16 != (65535 sebagai tb16) { kembalikan 101 }
+    jika u32 != (4294967295 sebagai tb32) { kembalikan 102 }
+     expect_u128: tb128 = 340282366920938463463374607431768211455 sebagai tb128
+    jika u128 != expect_u128 { kembalikan 105 }
+
+    /* Nol — pola “minimum” unsigned. */
+    kekal u8_z: tb8 = 0
+    kekal u16_z: tb16 = 0
+    kekal u32_z: tb32 = 0
+    kekal u64_z: tb64 = 0 sebagai tb64
+    kekal u128_z: tb128 = 0 sebagai tb128
+     usize_z: tbmatra = 0 sebagai tbmatra
+
+    jika u8_z != (0 sebagai tb8) { kembalikan 103 }
+     expect_z128: tb128 = 0 sebagai tb128
+    jika u128_z != expect_z128 { kembalikan 104 }
+
+    /* Kembalian fungsi per tip. */
+     r8: tb8 = ambil_tb8()
+     r16: tb16 = ambil_tb16()
+     r32: tb32 = ambil_tb32()
+     r64: tb64 = ambil_tb64()
+     r128: tb128 = ambil_tb128()
+     rm: tbmatra = ambil_tbmatra()
+
+    jika r8 != (255 sebagai tb8) { kembalikan 1 }
+    jika r16 != (65535 sebagai tb16) { kembalikan 2 }
+    jika r32 != (4294967295 sebagai tb32) { kembalikan 3 }
+    jika r64 != (9223372036854775807 sebagai tb64) { kembalikan 4 }
+     expect_r128: tb128 = 42 sebagai tb128
+    jika r128 != expect_r128 { kembalikan 5 }
+    jika rm != (9223372036854775807 sebagai tbmatra) { kembalikan 6 }
+
+    /* Susunan per tip. */
+     s8: [tb8 :> 3] = [1 sebagai tb8, 2 sebagai tb8, 255 sebagai tb8]
+     s16: [tb16 :> 3] = [10 sebagai tb16, 20 sebagai tb16, 65535 sebagai tb16]
+     s32: [tb32 :> 3] = [100 sebagai tb32, 200 sebagai tb32, 4294967295 sebagai tb32]
+     s64: [tb64 :> 3] = [1000 sebagai tb64, 2000 sebagai tb64, 3000 sebagai tb64]
+     s128: [tb128 :> 3] = [1 sebagai tb128, 2 sebagai tb128, 3 sebagai tb128]
+     sm: [tbmatra :> 3] = [7 sebagai tbmatra, 8 sebagai tbmatra, 9 sebagai tbmatra]
+
+    jika s8[0] != (1 sebagai tb8) { kembalikan 10 }
+    jika s8[2] != (255 sebagai tb8) { kembalikan 11 }
+    jika s16[1] != (20 sebagai tb16) { kembalikan 12 }
+    jika s16[2] != (65535 sebagai tb16) { kembalikan 18 }
+    jika s32[0] != (100 sebagai tb32) { kembalikan 13 }
+    jika s32[2] != (4294967295 sebagai tb32) { kembalikan 19 }
+    jika s64[2] != (3000 sebagai tb64) { kembalikan 14 }
+     expect_s128: tb128 = 2 sebagai tb128
+    jika s128[1] != expect_s128 { kembalikan 15 }
+    jika sm[0] != (7 sebagai tbmatra) { kembalikan 16 }
+
+    /* Susunan argumen + kembalian. */
+     tiga: [tb64 :> 3] = buat_tiga_u()
+    jika tiga[0] != (10 sebagai tb64) { kembalikan 20 }
+    jika tiga[1] != (20 sebagai tb64) { kembalikan 21 }
+    jika tiga[2] != (30 sebagai tb64) { kembalikan 22 }
+     jml: tb64 = jumlah_tiga_u(tiga)
+    jika jml != (60 sebagai tb64) { kembalikan 23 }
+
+    /* Struktur field (termasuk e:tb128). */
+     p: AngkaTakBertanda = AngkaTakBertanda{
+        a: 1 sebagai tb8,
+        b: 2 sebagai tb16,
+        c: 3 sebagai tb32,
+        d: 4 sebagai tb64,
+        e: 5 sebagai tb128,
+        f: 6 sebagai tbmatra
+    }
+    jika p.a != (1 sebagai tb8) { kembalikan 30 }
+    jika p.b != (2 sebagai tb16) { kembalikan 31 }
+    jika p.c != (3 sebagai tb32) { kembalikan 32 }
+    jika p.d != (4 sebagai tb64) { kembalikan 33 }
+     expect_pe: tb128 = 5 sebagai tb128
+    jika p.e != expect_pe { kembalikan 34 }
+    jika p.f != (6 sebagai tbmatra) { kembalikan 35 }
+
+     p_max: AngkaTakBertanda = AngkaTakBertanda{
+        a: 255 sebagai tb8,
+        b: 65535 sebagai tb16,
+        c: 4294967295 sebagai tb32,
+        d: 9223372036854775807 sebagai tb64,
+        e: 99 sebagai tb128,
+        f: 88 sebagai tbmatra
+    }
+    jika p_max.a != (255 sebagai tb8) { kembalikan 36 }
+    jika p_max.b != (65535 sebagai tb16) { kembalikan 37 }
+    jika p_max.c != (4294967295 sebagai tb32) { kembalikan 38 }
+    jika p_max.d != (9223372036854775807 sebagai tb64) { kembalikan 39 }
+     expect_pme: tb128 = 99 sebagai tb128
+    jika p_max.e != expect_pme { kembalikan 47 }
+
+    /* Susunan struktur + indeks field. */
+     paket: [AngkaTakBertanda :> 2] = [
+        AngkaTakBertanda{
+            a: 11 sebagai tb8,
+            b: 22 sebagai tb16,
+            c: 33 sebagai tb32,
+            d: 44 sebagai tb64,
+            e: 55 sebagai tb128,
+            f: 66 sebagai tbmatra
+        },
+        AngkaTakBertanda{
+            a: 111 sebagai tb8,
+            b: 222 sebagai tb16,
+            c: 333 sebagai tb32,
+            d: 444 sebagai tb64,
+            e: 555 sebagai tb128,
+            f: 666 sebagai tbmatra
+        }
+    ]
+    jika paket[0].d != (44 sebagai tb64) { kembalikan 40 }
+    jika paket[1].a != (111 sebagai tb8) { kembalikan 41 }
+    jika paket[1].f != (666 sebagai tbmatra) { kembalikan 42 }
+    jika paket[0].b != (22 sebagai tb16) { kembalikan 43 }
+    jika paket[1].c != (333 sebagai tb32) { kembalikan 44 }
+     expect_p0e: tb128 = 55 sebagai tb128
+    jika paket[0].e != expect_p0e { kembalikan 45 }
+     expect_p1e: tb128 = 555 sebagai tb128
+    jika paket[1].e != expect_p1e { kembalikan 46 }
+
+    stdio::cetak("takbertanda: ok")
+    kembalikan 0
+}

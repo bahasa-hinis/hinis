@@ -1,0 +1,230 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+butuh "std/stdhak"
+butuh "std/stdzip"
+
+/* Bandingkan n bajt dua buffer; 1 bila sama. */
+rahasia fs sama_buf(a: <b8>, b: <b8>, n: b64) := b64 {
+     i: b64 = 0
+    selagi i < n {
+         x: b64 = 0
+         y: b64 = 0
+        riskan {
+            x = (*(a + i)) sebagai b64
+            y = (*(b + i)) sebagai b64
+        }
+        jika (x & 255) != (y & 255) {
+            kembalikan 0
+        }
+        i = i + 1
+    }
+
+    kembalikan 1
+}
+
+
+fs utama() := b64 {
+    /* isi biner deterministik (termasuk NUL + bajt tinggi) */
+     nb: b64 = 300
+     bin: <b8> = nihil sebagai <b8>
+    riskan {
+        bin = stdmemori::alokasi_nol(nb)
+         i: b64 = 0
+        selagi i < nb {
+            *(bin + i) = ((i * 7 + 13) & 255) sebagai b8
+            i = i + 1
+        }
+    }
+     teks: rangkaian = "halo zip\n"
+     nt: b64 = stdrangkaian::prangkaian(teks)
+     tgt: rangkaian = "halo.txt"
+     w: stdzip::ZipTulis = stdzip::buat_zip_tulis(8)
+    jika w.kapasitas == 0 { kembalikan 1 }
+    jika stdzip::zip_tulis_tambah(&w, "halo.txt", teks sebagai <b8>, nt, 0, 0, 1700000000) != 0 { kembalikan 2 }
+    jika stdzip::zip_tulis_tambah(&w, "data.bin", bin, nb, 8, 33152, 1700000000) != 0 { kembalikan 3 }
+    jika stdzip::zip_tulis_tambah(&w, "kosong.txt", nihil sebagai <b8>, 0, 8, 0, 1700000000) != 0 { kembalikan 4 }
+    jika stdzip::zip_tulis_tambah(&w, "tautan", tgt sebagai <b8>, stdrangkaian::prangkaian(tgt), 0, 41471, 1700000000) != 0 { kembalikan 5 }
+    jika stdzip::zip_tulis_tambah(&w, "sub", nihil sebagai <b8>, 0, 0, 16877, 1700000000) != 0 { kembalikan 6 }
+    /* argumen buruk */
+    jika stdzip::zip_tulis_tambah(&w, "", bin, nb, 0, 0, 0) != (0 - 1) { kembalikan 7 }
+    jika stdzip::zip_tulis_tambah(&w, "x", bin, nb, 7, 0, 0) != (0 - 1) { kembalikan 8 }
+    jika stdzip::zip_tulis_tambah(&w, "sub", bin, 5, 0, 16877, 0) != (0 - 1) { kembalikan 9 }
+    jika stdzip::zip_tulis_tambah(nihil sebagai <stdzip::ZipTulis>, "x", bin, 1, 0, 0, 0) != (0 - 1) { kembalikan 10 }
+     w1: stdzip::ZipTulis = stdzip::buat_zip_tulis(1)
+    jika w1.kapasitas == 0 { kembalikan 11 }
+    jika stdzip::zip_tulis_tambah(&w1, "a", bin, 1, 0, 0, 0) != 0 { kembalikan 12 }
+    jika stdzip::zip_tulis_tambah(&w1, "b", bin, 1, 0, 0, 0) != (0 - 2) { kembalikan 13 }
+    jika stdzip::zip_tulis_baru(0) != (nihil sebagai <stdzip::ZipTulis>) { kembalikan 14 }
+
+    /* bangun + baca balik */
+     kap: b64 = 65536
+     buf: <b8> = nihil sebagai <b8>
+     klr: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(kap)
+        klr = stdmemori::alokasi_nol(kap)
+    }
+     total: b64 = stdzip::zip_tulis_selesai(&w, buf, kap)
+    jika total <= 0 { kembalikan 15 }
+     kecil: b64 = stdzip::zip_tulis_selesai(&w, buf, 10)
+    jika kecil != (0 - 2) { kembalikan 16 }
+    stdzip::zip_tulis_lepas(nihil sebagai <stdzip::ZipTulis>)
+    jika stdzip::zip_valid(buf, total) == salah { kembalikan 17 }
+    jika stdzip::zip_jumlah(buf, total) != 5 { kembalikan 18 }
+
+     nm: rangkaian = ""
+    jika stdzip::zip_nama_ke(buf, total, 0, &nm) == salah { kembalikan 19 }
+    jika nm != "halo.txt" { kembalikan 20 }
+    jika stdzip::zip_nama_ke(buf, total, 1, &nm) == salah { kembalikan 21 }
+    jika nm != "data.bin" { kembalikan 22 }
+    jika stdzip::zip_nama_ke(buf, total, 4, &nm) == salah { kembalikan 23 }
+    jika nm != "sub/" { kembalikan 24 }
+    jika stdzip::zip_jenis_ke(buf, total, 0) != 0 { kembalikan 25 }
+    jika stdzip::zip_jenis_ke(buf, total, 3) != 2 { kembalikan 26 }
+    jika stdzip::zip_jenis_ke(buf, total, 4) != 1 { kembalikan 27 }
+    jika stdzip::zip_jenis_ke(buf, total, 9) != (0 - 1) { kembalikan 28 }
+
+     info: stdzip::ZipInfo
+    info.metode = 0
+    info.ukuran = 0
+    info.ukuran_mampat = 0
+    info.crc = 0
+    info.mode = 0
+    info.mtime = 0
+    info.jenis = 0
+    jika stdzip::zip_info_ke(buf, total, 1, &info) == salah { kembalikan 29 }
+    jika info.metode != 8 { kembalikan 30 }
+    jika info.ukuran != nb { kembalikan 31 }
+    jika info.mode != 33152 { kembalikan 32 }
+    jika info.mtime != 1700000000 { kembalikan 33 }
+    jika stdzip::zip_info_ke(buf, total, 0, &info) == salah { kembalikan 34 }
+    jika info.metode != 0 || info.mode != 33188 { kembalikan 35 }
+    jika stdzip::zip_info_ke(buf, total, 2, &info) == salah { kembalikan 36 }
+    jika info.metode != 0 || info.ukuran != 0 { kembalikan 37 }
+
+     r0: b64 = stdzip::zip_baca_ke(buf, total, 0, klr, kap)
+    jika r0 != nt { kembalikan 38 }
+    jika sama_buf(klr, teks sebagai <b8>, nt) == 0 { kembalikan 39 }
+     r1: b64 = stdzip::zip_baca_ke(buf, total, 1, klr, kap)
+    jika r1 != nb { kembalikan 40 }
+    jika sama_buf(klr, bin, nb) == 0 { kembalikan 41 }
+     r3: b64 = stdzip::zip_baca_ke(buf, total, 3, klr, kap)
+    jika r3 != stdrangkaian::prangkaian(tgt) { kembalikan 42 }
+    jika sama_buf(klr, tgt sebagai <b8>, r3) == 0 { kembalikan 43 }
+    jika stdzip::zip_baca_ke(buf, total, 1, klr, 10) != (0 - 2) { kembalikan 44 }
+    jika stdzip::zip_baca_ke(buf, total, 9, klr, kap) != (0 - 1) { kembalikan 45 }
+
+    /* arsip kosong: 22 bajt EOCD, valid, 0 entri */
+     w0: stdzip::ZipTulis = stdzip::buat_zip_tulis(4)
+     t0: b64 = stdzip::zip_tulis_selesai(&w0, klr, kap)
+    jika t0 != 22 { kembalikan 46 }
+    jika stdzip::zip_valid(klr, t0) == salah { kembalikan 47 }
+    jika stdzip::zip_jumlah(klr, t0) != 0 { kembalikan 48 }
+
+    /* rusak: potong + byte dibalik */
+    jika stdzip::zip_valid(buf, 10) == benar { kembalikan 49 }
+    jika stdzip::zip_jumlah(buf, 10) != 0 { kembalikan 50 }
+    riskan {
+         i: b64 = 0
+        selagi i < total {
+            *(klr + i) = (*(buf + i))
+            i = i + 1
+        }
+        *(klr + 40) = ((*(klr + 40) + 1) & 255) sebagai b8
+    }
+    jika stdzip::zip_baca_ke(klr, total, 0, buf, kap) != (0 - 4) { kembalikan 51 }
+
+    /* penulis bertahap ke berkas: roundtrip berkas nyata + mode/mtime */
+     d_uji: rangkaian = "/tmp/zip_alir_uji"
+    stdberkas::hapusberkas("/tmp/zip_alir_uji/f1.txt")
+    stdberkas::hapusberkas("/tmp/zip_alir_uji/out.zip")
+    jika stdberkas::buatfolder(d_uji, 493) != 0 {
+        jika stdberkas::jenis_jalur(d_uji) != 2 { kembalikan 52 }
+    }
+    jika stdberkas::tulisberkas("/tmp/zip_alir_uji/f1.txt", "isi-alir-dua-baris\n") < 0 { kembalikan 53 }
+    jika stdhak::ubah("/tmp/zip_alir_uji/f1.txt", 384) != 0 { kembalikan 54 }
+    jika stdberkas::buatfolder("/tmp/zip_alir_uji/sub", 493) != 0 {
+        jika stdberkas::jenis_jalur("/tmp/zip_alir_uji/sub") != 2 { kembalikan 55 }
+    }
+     wb: <stdzip::ZipBerkas> = stdzip::zip_berkas_baru("/tmp/zip_alir_uji/out.zip", 8)
+    jika wb == (nihil sebagai <stdzip::ZipBerkas>) { kembalikan 56 }
+    jika stdzip::zip_berkas_tambah_berkas(wb, "f1.txt", "/tmp/zip_alir_uji/f1.txt", 8) != 0 { kembalikan 57 }
+    jika stdzip::zip_berkas_tambah_berkas(wb, "sub", "/tmp/zip_alir_uji/sub", 0) != 0 { kembalikan 58 }
+    jika stdzip::zip_berkas_tambah_tautan(wb, "t-f1", "f1.txt", 1700000000) != 0 { kembalikan 59 }
+    jika stdzip::zip_berkas_tambah_data(wb, "langsung.txt", teks sebagai <b8>, nt, 0, 0, 1700000000) != 0 { kembalikan 60 }
+    jika stdzip::zip_berkas_tambah_berkas(wb, "tak-ada", "/tmp/zip_alir_uji/hilang.txt", 0) != (0 - 1) { kembalikan 61 }
+     tot2: b64 = stdzip::zip_berkas_selesai(wb)
+    jika tot2 <= 0 { kembalikan 62 }
+     n2: b64 = stdberkas::baca_buffer("/tmp/zip_alir_uji/out.zip", buf, kap)
+    jika n2 != tot2 { kembalikan 63 }
+    jika stdzip::zip_valid(buf, n2) == salah { kembalikan 64 }
+    jika stdzip::zip_jumlah(buf, n2) != 4 { kembalikan 65 }
+    jika stdzip::zip_jenis_ke(buf, n2, 2) != 2 { kembalikan 66 }
+    jika stdzip::zip_jenis_ke(buf, n2, 1) != 1 { kembalikan 67 }
+     info2: stdzip::ZipInfo
+    info2.metode = 0
+    info2.ukuran = 0
+    info2.ukuran_mampat = 0
+    info2.crc = 0
+    info2.mode = 0
+    info2.mtime = 0
+    info2.jenis = 0
+    jika stdzip::zip_info_ke(buf, n2, 0, &info2) == salah { kembalikan 68 }
+    jika info2.metode != 8 { kembalikan 69 }
+    jika (info2.mode & 511) != 384 { kembalikan 70 }
+     r10: b64 = stdzip::zip_baca_ke(buf, n2, 0, klr, kap)
+    jika r10 != 19 { kembalikan 71 }
+    jika sama_buf(klr, "isi-alir-dua-baris\n" sebagai <b8>, 19) == 0 { kembalikan 72 }
+    /* wadah salah pakai */
+    jika stdzip::zip_berkas_baru("", 8) != (nihil sebagai <stdzip::ZipBerkas>) { kembalikan 73 }
+    jika stdzip::zip_berkas_baru("/tmp/zip_alir_uji/x.zip", 0) != (nihil sebagai <stdzip::ZipBerkas>) { kembalikan 74 }
+    jika stdzip::zip_berkas_tambah_data(nihil sebagai <stdzip::ZipBerkas>, "x", bin, 1, 0, 0, 0) != (0 - 1) { kembalikan 75 }
+    jika stdzip::zip_berkas_selesai(nihil sebagai <stdzip::ZipBerkas>) != (0 - 1) { kembalikan 76 }
+    stdzip::zip_berkas_batal(nihil sebagai <stdzip::ZipBerkas>)
+     wb2: <stdzip::ZipBerkas> = stdzip::zip_berkas_baru("/tmp/zip_alir_uji/batal.zip", 4)
+    jika wb2 == (nihil sebagai <stdzip::ZipBerkas>) { kembalikan 77 }
+    jika stdzip::zip_berkas_tambah_data(wb2, "a", bin, 10, 0, 0, 0) != 0 { kembalikan 78 }
+    stdzip::zip_berkas_batal(wb2)
+    jika stdberkas::jenis_jalur("/tmp/zip_alir_uji/batal.zip") != 0 { kembalikan 79 }
+    stdberkas::hapusberkas("/tmp/zip_alir_uji/f1.txt")
+    stdberkas::hapusberkas("/tmp/zip_alir_uji/out.zip")
+
+    /* ownership nilai: salin ZipTulis independen (ZipTulis_klon). */
+     wz: stdzip::ZipTulis = stdzip::buat_zip_tulis(4)
+    jika stdzip::zip_tulis_tambah(&wz, "satu.txt", bin, 3, 0, 0, 0) != 0 { kembalikan 80 }
+     wc: stdzip::ZipTulis = wz
+    jika stdzip::zip_tulis_tambah(&wc, "dua.txt", bin, 3, 0, 0, 0) != 0 { kembalikan 81 }
+     hz: b64 = 0
+     hc: b64 = 0
+    riskan {
+        hz = wz.jumlah
+        hc = wc.jumlah
+    }
+    jika hz != 1 || hc != 2 { kembalikan 82 }
+
+    riskan {
+        stdmemori::bebaskan(bin)
+        stdmemori::bebaskan(buf)
+        stdmemori::bebaskan(klr)
+    }
+    stdio::cetak("zip: ok\n")
+    kembalikan 0
+}

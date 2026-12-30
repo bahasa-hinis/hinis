@@ -1,0 +1,180 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengelola format dan pembacaan metadata paket Hinis. */
+
+
+butuh "std/stdberkas"
+butuh "std/stdrangkaian"
+butuh "std/stdsemver"
+
+
+rahasia kekal _PAKET_MAKS_BARIS: b64 = 256
+
+
+rahasia fs _nama_ok(nama: rangkaian) := bensal {
+    n: b64 = nama.panjang()
+    jika n == 0 {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = (nama[i]) sebagai b64
+        }
+        c = c & 255
+        jika c == 32 || c == 61 || c == 35 || c == 10 || c == 13 {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs paket_kunci_tulis(
+    jalur: rangkaian,
+    nama:  <rangkaian>,
+    versi: <rangkaian>,
+    n:     b64
+) := b64 {
+    jika n < 0 {
+        kembalikan -22
+    }
+    jika n > 0 && (nama == (nihil sebagai <rangkaian>) || versi == (nihil sebagai <rangkaian>)) {
+        kembalikan -22
+    }
+    isi: rangkaian = "# kunci paket hinis: nama==versi per baris\n"
+    i: b64 = 0
+    selagi i < n {
+        nm: rangkaian = ""
+        vs: rangkaian = ""
+        riskan {
+            nm = nama[i]
+            vs = versi[i]
+        }
+        jika !_nama_ok(nm) {
+            kembalikan -22
+        }
+        jika !stdsemver::semver_urai(vs).ok {
+            kembalikan -22
+        }
+        isi = stdrangkaian::gabung(isi, "%{nm}==%{vs}\n")
+        i = i + 1
+    }
+
+    kembalikan stdberkas::tulisberkas(jalur, isi)
+}
+
+
+fs paket_kunci_baca(
+    jalur:        rangkaian,
+    nama_keluar:  <rangkaian>,
+    versi_keluar: <rangkaian>,
+    kapasitas:    b64,
+    jumlah_keluar: <b64>
+) := b64 {
+    jika jumlah_keluar != (nihil sebagai <b64>) {
+        *jumlah_keluar = 0
+    }
+    jika stdberkas::jenis_jalur(jalur) != 1 {
+        kembalikan -2
+    }
+    isi: rangkaian = stdberkas::bacaberkas(jalur)
+    baris: [rangkaian :> 256]
+    total: b64 = 0
+    nulis: b64 = 0
+    riskan {
+        nulis = stdrangkaian::pisah(isi, "\n", (&baris) sebagai <rangkaian>, _PAKET_MAKS_BARIS, &total)
+    }
+    jika nulis < 0 {
+        kembalikan nulis
+    }
+    tertulis: b64 = 0
+    valid: b64 = 0
+    i: b64 = 0
+    selagi i < nulis {
+        b: rangkaian = stdrangkaian::hapus_spasi_ujung(baris[i])
+        nb: b64 = b.panjang()
+        komentar: bensal = salah
+        riskan {
+            jika nb > 0 && (b[0]) == '#' {
+                komentar = benar
+            }
+        }
+        jika nb > 0 && !komentar {
+            pos: b64 = stdrangkaian::indeks_dari(b, "==")
+            jika pos <= 0 {
+                kembalikan -22
+            }
+            nm: rangkaian = stdrangkaian::potong(b, 0, pos)
+            vs: rangkaian = stdrangkaian::sisa_dari(b, "%{nm}==")
+            jika !_nama_ok(nm) {
+                kembalikan -22
+            }
+            jika !stdsemver::semver_urai(vs).ok {
+                kembalikan -22
+            }
+            valid = valid + 1
+            jika nama_keluar != (nihil sebagai <rangkaian>) && versi_keluar != (nihil sebagai <rangkaian>) && tertulis < kapasitas {
+                nama_keluar[tertulis] = stdrangkaian::salin_rangkaian(nm)
+                versi_keluar[tertulis] = stdrangkaian::salin_rangkaian(vs)
+                tertulis = tertulis + 1
+            }
+        }
+        i = i + 1
+    }
+    jika jumlah_keluar != (nihil sebagai <b64>) {
+        *jumlah_keluar = valid
+    }
+
+    kembalikan tertulis
+}
+
+
+fs paket_pilih_terbaik(daftar: rangkaian, syarat: rangkaian) := rangkaian {
+    cand: [rangkaian :> 256]
+    total: b64 = 0
+    nulis: b64 = 0
+    riskan {
+        nulis = stdrangkaian::pisah(daftar, ",", (&cand) sebagai <rangkaian>, _PAKET_MAKS_BARIS, &total)
+    }
+    jika nulis < 0 {
+        kembalikan ""
+    }
+    terbaik: rangkaian = ""
+    ada: bensal = salah
+    i: b64 = 0
+    selagi i < nulis {
+        v: rangkaian = stdrangkaian::hapus_spasi_ujung(cand[i])
+        jika stdsemver::semver_urai(v).ok && stdsemver::semver_memenuhi(v, syarat) {
+            jika !ada {
+                terbaik = v
+                ada = benar
+            } lainnya {
+                cb: b64 = stdsemver::semver_banding(stdsemver::semver_urai(v), stdsemver::semver_urai(terbaik))
+                jika cb > 0 {
+                    terbaik = v
+                }
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan terbaik
+}

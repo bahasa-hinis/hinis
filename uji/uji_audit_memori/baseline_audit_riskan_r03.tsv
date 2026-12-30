@@ -1,0 +1,8 @@
+MODUL	BLOK	DEREF	CAST_PTR	ALOK_BEBAS	FFI_ASM	LAINNYA
+pustaka/internal/low/linux/aarch64/mem.hi	15	36	23	0	2	0
+pustaka/internal/low/linux/aarch64/nosis.hi	0	0	0	0	0	0
+pustaka/internal/low/linux/aarch64/sis.hi	9	0	0	0	9	0
+pustaka/internal/low/osport.hi	0	0	0	0	0	0
+pustaka/std/stdmemori.hi	9	7	6	7	2	0
+uji/audit_milik/r03_kontrol_riskan.hi	1	2	2	2	0	0
+TOTAL	34	45	31	9	13	0

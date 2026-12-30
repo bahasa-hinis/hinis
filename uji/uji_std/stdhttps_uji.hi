@@ -1,0 +1,58 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdhttps"
+butuh "std/stdnet"
+butuh "std/stdtrust"
+
+fs utama() := b64 {
+     h: <stdhttps::Https> = stdhttps::https_baru()
+    jika h == (nihil sebagai <stdhttps::Https>) { kembalikan 1 }
+    stdhttps::https_tutup(nihil sebagai <stdhttps::Https>)
+    stdhttps::https_lepas(nihil sebagai <stdhttps::Https>)
+    jika stdhttps::https_hubung(nihil sebagai <stdhttps::Https>, "contoh.invalid", 443, 1000, nihil sebagai <b8>, 0) != (0 - 1) { kembalikan 2 }
+    jika stdhttps::https_hubung(h, "", 443, 1000, nihil sebagai <b8>, 0) != (0 - 1) { kembalikan 3 }
+    jika stdhttps::https_kirim(nihil sebagai <stdhttps::Https>, "GET / HTTP/1.1") != (0 - 1) { kembalikan 4 }
+    jika stdhttps::https_kirim(h, "") != (0 - 1) { kembalikan 5 }
+    jika stdhttps::https_terima(nihil sebagai <stdhttps::Https>, nihil sebagai <b8>, 8) != (0 - 1) { kembalikan 6 }
+    jika stdhttps::https_minta("", 443, "GET", "/", "", "", 1000, nihil sebagai <b8>, 0) != "" { kembalikan 7 }
+     ts: <stdtrust::Trust> = stdtrust::trust_baru()
+    jika ts == (nihil sebagai <stdtrust::Trust>) { kembalikan 8 }
+    jika stdhttps::https_hubung_trust(h, "contoh.invalid", 443, 1000, ts) != (0 - 5) { kembalikan 9 }
+    jika stdhttps::https_hubung_trust(nihil sebagai <stdhttps::Https>, "contoh.invalid", 443, 1000, nihil sebagai <stdtrust::Trust>) != (0 - 1) { kembalikan 10 }
+     lfd: b64 = stdnet::tcpstopkontak(1)
+    jika lfd < 0 { kembalikan 11 }
+     port_dengar: b64 = 0
+     coba_p: b64 = 18956
+    selagi coba_p < 18962 && port_dengar == 0 {
+        jika stdnet::tcpjalin(lfd, coba_p sebagai tb16) == 0 {
+            port_dengar = coba_p
+        }
+        coba_p = coba_p + 1
+    }
+    jika port_dengar == 0 { kembalikan 12 }
+    jika stdnet::tcpdengar(lfd, 5) != 0 { kembalikan 13 }
+    jika stdhttps::https_hubung(h, "127.0.0.1", port_dengar, 1000, nihil sebagai <b8>, 0) != (0 - 4) { kembalikan 14 }
+    stdnet::tcptutup(lfd)
+    jika stdhttps::https_ambil("jalan-tidak-valid", "GET", 1000, nihil sebagai <b8>, 0) != "" { kembalikan 15 }
+    jika stdhttps::https_ambil("http://contoh.invalid/", "GET", 1000, nihil sebagai <b8>, 0) != "" { kembalikan 16 }
+    stdtrust::trust_lepas(ts)
+    stdhttps::https_tutup(h)
+    stdhttps::https_lepas(h)
+    stdio::cetak("https: ok\n")
+    kembalikan 0
+}

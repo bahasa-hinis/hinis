@@ -1,0 +1,90 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdkode, stdhex, & stdbase64: encode/decode + streaming builder. */
+butuh "std/stdkode"
+butuh "std/stdhex"
+butuh "std/stdbase64"
+butuh "std/stdformat"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* hex */
+     h: rangkaian = stdkode::heksa_enkod("ABC" sebagai <b8>, 3)
+    jika !stdrangkaian::erangkaian(h, "414243") { kembalikan 1 }
+     n: b64 = 0
+     b: <b8> = stdkode::heksa_dekod("414243", &n)
+    jika b == nihil || n != 3 { kembalikan 2 }
+    riskan {
+        jika (*(b)) != (65 sebagai b8) || (*(b + 2)) != (67 sebagai b8) { kembalikan 3 }
+    }
+
+    jika stdkode::heksa_dekod("abc", &n) != nihil { kembalikan 4 }     // ganjil
+    jika stdkode::heksa_dekod("zz", &n) != nihil { kembalikan 5 }      // bukan heksa
+
+    /* base64 RFC 4648 vektor */
+     v1: rangkaian = stdkode::basis64_enkod("" sebagai <b8>, 0)
+    jika !stdrangkaian::erangkaian(v1, "") { kembalikan 6 } // kosong→kosong? RFC: ""
+     f: rangkaian = "f"
+     fo: rangkaian = stdkode::basis64_enkod(f sebagai <b8>, 1)
+    jika !stdrangkaian::erangkaian(fo, "Zg==") { kembalikan 7 }
+     foob: rangkaian = "foob"
+     bo: rangkaian = stdkode::basis64_enkod(foob sebagai <b8>, 4)
+    jika !stdrangkaian::erangkaian(bo, "Zm9vYg==") { kembalikan 8 }
+
+    /* decode vektor */
+     dn: b64 = 0
+     r1: <b8> = stdkode::basis64_dekod("Zm9vYg==", &dn)
+    jika r1 == nihil || dn != 4 { kembalikan 9 }
+    riskan {
+        jika (*(r1)) != (102 sebagai b8) || (*(r1 + 3)) != (98 sebagai b8) { kembalikan 10 }
+    }
+
+    /* roundtrip acak-ish panjang 17 (bukan kelipatan 3) */
+     asli: rangkaian = "Halo Hinis! 123"
+     en: rangkaian = stdkode::basis64_enkod(asli sebagai <b8>, 17)
+     de: <b8> = stdkode::basis64_dekod(en, &dn)
+    jika de == nihil || dn != 17 { kembalikan 11 }
+    jika !stdrangkaian::erangkaian(de sebagai rangkaian, asli) { kembalikan 12 }
+
+    /* tidak valid */
+    jika stdkode::basis64_dekod("A", &dn) != nihil { kembalikan 13 }
+    jika stdkode::basis64_dekod("AB A", &dn) != nihil { kembalikan 14 }
+
+    /* Uji pembangun streaming heksa & base64 */
+     pb: stdformat::Pembangun = stdformat::buat_pembangun(32)
+    jika stdkode::heksa_ke_pembangun((&pb) sebagai <stdformat::Pembangun>, "ABC" sebagai <b8>, 3) == salah {
+        kembalikan 15
+    }
+     res_h: rangkaian = stdformat::pembangun_ke_rangkaian((&pb) sebagai <stdformat::Pembangun>)
+    jika !stdrangkaian::erangkaian(res_h, "414243") { kembalikan 16 }
+    stdformat::pembangun_kosongkan((&pb) sebagai <stdformat::Pembangun>)
+
+    jika stdkode::basis64_ke_pembangun((&pb) sebagai <stdformat::Pembangun>, "foob" sebagai <b8>, 4) == salah {
+        kembalikan 17
+    }
+     res_b: rangkaian = stdformat::pembangun_ke_rangkaian((&pb) sebagai <stdformat::Pembangun>)
+    jika !stdrangkaian::erangkaian(res_b, "Zm9vYg==") { kembalikan 18 }
+    stdformat::Pembangun_lepas((&pb) sebagai <stdformat::Pembangun>)
+
+    /* Uji wrapper stdhex & stdbase64 */
+     hx: rangkaian = stdhex::enkod("ABC" sebagai <b8>, 3)
+    jika !stdrangkaian::erangkaian(hx, "414243") { kembalikan 19 }
+     str_b64: rangkaian = stdbase64::dari_rangkaian("foob")
+    jika !stdrangkaian::erangkaian(str_b64, "Zm9vYg==") { kembalikan 20 }
+
+    kembalikan 0
+}

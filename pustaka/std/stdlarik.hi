@@ -1,0 +1,364 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Larik dinamis generik Larik<T> beserta operasi tambah, akses, dan pembebasan. */
+
+
+butuh "std/stdmemori"
+
+luar fs __internal_hinis_panic(msg: rangkaian) := kosong
+
+
+kekal LARIK_UKURAN_BADAN:  b64 = 16
+kekal LARIK_UKURAN_HEADER: b64 = 32
+kekal LARIK_KAPASITAS_MIN: b64 = 8
+
+
+rahasia struktur LarikHeader {
+    data:          <b8>,
+    panjang:       b64,
+    kapasitas:     b64,
+    ukuran_elemen: b64
+}
+
+
+struktur Larik<T> {
+    hdr:  <b8>,
+    data: <T>
+}
+
+
+rahasia struktur LarikMentah {
+    hdr:  <b8>,
+    data: <b8>
+}
+
+
+rahasia fs larik_panik_batas() := kosong {
+    riskan {
+        __internal_hinis_panic("indeks Larik di luar batas")
+    }
+}
+
+
+rahasia fs larik_panik_kosong() := kosong {
+    riskan {
+        __internal_hinis_panic("pop pada Larik kosong")
+    }
+}
+
+
+fs Larik_lepas(d: <b8>) := kosong {
+    jika d == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        m: <LarikMentah> = d sebagai <LarikMentah>
+        jika (*m).hdr != (nihil sebagai <b8>) {
+            h: <LarikHeader> = (*m).hdr sebagai <LarikHeader>
+            jika (*h).data != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*h).data)
+                (*h).data = nihil sebagai <b8>
+            }
+            (*h).panjang = 0
+            (*h).kapasitas = 0
+            stdmemori::bebaskan(h sebagai <b8>)
+            (*m).hdr = nihil sebagai <b8>
+        }
+        (*m).data = nihil sebagai <b8>
+        stdmemori::ec_bebaskan(d)
+    }
+}
+
+
+fs larik_lepas(d: <b8>) := kosong {
+    Larik_lepas(d)
+}
+
+
+fs Larik_klon(s: <b8>) := <b8> {
+    jika s == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        ms: <LarikMentah> = s sebagai <LarikMentah>
+        jika (*ms).hdr == (nihil sebagai <b8>) {
+            kembalikan nihil sebagai <b8>
+        }
+        hs: <LarikHeader> = (*ms).hdr sebagai <LarikHeader>
+        kap: b64 = (*hs).kapasitas
+        pjg: b64 = (*hs).panjang
+        uk: b64 = (*hs).ukuran_elemen
+        jika kap < LARIK_KAPASITAS_MIN {
+            kap = LARIK_KAPASITAS_MIN
+        }
+        jika uk < 1 || uk > 8 {
+            uk = 8
+        }
+        dd: <LarikMentah> = stdmemori::ec_alokasi(LARIK_UKURAN_BADAN) sebagai <LarikMentah>
+        jika dd == (nihil sebagai <LarikMentah>) {
+            kembalikan nihil sebagai <b8>
+        }
+        hd: <LarikHeader> = stdmemori::alokasi_nol(LARIK_UKURAN_HEADER) sebagai <LarikHeader>
+        jika hd == (nihil sebagai <LarikHeader>) {
+            stdmemori::ec_bebaskan(dd sebagai <b8>)
+            kembalikan nihil sebagai <b8>
+        }
+        nb: <b8> = stdmemori::alokasi_nol(kap * uk)
+        jika nb == (nihil sebagai <b8>) {
+            stdmemori::bebaskan(hd sebagai <b8>)
+            stdmemori::ec_bebaskan(dd sebagai <b8>)
+            kembalikan nihil sebagai <b8>
+        }
+        jika pjg > kap {
+            pjg = kap
+        }
+        n_salin: b64 = pjg * uk
+        jika n_salin > 0 && (*hs).data != (nihil sebagai <b8>) {
+            stdmemori::salin_memori(nb, (*hs).data, n_salin)
+        }
+        (*hd).data = nb
+        (*hd).panjang = pjg
+        (*hd).kapasitas = kap
+        (*hd).ukuran_elemen = uk
+        (*dd).hdr = hd sebagai <b8>
+        (*dd).data = nb
+        kembalikan dd sebagai <b8>
+    }
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs buat_larik<T>(kapasitas_awal: b64) := Larik<T> {
+    kap: b64 = kapasitas_awal
+    jika kap < LARIK_KAPASITAS_MIN {
+        kap = LARIK_KAPASITAS_MIN
+    }
+    uk: b64 = ukurandari(T)
+    jika uk < 1 || uk > 8 {
+        uk = 8
+    }
+    h_ptr: <b8> = nihil sebagai <b8>
+    buf: <T> = nihil sebagai <T>
+    riskan {
+        h: <LarikHeader> = stdmemori::alokasi_nol(LARIK_UKURAN_HEADER) sebagai <LarikHeader>
+        jika h != (nihil sebagai <LarikHeader>) {
+            buf = stdmemori::alokasi_nol(kap * uk) sebagai <T>
+            jika buf == (nihil sebagai <T>) {
+                stdmemori::bebaskan(h sebagai <b8>)
+            } lainnya {
+                (*h).data = buf sebagai <b8>
+                (*h).panjang = 0
+                (*h).kapasitas = kap
+                (*h).ukuran_elemen = uk
+                h_ptr = h sebagai <b8>
+            }
+        }
+    }
+    kembalikan Larik<T> {
+        hdr: h_ptr,
+        data: buf
+    }
+}
+
+
+fs larik_baru<T>(kapasitas_awal: b64) := Larik<T> {
+    kembalikan buat_larik<T>(kapasitas_awal)
+}
+
+
+fs larik_data_ptr<T>(d: Larik<T>) := <T> {
+    jika d.hdr == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <T>
+    }
+    riskan {
+        h: <LarikHeader> = d.hdr sebagai <LarikHeader>
+        kembalikan ((*h).data) sebagai <T>
+    }
+}
+
+
+fs larik_panjang<T>(d: Larik<T>) := b64 {
+    jika d.hdr == (nihil sebagai <b8>) {
+        kembalikan 0
+    }
+    riskan {
+        h: <LarikHeader> = d.hdr sebagai <LarikHeader>
+        kembalikan (*h).panjang
+    }
+}
+
+
+fs larik_kapasitas<T>(d: Larik<T>) := b64 {
+    jika d.hdr == (nihil sebagai <b8>) {
+        kembalikan 0
+    }
+    riskan {
+        h: <LarikHeader> = d.hdr sebagai <LarikHeader>
+        kembalikan (*h).kapasitas
+    }
+}
+
+
+fs larik_kosong<T>(d: Larik<T>) := bensal {
+    kembalikan stdlarik::larik_panjang<T>(d) <= 0
+}
+
+
+fs larik_cadangkan<T>(d: Larik<T>, kapasitas_min: b64) := bensal {
+    jika d.hdr == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    kap_sekarang: b64 = stdlarik::larik_kapasitas<T>(d)
+    jika kapasitas_min <= kap_sekarang {
+        kembalikan benar
+    }
+    kap_baru: b64 = kap_sekarang
+    jika kap_baru < LARIK_KAPASITAS_MIN {
+        kap_baru = LARIK_KAPASITAS_MIN
+    }
+    selagi kap_baru < kapasitas_min {
+        kap_baru = kap_baru * 2
+    }
+    riskan {
+        h: <LarikHeader> = d.hdr sebagai <LarikHeader>
+        uk: b64 = (*h).ukuran_elemen
+        jika uk < 1 || uk > 8 {
+            uk = 8
+        }
+        baru: <b8> = nihil sebagai <b8>
+        jika (*h).data == (nihil sebagai <b8>) {
+            baru = stdmemori::alokasi_nol(kap_baru * uk)
+        } lainnya {
+            baru = stdmemori::alokasi_ulang((*h).data, kap_baru * uk)
+        }
+        jika baru == (nihil sebagai <b8>) {
+            kembalikan salah
+        }
+        (*h).data = baru
+        (*h).kapasitas = kap_baru
+        d.data = baru sebagai <T>
+    }
+    kembalikan benar
+}
+
+
+fs larik_tambah<T>(d: Larik<T>, nilai: T) := b8 {
+    jika d.hdr == (nihil sebagai <b8>) {
+        kembalikan 0 sebagai b8
+    }
+    pjg: b64 = stdlarik::larik_panjang<T>(d)
+    kap: b64 = stdlarik::larik_kapasitas<T>(d)
+    jika pjg >= kap {
+        kap_target: b64 = kap * 2
+        jika kap_target < LARIK_KAPASITAS_MIN {
+            kap_target = LARIK_KAPASITAS_MIN
+        }
+        jika !stdlarik::larik_cadangkan<T>(d, kap_target) {
+            kembalikan 0 sebagai b8
+        }
+    }
+    riskan {
+        h: <LarikHeader> = d.hdr sebagai <LarikHeader>
+        d.data = ((*h).data) sebagai <T>
+        d.data[pjg] = nilai
+        (*h).panjang = pjg + 1
+    }
+    kembalikan 1 sebagai b8
+}
+
+
+fs larik_ambil<T>(d: Larik<T>, idx: b64) := T {
+    pjg: b64 = stdlarik::larik_panjang<T>(d)
+    ptr: <T> = stdlarik::larik_data_ptr<T>(d)
+    jika idx < 0 || idx >= pjg || ptr == (nihil sebagai <T>) {
+        larik_panik_batas()
+    }
+    d.data = ptr
+    riskan {
+        v: T = d.data[idx]
+        kembalikan v
+    }
+}
+
+
+fs larik_set<T>(d: Larik<T>, idx: b64, nilai: T) := kosong {
+    pjg: b64 = stdlarik::larik_panjang<T>(d)
+    ptr: <T> = stdlarik::larik_data_ptr<T>(d)
+    jika idx < 0 || idx >= pjg || ptr == (nihil sebagai <T>) {
+        larik_panik_batas()
+    }
+    d.data = ptr
+    riskan {
+        d.data[idx] = nilai
+    }
+}
+
+
+fs larik_ambil_atau<T>(d: Larik<T>, idx: b64, bawaan: T) := T {
+    pjg: b64 = stdlarik::larik_panjang<T>(d)
+    ptr: <T> = stdlarik::larik_data_ptr<T>(d)
+    jika idx < 0 || idx >= pjg || ptr == (nihil sebagai <T>) {
+        kembalikan bawaan
+    }
+    d.data = ptr
+    riskan {
+        v: T = d.data[idx]
+        kembalikan v
+    }
+}
+
+
+fs larik_coba_set<T>(d: Larik<T>, idx: b64, nilai: T) := bensal {
+    pjg: b64 = stdlarik::larik_panjang<T>(d)
+    ptr: <T> = stdlarik::larik_data_ptr<T>(d)
+    jika idx < 0 || idx >= pjg || ptr == (nihil sebagai <T>) {
+        kembalikan salah
+    }
+    d.data = ptr
+    riskan {
+        d.data[idx] = nilai
+    }
+    kembalikan benar
+}
+
+
+fs larik_pop<T>(d: Larik<T>) := T {
+    pjg: b64 = stdlarik::larik_panjang<T>(d)
+    ptr: <T> = stdlarik::larik_data_ptr<T>(d)
+    jika pjg <= 0 || ptr == (nihil sebagai <T>) {
+        larik_panik_kosong()
+    }
+    idx_akhir: b64 = pjg - 1
+    d.data = ptr
+    riskan {
+        h: <LarikHeader> = d.hdr sebagai <LarikHeader>
+        (*h).panjang = idx_akhir
+        v: T = d.data[idx_akhir]
+        kembalikan v
+    }
+}
+
+
+fs larik_bersihkan<T>(d: Larik<T>) := kosong {
+    jika d.hdr == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        h: <LarikHeader> = d.hdr sebagai <LarikHeader>
+        (*h).panjang = 0
+    }
+}

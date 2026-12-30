@@ -1,0 +1,56 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* tunda_bersih.hi — pola contoh Fase 0 (ROADMAP_STDLIB_MEMORY_SAFETY.md).
+ *
+ * Pola: daftarkan cleanup tepat setelah akuisisi (`tunda` di sisi
+ * `buka`/`alokasi`), bukan di tiap titik keluar. Verifikasi:
+ *  1. `tunda` jalan saat `kembalikan`-dini (jalur galat ikut bersih).
+ *  2. Urutan LIFO (mask = mask*10+bit → 21 berarti bit-2 jalan dulu).
+ *
+ * Konvensi uji_campur: sukses = exit 0 (syarat uji.sh).
+ */
+butuh "std/stdio"
+
+fs catat(mask: <b64>, bit: b64) := kosong {
+    riskan {
+        (*mask) = (*mask) * 10 + bit
+    }
+}
+
+fs kerja_dini(mask: <b64>, gagal: bensal) := b64 {
+    tunda catat(mask, 1)
+    tunda catat(mask, 2)
+    jika gagal {
+        kembalikan 0 - 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    /* 1. Jalur galat: kedua tunda tetap jalan. */
+     m1: b64 = 0
+    jika kerja_dini(&m1, benar) != 0 - 1 { kembalikan 1 }
+    jika m1 != 21 { kembalikan 2 }
+
+    /* 2. Jalur sukses: sama, LIFO. */
+     m2: b64 = 0
+    jika kerja_dini(&m2, salah) != 0 { kembalikan 3 }
+    jika m2 != 21 { kembalikan 4 }
+
+    stdio::cetak("tunda-bersih: ok\n")
+    kembalikan 0
+}

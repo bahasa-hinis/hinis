@@ -1,0 +1,54 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji dogfood EC: pola alokasi yang mirip modul parser kompiler —
+ * alokasi objek abadi per-item dalam loop panjang, drop otomatis.
+ * exit = total nilai (bukti data utuh) + profil alokasi. */
+butuh "std/stdmemori"
+
+struktur Token {
+    jenis: b64,
+    nilai: b64,
+    baris: b64
+}
+
+struktur SimbolTabel {
+    nama: Token,
+    tingkat: b64
+}
+
+fs proses(id: b64) := b64 {
+     tok: Token = Token{jenis: id, nilai: id * 10, baris: id + 1}
+     sim: SimbolTabel = SimbolTabel{nama: tok, tingkat: 1}
+    riskan {
+        kembalikan (*(*sim).nama).nilai + (*sim).tingkat
+    }
+}
+
+fs utama() := b64 {
+     total: b64 = 0
+     i: b64 = 0
+    selagi i < 10 {
+        total += proses(i)
+        i += 1
+    }
+     profil: b64 = 0
+    riskan {
+        profil = stdmemori::profil_mmap()
+    }
+    /* total = sum(i*10 + 1) = 10*(0+1+...+9) + 10 = 460 */
+    kembalikan total + (profil % 100)
+}

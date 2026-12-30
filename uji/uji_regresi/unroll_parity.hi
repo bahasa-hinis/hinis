@@ -1,0 +1,145 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji unit §68b: unroll 2× dengan trip-count genap/ganjil/kecil/nol,
+   jalur exit G (<=) dan GE (<). Semua loop literal-bound agar pola
+   header [CMP $imm, PREG; JCC] tercapai. Checksum wajib cocok. */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* trip 0 — loop tidak pernah masuk */
+     t0: b64 = 0
+     i0: b64 = 1
+    selagi i0 <= 0 {
+        t0 = t0 + i0
+        i0 = i0 + 1
+    }
+    jika t0 != 0 {
+        stdio::cetak("GAGAL n=0: %{t0}\n")
+        kembalikan 1
+    }
+
+    /* trip 1 (G) — elemen terakhir via epilog */
+     t1: b64 = 0
+     i1: b64 = 1
+    selagi i1 <= 1 {
+        t1 = t1 + i1
+        i1 = i1 + 1
+    }
+    jika t1 != 1 {
+        stdio::cetak("GAGAL n=1: %{t1}\n")
+        kembalikan 2
+    }
+
+    /* trip 2 (G) — tepat satu pasangan penuh */
+     t2: b64 = 0
+     i2: b64 = 1
+    selagi i2 <= 2 {
+        t2 = t2 + i2
+        i2 = i2 + 1
+    }
+    jika t2 != 3 {
+        stdio::cetak("GAGAL n=2: %{t2}\n")
+        kembalikan 3
+    }
+
+    /* trip 3 (G) — pasangan + sisa 1 di epilog */
+     t3: b64 = 0
+     i3: b64 = 1
+    selagi i3 <= 3 {
+        t3 = t3 + i3
+        i3 = i3 + 1
+    }
+    jika t3 != 6 {
+        stdio::cetak("GAGAL n=3: %{t3}\n")
+        kembalikan 4
+    }
+
+    /* trip 7 (G, ganjil) */
+     t7: b64 = 0
+     i7: b64 = 1
+    selagi i7 <= 7 {
+        t7 = t7 + i7
+        i7 = i7 + 1
+    }
+    jika t7 != 28 {
+        stdio::cetak("GAGAL n=7: %{t7}\n")
+        kembalikan 5
+    }
+
+    /* trip 8 (G, genap) */
+     t8: b64 = 0
+     i8: b64 = 1
+    selagi i8 <= 8 {
+        t8 = t8 + i8
+        i8 = i8 + 1
+    }
+    jika t8 != 36 {
+        stdio::cetak("GAGAL n=8: %{t8}\n")
+        kembalikan 6
+    }
+
+    /* jalur GE: `i < 10` → exit i >= N → m = N-1 (trip 9, ganjil) */
+     t9: b64 = 0
+     i9: b64 = 0
+    selagi i9 < 10 {
+        t9 = t9 + i9
+        i9 = i9 + 1
+    }
+    jika t9 != 45 {
+        stdio::cetak("GAGAL n<10: %{t9}\n")
+        kembalikan 7
+    }
+
+    /* jalur GE trip 1: `i < 1` */
+     ta: b64 = 0
+     ia: b64 = 0
+    selagi ia < 1 {
+        ta = ta + ia
+        ia = ia + 1
+    }
+    jika ta != 0 {
+        stdio::cetak("GAGAL n<1: %{ta}\n")
+        kembalikan 8
+    }
+
+    /* raksasa GANJIL: 999.999.999 iterasi (sisa epilog 1) */
+     tb: b64 = 0
+     ib: b64 = 1
+    selagi ib <= 999999999 {
+        tb = tb + ib
+        ib = ib + 1
+    }
+    jika tb != 499999999500000000 {
+        stdio::cetak("GAGAL n=999999999: %{tb}\n")
+        kembalikan 9
+    }
+
+    /* raksasa GENAP: 1e9 */
+     tc: b64 = 0
+     ic: b64 = 1
+    selagi ic <= 1000000000 {
+        tc = tc + ic
+        ic = ic + 1
+    }
+    jika tc != 500000000500000000 {
+        stdio::cetak("GAGAL n=1e9: %{tc}\n")
+        kembalikan 10
+    }
+
+    stdio::cetak("u2-paritas: ok\n")
+    kembalikan 0
+}

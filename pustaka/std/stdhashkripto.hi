@@ -1,0 +1,1223 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Fungsi hash kriptografis (SHA-256, SHA-512, HMAC, dan derivasi kunci). */
+
+
+butuh "std/stdmemori"
+butuh "std/stdkode"
+butuh "std/stdformat"
+
+
+kekal K0:  [b64 :> 64] = [
+    1116352408, 1899447441, 3049323471, 3921009573,
+    961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987,
+    1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628,
+    770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671,
+    3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291,
+    1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771,
+    3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877,
+    958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424,
+    2428436474, 2756734187, 3204031479, 3329325298
+]
+
+
+kekal SHA_UKURAN_STATUS: b64 = 144
+
+
+rahasia fs _rotr(x: b64, n: b64) := b64 {
+
+    kembalikan ((x >> n) | (x << (32 - n))) & 0xFFFFFFFF
+}
+
+
+rahasia fs _shr(x: b64, n: b64) := b64 {
+
+    kembalikan (x >> n) & 0xFFFFFFFF
+}
+
+
+fs sha256_mulai(state: <b8>) := kosong {
+    jika state == nihil {
+        kembalikan
+    }
+
+    riskan {
+        h: <b64> = state sebagai <b64>
+        h[0] = 1779033703
+        h[1] = 3144134277
+        h[2] = 1013904242
+        h[3] = 2773480762
+        h[4] = 1359893119
+        h[5] = 2600822924
+        h[6] = 528734635
+        h[7] = 1541459225
+
+
+        stdmemori::isi_memori((state + 64), 0 sebagai b8, 80)
+    }
+}
+
+
+rahasia fs _baca_isi(state: <b8>) := b64 {
+    riskan {
+        p: <b64> = (state sebagai b64 + 128) sebagai <b64>
+        kembalikan (*p)
+    }
+}
+
+
+rahasia fs _tulis_isi(state: <b8>, v: b64) := kosong {
+    riskan {
+        p: <b64> = (state sebagai b64 + 128) sebagai <b64>
+        (*p) = v
+    }
+}
+
+
+rahasia fs _baca_total(state: <b8>) := b64 {
+    riskan {
+        p: <b64> = (state sebagai b64 + 136) sebagai <b64>
+        kembalikan (*p)
+    }
+}
+
+
+rahasia fs _tulis_total(state: <b8>, v: b64) := kosong {
+    riskan {
+        p: <b64> = (state sebagai b64 + 136) sebagai <b64>
+        (*p) = v
+    }
+}
+
+
+rahasia fs _sha_blok(state: <b8>) := kosong {
+    w_ptr: <b8> = nihil sebagai <b8>
+    riskan {
+        w_ptr = stdmemori::alokasi_nol(512)
+    }
+    jika w_ptr == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    w: <b64> = w_ptr sebagai <b64>
+    riskan {
+        blok: <b8> = state + 64
+
+
+        t: b64 = 0
+        selagi t < 16 {
+            b0: b64 = ((*(blok + t * 4)) sebagai b64) << 24
+            b1: b64 = ((*(blok + t * 4 + 1)) sebagai b64) << 16
+            b2: b64 = ((*(blok + t * 4 + 2)) sebagai b64) << 8
+            b3: b64 = (*(blok + t * 4 + 3)) sebagai b64
+            w[t] = b0 | b1 | b2 | b3
+            t = t + 1
+        }
+        selagi t < 64 {
+            s0: b64 = _rotr(w[t - 15], 7) ^ _rotr(w[t - 15], 18) ^ _shr(w[t - 15], 3)
+            s1: b64 = _rotr(w[t - 2], 17) ^ _rotr(w[t - 2], 19) ^ _shr(w[t - 2], 10)
+            w[t] = (w[t - 16] + s0 + w[t - 7] + s1) & 0xFFFFFFFF
+            t = t + 1
+        }
+
+        h: <b64> = state sebagai <b64>
+        a: b64 = h[0]
+        b: b64 = h[1]
+        c: b64 = h[2]
+        d: b64 = h[3]
+        e: b64 = h[4]
+        f: b64 = h[5]
+        g: b64 = h[6]
+        hh: b64 = h[7]
+
+        t = 0
+        selagi t < 64 {
+            S1: b64 = _rotr(e, 6) ^ _rotr(e, 11) ^ _rotr(e, 25)
+            ch: b64 = (e & f) ^ ((0xFFFFFFFF ^ e) & g)
+            temp1: b64 = (hh + S1 + ch + K0[t] + w[t]) & 0xFFFFFFFF
+            S0: b64 = _rotr(a, 2) ^ _rotr(a, 13) ^ _rotr(a, 22)
+            maj: b64 = (a & b) ^ (a & c) ^ (b & c)
+            temp2: b64 = (S0 + maj) & 0xFFFFFFFF
+
+            hh = g
+            g = f
+            f = e
+            e = (d + temp1) & 0xFFFFFFFF
+            d = c
+            c = b
+            b = a
+            a = (temp1 + temp2) & 0xFFFFFFFF
+            t = t + 1
+        }
+
+        h[0] = (h[0] + a) & 0xFFFFFFFF
+        h[1] = (h[1] + b) & 0xFFFFFFFF
+        h[2] = (h[2] + c) & 0xFFFFFFFF
+        h[3] = (h[3] + d) & 0xFFFFFFFF
+        h[4] = (h[4] + e) & 0xFFFFFFFF
+        h[5] = (h[5] + f) & 0xFFFFFFFF
+        h[6] = (h[6] + g) & 0xFFFFFFFF
+        h[7] = (h[7] + hh) & 0xFFFFFFFF
+        stdmemori::bebaskan(w_ptr)
+    }
+}
+
+
+fs sha256_proses(state: <b8>, data: <b8>, n: b64) := kosong {
+    jika state == nihil || data == nihil || n <= 0 {
+        kembalikan
+    }
+
+    riskan {
+        _tulis_total(state, _baca_total(state) + n)
+
+
+        isi: b64 = _baca_isi(state)
+        pos_data: b64 = 0
+        selagi isi > 0 && isi < 64 && pos_data < n {
+            *(state + 64 + isi) = *(data + pos_data)
+            isi = isi + 1
+            pos_data = pos_data + 1
+            jika isi == 64 {
+                _sha_blok(state)
+                isi = 0
+            }
+        }
+        _tulis_isi(state, isi)
+
+
+        selagi (n - pos_data) >= 64 {
+            stdmemori::salin_memori((state + 64), (data + pos_data), 64)
+            _sha_blok(state)
+            pos_data = pos_data + 64
+        }
+
+
+        sisa: b64 = n - pos_data
+        jika sisa > 0 {
+            stdmemori::salin_memori((state + 64 + isi), (data + pos_data), sisa)
+            isi = isi + sisa
+        }
+        _tulis_isi(state, isi)
+    }
+}
+
+
+fs sha256_selesai(state: <b8>, keluar: <b8>) := kosong {
+    jika state == nihil || keluar == nihil {
+        kembalikan
+    }
+
+    riskan {
+        total_bit: b64 = _baca_total(state) * 8
+
+
+        pad: b8 = -128
+        sha256_proses(state, (&pad), 1)
+
+        nol: b8 = 0 sebagai b8
+        selagi (_baca_isi(state) % 64) != 56 {
+            sha256_proses(state, (&nol), 1)
+        }
+
+
+        i: b64 = 0
+        selagi i < 8 {
+            *(state + 64 + 56 + i) = ((total_bit >> ((7 - i) * 8)) & 255) sebagai b8
+            i = i + 1
+        }
+        _sha_blok(state)
+
+
+        h: <b64> = state sebagai <b64>
+        w: b64 = 0
+        selagi w < 8 {
+            byte_i: b64 = 0
+            selagi byte_i < 4 {
+                *(keluar + w * 4 + byte_i) = ((h[w] >> (24 - byte_i * 8)) & 255) sebagai b8
+                byte_i = byte_i + 1
+            }
+            w = w + 1
+        }
+    }
+}
+
+
+fs sha256_satu(data: <b8>, n: b64, keluar: <b8>) := kosong {
+    state: <b8> = stdmemori::alokasi_nol(SHA_UKURAN_STATUS)
+    jika state == nihil {
+        kembalikan
+    }
+    sha256_mulai(state)
+    jika n > 0 && data != nihil {
+        sha256_proses(state, data, n)
+    }
+    sha256_selesai(state, keluar)
+    stdmemori::bebaskan(state)
+}
+
+
+fs sha256_rangkaian(data: rangkaian, keluar: <b8>) := kosong {
+    p: <b8> = data sebagai <b8>
+    n: b64 = 0
+    riskan {
+        selagi *(p + n) != (0 sebagai b8) {
+            n = n + 1
+        }
+    }
+    sha256_satu(p, n, keluar)
+}
+
+
+fs hmac_sha256(
+    kunci: <b8>,
+    kunci_n: b64,
+    data: <b8>,
+    data_n: b64,
+    keluar: <b8>
+) := kosong {
+    jika keluar == nihil {
+        kembalikan
+    }
+
+
+    blok_k: <b8> = nihil sebagai <b8>
+    buf_dalam: <b8> = nihil sebagai <b8>
+    digest: <b8> = nihil sebagai <b8>
+    riskan {
+        blok_k = stdmemori::alokasi_nol(64)
+        buf_dalam = stdmemori::alokasi_nol(64)
+        digest = stdmemori::alokasi_nol(32)
+    }
+    jika blok_k == nihil || buf_dalam == nihil || digest == nihil {
+        riskan {
+            jika blok_k != nihil {
+                stdmemori::bebaskan(blok_k)
+            }
+            jika buf_dalam != nihil {
+                stdmemori::bebaskan(buf_dalam)
+            }
+            jika digest != nihil {
+                stdmemori::bebaskan(digest)
+            }
+        }
+        kembalikan
+    }
+
+    riskan {
+
+        i: b64 = 0
+        selagi i < 64 {
+            *(blok_k + i) = 0 sebagai b8
+            i = i + 1
+        }
+        jika kunci_n > 64 && kunci != nihil {
+            sha256_satu(kunci, kunci_n, blok_k)
+        } lainnya {
+            jika kunci != nihil {
+                i = 0
+                selagi i < kunci_n {
+                    *(blok_k + i) = *(kunci + i)
+                    i = i + 1
+                }
+            }
+        }
+
+
+        i = 0
+        selagi i < 64 {
+            *(buf_dalam + i) = (*(blok_k + i) ^ (0x36 sebagai b8))
+            i = i + 1
+        }
+        st: <b8> = stdmemori::alokasi_nol(SHA_UKURAN_STATUS)
+        jika st == nihil {
+            riskan {
+                stdmemori::bebaskan(blok_k)
+                stdmemori::bebaskan(buf_dalam)
+                stdmemori::bebaskan(digest)
+            }
+            kembalikan
+        }
+        sha256_mulai(st)
+        sha256_proses(st, buf_dalam, 64)
+        jika data != nihil && data_n > 0 {
+            sha256_proses(st, data, data_n)
+        }
+        sha256_selesai(st, digest)
+        stdmemori::bebaskan(st)
+
+
+        st = stdmemori::alokasi_nol(SHA_UKURAN_STATUS)
+        jika st == nihil {
+            riskan {
+                stdmemori::bebaskan(blok_k)
+                stdmemori::bebaskan(buf_dalam)
+                stdmemori::bebaskan(digest)
+            }
+            kembalikan
+        }
+        sha256_mulai(st)
+        i = 0
+        selagi i < 64 {
+            *(buf_dalam + i) = (*(blok_k + i) ^ (0x5c sebagai b8))
+            i = i + 1
+        }
+        sha256_proses(st, buf_dalam, 64)
+        sha256_proses(st, digest, 32)
+        sha256_selesai(st, keluar)
+        stdmemori::bebaskan(st)
+        riskan {
+            stdmemori::bebaskan(blok_k)
+            stdmemori::bebaskan(buf_dalam)
+            stdmemori::bebaskan(digest)
+        }
+    }
+}
+kekal K512: [b64 :> 80] = [
+    4794697086780616226, 8158064640168781261, -5349999486874862801, -1606136188198331460,
+    4131703408338449720, 6480981068601479193, -7908458776815382629, -6116909921290321640,
+    -2880145864133508542, 1334009975649890238, 2608012711638119052, 6128411473006802146,
+    8268148722764581231, -9160688886553864527, -7215885187991268811, -4495734319001033068,
+    -1973867731355612462, -1171420211273849373, 1135362057144423861, 2597628984639134821,
+    3308224258029322869, 5365058923640841347, 6679025012923562964, 8573033837759648693,
+    -7476448914759557205, -6327057829258317296, -5763719355590565569, -4658551843659510044,
+    -4116276920077217854, -3051310485924567259, 489312712824947311, 1452737877330783856,
+    2861767655752347644, 3322285676063803686, 5560940570517711597, 5996557281743188959,
+    7280758554555802590, 8532644243296465576, -9096487096722542874, -7894198246740708037,
+    -6719396339535248540, -6333637450476146687, -4446306890439682159, -4076793802049405392,
+    -3345356375505022440, -2983346525034927856, -860691631967231958, 1182934255886127544,
+    1847814050463011016, 2177327727835720531, 2830643537854262169, 3796741975233480872,
+    4115178125766777443, 5681478168544905931, 6601373596472566643, 7507060721942968483,
+    8399075790359081724, 8693463985226723168, -8878714635349349518, -8302665154208450068,
+    -8016688836872298968, -6606660893046293015, -4685533653050689259, -4147400797238176981,
+    -3880063495543823972, -3348786107499101689, -1523767162380948706, -757361751448694408,
+    500013540394364858, 748580250866718886, 1242879168328830382, 1977374033974150939,
+    2944078676154940804, 3659926193048069267, 4368137639120453308, 4836135668995329356,
+    5532061633213252278, 6448918945643986474, 6902733635092675308, 7801388544844847127
+]
+
+kekal H512_AWAL: [b64 :> 8] = [
+    7640891576956012808, -4942790177534073029, 4354685564936845355, -6534734903238641935, 5840696475078001361, -7276294671716946913, 2270897969802886507, 6620516959819538809
+]
+
+
+kekal SHA512_UKURAN_STATUS: b64 = 208
+
+
+rahasia fs _rotr64(x: b64, n: b64, masker: b64) := b64 {
+    kembalikan ((x >> n) & masker) | (x << (64 - n))
+}
+
+
+rahasia fs _shr64(x: b64, n: b64, masker: b64) := b64 {
+    kembalikan (x >> n) & masker
+}
+
+
+fs sha512_mulai(state: <b8>) := kosong {
+    jika state == nihil {
+        kembalikan
+    }
+
+    riskan {
+        h: <b64> = state sebagai <b64>
+        h[0] = H512_AWAL[0]
+        h[1] = H512_AWAL[1]
+        h[2] = H512_AWAL[2]
+        h[3] = H512_AWAL[3]
+        h[4] = H512_AWAL[4]
+        h[5] = H512_AWAL[5]
+        h[6] = H512_AWAL[6]
+        h[7] = H512_AWAL[7]
+
+
+        stdmemori::isi_memori((state + 64), 0 sebagai b8, 144)
+    }
+}
+
+
+rahasia fs _baca512_isi(state: <b8>) := b64 {
+    riskan {
+        p: <b64> = (state sebagai b64 + 192) sebagai <b64>
+        kembalikan (*p)
+    }
+}
+
+
+rahasia fs _tulis512_isi(state: <b8>, v: b64) := kosong {
+    riskan {
+        p: <b64> = (state sebagai b64 + 192) sebagai <b64>
+        (*p) = v
+    }
+}
+
+
+rahasia fs _baca512_total(state: <b8>) := b64 {
+    riskan {
+        p: <b64> = (state sebagai b64 + 200) sebagai <b64>
+        kembalikan (*p)
+    }
+}
+
+
+rahasia fs _tulis512_total(state: <b8>, v: b64) := kosong {
+    riskan {
+        p: <b64> = (state sebagai b64 + 200) sebagai <b64>
+        (*p) = v
+    }
+}
+
+
+rahasia fs _sha512_blok(state: <b8>) := kosong {
+    w_ptr: <b8> = nihil sebagai <b8>
+    riskan {
+        w_ptr = stdmemori::alokasi_nol(640)
+    }
+    jika w_ptr == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    w: <b64> = w_ptr sebagai <b64>
+    riskan {
+        blok: <b8> = state + 64
+
+
+        t: b64 = 0
+        selagi t < 16 {
+            v: b64 = 0
+            b: b64 = 0
+            selagi b < 8 {
+
+                v = (v << 8) | (((*(blok + t * 8 + b)) sebagai b64) & 255)
+                b = b + 1
+            }
+            w[t] = v
+            t = t + 1
+        }
+        selagi t < 80 {
+            s0: b64 = _rotr64(w[t - 15], 1, 9223372036854775807) ^ _rotr64(w[t - 15], 8, 72057594037927935) ^ _shr64(w[t - 15], 7, 144115188075855871)
+            s1: b64 = _rotr64(w[t - 2], 19, 35184372088831) ^ _rotr64(w[t - 2], 61, 7) ^ _shr64(w[t - 2], 6, 288230376151711743)
+            w[t] = w[t - 16] + s0 + w[t - 7] + s1
+            t = t + 1
+        }
+
+        h: <b64> = state sebagai <b64>
+        a: b64 = h[0]
+        b: b64 = h[1]
+        c: b64 = h[2]
+        d: b64 = h[3]
+        e: b64 = h[4]
+        f: b64 = h[5]
+        g: b64 = h[6]
+        hh: b64 = h[7]
+
+        t = 0
+        selagi t < 80 {
+            S1: b64 = _rotr64(e, 14, 1125899906842623) ^ _rotr64(e, 18, 70368744177663) ^ _rotr64(e, 41, 8388607)
+            ch: b64 = (e & f) ^ ((-1 ^ e) & g)
+            temp1: b64 = hh + S1 + ch + K512[t] + w[t]
+            S0: b64 = _rotr64(a, 28, 68719476735) ^ _rotr64(a, 34, 1073741823) ^ _rotr64(a, 39, 33554431)
+            maj: b64 = (a & b) ^ (a & c) ^ (b & c)
+            temp2: b64 = S0 + maj
+
+            hh = g
+            g = f
+            f = e
+            e = d + temp1
+            d = c
+            c = b
+            b = a
+            a = temp1 + temp2
+            t = t + 1
+        }
+
+        h[0] = h[0] + a
+        h[1] = h[1] + b
+        h[2] = h[2] + c
+        h[3] = h[3] + d
+        h[4] = h[4] + e
+        h[5] = h[5] + f
+        h[6] = h[6] + g
+        h[7] = h[7] + hh
+        stdmemori::bebaskan(w_ptr)
+    }
+}
+
+
+fs sha512_proses(state: <b8>, data: <b8>, n: b64) := kosong {
+    jika state == nihil || data == nihil || n <= 0 {
+        kembalikan
+    }
+
+    riskan {
+        _tulis512_total(state, _baca512_total(state) + n)
+
+
+        isi: b64 = _baca512_isi(state)
+        pos_data: b64 = 0
+        selagi isi > 0 && isi < 128 && pos_data < n {
+            *(state + 64 + isi) = *(data + pos_data)
+            isi = isi + 1
+            pos_data = pos_data + 1
+            jika isi == 128 {
+                _sha512_blok(state)
+                isi = 0
+            }
+        }
+        _tulis512_isi(state, isi)
+
+
+        selagi (n - pos_data) >= 128 {
+            stdmemori::salin_memori((state + 64), (data + pos_data), 128)
+            _sha512_blok(state)
+            pos_data = pos_data + 128
+        }
+
+
+        sisa: b64 = n - pos_data
+        jika sisa > 0 {
+            stdmemori::salin_memori((state + 64 + isi), (data + pos_data), sisa)
+            isi = isi + sisa
+        }
+        _tulis512_isi(state, isi)
+    }
+}
+
+
+fs sha512_selesai(state: <b8>, keluar: <b8>) := kosong {
+    jika state == nihil || keluar == nihil {
+        kembalikan
+    }
+
+    riskan {
+        total: b64 = _baca512_total(state)
+
+        bit_hi: b64 = total >> 61
+        bit_lo: b64 = total * 8
+
+
+        pad: b8 = -128
+        sha512_proses(state, (&pad), 1)
+
+        nol: b8 = 0 sebagai b8
+        selagi (_baca512_isi(state) % 128) != 112 {
+            sha512_proses(state, (&nol), 1)
+        }
+
+
+        i: b64 = 0
+        selagi i < 8 {
+            *(state + 64 + 112 + i) = ((bit_hi >> ((7 - i) * 8)) & 255) sebagai b8
+            *(state + 64 + 120 + i) = ((bit_lo >> ((7 - i) * 8)) & 255) sebagai b8
+            i = i + 1
+        }
+        _sha512_blok(state)
+
+
+        h: <b64> = state sebagai <b64>
+        w: b64 = 0
+        selagi w < 8 {
+            byte_i: b64 = 0
+            selagi byte_i < 8 {
+                *(keluar + w * 8 + byte_i) = ((h[w] >> (56 - byte_i * 8)) & 255) sebagai b8
+                byte_i = byte_i + 1
+            }
+            w = w + 1
+        }
+    }
+}
+
+
+fs sha512_satu(data: <b8>, n: b64, keluar: <b8>) := kosong {
+    state: <b8> = stdmemori::alokasi_nol(SHA512_UKURAN_STATUS)
+    jika state == nihil {
+        kembalikan
+    }
+    sha512_mulai(state)
+    jika n > 0 && data != nihil {
+        sha512_proses(state, data, n)
+    }
+    sha512_selesai(state, keluar)
+    stdmemori::bebaskan(state)
+}
+
+
+fs sha512_rangkaian(data: rangkaian, keluar: <b8>) := kosong {
+    p: <b8> = data sebagai <b8>
+    n: b64 = 0
+    riskan {
+        selagi *(p + n) != (0 sebagai b8) {
+            n = n + 1
+        }
+    }
+    sha512_satu(p, n, keluar)
+}
+
+
+fs hmac_sha512(
+    kunci: <b8>,
+    kunci_n: b64,
+    data: <b8>,
+    data_n: b64,
+    keluar: <b8>
+) := kosong {
+    jika keluar == nihil {
+        kembalikan
+    }
+
+
+    blok_k: <b8> = nihil sebagai <b8>
+    buf_dalam: <b8> = nihil sebagai <b8>
+    digest: <b8> = nihil sebagai <b8>
+    riskan {
+        blok_k = stdmemori::alokasi_nol(128)
+        buf_dalam = stdmemori::alokasi_nol(128)
+        digest = stdmemori::alokasi_nol(64)
+    }
+    jika blok_k == nihil || buf_dalam == nihil || digest == nihil {
+        riskan {
+            jika blok_k != nihil {
+                stdmemori::bebaskan(blok_k)
+            }
+            jika buf_dalam != nihil {
+                stdmemori::bebaskan(buf_dalam)
+            }
+            jika digest != nihil {
+                stdmemori::bebaskan(digest)
+            }
+        }
+        kembalikan
+    }
+
+    riskan {
+
+        i: b64 = 0
+        selagi i < 128 {
+            *(blok_k + i) = 0 sebagai b8
+            i = i + 1
+        }
+        jika kunci_n > 128 && kunci != nihil {
+            sha512_satu(kunci, kunci_n, blok_k)
+        } lainnya {
+            jika kunci != nihil {
+                i = 0
+                selagi i < kunci_n {
+                    *(blok_k + i) = *(kunci + i)
+                    i = i + 1
+                }
+            }
+        }
+
+
+        i = 0
+        selagi i < 128 {
+            *(buf_dalam + i) = (*(blok_k + i) ^ (0x36 sebagai b8))
+            i = i + 1
+        }
+        st: <b8> = stdmemori::alokasi_nol(SHA512_UKURAN_STATUS)
+        jika st == nihil {
+            riskan {
+                stdmemori::bebaskan(blok_k)
+                stdmemori::bebaskan(buf_dalam)
+                stdmemori::bebaskan(digest)
+            }
+            kembalikan
+        }
+        sha512_mulai(st)
+        sha512_proses(st, buf_dalam, 128)
+        jika data != nihil && data_n > 0 {
+            sha512_proses(st, data, data_n)
+        }
+        sha512_selesai(st, digest)
+        stdmemori::bebaskan(st)
+
+
+        st = stdmemori::alokasi_nol(SHA512_UKURAN_STATUS)
+        jika st == nihil {
+            riskan {
+                stdmemori::bebaskan(blok_k)
+                stdmemori::bebaskan(buf_dalam)
+                stdmemori::bebaskan(digest)
+            }
+            kembalikan
+        }
+        sha512_mulai(st)
+        i = 0
+        selagi i < 128 {
+            *(buf_dalam + i) = (*(blok_k + i) ^ (0x5c sebagai b8))
+            i = i + 1
+        }
+        sha512_proses(st, buf_dalam, 128)
+        sha512_proses(st, digest, 64)
+        sha512_selesai(st, keluar)
+        stdmemori::bebaskan(st)
+        riskan {
+            stdmemori::bebaskan(blok_k)
+            stdmemori::bebaskan(buf_dalam)
+            stdmemori::bebaskan(digest)
+        }
+    }
+}
+
+
+fs pbkdf2_hmac_sha256(
+    sandi: <b8>,
+    sandi_n: b64,
+    garam: <b8>,
+    garam_n: b64,
+    iterasi: b64,
+    keluar: <b8>,
+    dk_n: b64
+) := kosong {
+    jika keluar == nihil || dk_n <= 0 || iterasi <= 0 {
+        kembalikan
+    }
+    msg: <b8> = nihil sebagai <b8>
+    u: <b8> = nihil sebagai <b8>
+    kerja: <b8> = nihil sebagai <b8>
+    riskan {
+        msg = stdmemori::alokasi_nol(garam_n + 4)
+        u = stdmemori::alokasi_nol(32)
+        kerja = stdmemori::alokasi_nol(32)
+    }
+    jika msg == nihil || u == nihil || kerja == nihil {
+        riskan {
+            jika msg != nihil {
+                stdmemori::bebaskan(msg)
+            }
+            jika u != nihil {
+                stdmemori::bebaskan(u)
+            }
+            jika kerja != nihil {
+                stdmemori::bebaskan(kerja)
+            }
+        }
+        kembalikan
+    }
+
+    riskan {
+
+        gi: b64 = 0
+        selagi gi < garam_n {
+            *(msg + gi) = *(garam + gi)
+            gi = gi + 1
+        }
+        blok: b64 = 1
+        tulis: b64 = 0
+        selagi tulis < dk_n {
+
+            *(msg + garam_n) = ((blok >> 24) & 255) sebagai b8
+            *(msg + garam_n + 1) = ((blok >> 16) & 255) sebagai b8
+            *(msg + garam_n + 2) = ((blok >> 8) & 255) sebagai b8
+            *(msg + garam_n + 3) = (blok & 255) sebagai b8
+            hmac_sha256(sandi, sandi_n, msg, garam_n + 4, u)
+
+            b: b64 = 0
+            selagi b < 32 {
+                *(kerja + b) = *(u + b)
+                b = b + 1
+            }
+
+            c: b64 = 1
+            selagi c < iterasi {
+                hmac_sha256(sandi, sandi_n, u, 32, u)
+                b = 0
+                selagi b < 32 {
+                    *(kerja + b) = (*(kerja + b) ^ *(u + b))
+                    b = b + 1
+                }
+                c = c + 1
+            }
+
+            sisa: b64 = dk_n - tulis
+            ambil: b64 = 32
+            jika sisa < 32 {
+                ambil = sisa
+            }
+            b = 0
+            selagi b < ambil {
+                *(keluar + tulis + b) = *(kerja + b)
+                b = b + 1
+            }
+            tulis = tulis + ambil
+            blok = blok + 1
+        }
+        riskan {
+            stdmemori::bebaskan(msg)
+            stdmemori::bebaskan(u)
+            stdmemori::bebaskan(kerja)
+        }
+    }
+}
+
+
+kekal SHA1_UKURAN_STATUS: b64 = 120
+
+
+rahasia fs _rotl32(v: b64, n: b64) := b64 {
+    uu: b64 = v & 0xFFFFFFFF
+    kembalikan (((uu << n) | (uu >> (32 - n)))) & 0xFFFFFFFF
+}
+
+
+fs sha1_mulai(state: <b8>) := kosong {
+    jika state == nihil {
+        kembalikan
+    }
+
+    riskan {
+        h: <b64> = state sebagai <b64>
+        h[0] = 1732584193
+        h[1] = 4023233417
+        h[2] = 2562383102
+        h[3] = 271733878
+        h[4] = 3285377520
+
+
+        stdmemori::isi_memori((state + 40), 0 sebagai b8, 80)
+    }
+}
+
+
+rahasia fs _baca1_isi(state: <b8>) := b64 {
+    riskan {
+        p: <b64> = (state sebagai b64 + 104) sebagai <b64>
+        kembalikan (*p)
+    }
+}
+
+
+rahasia fs _tulis1_isi(state: <b8>, v: b64) := kosong {
+    riskan {
+        p: <b64> = (state sebagai b64 + 104) sebagai <b64>
+        (*p) = v
+    }
+}
+
+
+rahasia fs _baca1_total(state: <b8>) := b64 {
+    riskan {
+        p: <b64> = (state sebagai b64 + 112) sebagai <b64>
+        kembalikan (*p)
+    }
+}
+
+
+rahasia fs _tulis1_total(state: <b8>, v: b64) := kosong {
+    riskan {
+        p: <b64> = (state sebagai b64 + 112) sebagai <b64>
+        (*p) = v
+    }
+}
+
+
+rahasia fs _sha1_blok(state: <b8>) := kosong {
+    w_ptr: <b8> = nihil sebagai <b8>
+    riskan {
+        w_ptr = stdmemori::alokasi_nol(640)
+    }
+    jika w_ptr == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    w: <b64> = w_ptr sebagai <b64>
+    riskan {
+        blok: <b8> = state + 40
+
+        t: b64 = 0
+        selagi t < 16 {
+            b0: b64 = ((*(blok + t * 4)) sebagai b64) & 255
+            b1: b64 = ((*(blok + t * 4 + 1)) sebagai b64) & 255
+            b2: b64 = ((*(blok + t * 4 + 2)) sebagai b64) & 255
+            b3: b64 = ((*(blok + t * 4 + 3)) sebagai b64) & 255
+            w[t] = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+            t = t + 1
+        }
+        selagi t < 80 {
+            x: b64 = w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]
+            w[t] = _rotl32(x, 1)
+            t = t + 1
+        }
+
+        h: <b64> = state sebagai <b64>
+        a: b64 = h[0]
+        b: b64 = h[1]
+        c: b64 = h[2]
+        d: b64 = h[3]
+        e: b64 = h[4]
+
+        t = 0
+        selagi t < 80 {
+            f: b64 = 0
+            k: b64 = 0
+            jika t < 20 {
+                f = ((b & c) ^ ((0xFFFFFFFF ^ b) & d)) & 0xFFFFFFFF
+                k = 1518500249
+            } lain jika t < 40 {
+                f = (b ^ c ^ d) & 0xFFFFFFFF
+                k = 1859775393
+            } lain jika t < 60 {
+                f = ((b & c) ^ (b & d) ^ (c & d)) & 0xFFFFFFFF
+                k = 2400959708
+            } lainnya {
+                f = (b ^ c ^ d) & 0xFFFFFFFF
+                k = 3395469782
+            }
+            temp: b64 = (_rotl32(a, 5) + f + e + k + w[t]) & 0xFFFFFFFF
+            e = d
+            d = c
+            c = _rotl32(b, 30)
+            b = a
+            a = temp
+            t = t + 1
+        }
+
+        h[0] = (h[0] + a) & 0xFFFFFFFF
+        h[1] = (h[1] + b) & 0xFFFFFFFF
+        h[2] = (h[2] + c) & 0xFFFFFFFF
+        h[3] = (h[3] + d) & 0xFFFFFFFF
+        h[4] = (h[4] + e) & 0xFFFFFFFF
+        stdmemori::bebaskan(w_ptr)
+    }
+}
+
+
+fs sha1_proses(state: <b8>, data: <b8>, n: b64) := kosong {
+    jika state == nihil || data == nihil || n <= 0 {
+        kembalikan
+    }
+
+    riskan {
+        _tulis1_total(state, _baca1_total(state) + n)
+
+        isi: b64 = _baca1_isi(state)
+        pos_data: b64 = 0
+        selagi isi > 0 && isi < 64 && pos_data < n {
+            *(state + 40 + isi) = *(data + pos_data)
+            isi = isi + 1
+            pos_data = pos_data + 1
+            jika isi == 64 {
+                _sha1_blok(state)
+                isi = 0
+            }
+        }
+        _tulis1_isi(state, isi)
+
+        selagi (n - pos_data) >= 64 {
+            stdmemori::salin_memori((state + 40), (data + pos_data), 64)
+            _sha1_blok(state)
+            pos_data = pos_data + 64
+        }
+
+        sisa: b64 = n - pos_data
+        jika sisa > 0 {
+            stdmemori::salin_memori((state + 40 + isi), (data + pos_data), sisa)
+            isi = isi + sisa
+        }
+        _tulis1_isi(state, isi)
+    }
+}
+
+
+fs sha1_selesai(state: <b8>, keluar: <b8>) := kosong {
+    jika state == nihil || keluar == nihil {
+        kembalikan
+    }
+
+    riskan {
+        total_bit: b64 = _baca1_total(state) * 8
+
+        pad: b8 = -128
+        sha1_proses(state, (&pad), 1)
+
+        nol: b8 = 0 sebagai b8
+        selagi (_baca1_isi(state) % 64) != 56 {
+            sha1_proses(state, (&nol), 1)
+        }
+
+        i: b64 = 0
+        selagi i < 8 {
+            *(state + 40 + 56 + i) = ((total_bit >> ((7 - i) * 8)) & 255) sebagai b8
+            i = i + 1
+        }
+        _sha1_blok(state)
+
+        h: <b64> = state sebagai <b64>
+        w: b64 = 0
+        selagi w < 5 {
+            byte_i: b64 = 0
+            selagi byte_i < 4 {
+                *(keluar + w * 4 + byte_i) = ((h[w] >> (24 - byte_i * 8)) & 255) sebagai b8
+                byte_i = byte_i + 1
+            }
+            w = w + 1
+        }
+    }
+}
+
+
+fs sha1_satu(data: <b8>, n: b64, keluar: <b8>) := kosong {
+    state: <b8> = stdmemori::alokasi_nol(SHA1_UKURAN_STATUS)
+    jika state == nihil {
+        kembalikan
+    }
+    sha1_mulai(state)
+    jika n > 0 && data != nihil {
+        sha1_proses(state, data, n)
+    }
+    sha1_selesai(state, keluar)
+    stdmemori::bebaskan(state)
+}
+
+
+fs sha1_rangkaian(data: rangkaian, keluar: <b8>) := kosong {
+    p: <b8> = data sebagai <b8>
+    n: b64 = 0
+    riskan {
+        selagi *(p + n) != (0 sebagai b8) {
+            n = n + 1
+        }
+    }
+    sha1_satu(p, n, keluar)
+}
+
+
+fs sha256_ke_pembangun(pb: <stdformat::Pembangun>, data: <b8>, n: b64) := bensal {
+    d: <b8> = nihil sebagai <b8>
+    riskan {
+        d = stdmemori::alokasi_nol(32)
+    }
+    jika d == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    hasil: bensal = salah
+    riskan {
+        sha256_satu(data, n, d)
+        hasil = stdkode::heksa_ke_pembangun(pb, d, 32)
+        stdmemori::bebaskan(d)
+    }
+    kembalikan hasil
+}
+
+
+fs sha256_heksa(data: <b8>, n: b64) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(64)
+    sha256_ke_pembangun((&pb) sebagai <stdformat::Pembangun>, data, n)
+    hasil: rangkaian = stdformat::pembangun_ke_rangkaian((&pb) sebagai <stdformat::Pembangun>)
+    stdformat::Pembangun_lepas((&pb) sebagai <stdformat::Pembangun>)
+    kembalikan hasil
+}
+
+
+fs sha256_rangkaian_heksa(teks: rangkaian) := rangkaian {
+    kembalikan sha256_heksa(teks sebagai <b8>, teks.panjang())
+}
+
+
+fs sha512_ke_pembangun(pb: <stdformat::Pembangun>, data: <b8>, n: b64) := bensal {
+    d: <b8> = nihil sebagai <b8>
+    riskan {
+        d = stdmemori::alokasi_nol(64)
+    }
+    jika d == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    hasil: bensal = salah
+    riskan {
+        sha512_satu(data, n, d)
+        hasil = stdkode::heksa_ke_pembangun(pb, d, 64)
+        stdmemori::bebaskan(d)
+    }
+    kembalikan hasil
+}
+
+
+fs sha512_heksa(data: <b8>, n: b64) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(128)
+    sha512_ke_pembangun((&pb) sebagai <stdformat::Pembangun>, data, n)
+    hasil: rangkaian = stdformat::pembangun_ke_rangkaian((&pb) sebagai <stdformat::Pembangun>)
+    stdformat::Pembangun_lepas((&pb) sebagai <stdformat::Pembangun>)
+    kembalikan hasil
+}
+
+
+fs sha512_rangkaian_heksa(teks: rangkaian) := rangkaian {
+    kembalikan sha512_heksa(teks sebagai <b8>, teks.panjang())
+}
+
+
+fs sha1_ke_pembangun(pb: <stdformat::Pembangun>, data: <b8>, n: b64) := bensal {
+    d: <b8> = nihil sebagai <b8>
+    riskan {
+        d = stdmemori::alokasi_nol(20)
+    }
+    jika d == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    hasil: bensal = salah
+    riskan {
+        sha1_satu(data, n, d)
+        hasil = stdkode::heksa_ke_pembangun(pb, d, 20)
+        stdmemori::bebaskan(d)
+    }
+    kembalikan hasil
+}
+
+
+fs sha1_heksa(data: <b8>, n: b64) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(40)
+    sha1_ke_pembangun((&pb) sebagai <stdformat::Pembangun>, data, n)
+    hasil: rangkaian = stdformat::pembangun_ke_rangkaian((&pb) sebagai <stdformat::Pembangun>)
+    stdformat::Pembangun_lepas((&pb) sebagai <stdformat::Pembangun>)
+    kembalikan hasil
+}
+
+
+fs sha1_rangkaian_heksa(teks: rangkaian) := rangkaian {
+    kembalikan sha1_heksa(teks sebagai <b8>, teks.panjang())
+}
+
+
+fs hmac_sha256_ke_pembangun(pb: <stdformat::Pembangun>, kunci: <b8>, len_k: b64, pesan: <b8>, len_p: b64) := bensal {
+    d: <b8> = nihil sebagai <b8>
+    riskan {
+        d = stdmemori::alokasi_nol(32)
+    }
+    jika d == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    hasil: bensal = salah
+    riskan {
+        hmac_sha256(kunci, len_k, pesan, len_p, d)
+        hasil = stdkode::heksa_ke_pembangun(pb, d, 32)
+        stdmemori::bebaskan(d)
+    }
+    kembalikan hasil
+}
+
+
+fs hmac_sha256_heksa(kunci: <b8>, len_k: b64, pesan: <b8>, len_p: b64) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(64)
+    hmac_sha256_ke_pembangun((&pb) sebagai <stdformat::Pembangun>, kunci, len_k, pesan, len_p)
+    hasil: rangkaian = stdformat::pembangun_ke_rangkaian((&pb) sebagai <stdformat::Pembangun>)
+    stdformat::Pembangun_lepas((&pb) sebagai <stdformat::Pembangun>)
+    kembalikan hasil
+}

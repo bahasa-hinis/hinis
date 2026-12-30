@@ -1,0 +1,68 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Enum JenisTipeData untuk seluruh tipe primitif dan bentukan bahasa Hinis. */
+
+kekal MAKS_ELEMEN_TUPEL: b32       = 16
+kekal MAKS_DIMENSI_TENSOR: b32     = 4
+kekal MAKS_KEDALAMAN_STRUKTUR: b32 = 4
+kekal MAKS_QUBIT: b32              = 10
+
+
+enum JenisTipeData {
+    TIDAK_DIKETAHUI,
+
+    B8,
+    B16,
+    B32,
+    B64,
+    B128,
+    BMATRA,
+
+    TB8,
+    TB16,
+    TB32,
+    TB64,
+    TB128,
+    TBMATRA,
+
+    A16,
+    A32,
+    A64,
+    A128,
+
+    RANGKAIAN,
+    KARAKTER,
+    BENSAL,
+
+    SUSUNAN,
+    IRISANSUS,
+    PASANGAN,
+    TUPEL,
+
+    PENUNJUK,
+    NIHIL,
+
+    STRUKTUR,
+    ENUM,
+    PERILAKU,
+    GABUNGAN,
+    GENERIK,
+    BURAM,
+    FUNGSI,
+    KOSONG,
+    VEKTOR
+}

@@ -1,0 +1,85 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Uji numerik floating point (a16, a32, a64, a128).
+ * Konvensi: kembalikan 0 = lulus; kembalikan !=0 = kode kegagalan tahap.
+ */
+
+fs utama() := b64 {
+    /* ── Aritmetika a64 ── */
+     a: a64 = 1.5
+     b: a64 = 2.5
+     c: a64 = a + b
+    jika c != 4.0 { kembalikan 1 }
+     d: a64 = c * 2.0
+    jika d != 8.0 { kembalikan 2 }
+     e: a64 = d / 4.0
+    jika e != 2.0 { kembalikan 3 }
+     f: a64 = d - e
+    jika f != 6.0 { kembalikan 4 }
+     g: a64 = 0.5
+     h: a64 = a - g
+    jika h != 1.0 { kembalikan 5 }
+
+    /* ── Perbandingan a64 ── */
+    jika a < b == salah { kembalikan 6 }
+    jika b > a == salah { kembalikan 7 }
+    jika a == 1.5 == salah { kembalikan 8 }
+    jika a != 1.5 { kembalikan 9 }
+    jika a <= 1.5 == salah { kembalikan 10 }
+    jika a >= 1.5 == salah { kembalikan 11 }
+     nz: a64 = -0.0
+    jika nz == 0.0 == salah { kembalikan 12 }
+    jika nz != 0.0 { kembalikan 13 }
+
+    /* ── Aritmetika a32 ── */
+     a32_: a32 = 1.5
+     b32_: a32 = 2.5
+     c32_: a32 = a32_ + b32_
+    jika c32_ != 4.0 { kembalikan 14 }
+     d32_: a64 = c32_ sebagai a64
+    jika d32_ != 4.0 { kembalikan 15 }
+     e32_: a32 = c32_ * 2.0
+    jika e32_ != 8.0 { kembalikan 16 }
+
+    /* ── Aritmetika a16 ── */
+     a16_: a16 = 1.5
+     b16_: a16 = 2.5
+     c16_: a16 = a16_ + b16_
+    jika c16_ != 4.0 { kembalikan 17 }
+
+    /* ── Aritmetika a128 ── */
+     a128_: a128 = 1.5
+     b128_: a128 = 2.5
+     c128_: a128 = a128_ + b128_
+    jika c128_ != 4.0 { kembalikan 18 }
+
+    /* ── Campuran tipe float → integer (konversi nilai, bukan bitcast) ── */
+     x: a64 = 3.999
+     xi: b64 = x sebagai b64
+    /* truncation: 3.999 → 3 */
+    jika xi != 3 { kembalikan 19 }
+     xr: a64 = xi sebagai a64
+    /* round-trip: 3 → 3.0 */
+    jika xr != 3.0 { kembalikan 20 }
+    /* int → float */
+     n: b64 = 42
+     nf: a64 = n sebagai a64
+    jika nf != 42.0 { kembalikan 21 }
+
+    kembalikan 0
+}

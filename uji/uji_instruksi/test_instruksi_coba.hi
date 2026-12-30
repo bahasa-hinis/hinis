@@ -1,0 +1,214 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/coba.hi — cakupan `coba` / `tangkap` / `lempar` (try/catch/throw):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Meliputi (jalur STABIL — residual: —; model sticky flag + poll setelah panggilan):
+ *   - `coba { … } tangkap id { … }` tanpa lempar (tangkap tidak jalan)
+ *   - `lempar` numerik / rangkaian; payload lewat binder `sebagai`
+ *   - kode setelah `lempar` di tubuh coba tidak dijalankan
+ *   - `coba { }` kosong (tanpa lempar) aman
+ *   - nest `coba` + rethrow dari tangkap dalam
+ *   - `lempar` dari fungsi kalang: poll setelah panggilan → skip sisa tubuh
+ *   - isolasi `fana` lokal di tubuh coba
+ *   - binder `tangkap e` tidak menimpa `fana e` luar
+ *   - beberapa `coba` berurutan
+ *
+ * Lebur dari: uji/coba.hi, uji/tangkap.hi, uji/lempar.hi,
+ *   uji/uji_eksepsi.hi, uji/fase2_3_fitur.hi, uji/stmt.hi (blok EH),
+ *   uji/bootstrap/grammar_{coba,tangkap,lempar}_*.hi (negatif grammar).
+ *
+ * Model Gen2: `__internal_hinis_last_exception` + landing BB + poll setelah panggilan
+ * di tubuh coba (bukan Itanium unwind). `coba` tanpa `tangkap` + `lempar`
+ * → `__internal_hinis_panic` / exit 1 (smoke: uji/bootstrap/coba_uncaught_abort.hi).
+ */
+
+fs bagi_aman(a: b64, b: b64) := b64 {
+    jika b == 0 {
+        lempar 100
+    }
+    kembalikan a / b
+}
+
+fs lempar_kode(k: b64) := b64 {
+    lempar k
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    /* --- 1. coba tanpa lempar: tangkap tidak jalan --- */
+     hit1: b64 = 0
+    coba {
+        hit1 = 1
+    } tangkap err1 {
+        hit1 = 99
+    }
+    jika hit1 != 1 { kembalikan 1 }
+
+    /* --- 2. lempar numerik + tangkap; skip sisa tubuh --- */
+     hit2: b64 = 0
+     kode2: b64 = 0
+    coba {
+        lempar 42
+        hit2 = 1
+    } tangkap err2 {
+        hit2 = 2
+        kode2 = err2 sebagai b64
+    }
+    jika hit2 != 2 { kembalikan 2 }
+    jika kode2 != 42 { kembalikan 3 }
+
+    /* --- 3. lempar rangkaian + banding payload --- */
+     hit3: b64 = 0
+    coba {
+        lempar "galat"
+        hit3 = 1
+    } tangkap err3 {
+         s3: rangkaian = err3 sebagai rangkaian
+        jika s3 == "galat" {
+            hit3 = 2
+        }
+    }
+    jika hit3 != 2 { kembalikan 4 }
+
+    /* --- 4. coba kosong (tanpa lempar) --- */
+     hit4: b64 = 0
+    coba {
+    }
+    hit4 = 2
+    jika hit4 != 2 { kembalikan 5 }
+
+    /* --- 5. nest: tangkap dalam hanya --- */
+     hit5: b64 = 0
+    coba {
+        coba {
+            lempar 7
+            hit5 = 1
+        } tangkap e5a {
+            hit5 = 2
+        }
+    } tangkap e5b {
+        hit5 = 99
+    }
+    jika hit5 != 2 { kembalikan 6 }
+
+    /* --- 6. nest + rethrow ke luar --- */
+     hit6: b64 = 0
+    coba {
+        coba {
+            lempar 1
+        } tangkap e6a {
+            lempar 2
+        }
+        hit6 = 1
+    } tangkap e6b {
+        hit6 = 2
+         k6: b64 = e6b sebagai b64
+        jika k6 != 2 { hit6 = 3 }
+    }
+    jika hit6 != 2 { kembalikan 7 }
+
+    /* --- 7. lempar dari fungsi + poll: sisa tubuh tidak jalan --- */
+     hit7: b64 = 0
+     kode7: b64 = 0
+    coba {
+         _r7: b64 = bagi_aman(10, 0)
+        hit7 = 1
+    } tangkap e7 {
+        hit7 = 2
+        kode7 = e7 sebagai b64
+    }
+    jika hit7 != 2 { kembalikan 8 }
+    jika kode7 != 100 { kembalikan 9 }
+
+    /* --- 8. lempar_kode kalang + payload --- */
+     hit8: b64 = 0
+     kode8: b64 = 0
+    coba {
+         _r8: b64 = lempar_kode(55)
+        hit8 = 1
+    } tangkap e8 {
+        hit8 = 2
+        kode8 = e8 sebagai b64
+    }
+    jika hit8 != 2 { kembalikan 10 }
+    jika kode8 != 55 { kembalikan 11 }
+
+    /* --- 9. isolasi fana di tubuh coba --- */
+     luar9: b64 = 3
+    coba {
+         lokal9: b64 = 5
+        luar9 = lokal9
+    } tangkap e9 {
+        luar9 = 99
+    }
+    jika luar9 != 5 { kembalikan 12 }
+
+    /* --- 10. beberapa coba berurutan --- */
+     a10: b64 = 0
+     b10: b64 = 0
+    coba {
+        lempar 1
+    } tangkap ea {
+        a10 = ea sebagai b64
+    }
+    coba {
+        lempar 2
+    } tangkap eb {
+        b10 = eb sebagai b64
+    }
+    jika a10 != 1 { kembalikan 13 }
+    jika b10 != 2 { kembalikan 14 }
+
+    /* --- 11. lempar setelah kerja normal di coba --- */
+     sum11: b64 = 0
+     hit11: b64 = 0
+    coba {
+        sum11 = 10 + 20
+        lempar 3
+        sum11 = 0
+    } tangkap e11 {
+        hit11 = e11 sebagai b64
+    }
+    jika sum11 != 30 { kembalikan 15 }
+    jika hit11 != 3 { kembalikan 16 }
+
+    /* --- 12. fase2_3 pola: lempar 42, tangkap tanpa baca payload --- */
+     hit12: b64 = 0
+    coba {
+        lempar 42
+    } tangkap err12 {
+        hit12 = 1
+    }
+    jika hit12 != 1 { kembalikan 17 }
+
+    /* --- 13. binder tangkap tidak menimpa fana luar se-nama --- */
+     e: b64 = 41
+     kode13: b64 = 0
+    coba {
+        lempar 77
+    } tangkap e {
+        kode13 = e sebagai b64
+    }
+    jika kode13 != 77 { kembalikan 18 }
+    jika e != 41 { kembalikan 19 }
+
+    kembalikan 0
+}

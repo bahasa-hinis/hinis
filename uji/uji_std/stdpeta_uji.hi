@@ -1,0 +1,130 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdpeta (Fase F3.3 & F3.4):
+ * - Peta (rangkaian -> b64): sisip/ambil/ambil_atau/berisi/hapus/bersihkan, AUTO-REHASH, iterasi, Ext-Klon, Ext-Drop
+ * - Helper generik nilai: peta_sisip_nilai<V> & peta_ambil_nilai_atau<V> (untuk tabel simbol/tipe kompiler)
+ * - PetaB64 (b64 -> b64): buat_peta_b64, sisip, ambil_atau, berisi, hapus, bersihkan, auto-rehash, Ext-Klon, Ext-Drop. */
+butuh "std/stdpeta"
+
+struktur InfoSimbolUji {
+    id:    b64,
+    baris: b64
+}
+
+fs utama() := b64 {
+     p: stdpeta::Peta = stdpeta::buat_peta(8)
+    jika p.kapasitas == 0 { kembalikan 0 - 1 }
+
+    /* paksa beberapa kali rehash */
+     i: b64 = 0
+    selagi i < 100 {
+         kunci: rangkaian = "kunci-%{i}"
+        jika stdpeta::peta_sisip(&p, kunci, i * 3) != (1 sebagai b8) { kembalikan 1 }
+        i = i + 1
+    }
+    jika stdpeta::peta_jumlah(&p) != 100 { kembalikan 2 }
+    jika stdpeta::peta_kapasitas(&p) <= 8 { kembalikan 3 } // pasti sudah tumbuh
+
+    /* semua nilai masih tertelusur setelah rehash */
+     j: b64 = 0
+    selagi j < 100 {
+         kunci2: rangkaian = "kunci-%{j}"
+         kotak: [b64 :> 1] = [0]
+        jika stdpeta::peta_ambil(&p, kunci2, kotak) != (1 sebagai b8) { kembalikan 4 }
+        jika kotak[0] != j * 3 { kembalikan 5 }
+        jika stdpeta::peta_ambil_atau(&p, kunci2, 0 - 1) != j * 3 { kembalikan 51 }
+        jika !stdpeta::peta_berisi(&p, kunci2) { kembalikan 52 }
+        j = j + 1
+    }
+    jika stdpeta::peta_ambil_atau(&p, "tidak-ada", 0 - 99) != (0 - 99) { kembalikan 53 }
+    jika stdpeta::peta_berisi(&p, "tidak-ada") { kembalikan 54 }
+
+    /* update nilai kunci sama */
+    jika stdpeta::peta_sisip(&p, "kunci-5", 999) != (1 sebagai b8) { kembalikan 6 }
+    jika stdpeta::peta_jumlah(&p) != 100 { kembalikan 7 }
+     kotak2: [b64 :> 1] = [0]
+    stdpeta::peta_ambil(&p, "kunci-5", kotak2)
+    jika kotak2[0] != 999 { kembalikan 8 }
+
+    /* hapus → ada=0, jumlah turun; sisip ulang ok */
+    jika stdpeta::peta_hapus(&p, "kunci-5") != (1 sebagai b8) { kembalikan 9 }
+    jika stdpeta::peta_ada(&p, "kunci-5") != (0 sebagai b8) { kembalikan 10 }
+    jika stdpeta::peta_jumlah(&p) != 99 { kembalikan 11 }
+    jika stdpeta::peta_sisip(&p, "kunci-5", 55) != (1 sebagai b8) { kembalikan 12 }
+
+    /* iterasi menghitung semua entri tepat satu kali */
+     cur: b64 = stdpeta::peta_iter_mulai(&p)
+     kk: rangkaian = ""
+     vv: b64 = 0
+     n_iter: b64 = 0
+    selagi (stdpeta::peta_iter_lanjut(&p, &cur, &kk, &vv)) == (1 sebagai b8) {
+        n_iter = n_iter + 1
+    }
+    jika n_iter != 100 { kembalikan 13 }
+
+    /* ownership nilai: salin Peta independen (Peta_klon). */
+     q: stdpeta::Peta = p
+    jika stdpeta::peta_sisip(&q, "klon-kunci", 777) != (1 sebagai b8) { kembalikan 14 }
+    jika stdpeta::peta_ada(&p, "klon-kunci") != (0 sebagai b8) { kembalikan 15 }
+    jika stdpeta::peta_ada(&q, "klon-kunci") != (1 sebagai b8) { kembalikan 16 }
+     kotak3: [b64 :> 1] = [0]
+    stdpeta::peta_ambil(&q, "klon-kunci", kotak3)
+    jika kotak3[0] != 777 { kembalikan 17 }
+
+    /* peta_bersihkan pada q */
+    stdpeta::peta_bersihkan(&q)
+    jika stdpeta::peta_jumlah(&q) != 0 { kembalikan 18 }
+    jika stdpeta::peta_berisi(&q, "klon-kunci") { kembalikan 19 }
+
+    /* Helper generik nilai penunjuk untuk tabel simbol kompiler */
+     sym1: InfoSimbolUji = InfoSimbolUji { id: 42, baris: 108 }
+    jika stdpeta::peta_sisip_nilai<<InfoSimbolUji> >(&q, "utama", &sym1) != (1 sebagai b8) {
+        kembalikan 20
+    }
+     ditemukan: <InfoSimbolUji> = stdpeta::peta_ambil_nilai_atau<<InfoSimbolUji> >(&q, "utama", nihil sebagai <InfoSimbolUji>)
+    jika ditemukan == (nihil sebagai <InfoSimbolUji>) { kembalikan 21 }
+    riskan {
+        jika (*ditemukan).id != 42 || (*ditemukan).baris != 108 { kembalikan 22 }
+    }
+
+    /* PetaB64 (kunci integer/pointer b64 -> b64): auto-rehash, klon, hapus, bersihkan */
+     pb: stdpeta::PetaB64 = stdpeta::buat_peta_b64(8)
+     k: b64 = 0
+    selagi k < 64 {
+        jika stdpeta::peta_b64_sisip(&pb, k * 100 + 7, k + 1000) != (1 sebagai b8) {
+            kembalikan 23
+        }
+        k = k + 1
+    }
+    jika stdpeta::peta_b64_jumlah(&pb) != 64 { kembalikan 24 }
+    jika stdpeta::peta_b64_kapasitas(&pb) <= 8 { kembalikan 25 }
+    jika stdpeta::peta_b64_ambil_atau(&pb, 15 * 100 + 7, 0 - 1) != 1015 { kembalikan 26 }
+    jika !stdpeta::peta_b64_berisi(&pb, 63 * 100 + 7) { kembalikan 27 }
+
+     pb_klon: stdpeta::PetaB64 = pb
+    stdpeta::peta_b64_sisip(&pb_klon, 999999, 888888)
+    jika stdpeta::peta_b64_berisi(&pb, 999999) { kembalikan 28 }
+    jika stdpeta::peta_b64_ambil_atau(&pb_klon, 999999, 0) != 888888 { kembalikan 29 }
+
+    jika stdpeta::peta_b64_hapus(&pb_klon, 999999) != (1 sebagai b8) { kembalikan 30 }
+    jika stdpeta::peta_b64_berisi(&pb_klon, 999999) { kembalikan 31 }
+    stdpeta::peta_b64_bersihkan(&pb_klon)
+    jika stdpeta::peta_b64_jumlah(&pb_klon) != 0 { kembalikan 32 }
+
+    /* TANPA peta_bebaskan / peta_b64_bebaskan — drop otomatis (Ext-Drop). */
+    kembalikan 0
+}

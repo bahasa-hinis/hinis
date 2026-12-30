@@ -1,0 +1,51 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdproses"
+butuh "std/stdsinyal"
+butuh "std/stdwaktu"
+
+fs utama() := b64 {
+    jika stdsinyal::diterima() != salah { kembalikan 1 }
+    /* atur_ulang: nomor tak valid + pulihkan bawaan CHLD (bawaan = abaikan).
+       Dijalankan saat bendera masih perawan karena latch tak terhapus
+       saat dibaca. Bila pulih gagal, handler pasang masih terpasang dan
+       bendera akan menyala. */
+    jika stdsinyal::atur_ulang(65) != (0 - 22) { kembalikan 2 }
+    jika stdsinyal::pasang(stdsinyal::SINT_CHLD) != 0 { kembalikan 3 }
+    jika stdsinyal::atur_ulang(stdsinyal::SINT_CHLD) != 0 { kembalikan 4 }
+    jika stdproses::kirim_sinyal(stdproses::proses_id(), stdsinyal::SINT_CHLD) != 0 { kembalikan 5 }
+     t2: b64 = 0
+    selagi t2 < 40 {
+        stdwaktu::tidurmilidetik(5)
+        t2 = t2 + 1
+    }
+    jika stdsinyal::diterima() != salah { kembalikan 6 }
+    jika stdsinyal::pasang(65) != (0 - 22) { kembalikan 7 }
+    jika stdsinyal::pasang(stdsinyal::SINT_USR1) != 0 { kembalikan 8 }
+    jika stdproses::kirim_sinyal(stdproses::proses_id(), stdsinyal::SINT_USR1) != 0 { kembalikan 9 }
+     tunggu: b64 = 0
+    selagi stdsinyal::diterima() == salah && tunggu < 200 {
+        stdwaktu::tidurmilidetik(5)
+        tunggu = tunggu + 1
+    }
+    jika stdsinyal::diterima() == salah { kembalikan 10 }
+    jika stdsinyal::abaikan(stdsinyal::SINT_PIPE) != 0 { kembalikan 11 }
+    jika stdsinyal::abaikan(65) != (0 - 22) { kembalikan 12 }
+    stdio::cetak("sinyal: ok\n")
+    kembalikan 0
+}

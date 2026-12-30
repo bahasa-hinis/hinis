@@ -1,0 +1,51 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Gate BUG-02: global susunan statis (model slot = POINTER blok).
+ * Dulu: tanpa init slot global = 0 → setiap akses SIGSEGV (repro
+ * laporan/repro/bug02a, bug02b); tulis indeks-konstan lintas-fungsi
+ * jatuh ke slot malas lokal → nilai hilang. */
+butuh "std/stdio"
+
+ g_tanpa_init: [b64 :> 16]
+ g_besar: [b64 :> 2048]
+
+fs tulis_runtime(indeks: b64, v: b64) := kosong {
+    g_tanpa_init[indeks] = v
+}
+
+fs baca_runtime(indeks: b64) := b64 {
+    kembalikan g_besar[indeks]
+}
+
+fs tulis_konstan() := kosong {
+    g_tanpa_init[3] = 42
+}
+
+fs utama() := b64 {
+    tulis_runtime(3, 42)
+    jika g_tanpa_init[3] != 42 { kembalikan 1 }
+
+    tulis_konstan()
+    jika g_tanpa_init[3] != 42 { kembalikan 2 }
+
+    g_besar[10] = 7
+     v: b64 = baca_runtime(10)
+    jika v != 7 { kembalikan 3 }
+
+    stdio::cetak("bug02 ok: %{g_tanpa_init[3]} %{v}\n")
+    kembalikan 0
+}

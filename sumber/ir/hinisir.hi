@@ -1,0 +1,2570 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Definisi struktur HinisIR (modul, fungsi, blok dasar, instruksi) beserta aksesor lintas modul. */
+
+butuh "../util/util"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+
+
+kekal HINIS_TIPE_VOID: b64        = 0
+kekal HINIS_TIPE_I64: b64         = 1
+kekal HINIS_TIPE_PTR: b64         = 2
+
+
+kekal HIR_OP_CONST_I64: b64     = 1
+kekal HIR_OP_CALL: b64          = 2
+kekal HIR_OP_RET: b64           = 3
+kekal HIR_OP_BR: b64            = 4
+kekal HIR_OP_CBR: b64           = 5
+kekal HIR_OP_ADD: b64           = 6
+kekal HIR_OP_SUB: b64           = 7
+kekal HIR_OP_MUL: b64           = 8
+kekal HIR_OP_DIV: b64           = 9
+kekal HIR_OP_MOD: b64           = 10
+kekal HIR_OP_CMP: b64           = 11
+kekal HIR_OP_ALLOCA: b64        = 12
+kekal HIR_OP_LOAD: b64          = 13
+kekal HIR_OP_STORE: b64         = 14
+kekal HIR_OP_PHI: b64           = 15
+kekal HIR_OP_PARAM: b64         = 16
+kekal HIR_OP_RET_VOID: b64      = 17
+kekal HIR_OP_AND: b64           = 18
+kekal HIR_OP_OR: b64            = 19
+kekal HIR_OP_XOR: b64           = 20
+kekal HIR_OP_SHL: b64           = 21
+kekal HIR_OP_SHR: b64           = 22
+kekal HIR_OP_NOT: b64           = 23
+kekal HIR_OP_GLOBAL_ADDR: b64   = 24
+kekal HIR_OP_ASM_LINCAH: b64    = 25
+kekal HIR_OP_CONST_F64: b64     = 26
+kekal HIR_OP_FADD: b64          = 27
+kekal HIR_OP_FSUB: b64          = 28
+kekal HIR_OP_FMUL: b64          = 29
+kekal HIR_OP_FDIV: b64          = 30
+kekal HIR_OP_FCMP: b64          = 31
+kekal HIR_OP_ADDR_OF: b64       = 32
+kekal HIR_OP_LOAD_MEM: b64      = 33
+kekal HIR_OP_STORE_MEM: b64     = 34
+kekal HIR_OP_LOAD_MEM_B8: b64   = 35
+kekal HIR_OP_STORE_MEM_B8: b64  = 36
+kekal HIR_OP_LOAD_MEM_B16: b64  = 43
+kekal HIR_OP_STORE_MEM_B16: b64 = 44
+kekal HIR_OP_LOAD_MEM_B32: b64  = 45
+kekal HIR_OP_STORE_MEM_B32: b64 = 46
+kekal HIR_OP_SAR: b64           = 37
+kekal HIR_OP_SITOF: b64         = 38
+kekal HIR_OP_CALL_IND: b64      = 40
+kekal HIR_OP_FTOI: b64          = 39
+kekal HIR_OP_UDIV: b64          = 41
+kekal HIR_OP_UMOD: b64          = 42
+kekal HIR_OP_FCVT_F16_TO_F64: b64 = 47
+kekal HIR_OP_FCVT_F64_TO_F16: b64 = 48
+kekal HIR_OP_FCVT_F32_TO_F64: b64 = 49
+kekal HIR_OP_FCVT_F64_TO_F32: b64 = 50
+kekal HIR_OP_FCVT_F128_TO_F64: b64 = 51
+kekal HIR_OP_FCVT_F64_TO_F128: b64 = 52
+
+
+kekal HINIS_TIPE_F16: b64         = 3
+kekal HINIS_TIPE_F32: b64         = 4
+kekal HINIS_TIPE_F64: b64         = 5
+kekal HINIS_TIPE_F128: b64        = 6
+kekal HINIS_TIPE_I8: b64          = 7
+kekal HINIS_TIPE_I16: b64         = 8
+kekal HINIS_TIPE_I32: b64         = 9
+
+
+kekal HINIS_PRED_EQ: b64          = 1
+kekal HINIS_PRED_NE: b64          = 2
+kekal HINIS_PRED_LT: b64          = 3
+kekal HINIS_PRED_LE: b64          = 4
+kekal HINIS_PRED_GT: b64          = 5
+kekal HINIS_PRED_GE: b64          = 6
+
+
+kekal HINIS_ASM_KELUARAN: b64     = 0
+kekal HINIS_ASM_MASUKAN:  b64     = 1
+kekal HINIS_ASM_RUSAK:    b64     = 2
+
+
+struktur HinisAsmOperan {
+    peran:       b64,
+    nama:        rangkaian,
+    cons:        rangkaian,
+    vreg:        b64,
+    apakah_mem:  b64,
+    reg_asm:     b64
+}
+
+
+g_baris_inst: b64
+
+
+fs hinisir_set_baris_inst(v: b64) := kosong {
+    g_baris_inst = v
+}
+
+
+struktur HinisInst {
+    op:             b64,
+    hasil_id:       b64,
+    tipe:           b64,
+    imm:            b64,
+    arg0:           b64,
+    arg1:           b64,
+    pred:           b64,
+    nama_kal:       rangkaian,
+    target0:        rangkaian,
+    target1:        rangkaian,
+    jumlah_arg:     b64,
+    arg_ids:        <b8>,
+    phi_labels:     <b8>,
+    apakah_extern:  b64,
+    asm_operan:     <b8>,
+    jumlah_operan:  b64,
+    baris:          b64,
+    fpr_mask:       b64
+}
+
+
+struktur HinisBlok {
+    etiket:     rangkaian,
+    inst:       <b8>,
+    jumlah:     b64,
+    kapasitas:  b64
+}
+
+
+struktur HinisFungsi {
+    nama:               rangkaian,
+    tipe_ret:           b64,
+    blok:               <b8>,
+    jumlah_blok:        b64,
+    kapasitas_blok:     b64,
+    id_berikut:         b64,
+    param_id:           <b8>,
+    param_tipe:         <b8>,
+    jumlah_param:       b64,
+    kapasitas_param:    b64,
+    baris:              b64,
+    param_nama:         <b8>,
+    lokal_nama:         <b8>,
+    lokal_vreg:         <b8>,
+    lokal_tipe:         <b8>,
+    jumlah_lokal:       b64
+}
+
+
+struktur HinisModul {
+    nama:               rangkaian,
+    fungsi:             <b8>,
+    jumlah_fungsi:      b64,
+    kapasitas_fungsi:   b64,
+    ada_galat:          b64,
+    rodata_nama:        <b8>,
+    rodata_data:        <b8>,
+    rodata_ukuran:      <b8>,
+    jumlah_rodata:      b64,
+    kapasitas_rodata:   b64,
+    rodata_hash_idx:   <b8>,
+    rodata_hash_isi:   <b8>,
+    rodata_hash_kap:   b64,
+    stat_nama:          <b8>,
+    stat_nilai:         <b8>,
+    jumlah_stat:        b64,
+    kapasitas_stat:     b64,
+    stat_hash_idx:     <b8>,
+    stat_hash_isi:     <b8>,
+    stat_hash_kap:     b64,
+    str_counter:        b64
+}
+
+
+kekal UKURAN_HIR_INST: b64    = ukurandari(HinisInst)
+kekal UKURAN_HIR_BLOK: b64    = ukurandari(HinisBlok)
+kekal UKURAN_HIR_FUNGSI: b64  = ukurandari(HinisFungsi)
+kekal UKURAN_HIR_MODUL: b64   = ukurandari(HinisModul)
+
+
+g_ver_def_f: <HinisFungsi>
+g_ver_def_seen: <b8>
+g_ver_def_kap: b64
+
+
+fs hinisir_kapasitas_ganda(kap: b64) := b64 {
+    jika kap == 0 {
+
+        kembalikan 4
+    }
+
+    kembalikan kap * 2
+}
+
+
+fs hinisir_b64_ke_teks(n: b64) := rangkaian {
+    jika n == 0 { kembalikan "0" }
+    jika n == 1 { kembalikan "1" }
+    jika n == 2 { kembalikan "2" }
+    jika n == 3 { kembalikan "3" }
+    jika n == 4 { kembalikan "4" }
+    jika n == 5 { kembalikan "5" }
+    jika n == 6 { kembalikan "6" }
+    jika n == 7 { kembalikan "7" }
+    jika n == 8 { kembalikan "8" }
+    jika n == 9 { kembalikan "9" }
+    jika n == 10 { kembalikan "10" }
+    jika n > 0 {
+        q: b64 = n / 10
+        r: b64 = n - (q * 10)
+        digit: rangkaian = "0"
+        jika r == 1 { digit = "1" }
+        lain jika r == 2 { digit = "2" }
+        lain jika r == 3 { digit = "3" }
+        lain jika r == 4 { digit = "4" }
+        lain jika r == 5 { digit = "5" }
+        lain jika r == 6 { digit = "6" }
+        lain jika r == 7 { digit = "7" }
+        lain jika r == 8 { digit = "8" }
+        lain jika r == 9 { digit = "9" }
+        jika q == 0 {
+            kembalikan digit
+        }
+
+        kembalikan stdrangkaian::gabung(hinisir_b64_ke_teks(q), digit)
+    }
+    jika n < 0 {
+        neg_max: b64 = -9223372036854775808
+        jika n == neg_max {
+
+            kembalikan "-9223372036854775808"
+        }
+
+        kembalikan stdrangkaian::gabung("-", hinisir_b64_ke_teks(-n))
+    }
+
+    kembalikan "0"
+}
+
+
+fs hinisir_hex_teks(n: b64) := rangkaian {
+    hex: rangkaian = "0x"
+    geser: b64 = 60
+    mulai: b64 = 0
+    selagi geser > 0 {
+        nibble: b64 = (n / (1 << geser)) & 15
+        jika nibble != 0 || mulai == 1 {
+            mulai = 1
+            ch: rangkaian = "0"
+            jika nibble < 10 {
+                jika nibble == 0 { ch = "0" } lain jika nibble == 1 { ch = "1" } lain jika nibble == 2 { ch = "2" } lain jika nibble == 3 { ch = "3" } lain jika nibble == 4 { ch = "4" } lain jika nibble == 5 { ch = "5" } lain jika nibble == 6 { ch = "6" } lain jika nibble == 7 { ch = "7" } lain jika nibble == 8 { ch = "8" } lain jika nibble == 9 { ch = "9" }
+            } lainnya {
+                jika nibble == 10 { ch = "a" } lain jika nibble == 11 { ch = "b" } lain jika nibble == 12 { ch = "c" } lain jika nibble == 13 { ch = "d" } lain jika nibble == 14 { ch = "e" } lain jika nibble == 15 { ch = "f" }
+            }
+            hex = stdrangkaian::gabung(hex, ch)
+        }
+        geser = geser - 4
+    }
+    nibble0: b64 = n & 15
+    ch0: rangkaian = "0"
+    jika nibble0 < 10 {
+        jika nibble0 == 0 { ch0 = "0" } lain jika nibble0 == 1 { ch0 = "1" } lain jika nibble0 == 2 { ch0 = "2" } lain jika nibble0 == 3 { ch0 = "3" } lain jika nibble0 == 4 { ch0 = "4" } lain jika nibble0 == 5 { ch0 = "5" } lain jika nibble0 == 6 { ch0 = "6" } lain jika nibble0 == 7 { ch0 = "7" } lain jika nibble0 == 8 { ch0 = "8" } lain jika nibble0 == 9 { ch0 = "9" }
+    } lainnya {
+        jika nibble0 == 10 { ch0 = "a" } lain jika nibble0 == 11 { ch0 = "b" } lain jika nibble0 == 12 { ch0 = "c" } lain jika nibble0 == 13 { ch0 = "d" } lain jika nibble0 == 14 { ch0 = "e" } lain jika nibble0 == 15 { ch0 = "f" }
+    }
+    hex = stdrangkaian::gabung(hex, ch0)
+
+    kembalikan hex
+}
+
+
+fs hinisir_tipe_teks(t: b64) := rangkaian {
+    jika t == HINIS_TIPE_I64 { kembalikan "i64" }
+    jika t == HINIS_TIPE_PTR { kembalikan "ptr" }
+    jika t == HINIS_TIPE_I8 { kembalikan "i8" }
+    jika t == HINIS_TIPE_I16 { kembalikan "i16" }
+    jika t == HINIS_TIPE_I32 { kembalikan "i32" }
+    jika t == HINIS_TIPE_F16 { kembalikan "f16" }
+    jika t == HINIS_TIPE_F32 { kembalikan "f32" }
+    jika t == HINIS_TIPE_F64 { kembalikan "f64" }
+    jika t == HINIS_TIPE_F128 { kembalikan "f128" }
+
+    kembalikan "void"
+}
+
+
+fs hinisir_lapor(m: <HinisModul>, pesan: rangkaian) := kosong {
+    jika m != (nihil sebagai <HinisModul>) {
+        (*m).ada_galat = 1
+    }
+    stdio::cetakmasalah(stdrangkaian::gabung("hinisir: ", pesan))
+}
+
+
+fs hinisir_modul_baru(nama: rangkaian) := <HinisModul> {
+    sz: b64 = util::ukuran_wajib(UKURAN_HIR_MODUL, "HinisModul")
+    p: <HinisModul> = stdmemori::alokasi_nol(sz) sebagai <HinisModul>
+    jika p == (nihil sebagai <HinisModul>) {
+
+        kembalikan nihil sebagai <HinisModul>
+    }
+    riskan {
+        (*p).nama = stdrangkaian::salin_rangkaian(nama)
+    }
+
+    kembalikan p
+}
+
+
+kekal HINISIR_FNV_BASIS: b64 = -3750763034362895579
+kekal HINISIR_FNV_PRIMA: b64 = 1099511628211
+
+
+rahasia fs hinisir_heks16(u: tb64) := rangkaian {
+    keluar: rangkaian = ""
+    i: b64 = 0
+    selagi i < 16 {
+        g: tb64 = u % (16 sebagai tb64)
+        d: rangkaian = "0"
+        jika g == (1 sebagai tb64) { d = "1" }
+        lain jika g == (2 sebagai tb64) { d = "2" }
+        lain jika g == (3 sebagai tb64) { d = "3" }
+        lain jika g == (4 sebagai tb64) { d = "4" }
+        lain jika g == (5 sebagai tb64) { d = "5" }
+        lain jika g == (6 sebagai tb64) { d = "6" }
+        lain jika g == (7 sebagai tb64) { d = "7" }
+        lain jika g == (8 sebagai tb64) { d = "8" }
+        lain jika g == (9 sebagai tb64) { d = "9" }
+        lain jika g == (10 sebagai tb64) { d = "a" }
+        lain jika g == (11 sebagai tb64) { d = "b" }
+        lain jika g == (12 sebagai tb64) { d = "c" }
+        lain jika g == (13 sebagai tb64) { d = "d" }
+        lain jika g == (14 sebagai tb64) { d = "e" }
+        lain jika g == (15 sebagai tb64) { d = "f" }
+        keluar = stdrangkaian::gabung(d, keluar)
+        u = u / (16 sebagai tb64)
+        i = i + 1
+    }
+
+    kembalikan keluar
+}
+
+
+fs hinisir_nama_strlit(teks: rangkaian, cadangan: b64) := rangkaian {
+    n: b64 = teks.panjang()
+    jika n <= 0 {
+        kembalikan stdrangkaian::gabung("__strlit_", hinisir_b64_ke_teks(cadangan))
+    }
+    h1: b64 = HINISIR_FNV_BASIS
+    h2: b64 = HINISIR_FNV_BASIS
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = ((teks[i]) sebagai b64) & 255
+        h1 = (h1 ^ c) * HINISIR_FNV_PRIMA
+        h2 = (h2 * HINISIR_FNV_PRIMA) ^ c
+        i = i + 1
+    }
+
+    kembalikan stdrangkaian::gabung("__strlit_h", stdrangkaian::gabung(hinisir_heks16(h1 sebagai tb64), hinisir_heks16(h2 sebagai tb64)))
+}
+
+
+rahasia fs hinisir_rodata_pastikan(m: <HinisModul>, perlu: b64) := kosong {
+    kap: b64 = (*m).rodata_hash_kap
+    jika kap >= perlu && (*m).rodata_hash_idx != (nihil sebagai <b8>) {
+        kembalikan
+    }
+    baru: b64 = 16
+    selagi baru < perlu {
+        baru = baru * 2
+    }
+    ni: <b8> = stdmemori::alokasi_nol(baru * 8)
+    no: <b8> = stdmemori::alokasi_nol(baru * 8)
+    jika (*m).rodata_hash_idx != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).rodata_hash_idx)
+    }
+    jika (*m).rodata_hash_isi != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).rodata_hash_isi)
+    }
+    (*m).rodata_hash_idx = ni
+    (*m).rodata_hash_isi = no
+    (*m).rodata_hash_kap = baru
+    j: b64 = 0
+    selagi j < (*m).jumlah_rodata {
+        sl_j: <b64> = util::slot_pada((*m).rodata_nama, j) sebagai <b64>
+        nm_j: rangkaian = (*sl_j) sebagai rangkaian
+        hx: b64 = hinisir_stat_hash(nm_j) & (baru - 1)
+        selagi benar {
+            sl_h: <b64> = util::slot_pada(no, hx) sebagai <b64>
+            jika (*sl_h) == 0 {
+                sl_x: <b64> = util::slot_pada(ni, hx) sebagai <b64>
+                (*sl_x) = j
+                (*sl_h) = 1
+                hentikan
+            }
+            hx = (hx + 1) & (baru - 1)
+        }
+        j = j + 1
+    }
+}
+
+
+rahasia fs hinisir_rodata_cari(m: <HinisModul>, nama: rangkaian, data: <b8>, data_len: b64) := b64 {
+    hinisir_rodata_pastikan(m, ((*m).jumlah_rodata + 1) * 2)
+    hx: b64 = hinisir_stat_hash(nama) & ((*m).rodata_hash_kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).rodata_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            kembalikan -1
+        }
+        sl_x: <b64> = util::slot_pada((*m).rodata_hash_idx, hx) sebagai <b64>
+        idx: b64 = (*sl_x)
+        sl_t: <b64> = util::slot_pada((*m).rodata_nama, idx) sebagai <b64>
+        jika stdrangkaian::erangkaian((*sl_t) sebagai rangkaian, nama) {
+            sl_d: <b64> = util::slot_pada((*m).rodata_data, idx) sebagai <b64>
+            rd: <b8> = (*sl_d) sebagai <b8>
+            sl_u: <b64> = util::slot_pada((*m).rodata_ukuran, idx) sebagai <b64>
+            ru: b64 = (*sl_u)
+            jika ru == data_len && ru > 0 {
+                sama: bensal = benar
+                ci2: b64 = 0
+                selagi ci2 < ru {
+                    riskan {
+                        b1: <b8> = (rd sebagai b64 + ci2) sebagai <b8>
+                        b2: <b8> = (data sebagai b64 + ci2) sebagai <b8>
+                        jika (*b1) != (*b2) { sama = salah }
+                    }
+                    ci2 = ci2 + 1
+                }
+                jika sama {
+                    kembalikan idx
+                }
+            }
+        }
+        hx = (hx + 1) & ((*m).rodata_hash_kap - 1)
+    }
+
+    kembalikan -1
+}
+
+
+rahasia fs hinisir_rodata_catat(m: <HinisModul>, idx: b64) := kosong {
+    hinisir_rodata_pastikan(m, ((*m).jumlah_rodata + 1) * 2)
+    sl_g: <b64> = util::slot_pada((*m).rodata_nama, idx) sebagai <b64>
+    hx: b64 = hinisir_stat_hash((*sl_g) sebagai rangkaian) & ((*m).rodata_hash_kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).rodata_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            sl_x: <b64> = util::slot_pada((*m).rodata_hash_idx, hx) sebagai <b64>
+            (*sl_x) = idx
+            (*sl_h) = 1
+            kembalikan
+        }
+        hx = (hx + 1) & ((*m).rodata_hash_kap - 1)
+    }
+}
+
+
+fs hinisir_tambah_rodata(m: <HinisModul>, nama: rangkaian, data: <b8>, data_len: b64) := rangkaian {
+    jika m == (nihil sebagai <HinisModul>) { kembalikan nama }
+    riskan {
+        n_r: b64 = (*m).jumlah_rodata
+        temu: b64 = hinisir_rodata_cari(m, nama, data, data_len)
+        jika temu >= 0 {
+            slot_rn: <b64> = util::slot_pada((*m).rodata_nama, temu) sebagai <b64>
+            kembalikan (*slot_rn) sebagai rangkaian
+        }
+        kap_r: b64 = (*m).kapasitas_rodata
+        jika n_r >= kap_r {
+            kap_baru: b64 = kap_r * 2
+            jika kap_baru == 0 { kap_baru = 16 }
+            arr_nama: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_data: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_ukur: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*m).rodata_nama != (nihil sebagai <b8>) && n_r > 0 {
+                stdmemori::salin_memori(arr_nama, (*m).rodata_nama, n_r * 8)
+                stdmemori::salin_memori(arr_data, (*m).rodata_data, n_r * 8)
+                stdmemori::salin_memori(arr_ukur, (*m).rodata_ukuran, n_r * 8)
+            }
+            jika (*m).rodata_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_nama) }
+            jika (*m).rodata_data != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_data) }
+            jika (*m).rodata_ukuran != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_ukuran) }
+            (*m).rodata_nama = arr_nama
+            (*m).rodata_data = arr_data
+            (*m).rodata_ukuran = arr_ukur
+            (*m).kapasitas_rodata = kap_baru
+        }
+        dest_n: <b64> = util::slot_pada((*m).rodata_nama, n_r) sebagai <b64>
+        (*dest_n) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+        dest_d: <b64> = util::slot_pada((*m).rodata_data, n_r) sebagai <b64>
+        (*dest_d) = data sebagai b64
+        dest_u: <b64> = util::slot_pada((*m).rodata_ukuran, n_r) sebagai <b64>
+         (*dest_u) = data_len
+        (*m).jumlah_rodata = n_r + 1
+        hinisir_rodata_catat(m, n_r)
+    }
+
+    kembalikan nama
+}
+
+
+rahasia fs hinisir_stat_hash(nama: rangkaian) := b64 {
+    h: b64 = 5381
+    n: b64 = nama.panjang()
+    i: b64 = 0
+    selagi i < n {
+        h = (h * 33 + (nama[i] sebagai b64)) & 0x7FFFFFFFFFFFFFFF
+        i = i + 1
+    }
+    kembalikan h
+}
+
+
+rahasia fs hinisir_stat_pastikan(m: <HinisModul>, perlu: b64) := kosong {
+    kap: b64 = (*m).stat_hash_kap
+    jika kap >= perlu && (*m).stat_hash_idx != (nihil sebagai <b8>) {
+        kembalikan
+    }
+    baru: b64 = 16
+    selagi baru < perlu {
+        baru = baru * 2
+    }
+    ni: <b8> = stdmemori::alokasi_nol(baru * 8)
+    no: <b8> = stdmemori::alokasi_nol(baru * 8)
+    jika (*m).stat_hash_idx != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).stat_hash_idx)
+    }
+    jika (*m).stat_hash_isi != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).stat_hash_isi)
+    }
+    (*m).stat_hash_idx = ni
+    (*m).stat_hash_isi = no
+    (*m).stat_hash_kap = baru
+    j: b64 = 0
+    selagi j < (*m).jumlah_stat {
+        sl_j: <b64> = util::slot_pada((*m).stat_nama, j) sebagai <b64>
+        nm_j: rangkaian = (*sl_j) sebagai rangkaian
+        hx: b64 = hinisir_stat_hash(nm_j) & (baru - 1)
+        selagi benar {
+            sl_h: <b64> = util::slot_pada(no, hx) sebagai <b64>
+            jika (*sl_h) == 0 {
+                sl_x: <b64> = util::slot_pada(ni, hx) sebagai <b64>
+                (*sl_x) = j
+                (*sl_h) = 1
+                hentikan
+            }
+            hx = (hx + 1) & (baru - 1)
+        }
+        j = j + 1
+    }
+}
+
+
+rahasia fs hinisir_stat_sudah_ada(m: <HinisModul>, nama: rangkaian) := bensal {
+    hinisir_stat_pastikan(m, ((*m).jumlah_stat + 1) * 2)
+    hx: b64 = hinisir_stat_hash(nama) & ((*m).stat_hash_kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).stat_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            kembalikan salah
+        }
+        sl_x: <b64> = util::slot_pada((*m).stat_hash_idx, hx) sebagai <b64>
+        sl_t: <b64> = util::slot_pada((*m).stat_nama, (*sl_x)) sebagai <b64>
+        jika stdrangkaian::erangkaian((*sl_t) sebagai rangkaian, nama) {
+            kembalikan benar
+        }
+        hx = (hx + 1) & ((*m).stat_hash_kap - 1)
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs hinisir_stat_catat(m: <HinisModul>, idx: b64) := kosong {
+    hinisir_stat_pastikan(m, ((*m).jumlah_stat + 1) * 2)
+    sl_g: <b64> = util::slot_pada((*m).stat_nama, idx) sebagai <b64>
+    hx: b64 = hinisir_stat_hash((*sl_g) sebagai rangkaian) & ((*m).stat_hash_kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).stat_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            sl_x: <b64> = util::slot_pada((*m).stat_hash_idx, hx) sebagai <b64>
+            (*sl_x) = idx
+            (*sl_h) = 1
+            kembalikan
+        }
+        hx = (hx + 1) & ((*m).stat_hash_kap - 1)
+    }
+}
+
+
+fs hinisir_tambah_stat(m: <HinisModul>, nama: rangkaian, nilai: b64) := kosong {
+    jika m == (nihil sebagai <HinisModul>) {
+
+        kembalikan
+    }
+    riskan {
+        n_s: b64 = (*m).jumlah_stat
+        jika hinisir_stat_sudah_ada(m, nama) {
+
+            kembalikan
+        }
+        kap_s: b64 = (*m).kapasitas_stat
+        jika n_s >= kap_s {
+            kap_baru: b64 = kap_s * 2
+            jika kap_baru == 0 { kap_baru = 16 }
+            arr_nama: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_nilai: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*m).stat_nama != (nihil sebagai <b8>) && n_s > 0 {
+                stdmemori::salin_memori(arr_nama, (*m).stat_nama, n_s * 8)
+                stdmemori::salin_memori(arr_nilai, (*m).stat_nilai, n_s * 8)
+            }
+            jika (*m).stat_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).stat_nama) }
+            jika (*m).stat_nilai != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).stat_nilai) }
+            (*m).stat_nama = arr_nama
+            (*m).stat_nilai = arr_nilai
+            (*m).kapasitas_stat = kap_baru
+        }
+        dest_n: <b64> = util::slot_pada((*m).stat_nama, n_s) sebagai <b64>
+        (*dest_n) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+        dest_v: <b64> = util::slot_pada((*m).stat_nilai, n_s) sebagai <b64>
+         (*dest_v) = nilai
+        (*m).jumlah_stat = n_s + 1
+        hinisir_stat_catat(m, n_s)
+    }
+}
+
+
+fs hinisir_fungsi_baru(m: <HinisModul>, nama: rangkaian, tipe_ret: b64) := <HinisFungsi> {
+    jika m == (nihil sebagai <HinisModul>) {
+
+        kembalikan nihil sebagai <HinisFungsi>
+    }
+    hasil: <HinisFungsi> = nihil sebagai <HinisFungsi>
+    riskan {
+        n: b64 = (*m).jumlah_fungsi
+        kap: b64 = (*m).kapasitas_fungsi
+        jika n >= kap {
+            kap_baru: b64 = hinisir_kapasitas_ganda(kap)
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*m).fungsi != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_baru, (*m).fungsi, n * 8)
+            }
+            jika (*m).fungsi != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*m).fungsi)
+            }
+            (*m).fungsi = arr_baru
+            (*m).kapasitas_fungsi = kap_baru
+        }
+        sz: b64 = util::ukuran_wajib(UKURAN_HIR_FUNGSI, "HinisFungsi")
+        f: <HinisFungsi> = stdmemori::alokasi_nol(sz) sebagai <HinisFungsi>
+        jika f == (nihil sebagai <HinisFungsi>) {
+            hinisir_lapor(m, "alokasi HinisFungsi gagal")
+        } lainnya {
+            (*f).nama = stdrangkaian::salin_rangkaian(nama)
+            (*f).tipe_ret = tipe_ret
+            (*f).id_berikut = 1
+            dest: <b64> = util::slot_pada((*m).fungsi, n) sebagai <b64>
+            (*dest) = f sebagai b64
+            (*m).jumlah_fungsi = n + 1
+            hasil = f
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs hinisir_fungsi_tambah_param(f: <HinisFungsi>, id: b64, tipe: b64) := kosong {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan }
+    riskan {
+        n: b64 = (*f).jumlah_param
+        kap: b64 = (*f).kapasitas_param
+        jika n >= kap {
+            kap_baru: b64 = hinisir_kapasitas_ganda(kap)
+            arr_n: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_t: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_nm: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*f).param_id != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_n, (*f).param_id, n * 8)
+            }
+            jika (*f).param_tipe != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_t, (*f).param_tipe, n * 8)
+            }
+            jika (*f).param_nama != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_nm, (*f).param_nama, n * 8)
+            }
+            jika (*f).param_id != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_id) }
+            jika (*f).param_tipe != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_tipe) }
+            jika (*f).param_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_nama) }
+            (*f).param_id = arr_n
+            (*f).param_tipe = arr_t
+            (*f).param_nama = arr_nm
+            (*f).kapasitas_param = kap_baru
+        }
+        dest_n: <b64> = util::slot_pada((*f).param_id, n) sebagai <b64>
+        dest_t: <b64> = util::slot_pada((*f).param_tipe, n) sebagai <b64>
+        (*dest_n) = id
+        (*dest_t) = tipe
+        (*f).jumlah_param = n + 1
+    }
+}
+
+
+fs hinisir_fungsi_tambah_param_nama(f: <HinisFungsi>, nama: rangkaian) := kosong {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan }
+    riskan {
+        n: b64 = (*f).jumlah_param
+        kap: b64 = (*f).kapasitas_param
+        jika n >= kap {
+            kap_baru: b64 = hinisir_kapasitas_ganda(kap)
+            arr_id: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_ti: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_nm: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*f).param_id != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_id, (*f).param_id, n * 8)
+            }
+            jika (*f).param_tipe != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_ti, (*f).param_tipe, n * 8)
+            }
+            jika (*f).param_nama != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_nm, (*f).param_nama, n * 8)
+            }
+            jika (*f).param_id != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_id) }
+            jika (*f).param_tipe != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_tipe) }
+            jika (*f).param_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_nama) }
+            (*f).param_id = arr_id
+            (*f).param_tipe = arr_ti
+            (*f).param_nama = arr_nm
+            (*f).kapasitas_param = kap_baru
+        }
+        dest_n: <b64> = util::slot_pada((*f).param_nama, n) sebagai <b64>
+        (*dest_n) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+    }
+}
+
+
+fs hinisir_blok_baru(f: <HinisFungsi>, etiket: rangkaian) := <HinisBlok> {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan nihil sebagai <HinisBlok>
+    }
+    hasil: <HinisBlok> = nihil sebagai <HinisBlok>
+    riskan {
+        n: b64 = (*f).jumlah_blok
+        kap: b64 = (*f).kapasitas_blok
+        jika n >= kap {
+            kap_baru: b64 = hinisir_kapasitas_ganda(kap)
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*f).blok != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_baru, (*f).blok, n * 8)
+            }
+            jika (*f).blok != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*f).blok)
+            }
+            (*f).blok = arr_baru
+            (*f).kapasitas_blok = kap_baru
+        }
+        sz: b64 = util::ukuran_wajib(UKURAN_HIR_BLOK, "HinisBlok")
+        b: <HinisBlok> = stdmemori::alokasi_nol(sz) sebagai <HinisBlok>
+        jika b != (nihil sebagai <HinisBlok>) {
+            (*b).etiket = stdrangkaian::salin_rangkaian(etiket)
+            dest: <b64> = util::slot_pada((*f).blok, n) sebagai <b64>
+            (*dest) = b sebagai b64
+            (*f).jumlah_blok = n + 1
+            hasil = b
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs hinisir_tambah_inst(blok: <HinisBlok>, inst: <HinisInst>) := bensal {
+    jika blok == (nihil sebagai <HinisBlok>) || (blok sebagai b64) < 65536 {
+
+        kembalikan salah
+    }
+    jika inst == (nihil sebagai <HinisInst>) || (inst sebagai b64) < 65536 {
+
+        kembalikan salah
+    }
+    ok: bensal = salah
+    riskan {
+        n: b64 = (*blok).jumlah
+        kap: b64 = (*blok).kapasitas
+        jika n >= kap {
+            kap_baru: b64 = hinisir_kapasitas_ganda(kap)
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*blok).inst != (nihil sebagai <b8>) && n > 0 {
+                stdmemori::salin_memori(arr_baru, (*blok).inst, n * 8)
+            }
+            jika (*blok).inst != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*blok).inst)
+            }
+            (*blok).inst = arr_baru
+            (*blok).kapasitas = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*blok).inst, n) sebagai <b64>
+        (*dest) = inst sebagai b64
+        (*blok).jumlah = n + 1
+        ok = benar
+    }
+
+    kembalikan ok
+}
+
+
+fs hinisir_inst_baru() := <HinisInst> {
+    sz: b64 = util::ukuran_wajib(UKURAN_HIR_INST, "HinisInst")
+    p: <HinisInst> = stdmemori::alokasi_nol(sz) sebagai <HinisInst>
+    jika p == (nihil sebagai <HinisInst>) {
+
+        kembalikan nihil sebagai <HinisInst>
+    }
+    riskan {
+        (*p).tipe = HINIS_TIPE_VOID
+        (*p).baris = g_baris_inst
+    }
+
+    kembalikan p
+}
+
+
+fs hinisir_emit_const_i64(f: <HinisFungsi>, blok: <HinisBlok>, nilai: b64) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = HIR_OP_CONST_I64
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).imm = nilai
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_const_f64(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    bits: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = HIR_OP_CONST_F64
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_F64
+        (*inst).imm = bits
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_addr_of(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    ptr_id: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = HIR_OP_ADDR_OF
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_PTR
+        (*inst).arg0 = ptr_id
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_sitof(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    src_id: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = HIR_OP_SITOF
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_F64
+        (*inst).arg0 = src_id
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_ftoi(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    src_id: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = HIR_OP_FTOI
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).arg0 = src_id
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_fcvt(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    op: b64,
+    src_id: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = op
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).arg0 = src_id
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_call(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    nama: rangkaian,
+    tipe_ret: b64,
+    n_arg: b64,
+    arg_ids: <b8>,
+    apakah_ext: b64
+) := b64 {
+
+    kembalikan hinisir_emit_call_fpr(f, blok, nama, tipe_ret, n_arg, arg_ids, apakah_ext, 0)
+}
+
+
+fs hinisir_emit_call_fpr(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    nama: rangkaian,
+    tipe_ret: b64,
+    n_arg: b64,
+    arg_ids: <b8>,
+    apakah_ext: b64,
+    fpr_mask: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = 0
+    jika tipe_ret != HINIS_TIPE_VOID {
+        id = (*f).id_berikut
+        (*f).id_berikut = id + 1
+    }
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = HIR_OP_CALL
+        (*inst).hasil_id = id
+        (*inst).tipe = tipe_ret
+        (*inst).nama_kal = stdrangkaian::salin_rangkaian(nama)
+        (*inst).jumlah_arg = n_arg
+        (*inst).arg_ids = arg_ids
+        (*inst).apakah_extern = apakah_ext
+        (*inst).fpr_mask = fpr_mask
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_call_ind(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    fn_id: b64,
+    tipe_ret: b64,
+    n_arg: b64,
+    arg_ids: <b8>
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = 0
+    jika tipe_ret != HINIS_TIPE_VOID {
+        id = (*f).id_berikut
+        (*f).id_berikut = id + 1
+    }
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = HIR_OP_CALL_IND
+        (*inst).hasil_id = id
+        (*inst).tipe = tipe_ret
+        (*inst).arg0 = fn_id
+        (*inst).jumlah_arg = n_arg
+        (*inst).arg_ids = arg_ids
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_param(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    idx: b64,
+    tipe: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan 0
+    }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan 0
+    }
+    riskan {
+        (*inst).op = HIR_OP_PARAM
+        (*inst).hasil_id = id
+        (*inst).tipe = tipe
+        (*inst).imm = idx
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah {
+
+        kembalikan 0
+    }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_ret_void(blok: <HinisBlok>) := bensal {
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan salah
+    }
+    riskan {
+        (*inst).op = HIR_OP_RET_VOID
+        (*inst).hasil_id = 0
+        (*inst).tipe = HINIS_TIPE_VOID
+    }
+
+    kembalikan hinisir_tambah_inst(blok, inst)
+}
+
+
+fs hinisir_emit_ret(blok: <HinisBlok>, val_id: b64) := bensal {
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan salah
+    }
+    riskan {
+        (*inst).op = HIR_OP_RET
+        (*inst).hasil_id = 0
+        (*inst).tipe = HINIS_TIPE_VOID
+        (*inst).arg0 = val_id
+    }
+
+    kembalikan hinisir_tambah_inst(blok, inst)
+}
+
+
+fs hinisir_emit_binop(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    op: b64,
+    a: b64,
+    b: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = op
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).arg0 = a
+        (*inst).arg1 = b
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_unop(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    op: b64,
+    a: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = op
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).arg0 = a
+        (*inst).arg1 = 0
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_cmp(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    pred: b64,
+    a: b64,
+    b: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = HIR_OP_CMP
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).pred = pred
+        (*inst).arg0 = a
+        (*inst).arg1 = b
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_fcmp(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    pred: b64,
+    a: b64,
+    b: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = HIR_OP_FCMP
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).pred = pred
+        (*inst).arg0 = a
+        (*inst).arg1 = b
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_alloca(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = HIR_OP_ALLOCA
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_PTR
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_global_addr(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    nama: rangkaian
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = HIR_OP_GLOBAL_ADDR
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_PTR
+        (*inst).nama_kal = stdrangkaian::salin_rangkaian(nama)
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_asm_lincah_op(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    tmpl: rangkaian,
+    operan: <b8>,
+    n_operan: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = HIR_OP_ASM_LINCAH
+        (*inst).nama_kal = stdrangkaian::salin_rangkaian(tmpl)
+        (*inst).jumlah_operan = n_operan
+        jika n_operan > 0 {
+            arr: <b8> = stdmemori::alokasi_nol(n_operan * ukurandari(HinisAsmOperan))
+            k: b64 = 0
+            selagi k < n_operan {
+                src_op: <HinisAsmOperan> = ((operan sebagai b64) + k * ukurandari(HinisAsmOperan)) sebagai <HinisAsmOperan>
+                dst_op: <HinisAsmOperan> = ((arr sebagai b64) + k * ukurandari(HinisAsmOperan)) sebagai <HinisAsmOperan>
+                (*dst_op).peran = (*src_op).peran
+                (*dst_op).vreg = (*src_op).vreg
+                (*dst_op).apakah_mem = (*src_op).apakah_mem
+                (*dst_op).reg_asm = (*src_op).reg_asm
+                (*dst_op).nama = stdrangkaian::salin_rangkaian((*src_op).nama)
+                (*dst_op).cons = stdrangkaian::salin_rangkaian((*src_op).cons)
+                k = k + 1
+            }
+            (*inst).asm_operan = arr
+        }
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan 0
+}
+
+
+fs hinisir_emit_load(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    ptr_id: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = HIR_OP_LOAD
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).arg0 = ptr_id
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_store(
+    blok: <HinisBlok>,
+    val_id: b64,
+    ptr_id: b64
+) := bensal {
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan salah }
+    riskan {
+        (*inst).op = HIR_OP_STORE
+        (*inst).hasil_id = 0
+        (*inst).tipe = HINIS_TIPE_VOID
+        (*inst).arg0 = val_id
+        (*inst).arg1 = ptr_id
+    }
+
+    kembalikan hinisir_tambah_inst(blok, inst)
+}
+
+
+fs hinisir_emit_load_mem(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    addr_id: b64,
+    tipe: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = (*f).id_berikut
+    (*f).id_berikut = id + 1
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        jika tipe == HINIS_TIPE_I64 {
+            (*inst).op = HIR_OP_LOAD_MEM
+        } lain jika tipe == HINIS_TIPE_I8 {
+            (*inst).op = HIR_OP_LOAD_MEM_B8
+        } lain jika tipe == HINIS_TIPE_I16 {
+            (*inst).op = HIR_OP_LOAD_MEM_B16
+        } lain jika tipe == HINIS_TIPE_I32 {
+            (*inst).op = HIR_OP_LOAD_MEM_B32
+        } lainnya {
+            (*inst).op = HIR_OP_LOAD_MEM
+        }
+        (*inst).hasil_id = id
+        (*inst).tipe = tipe
+        (*inst).arg0 = addr_id
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_store_mem(
+    blok: <HinisBlok>,
+    val_id: b64,
+    addr_id: b64,
+    tipe: b64
+) := bensal {
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan salah }
+    riskan {
+        jika tipe == HINIS_TIPE_I64 {
+            (*inst).op = HIR_OP_STORE_MEM
+        } lain jika tipe == HINIS_TIPE_I8 {
+            (*inst).op = HIR_OP_STORE_MEM_B8
+        } lain jika tipe == HINIS_TIPE_I16 {
+            (*inst).op = HIR_OP_STORE_MEM_B16
+        } lain jika tipe == HINIS_TIPE_I32 {
+            (*inst).op = HIR_OP_STORE_MEM_B32
+        } lainnya {
+            (*inst).op = HIR_OP_STORE_MEM
+        }
+        (*inst).hasil_id = 0
+        (*inst).tipe = HINIS_TIPE_VOID
+        (*inst).arg0 = val_id
+        (*inst).arg1 = addr_id
+    }
+
+    kembalikan hinisir_tambah_inst(blok, inst)
+}
+
+
+fs hinisir_emit_br(
+    blok: <HinisBlok>,
+    tujuan: rangkaian
+) := bensal {
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan salah }
+    riskan {
+        (*inst).op = HIR_OP_BR
+        (*inst).hasil_id = 0
+        (*inst).tipe = HINIS_TIPE_VOID
+        (*inst).nama_kal = stdrangkaian::salin_rangkaian(tujuan)
+    }
+
+    kembalikan hinisir_tambah_inst(blok, inst)
+}
+
+
+fs hinisir_emit_cbr(
+    blok: <HinisBlok>,
+    cond_id: b64,
+    target_then: rangkaian,
+    target_else: rangkaian
+) := bensal {
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan salah }
+    riskan {
+        (*inst).op = HIR_OP_CBR
+        (*inst).hasil_id = 0
+        (*inst).tipe = HINIS_TIPE_VOID
+        (*inst).arg0 = cond_id
+        (*inst).target0 = stdrangkaian::salin_rangkaian(target_then)
+        (*inst).target1 = stdrangkaian::salin_rangkaian(target_else)
+    }
+
+    kembalikan hinisir_tambah_inst(blok, inst)
+}
+
+
+fs hinisir_emit_phi(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    val_ids: <b8>,
+    labels: <b8>,
+    n_incoming: b64
+) := b64 {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan 0 }
+    id: b64 = 0
+    riskan {
+        id = (*f).id_berikut
+        (*f).id_berikut = id + 1
+    }
+    inst: <HinisInst> = hinisir_inst_baru()
+    jika inst == (nihil sebagai <HinisInst>) { kembalikan 0 }
+    riskan {
+        (*inst).op = HIR_OP_PHI
+        (*inst).hasil_id = id
+        (*inst).tipe = HINIS_TIPE_I64
+        (*inst).jumlah_arg = n_incoming
+        jika n_incoming > 0 {
+            arr_v: <b8> = stdmemori::alokasi_nol(n_incoming * 8)
+            arr_l: <b8> = stdmemori::alokasi_nol(n_incoming * 8)
+            stdmemori::salin_memori(arr_v, val_ids, n_incoming * 8)
+            k: b64 = 0
+            selagi k < n_incoming {
+                sl: <rangkaian> = util::slot_pada(labels, k) sebagai <rangkaian>
+                dl: <b64> = util::slot_pada(arr_l, k) sebagai <b64>
+                (*dl) = stdrangkaian::salin_rangkaian((*sl)) sebagai b64
+                k = k + 1
+            }
+            (*inst).arg_ids = arr_v
+            (*inst).phi_labels = arr_l
+        }
+    }
+    jika hinisir_tambah_inst(blok, inst) == salah { kembalikan 0 }
+
+    kembalikan id
+}
+
+
+fs hinisir_emit_phi_2(
+    f: <HinisFungsi>,
+    blok: <HinisBlok>,
+    val0: b64,
+    label0_blok: <HinisBlok>,
+    val1: b64,
+    label1_blok: <HinisBlok>
+) := bensal {
+    jika f == (nihil sebagai <HinisFungsi>) || blok == (nihil sebagai <HinisBlok>) { kembalikan salah }
+    arr_v: [b64 :> 2]
+    arr_l: [rangkaian :> 2]
+    arr_v[0] = val0
+    arr_v[1] = val1
+    riskan {
+        arr_l[0] = (*label0_blok).etiket
+        arr_l[1] = (*label1_blok).etiket
+    }
+    phi_id: b64 = hinisir_emit_phi(f, blok, (&arr_v) sebagai <b8>, (&arr_l) sebagai <b8>, 2)
+    jika phi_id == 0 { kembalikan salah }
+
+    kembalikan benar
+}
+
+
+fs hinisir_phi_hasil(blok: <HinisBlok>) := b64 {
+    jika blok == (nihil sebagai <HinisBlok>) { kembalikan 0 }
+    res: b64 = 0
+    riskan {
+        jika (*blok).jumlah > 0 {
+            slot: <b64> = util::slot_pada((*blok).inst, 0) sebagai <b64>
+            inst: <HinisInst> = (*slot) sebagai <HinisInst>
+            jika inst != (nihil sebagai <HinisInst>) && (*inst).op == HIR_OP_PHI {
+                res = (*inst).hasil_id
+            }
+        }
+    }
+
+    kembalikan res
+}
+
+
+fs hinisir_cari_fungsi(m: <HinisModul>, nama: rangkaian) := <HinisFungsi> {
+    jika m == (nihil sebagai <HinisModul>) {
+
+        kembalikan nihil sebagai <HinisFungsi>
+    }
+    i: b64 = 0
+    selagi i < (*m).jumlah_fungsi {
+        slot: <b64> = util::slot_pada((*m).fungsi, i) sebagai <b64>
+        fp: <HinisFungsi> = (*slot) sebagai <HinisFungsi>
+        jika fp != (nihil sebagai <HinisFungsi>) {
+            jika stdrangkaian::erangkaian((*fp).nama, nama) {
+
+                kembalikan fp
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan nihil sebagai <HinisFungsi>
+}
+
+
+fs hinisir_op_menghasilkan_vreg(op: b64) := bensal {
+    jika op == HIR_OP_CONST_I64 || op == HIR_OP_CALL ||
+       op == HIR_OP_ADD || op == HIR_OP_SUB || op == HIR_OP_MUL || op == HIR_OP_DIV || op == HIR_OP_MOD ||
+       op == HIR_OP_UDIV || op == HIR_OP_UMOD ||
+       op == HIR_OP_AND || op == HIR_OP_OR || op == HIR_OP_XOR || op == HIR_OP_SHL || op == HIR_OP_SHR || op == HIR_OP_SAR ||
+       op == HIR_OP_NOT || op == HIR_OP_CMP || op == HIR_OP_ALLOCA || op == HIR_OP_LOAD || op == HIR_OP_PHI ||
+       op == HIR_OP_GLOBAL_ADDR || op == HIR_OP_PARAM || op == HIR_OP_ADDR_OF ||
+       op == HIR_OP_LOAD_MEM || op == HIR_OP_LOAD_MEM_B8 || op == HIR_OP_LOAD_MEM_B16 || op == HIR_OP_LOAD_MEM_B32 || op == HIR_OP_CONST_F64 ||
+       op == HIR_OP_FADD || op == HIR_OP_FSUB || op == HIR_OP_FMUL || op == HIR_OP_FDIV || op == HIR_OP_FCMP ||
+       op == HIR_OP_SITOF || op == HIR_OP_FTOI || op == HIR_OP_FCVT_F16_TO_F64 || op == HIR_OP_FCVT_F64_TO_F16 || op == HIR_OP_FCVT_F32_TO_F64 || op == HIR_OP_FCVT_F64_TO_F32 || op == HIR_OP_FCVT_F128_TO_F64 || op == HIR_OP_FCVT_F64_TO_F128 || op == HIR_OP_CALL_IND {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs hinisir_verifikasi_cache_bangun(f: <HinisFungsi>) := kosong {
+    jika g_ver_def_seen != (nihil sebagai <b8>) {
+        stdmemori::bebaskan(g_ver_def_seen)
+        g_ver_def_seen = nihil sebagai <b8>
+    }
+    g_ver_def_f = nihil sebagai <HinisFungsi>
+    g_ver_def_kap = 0
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan
+    }
+
+    kap: b64 = (*f).id_berikut + 1
+    jika kap < 64 { kap = 64 }
+    g_ver_def_f = f
+    g_ver_def_kap = kap
+    g_ver_def_seen = stdmemori::alokasi_nol(kap * 8)
+
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blok: <HinisBlok> = (*sb) sebagai <HinisBlok>
+        jika blok != (nihil sebagai <HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blok).jumlah {
+                si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                inst: <HinisInst> = (*si) sebagai <HinisInst>
+                jika inst != (nihil sebagai <HinisInst>) && hinisir_op_menghasilkan_vreg((*inst).op) {
+                    jika (*inst).hasil_id < kap {
+                        sd: <b64> = util::slot_pada(g_ver_def_seen, (*inst).hasil_id) sebagai <b64>
+                        (*sd) = 1
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+}
+
+
+fs hinisir_def_id_di_fungsi(f: <HinisFungsi>, id: b64) := bensal {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan salah }
+    jika g_ver_def_f == f && g_ver_def_seen != (nihil sebagai <b8>) && id < g_ver_def_kap {
+        sd_cache: <b64> = util::slot_pada(g_ver_def_seen, id) sebagai <b64>
+
+        kembalikan (*sd_cache) != 0
+    }
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blok: <HinisBlok> = (*sb) sebagai <HinisBlok>
+        jika blok != (nihil sebagai <HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blok).jumlah {
+                si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                inst: <HinisInst> = (*si) sebagai <HinisInst>
+                jika inst != (nihil sebagai <HinisInst>) {
+                    op: b64 = (*inst).op
+                    jika op == HIR_OP_CONST_I64 || op == HIR_OP_CALL ||
+                       op == HIR_OP_ADD || op == HIR_OP_SUB || op == HIR_OP_MUL || op == HIR_OP_DIV || op == HIR_OP_MOD ||
+                       op == HIR_OP_UDIV || op == HIR_OP_UMOD ||
+                       op == HIR_OP_AND || op == HIR_OP_OR || op == HIR_OP_XOR || op == HIR_OP_SHL || op == HIR_OP_SHR || op == HIR_OP_SAR ||
+                       op == HIR_OP_NOT || op == HIR_OP_CMP ||
+                       op == HIR_OP_ALLOCA || op == HIR_OP_LOAD || op == HIR_OP_PHI ||
+                       op == HIR_OP_GLOBAL_ADDR || op == HIR_OP_PARAM || op == HIR_OP_ADDR_OF ||
+                       op == HIR_OP_LOAD_MEM || op == HIR_OP_LOAD_MEM_B8 || op == HIR_OP_LOAD_MEM_B16 || op == HIR_OP_LOAD_MEM_B32 ||
+                       op == HIR_OP_CONST_F64 || op == HIR_OP_FADD || op == HIR_OP_FSUB || op == HIR_OP_FMUL || op == HIR_OP_FDIV || op == HIR_OP_FCMP ||
+                       op == HIR_OP_SITOF || op == HIR_OP_FTOI || op == HIR_OP_FCVT_F16_TO_F64 || op == HIR_OP_FCVT_F64_TO_F16 || op == HIR_OP_FCVT_F32_TO_F64 || op == HIR_OP_FCVT_F64_TO_F32 || op == HIR_OP_FCVT_F128_TO_F64 || op == HIR_OP_FCVT_F64_TO_F128 || op == HIR_OP_CALL_IND {
+                        jika (*inst).hasil_id == id {
+
+                            kembalikan benar
+                        }
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs hinisir_cari_blok(f: <HinisFungsi>, etiket: rangkaian) := <HinisBlok> {
+    jika f == (nihil sebagai <HinisFungsi>) { kembalikan nihil sebagai <HinisBlok> }
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blok: <HinisBlok> = (*sb) sebagai <HinisBlok>
+        jika blok != (nihil sebagai <HinisBlok>) {
+            jika stdrangkaian::erangkaian((*blok).etiket, etiket) {
+
+                kembalikan blok
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan nihil sebagai <HinisBlok>
+}
+
+
+fs hinisir_verifikasi_fungsi(m: <HinisModul>, f: <HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <HinisFungsi>) {
+
+        kembalikan salah
+    }
+    jika (*f).jumlah_blok == 0 {
+        hinisir_lapor(m, stdrangkaian::gabung("fungsi tanpa blok: @", (*f).nama))
+
+        kembalikan salah
+    }
+    hinisir_verifikasi_cache_bangun(f)
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blok: <HinisBlok> = (*sb) sebagai <HinisBlok>
+        ji: b64 = 0
+        sudah_non_phi: bensal = salah
+        selagi ji < (*blok).jumlah {
+            si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+            inst: <HinisInst> = (*si) sebagai <HinisInst>
+            jika inst == (nihil sebagai <HinisInst>) {
+                hinisir_lapor(m, "instruksi nihil")
+
+                kembalikan salah
+            }
+            op: b64 = (*inst).op
+            jika op == HIR_OP_PHI {
+                jika sudah_non_phi {
+                    hinisir_lapor(m, stdrangkaian::gabung("V6: PHI di luar kepala blok di @", (*f).nama))
+
+                    kembalikan salah
+                }
+                n_phi: b64 = (*inst).jumlah_arg
+                ki: b64 = 0
+                selagi ki < n_phi {
+                    sv_phi: <b64> = util::slot_pada((*inst).arg_ids, ki) sebagai <b64>
+                    sl_phi: <rangkaian> = util::slot_pada((*inst).phi_labels, ki) sebagai <rangkaian>
+                    jika hinisir_cari_blok(f, (*sl_phi)) == (nihil sebagai <HinisBlok>) {
+                        hinisir_lapor(m, stdrangkaian::gabung("V7: PHI etiket tak dikenal di @", (*f).nama))
+
+                        kembalikan salah
+                    }
+                    jika hinisir_def_id_di_fungsi(f, (*sv_phi)) == salah {
+                        hinisir_lapor(m, stdrangkaian::gabung("V7: PHI nilai tak terdefinisi di @", (*f).nama))
+
+                        kembalikan salah
+                    }
+                    ki = ki + 1
+                }
+            } lainnya {
+                sudah_non_phi = benar
+            }
+            jika op == HIR_OP_CONST_I64 || op == HIR_OP_ALLOCA || op == HIR_OP_PHI {
+            } lain jika op == HIR_OP_CALL {
+                jika (*inst).nama_kal.panjang() == 0 {
+                    hinisir_lapor(m, "call tanpa nama")
+
+                    kembalikan salah
+                }
+                jika (*inst).apakah_extern == 0 {
+                    jika hinisir_cari_fungsi(m, (*inst).nama_kal) == (nihil sebagai <HinisFungsi>) {
+                        hinisir_lapor(m, stdrangkaian::gabung("call ke fungsi tak dikenal: @", (*inst).nama_kal))
+
+                        kembalikan salah
+                    }
+                }
+            } lain jika op == HIR_OP_CALL_IND {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("call_ind memakai penunjuk fungsi tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_LOAD {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("load memakai ptr tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_LOAD_MEM || op == HIR_OP_LOAD_MEM_B8 || op == HIR_OP_LOAD_MEM_B16 || op == HIR_OP_LOAD_MEM_B32 {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("load_mem memakai alamat tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_STORE_MEM || op == HIR_OP_STORE_MEM_B8 || op == HIR_OP_STORE_MEM_B16 || op == HIR_OP_STORE_MEM_B32 {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah || hinisir_def_id_di_fungsi(f, (*inst).arg1) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("store_mem memakai nilai/alamat tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_STORE {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("store memakai nilai tak terdefinisi (%", stdrangkaian::gabung(hinisir_b64_ke_teks((*inst).arg0), stdrangkaian::gabung(") di @", (*f).nama))))
+
+                    kembalikan salah
+                }
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg1) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("store memakai ptr tak terdefinisi (%", stdrangkaian::gabung(hinisir_b64_ke_teks((*inst).arg1), stdrangkaian::gabung(") di @", (*f).nama))))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_ADD || op == HIR_OP_SUB || op == HIR_OP_MUL || op == HIR_OP_DIV || op == HIR_OP_MOD || op == HIR_OP_UDIV || op == HIR_OP_UMOD {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah || hinisir_def_id_di_fungsi(f, (*inst).arg1) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("binop memakai nilai tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_CMP || op == HIR_OP_FCMP {
+                jika (*inst).pred < HINIS_PRED_EQ || (*inst).pred > HINIS_PRED_GE {
+                    hinisir_lapor(m, stdrangkaian::gabung("predikat cmp tidak valid di @", (*f).nama))
+
+                    kembalikan salah
+                }
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah || hinisir_def_id_di_fungsi(f, (*inst).arg1) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("cmp memakai nilai tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_RET {
+                jika (*inst).arg0 != 0 || hinisir_def_id_di_fungsi(f, 0) {
+                    jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                        hinisir_lapor(m, stdrangkaian::gabung("ret memakai nilai tak terdefinisi di @", (*f).nama))
+
+                        kembalikan salah
+                    }
+                }
+            } lain jika op == HIR_OP_BR {
+                jika hinisir_cari_blok(f, (*inst).nama_kal) == (nihil sebagai <HinisBlok>) {
+                    hinisir_lapor(m, stdrangkaian::gabung("br ke etiket tak dikenal di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_CBR {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("cbr memakai cond tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+                jika hinisir_cari_blok(f, (*inst).target0) == (nihil sebagai <HinisBlok>) ||
+                   hinisir_cari_blok(f, (*inst).target1) == (nihil sebagai <HinisBlok>) {
+                    hinisir_lapor(m, stdrangkaian::gabung("cbr ke etiket tak dikenal di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_PARAM || op == HIR_OP_RET_VOID || op == HIR_OP_CONST_F64 {
+            } lain jika op == HIR_OP_AND || op == HIR_OP_OR || op == HIR_OP_XOR || op == HIR_OP_SHL || op == HIR_OP_SHR || op == HIR_OP_SAR {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah || hinisir_def_id_di_fungsi(f, (*inst).arg1) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("bitop memakai nilai tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_NOT {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("not memakai nilai tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_GLOBAL_ADDR {
+                jika (*inst).nama_kal.panjang() == 0 {
+                    hinisir_lapor(m, stdrangkaian::gabung("global_addr tanpa nama di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_ADDR_OF {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("addr_of memakai nilai tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_ASM_LINCAH {
+                jika (*inst).nama_kal.panjang() == 0 {
+                    hinisir_lapor(m, stdrangkaian::gabung("asm_lincah tanpa teks di @", (*f).nama))
+
+                    kembalikan salah
+                }
+
+                n_asm_op: b64 = (*inst).jumlah_operan
+                ko: b64 = 0
+                selagi ko < n_asm_op {
+                    op_asm2: <HinisAsmOperan> = (((*inst).asm_operan sebagai b64) + ko * ukurandari(HinisAsmOperan)) sebagai <HinisAsmOperan>
+                    jika (*op_asm2).peran == HINIS_ASM_KELUARAN || (*op_asm2).peran == HINIS_ASM_MASUKAN {
+                        jika (*op_asm2).vreg != 0 {
+                            jika hinisir_def_id_di_fungsi(f, (*op_asm2).vreg) == salah {
+                                hinisir_lapor(m, stdrangkaian::gabung("asm_lincah operan memakai nilai tak terdefinisi di @", (*f).nama))
+
+                                kembalikan salah
+                            }
+                        }
+                    }
+                    ko = ko + 1
+                }
+            } lain jika op == HIR_OP_SITOF || op == HIR_OP_FTOI || op == HIR_OP_FCVT_F16_TO_F64 || op == HIR_OP_FCVT_F64_TO_F16 || op == HIR_OP_FCVT_F32_TO_F64 || op == HIR_OP_FCVT_F64_TO_F32 || op == HIR_OP_FCVT_F128_TO_F64 || op == HIR_OP_FCVT_F64_TO_F128 {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("konversi float memakai nilai tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_FADD || op == HIR_OP_FSUB || op == HIR_OP_FMUL || op == HIR_OP_FDIV {
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah || hinisir_def_id_di_fungsi(f, (*inst).arg1) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("fbinop memakai nilai tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lain jika op == HIR_OP_FCMP {
+                jika (*inst).pred < HINIS_PRED_EQ || (*inst).pred > HINIS_PRED_GE {
+                    hinisir_lapor(m, stdrangkaian::gabung("predikat fcmp tidak valid di @", (*f).nama))
+
+                    kembalikan salah
+                }
+                jika hinisir_def_id_di_fungsi(f, (*inst).arg0) == salah || hinisir_def_id_di_fungsi(f, (*inst).arg1) == salah {
+                    hinisir_lapor(m, stdrangkaian::gabung("fcmp memakai nilai tak terdefinisi di @", (*f).nama))
+
+                    kembalikan salah
+                }
+            } lainnya {
+                hinisir_lapor(m, "op HinisIR tidak dikenal")
+
+                kembalikan salah
+            }
+            ji = ji + 1
+        }
+        bi = bi + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs hinisir_verifikasi(m: <HinisModul>) := bensal {
+    jika m == (nihil sebagai <HinisModul>) {
+
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < (*m).jumlah_fungsi {
+        slot: <b64> = util::slot_pada((*m).fungsi, i) sebagai <b64>
+        f: <HinisFungsi> = (*slot) sebagai <HinisFungsi>
+        jika f != (nihil sebagai <HinisFungsi>) {
+            j: b64 = i + 1
+            selagi j < (*m).jumlah_fungsi {
+                s2: <b64> = util::slot_pada((*m).fungsi, j) sebagai <b64>
+                f2: <HinisFungsi> = (*s2) sebagai <HinisFungsi>
+                jika f2 != (nihil sebagai <HinisFungsi>) {
+                    jika stdrangkaian::erangkaian((*f).nama, (*f2).nama) {
+                        hinisir_lapor(m, stdrangkaian::gabung("nama fungsi duplikat: @", (*f).nama))
+
+                        kembalikan salah
+                    }
+                }
+                j = j + 1
+            }
+            jika hinisir_verifikasi_fungsi(m, f) == salah {
+
+                kembalikan salah
+            }
+        }
+        i = i + 1
+    }
+    jika (*m).ada_galat != 0 {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs hinisir_pred_teks(pred: b64) := rangkaian {
+    jika pred == HINIS_PRED_EQ { kembalikan "eq" }
+    jika pred == HINIS_PRED_NE { kembalikan "ne" }
+    jika pred == HINIS_PRED_LT { kembalikan "lt" }
+    jika pred == HINIS_PRED_LE { kembalikan "le" }
+    jika pred == HINIS_PRED_GT { kembalikan "gt" }
+    jika pred == HINIS_PRED_GE { kembalikan "ge" }
+
+    kembalikan "eq"
+}
+
+
+fs hinisir_dump_inst(inst: <HinisInst>) := rangkaian {
+    jika inst == (nihil sebagai <HinisInst>) {
+
+        kembalikan ""
+    }
+    op: b64 = (*inst).op
+    jika op == HIR_OP_CONST_I64 {
+        s: rangkaian = "  %"
+        s = stdrangkaian::gabung(s, hinisir_b64_ke_teks((*inst).hasil_id))
+        s = stdrangkaian::gabung(s, " = const.i64 ")
+        s = stdrangkaian::gabung(s, hinisir_b64_ke_teks((*inst).imm))
+        s = stdrangkaian::gabung(s, "\n")
+
+        kembalikan s
+    }
+    jika op == HIR_OP_PARAM {
+
+        kembalikan ""
+    }
+    jika op == HIR_OP_CONST_F64 {
+        sf: rangkaian = "  %"
+        sf = stdrangkaian::gabung(sf, hinisir_b64_ke_teks((*inst).hasil_id))
+        sf = stdrangkaian::gabung(sf, " = const.f64 ")
+        sf = stdrangkaian::gabung(sf, hinisir_hex_teks((*inst).imm))
+        sf = stdrangkaian::gabung(sf, "\n")
+
+        kembalikan sf
+    }
+    jika op == HIR_OP_CALL_IND {
+        sci: rangkaian = "  %"
+        sci = stdrangkaian::gabung(sci, hinisir_b64_ke_teks((*inst).hasil_id))
+        sci = stdrangkaian::gabung(sci, " = call_ind %")
+        sci = stdrangkaian::gabung(sci, hinisir_b64_ke_teks((*inst).arg0))
+        sci = stdrangkaian::gabung(sci, "(")
+        n_ci: b64 = (*inst).jumlah_arg
+        k_ci: b64 = 0
+        selagi k_ci < n_ci {
+            jika k_ci > 0 { sci = stdrangkaian::gabung(sci, ", ") }
+            sci = stdrangkaian::gabung(sci, "%")
+            slot_ci: <b64> = util::slot_pada((*inst).arg_ids, k_ci) sebagai <b64>
+            sci = stdrangkaian::gabung(sci, hinisir_b64_ke_teks((*slot_ci)))
+            k_ci = k_ci + 1
+        }
+        sci = stdrangkaian::gabung(sci, ")\n")
+
+        kembalikan sci
+    }
+    jika op == HIR_OP_CALL {
+        s2: rangkaian = "  "
+        jika (*inst).hasil_id != 0 {
+            s2 = stdrangkaian::gabung(s2, "%")
+            s2 = stdrangkaian::gabung(s2, hinisir_b64_ke_teks((*inst).hasil_id))
+            s2 = stdrangkaian::gabung(s2, " = ")
+        }
+        s2 = stdrangkaian::gabung(s2, "call @")
+        s2 = stdrangkaian::gabung(s2, (*inst).nama_kal)
+        s2 = stdrangkaian::gabung(s2, "(")
+        n_ca: b64 = (*inst).jumlah_arg
+        k_ca: b64 = 0
+        selagi k_ca < n_ca {
+            jika k_ca > 0 { s2 = stdrangkaian::gabung(s2, ", ") }
+            s2 = stdrangkaian::gabung(s2, "%")
+            slot_ca: <b64> = util::slot_pada((*inst).arg_ids, k_ca) sebagai <b64>
+            s2 = stdrangkaian::gabung(s2, hinisir_b64_ke_teks((*slot_ca)))
+            k_ca = k_ca + 1
+        }
+        s2 = stdrangkaian::gabung(s2, ")\n")
+
+        kembalikan s2
+    }
+    jika op == HIR_OP_RET {
+        s3: rangkaian = "  ret %"
+        s3 = stdrangkaian::gabung(s3, hinisir_b64_ke_teks((*inst).arg0))
+        s3 = stdrangkaian::gabung(s3, "\n")
+
+        kembalikan s3
+    }
+    jika op == HIR_OP_RET_VOID {
+
+        kembalikan "  ret void\n"
+    }
+    jika op == HIR_OP_ADD || op == HIR_OP_SUB || op == HIR_OP_MUL || op == HIR_OP_DIV || op == HIR_OP_MOD || op == HIR_OP_UDIV || op == HIR_OP_UMOD || op == HIR_OP_AND || op == HIR_OP_OR || op == HIR_OP_XOR || op == HIR_OP_SHL || op == HIR_OP_SHR || op == HIR_OP_SAR {
+        op_name: rangkaian = "add"
+        jika op == HIR_OP_SUB { op_name = "sub" }
+        jika op == HIR_OP_MUL { op_name = "mul" }
+        jika op == HIR_OP_DIV { op_name = "div" }
+        jika op == HIR_OP_MOD { op_name = "mod" }
+        jika op == HIR_OP_UDIV { op_name = "udiv" }
+        jika op == HIR_OP_UMOD { op_name = "umod" }
+        jika op == HIR_OP_AND { op_name = "and" }
+        jika op == HIR_OP_OR  { op_name = "or" }
+        jika op == HIR_OP_XOR { op_name = "xor" }
+        jika op == HIR_OP_SHL { op_name = "shl" }
+        jika op == HIR_OP_SHR { op_name = "shr" }
+        jika op == HIR_OP_SAR { op_name = "sar" }
+        s4: rangkaian = "  %"
+        s4 = stdrangkaian::gabung(s4, hinisir_b64_ke_teks((*inst).hasil_id))
+        s4 = stdrangkaian::gabung(s4, " = ")
+        s4 = stdrangkaian::gabung(s4, op_name)
+        s4 = stdrangkaian::gabung(s4, " %")
+        s4 = stdrangkaian::gabung(s4, hinisir_b64_ke_teks((*inst).arg0))
+        s4 = stdrangkaian::gabung(s4, ", %")
+        s4 = stdrangkaian::gabung(s4, hinisir_b64_ke_teks((*inst).arg1))
+        s4 = stdrangkaian::gabung(s4, "\n")
+
+        kembalikan s4
+    }
+    jika op == HIR_OP_FADD || op == HIR_OP_FSUB || op == HIR_OP_FMUL || op == HIR_OP_FDIV {
+        fop_name: rangkaian = "fadd"
+        jika op == HIR_OP_FSUB { fop_name = "fsub" }
+        jika op == HIR_OP_FMUL { fop_name = "fmul" }
+        jika op == HIR_OP_FDIV { fop_name = "fdiv" }
+        sf2: rangkaian = "  %"
+        sf2 = stdrangkaian::gabung(sf2, hinisir_b64_ke_teks((*inst).hasil_id))
+        sf2 = stdrangkaian::gabung(sf2, " = ")
+        sf2 = stdrangkaian::gabung(sf2, fop_name)
+        sf2 = stdrangkaian::gabung(sf2, " %")
+        sf2 = stdrangkaian::gabung(sf2, hinisir_b64_ke_teks((*inst).arg0))
+        sf2 = stdrangkaian::gabung(sf2, ", %")
+        sf2 = stdrangkaian::gabung(sf2, hinisir_b64_ke_teks((*inst).arg1))
+        sf2 = stdrangkaian::gabung(sf2, "\n")
+
+        kembalikan sf2
+    }
+    jika op == HIR_OP_SITOF || op == HIR_OP_FTOI || op == HIR_OP_FCVT_F16_TO_F64 || op == HIR_OP_FCVT_F64_TO_F16 || op == HIR_OP_FCVT_F32_TO_F64 || op == HIR_OP_FCVT_F64_TO_F32 || op == HIR_OP_FCVT_F128_TO_F64 || op == HIR_OP_FCVT_F64_TO_F128 {
+        cv_name: rangkaian = "sitof"
+        jika op == HIR_OP_FTOI { cv_name = "ftoi" }
+        jika op == HIR_OP_FCVT_F16_TO_F64 { cv_name = "fcvt.f16.to.f64" }
+        jika op == HIR_OP_FCVT_F64_TO_F16 { cv_name = "fcvt.f64.to.f16" }
+        jika op == HIR_OP_FCVT_F32_TO_F64 { cv_name = "fcvt.f32.to.f64" }
+        jika op == HIR_OP_FCVT_F64_TO_F32 { cv_name = "fcvt.f64.to.f32" }
+        jika op == HIR_OP_FCVT_F128_TO_F64 { cv_name = "fcvt.f128.to.f64" }
+        jika op == HIR_OP_FCVT_F64_TO_F128 { cv_name = "fcvt.f64.to.f128" }
+        scv: rangkaian = "  %"
+        scv = stdrangkaian::gabung(scv, hinisir_b64_ke_teks((*inst).hasil_id))
+        scv = stdrangkaian::gabung(scv, " = ")
+        scv = stdrangkaian::gabung(scv, cv_name)
+        scv = stdrangkaian::gabung(scv, " %")
+        scv = stdrangkaian::gabung(scv, hinisir_b64_ke_teks((*inst).arg0))
+        scv = stdrangkaian::gabung(scv, "\n")
+
+        kembalikan scv
+    }
+    jika op == HIR_OP_CMP {
+        s5: rangkaian = "  %"
+        s5 = stdrangkaian::gabung(s5, hinisir_b64_ke_teks((*inst).hasil_id))
+        s5 = stdrangkaian::gabung(s5, " = cmp.")
+        s5 = stdrangkaian::gabung(s5, hinisir_pred_teks((*inst).pred))
+        s5 = stdrangkaian::gabung(s5, " %")
+        s5 = stdrangkaian::gabung(s5, hinisir_b64_ke_teks((*inst).arg0))
+        s5 = stdrangkaian::gabung(s5, ", %")
+        s5 = stdrangkaian::gabung(s5, hinisir_b64_ke_teks((*inst).arg1))
+        s5 = stdrangkaian::gabung(s5, "\n")
+
+        kembalikan s5
+    }
+    jika op == HIR_OP_FCMP {
+        s5f: rangkaian = "  %"
+        s5f = stdrangkaian::gabung(s5f, hinisir_b64_ke_teks((*inst).hasil_id))
+        s5f = stdrangkaian::gabung(s5f, " = fcmp.")
+        s5f = stdrangkaian::gabung(s5f, hinisir_pred_teks((*inst).pred))
+        s5f = stdrangkaian::gabung(s5f, " %")
+        s5f = stdrangkaian::gabung(s5f, hinisir_b64_ke_teks((*inst).arg0))
+        s5f = stdrangkaian::gabung(s5f, ", %")
+        s5f = stdrangkaian::gabung(s5f, hinisir_b64_ke_teks((*inst).arg1))
+        s5f = stdrangkaian::gabung(s5f, "\n")
+
+        kembalikan s5f
+    }
+    jika op == HIR_OP_ALLOCA {
+        s6: rangkaian = "  %"
+        s6 = stdrangkaian::gabung(s6, hinisir_b64_ke_teks((*inst).hasil_id))
+        s6 = stdrangkaian::gabung(s6, " = alloca.i64\n")
+
+        kembalikan s6
+    }
+    jika op == HIR_OP_LOAD {
+        s7: rangkaian = "  %"
+        s7 = stdrangkaian::gabung(s7, hinisir_b64_ke_teks((*inst).hasil_id))
+        s7 = stdrangkaian::gabung(s7, " = load %")
+        s7 = stdrangkaian::gabung(s7, hinisir_b64_ke_teks((*inst).arg0))
+        s7 = stdrangkaian::gabung(s7, "\n")
+
+        kembalikan s7
+    }
+    jika op == HIR_OP_STORE {
+        s8: rangkaian = "  store %"
+        s8 = stdrangkaian::gabung(s8, hinisir_b64_ke_teks((*inst).arg0))
+        s8 = stdrangkaian::gabung(s8, ", %")
+        s8 = stdrangkaian::gabung(s8, hinisir_b64_ke_teks((*inst).arg1))
+        s8 = stdrangkaian::gabung(s8, "\n")
+
+        kembalikan s8
+    }
+    jika op == HIR_OP_LOAD_MEM {
+        s7m: rangkaian = "  %"
+        s7m = stdrangkaian::gabung(s7m, hinisir_b64_ke_teks((*inst).hasil_id))
+        s7m = stdrangkaian::gabung(s7m, " = load_mem %")
+        s7m = stdrangkaian::gabung(s7m, hinisir_b64_ke_teks((*inst).arg0))
+        s7m = stdrangkaian::gabung(s7m, "\n")
+
+        kembalikan s7m
+    }
+    jika op == HIR_OP_LOAD_MEM_B8 {
+        s7b: rangkaian = "  %"
+        s7b = stdrangkaian::gabung(s7b, hinisir_b64_ke_teks((*inst).hasil_id))
+        s7b = stdrangkaian::gabung(s7b, " = load_mem.b8 %")
+        s7b = stdrangkaian::gabung(s7b, hinisir_b64_ke_teks((*inst).arg0))
+        s7b = stdrangkaian::gabung(s7b, "\n")
+
+        kembalikan s7b
+    }
+    jika op == HIR_OP_LOAD_MEM_B16 {
+        s7c: rangkaian = "  %"
+        s7c = stdrangkaian::gabung(s7c, hinisir_b64_ke_teks((*inst).hasil_id))
+        s7c = stdrangkaian::gabung(s7c, " = load_mem.b16 %")
+        s7c = stdrangkaian::gabung(s7c, hinisir_b64_ke_teks((*inst).arg0))
+        s7c = stdrangkaian::gabung(s7c, "\n")
+
+        kembalikan s7c
+    }
+    jika op == HIR_OP_STORE_MEM_B16 {
+        s8c: rangkaian = "  store_mem.b16 %"
+        s8c = stdrangkaian::gabung(s8c, hinisir_b64_ke_teks((*inst).arg0))
+        s8c = stdrangkaian::gabung(s8c, ", %")
+        s8c = stdrangkaian::gabung(s8c, hinisir_b64_ke_teks((*inst).arg1))
+        s8c = stdrangkaian::gabung(s8c, "\n")
+
+        kembalikan s8c
+    }
+    jika op == HIR_OP_LOAD_MEM_B32 {
+        s7d: rangkaian = "  %"
+        s7d = stdrangkaian::gabung(s7d, hinisir_b64_ke_teks((*inst).hasil_id))
+        s7d = stdrangkaian::gabung(s7d, " = load_mem.b32 %")
+        s7d = stdrangkaian::gabung(s7d, hinisir_b64_ke_teks((*inst).arg0))
+        s7d = stdrangkaian::gabung(s7d, "\n")
+
+        kembalikan s7d
+    }
+    jika op == HIR_OP_STORE_MEM_B32 {
+        s8d: rangkaian = "  store_mem.b32 %"
+        s8d = stdrangkaian::gabung(s8d, hinisir_b64_ke_teks((*inst).arg0))
+        s8d = stdrangkaian::gabung(s8d, ", %")
+        s8d = stdrangkaian::gabung(s8d, hinisir_b64_ke_teks((*inst).arg1))
+        s8d = stdrangkaian::gabung(s8d, "\n")
+
+        kembalikan s8d
+    }
+    jika op == HIR_OP_STORE_MEM {
+        s8m: rangkaian = "  store_mem %"
+        s8m = stdrangkaian::gabung(s8m, hinisir_b64_ke_teks((*inst).arg0))
+        s8m = stdrangkaian::gabung(s8m, ", %")
+        s8m = stdrangkaian::gabung(s8m, hinisir_b64_ke_teks((*inst).arg1))
+        s8m = stdrangkaian::gabung(s8m, "\n")
+
+        kembalikan s8m
+    }
+    jika op == HIR_OP_STORE_MEM_B8 {
+        s8b: rangkaian = "  store_mem.b8 %"
+        s8b = stdrangkaian::gabung(s8b, hinisir_b64_ke_teks((*inst).arg0))
+        s8b = stdrangkaian::gabung(s8b, ", %")
+        s8b = stdrangkaian::gabung(s8b, hinisir_b64_ke_teks((*inst).arg1))
+        s8b = stdrangkaian::gabung(s8b, "\n")
+
+        kembalikan s8b
+    }
+    jika op == HIR_OP_BR {
+        s9: rangkaian = "  br "
+        s9 = stdrangkaian::gabung(s9, (*inst).nama_kal)
+        s9 = stdrangkaian::gabung(s9, "\n")
+
+        kembalikan s9
+    }
+    jika op == HIR_OP_CBR {
+        s10: rangkaian = "  cbr %"
+        s10 = stdrangkaian::gabung(s10, hinisir_b64_ke_teks((*inst).arg0))
+        s10 = stdrangkaian::gabung(s10, ", ")
+        s10 = stdrangkaian::gabung(s10, (*inst).target0)
+        s10 = stdrangkaian::gabung(s10, ", ")
+        s10 = stdrangkaian::gabung(s10, (*inst).target1)
+        s10 = stdrangkaian::gabung(s10, "\n")
+
+        kembalikan s10
+    }
+    jika op == HIR_OP_PHI {
+        s11: rangkaian = "  %"
+        riskan {
+            s11 = stdrangkaian::gabung(s11, hinisir_b64_ke_teks((*inst).hasil_id))
+            s11 = stdrangkaian::gabung(s11, " = phi ")
+            n_phi: b64 = (*inst).jumlah_arg
+            ki: b64 = 0
+            selagi ki < n_phi {
+                jika ki > 0 { s11 = stdrangkaian::gabung(s11, ", ") }
+                s11 = stdrangkaian::gabung(s11, "[ %")
+                sv_phi: <b64> = util::slot_pada((*inst).arg_ids, ki) sebagai <b64>
+                s11 = stdrangkaian::gabung(s11, hinisir_b64_ke_teks((*sv_phi)))
+                s11 = stdrangkaian::gabung(s11, ", ")
+                sl_phi: <rangkaian> = util::slot_pada((*inst).phi_labels, ki) sebagai <rangkaian>
+                s11 = stdrangkaian::gabung(s11, (*sl_phi))
+                s11 = stdrangkaian::gabung(s11, "]")
+                ki = ki + 1
+            }
+            s11 = stdrangkaian::gabung(s11, "\n")
+        }
+
+        kembalikan s11
+    }
+    jika op == HIR_OP_NOT {
+        s_not: rangkaian = "  %"
+        s_not = stdrangkaian::gabung(s_not, hinisir_b64_ke_teks((*inst).hasil_id))
+        s_not = stdrangkaian::gabung(s_not, " = not %")
+        s_not = stdrangkaian::gabung(s_not, hinisir_b64_ke_teks((*inst).arg0))
+        s_not = stdrangkaian::gabung(s_not, "\n")
+
+        kembalikan s_not
+    }
+    jika op == HIR_OP_GLOBAL_ADDR {
+        s_ga: rangkaian = "  %"
+        s_ga = stdrangkaian::gabung(s_ga, hinisir_b64_ke_teks((*inst).hasil_id))
+        s_ga = stdrangkaian::gabung(s_ga, " = global_addr @")
+        s_ga = stdrangkaian::gabung(s_ga, (*inst).nama_kal)
+        s_ga = stdrangkaian::gabung(s_ga, "\n")
+
+        kembalikan s_ga
+    }
+    jika op == HIR_OP_ADDR_OF {
+        s_ao: rangkaian = "  %"
+        s_ao = stdrangkaian::gabung(s_ao, hinisir_b64_ke_teks((*inst).hasil_id))
+        s_ao = stdrangkaian::gabung(s_ao, " = addr_of %")
+        s_ao = stdrangkaian::gabung(s_ao, hinisir_b64_ke_teks((*inst).arg0))
+        s_ao = stdrangkaian::gabung(s_ao, "\n")
+
+        kembalikan s_ao
+    }
+    jika op == HIR_OP_ASM_LINCAH {
+        s_al: rangkaian = "  asm lincah \""
+        s_al = stdrangkaian::gabung(s_al, (*inst).nama_kal)
+        s_al = stdrangkaian::gabung(s_al, "\"")
+        n_op_al: b64 = (*inst).jumlah_operan
+        jika n_op_al > 0 {
+            s_al = stdrangkaian::gabung(s_al, " { ")
+            ko: b64 = 0
+            selagi ko < n_op_al {
+                op_al: <HinisAsmOperan> = (((*inst).asm_operan sebagai b64) + ko * ukurandari(HinisAsmOperan)) sebagai <HinisAsmOperan>
+                peran_al: rangkaian = "keluaran"
+                jika (*op_al).peran == HINIS_ASM_MASUKAN { peran_al = "masukan" }
+                jika (*op_al).peran == HINIS_ASM_RUSAK { peran_al = "rusak" }
+                s_al = stdrangkaian::gabung(s_al, peran_al)
+                s_al = stdrangkaian::gabung(s_al, ": [")
+                s_al = stdrangkaian::gabung(s_al, (*op_al).nama)
+                s_al = stdrangkaian::gabung(s_al, "] \"")
+                s_al = stdrangkaian::gabung(s_al, (*op_al).cons)
+                s_al = stdrangkaian::gabung(s_al, "\" (vreg=")
+                s_al = stdrangkaian::gabung(s_al, hinisir_b64_ke_teks((*op_al).vreg))
+                s_al = stdrangkaian::gabung(s_al, ") ")
+                ko = ko + 1
+            }
+            s_al = stdrangkaian::gabung(s_al, "}")
+        }
+        s_al = stdrangkaian::gabung(s_al, "\n")
+
+        kembalikan s_al
+    }
+
+    kembalikan "  ; op?\n"
+}
+
+
+fs hinisir_dump_teks(m: <HinisModul>) := rangkaian {
+    jika m == (nihil sebagai <HinisModul>) {
+
+        kembalikan ""
+    }
+    out: rangkaian = "modul \""
+    out = stdrangkaian::gabung(out, (*m).nama)
+    out = stdrangkaian::gabung(out, "\"\n\n")
+    i: b64 = 0
+    selagi i < (*m).jumlah_fungsi {
+        slot: <b64> = util::slot_pada((*m).fungsi, i) sebagai <b64>
+        f: <HinisFungsi> = (*slot) sebagai <HinisFungsi>
+        jika f != (nihil sebagai <HinisFungsi>) {
+            out = stdrangkaian::gabung(out, "fungsi @")
+            out = stdrangkaian::gabung(out, (*f).nama)
+            out = stdrangkaian::gabung(out, "(")
+            pi: b64 = 0
+            selagi pi < (*f).jumlah_param {
+                jika pi > 0 {
+                    out = stdrangkaian::gabung(out, ", ")
+                }
+                out = stdrangkaian::gabung(out, "%")
+                s_idp: <b64> = util::slot_pada((*f).param_id, pi) sebagai <b64>
+                out = stdrangkaian::gabung(out, hinisir_b64_ke_teks((*s_idp)))
+                out = stdrangkaian::gabung(out, ": ")
+                s_tp: <b64> = util::slot_pada((*f).param_tipe, pi) sebagai <b64>
+                out = stdrangkaian::gabung(out, hinisir_tipe_teks((*s_tp)))
+                pi = pi + 1
+            }
+            out = stdrangkaian::gabung(out, ") -> ")
+            out = stdrangkaian::gabung(out, hinisir_tipe_teks((*f).tipe_ret))
+            out = stdrangkaian::gabung(out, " {\n")
+            bi: b64 = 0
+            selagi bi < (*f).jumlah_blok {
+                sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+                blok: <HinisBlok> = (*sb) sebagai <HinisBlok>
+                out = stdrangkaian::gabung(out, "blok ")
+                out = stdrangkaian::gabung(out, (*blok).etiket)
+                out = stdrangkaian::gabung(out, ":\n")
+                ji: b64 = 0
+                selagi ji < (*blok).jumlah {
+                    si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                    inst: <HinisInst> = (*si) sebagai <HinisInst>
+                    out = stdrangkaian::gabung(out, hinisir_dump_inst(inst))
+                    ji = ji + 1
+                }
+                bi = bi + 1
+            }
+            out = stdrangkaian::gabung(out, "}\n\n")
+        }
+        i = i + 1
+    }
+
+    kembalikan out
+}
+
+
+fs hinisir_tulis_berkas(m: <HinisModul>, jalur: rangkaian) := bensal {
+    jika m == (nihil sebagai <HinisModul>) {
+
+        kembalikan salah
+    }
+    teks: rangkaian = hinisir_dump_teks(m)
+    ok: b64 = stdberkas::tulisberkas(jalur, teks)
+    jika ok == 0 {
+        hinisir_lapor(m, stdrangkaian::gabung("gagal menulis ", jalur))
+
+        kembalikan salah
+    }
+    jika hinisir_verifikasi(m) == salah {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs hinisir_modul_bebas(m: <HinisModul>) := kosong {
+    jika m == (nihil sebagai <HinisModul>) {
+
+        kembalikan
+    }
+    riskan {
+        n_fn: b64 = (*m).jumlah_fungsi
+        i: b64 = 0
+        selagi i < n_fn {
+            slot_f: <b64> = util::slot_pada((*m).fungsi, i) sebagai <b64>
+            f_ptr: <b8> = (*slot_f) sebagai <b8>
+            jika f_ptr != (nihil sebagai <b8>) {
+                f: <HinisFungsi> = f_ptr sebagai <HinisFungsi>
+                n_bl: b64 = (*f).jumlah_blok
+                j: b64 = 0
+                selagi j < n_bl {
+                    slot_b: <b64> = util::slot_pada((*f).blok, j) sebagai <b64>
+                    b_ptr: <b8> = (*slot_b) sebagai <b8>
+                    jika b_ptr != (nihil sebagai <b8>) {
+                        bl: <HinisBlok> = b_ptr sebagai <HinisBlok>
+                        n_in: b64 = (*bl).jumlah
+                        k: b64 = 0
+                        selagi k < n_in {
+                            slot_in: <b64> = util::slot_pada((*bl).inst, k) sebagai <b64>
+                            in_ptr: <b8> = (*slot_in) sebagai <b8>
+                            jika in_ptr != (nihil sebagai <b8>) {
+                                inst: <HinisInst> = in_ptr sebagai <HinisInst>
+                                jika (*inst).arg_ids != (nihil sebagai <b8>) {
+                                    stdmemori::bebaskan((*inst).arg_ids)
+                                }
+                                jika (*inst).phi_labels != (nihil sebagai <b8>) {
+                                    stdmemori::bebaskan((*inst).phi_labels)
+                                }
+                                jika (*inst).asm_operan != (nihil sebagai <b8>) {
+                                    stdmemori::bebaskan((*inst).asm_operan)
+                                }
+                                stdmemori::bebaskan(in_ptr)
+                            }
+                            k = k + 1
+                        }
+                        jika (*bl).inst != (nihil sebagai <b8>) {
+                            stdmemori::bebaskan((*bl).inst)
+                        }
+                        stdmemori::bebaskan(b_ptr)
+                    }
+                    j = j + 1
+                }
+                jika (*f).blok != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).blok)
+                }
+                jika (*f).param_id != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).param_id)
+                }
+                jika (*f).param_tipe != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).param_tipe)
+                }
+                jika (*f).param_nama != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).param_nama)
+                }
+                jika (*f).lokal_nama != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).lokal_nama)
+                }
+                jika (*f).lokal_vreg != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).lokal_vreg)
+                }
+                jika (*f).lokal_tipe != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).lokal_tipe)
+                }
+                stdmemori::bebaskan(f_ptr)
+            }
+            i = i + 1
+        }
+        jika (*m).fungsi != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).fungsi)
+        }
+        jika (*m).rodata_nama != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).rodata_nama)
+        }
+        jika (*m).rodata_data != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).rodata_data)
+        }
+        jika (*m).rodata_ukuran != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).rodata_ukuran)
+        }
+        jika (*m).rodata_hash_idx != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).rodata_hash_idx)
+        }
+        jika (*m).rodata_hash_isi != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).rodata_hash_isi)
+        }
+        jika (*m).stat_nama != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).stat_nama)
+        }
+        jika (*m).stat_nilai != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).stat_nilai)
+        }
+        jika (*m).stat_hash_idx != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).stat_hash_idx)
+        }
+        jika (*m).stat_hash_isi != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).stat_hash_isi)
+        }
+        stdmemori::bebaskan(m sebagai <b8>)
+    }
+}

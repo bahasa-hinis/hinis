@@ -1,0 +1,90 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdhak"
+butuh "std/stdberkas"
+
+fs cek_teks(nama: rangkaian, actual: rangkaian, harap: rangkaian) := b64 {
+    jika !stdrangkaian::erangkaian(actual, harap) {
+        stdio::cetak("GAGAL %{nama}: [%{actual}] != [%{harap}]\\n")
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     g: b64 = 0
+    /* format */
+    g = g + cek_teks("755", stdhak::format(493), "rwxr-xr-x")
+    g = g + cek_teks("644", stdhak::format(420), "rw-r--r--")
+    g = g + cek_teks("600", stdhak::format(384), "rw-------")
+    g = g + cek_teks("000", stdhak::format(0), "---------")
+    g = g + cek_teks("setuid+x", stdhak::format(2048 + 493), "rwsr-xr-x")
+    g = g + cek_teks("setuid-x", stdhak::format(2048 + 420), "rwSr--r--")
+    g = g + cek_teks("sticky+x", stdhak::format(512 + 511), "rwxrwxrwt")
+    g = g + cek_teks("sticky-x", stdhak::format(512 + 508), "rwxrwxr-T")
+    /* urai */
+    jika stdhak::urai("rwxr-xr-x") != 493 { g = g + 10 }
+    jika stdhak::urai("rw-r--r--") != 420 { g = g + 11 }
+    jika stdhak::urai("---------") != 0 { g = g + 12 }
+    jika stdhak::urai("rwxrw-rwx") != 503 { g = g + 13 }
+    jika stdhak::urai("bad!") >= 0 { g = g + 14 }
+    jika stdhak::urai("rwxr-xr") >= 0 { g = g + 15 }
+    /* roundtrip */
+    jika stdhak::urai(stdhak::format(384)) != 384 { g = g + 16 }
+    /* predikat */
+    jika stdhak::punya(493, 64) == salah { g = g + 17 }
+    jika stdhak::punya(420, 64) != salah { g = g + 18 }
+    jika stdhak::pasang(420, 64) != 484 { g = g + 19 }
+    jika stdhak::lepas_bit(493, 146) != 365 { g = g + 20 }
+    /* sistem: chmod nyata pada berkas uji */
+     jalur: rangkaian = "/tmp/stdhak_uji.bin"
+    jika stdberkas::tulisberkas(jalur, "isi") < 0 { g = g + 21 }
+    jika stdhak::ubah(jalur, 384) != 0 {
+        stdio::cetak("GAGAL ubah\\n")
+        g = g + 22
+    }
+     info: stdberkas::InfoStat = stdberkas::info_jalur(jalur)
+    jika (info.izin & 511) != 384 {
+        stdio::cetak("GAGAL cek izin %{info.izin}\\n")
+        g = g + 23
+    }
+    /* fchmod via fd */
+     fd: b64 = stdberkas::buka_baca(jalur)
+    jika fd >= 0 {
+        jika stdhak::ubah_fd(fd, 420) == 0 {
+             i2: stdberkas::InfoStat = stdberkas::info_jalur(jalur)
+            jika (i2.izin & 511) != 420 { g = g + 24 }
+        }
+        stdberkas::tutup(fd)
+    }
+    /* umask roundtrip */
+     tm: b64 = stdhak::topeng_sekarang()
+    jika tm >= 0 {
+        jika stdhak::topeng(448) != tm { g = g + 25 }
+        jika stdhak::topeng_sekarang() != 448 { g = g + 26 }
+        stdhak::topeng(tm)
+        jika stdhak::topeng_sekarang() != tm { g = g + 27 }
+    }
+    stdberkas::hapusberkas(jalur)
+    stdio::cetak("stdhak: %{g} gagal\\n")
+    jika g > 0 {
+        kembalikan 1
+    }
+    kembalikan 0
+}

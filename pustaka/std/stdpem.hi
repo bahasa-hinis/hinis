@@ -1,0 +1,190 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembaca dan penulis blok enkoding PEM (sertifikat dan kunci privat). */
+
+butuh "std/stdberkas"
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+rahasia fs _pem_basis64(c: karakter) := bensal {
+    jika c >= 'A' && c <= 'Z' {
+        kembalikan benar
+    }
+    jika c >= 'a' && c <= 'z' {
+        kembalikan benar
+    }
+    jika c >= '0' && c <= '9' {
+        kembalikan benar
+    }
+    jika c == '+' || c == '/' || c == '=' {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+rahasia fs _pem_bersih(masuk: rangkaian) := rangkaian {
+    n: b64 = masuk.panjang()
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::arc_alokasi(n + 1)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    w: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        c: karakter = masuk[i]
+        jika _pem_basis64(c) {
+            riskan {
+                *(buf + w) = c sebagai b8
+            }
+            w = w + 1
+        }
+        i = i + 1
+    }
+    riskan {
+        *(buf + w) = 0 sebagai b8
+    }
+    kembalikan buf sebagai rangkaian
+}
+
+rahasia fs _pem_label(teks: rangkaian, awal: b64) := rangkaian {
+    n: b64 = teks.panjang()
+    jika awal < 0 || awal >= n {
+        kembalikan ""
+    }
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(teks, awal, n - awal)
+    akhir: b64 = stdrangkaian::indeks_dari(sisa, "-----")
+    jika akhir <= 0 {
+        kembalikan ""
+    }
+    kembalikan stdrangkaian::salin_subrangkaian(sisa, 0, akhir)
+}
+
+fs pem_jenis(teks: rangkaian) := rangkaian {
+    b: b64 = stdrangkaian::indeks_dari(teks, "-----BEGIN ")
+    jika b < 0 {
+        kembalikan ""
+    }
+    kembalikan _pem_label(teks, b + 11)
+}
+
+fs pem_ke_der(teks: rangkaian, n_keluar: <b64>) := <b8> {
+    n: b64 = teks.panjang()
+    b: b64 = stdrangkaian::indeks_dari(teks, "-----BEGIN ")
+    jika b < 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    nama: rangkaian = _pem_label(teks, b + 11)
+    jika nama.panjang() == 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    badan_awal: b64 = b + 11 + nama.panjang() + 5
+    jika badan_awal < 0 || badan_awal >= n {
+        kembalikan nihil sebagai <b8>
+    }
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(teks, badan_awal, n - badan_awal)
+    akhir: b64 = stdrangkaian::indeks_dari(sisa, "-----END ")
+    jika akhir <= 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    badan: rangkaian = stdrangkaian::salin_subrangkaian(sisa, 0, akhir)
+    bersih: rangkaian = _pem_bersih(badan)
+    kembalikan stdkode::basis64_dekod(bersih, n_keluar)
+}
+
+fs pem_ke_der_indeks(teks: rangkaian, jenis: rangkaian, indeks: b64, n_keluar: <b64>) := <b8> {
+    n: b64 = teks.panjang()
+    pos: b64 = 0
+    temu: b64 = 0
+    jaga: b64 = 0
+    selagi pos < n && jaga < 64 {
+        jaga = jaga + 1
+        sisa: rangkaian = stdrangkaian::salin_subrangkaian(teks, pos, n - pos)
+        b: b64 = stdrangkaian::indeks_dari(sisa, "-----BEGIN ")
+        jika b < 0 {
+            kembalikan nihil sebagai <b8>
+        }
+        nama: rangkaian = _pem_label(sisa, b + 11)
+        jika nama.panjang() == 0 {
+            kembalikan nihil sebagai <b8>
+        }
+        badan_awal: b64 = b + 11 + nama.panjang() + 5
+        isi: rangkaian = stdrangkaian::salin_subrangkaian(sisa, badan_awal, sisa.panjang() - badan_awal)
+        akhir: b64 = stdrangkaian::indeks_dari(isi, "-----END ")
+        jika akhir <= 0 {
+            kembalikan nihil sebagai <b8>
+        }
+        jika jenis.panjang() == 0 || stdrangkaian::erangkaian(nama, jenis) {
+            jika temu == indeks {
+                badan: rangkaian = stdrangkaian::salin_subrangkaian(isi, 0, akhir)
+                bersih: rangkaian = _pem_bersih(badan)
+                kembalikan stdkode::basis64_dekod(bersih, n_keluar)
+            }
+            temu = temu + 1
+        }
+        penanda: rangkaian = stdrangkaian::gabung("-----END ", nama)
+        penanda = stdrangkaian::gabung(penanda, "-----")
+        lewati: b64 = stdrangkaian::indeks_dari(sisa, penanda)
+        jika lewati < 0 {
+            kembalikan nihil sebagai <b8>
+        }
+        pos = pos + lewati + penanda.panjang()
+    }
+    kembalikan nihil sebagai <b8>
+}
+
+fs pem_muat_der(jalur: rangkaian, jenis: rangkaian, n_keluar: <b64>) := <b8> {
+    teks: rangkaian = stdberkas::bacaberkas(jalur)
+    n: b64 = teks.panjang()
+    pos: b64 = 0
+    jaga: b64 = 0
+    selagi pos < n && jaga < 32 {
+        jaga = jaga + 1
+        sisa: rangkaian = stdrangkaian::salin_subrangkaian(teks, pos, n - pos)
+        b: b64 = stdrangkaian::indeks_dari(sisa, "-----BEGIN ")
+        jika b < 0 {
+            kembalikan nihil sebagai <b8>
+        }
+        nama: rangkaian = _pem_label(sisa, b + 11)
+        jika nama.panjang() == 0 {
+            kembalikan nihil sebagai <b8>
+        }
+        badan_awal: b64 = b + 11 + nama.panjang() + 5
+        blok: rangkaian = stdrangkaian::salin_subrangkaian(sisa, 0, badan_awal)
+        jika jenis.panjang() == 0 || stdrangkaian::erangkaian(nama, jenis) {
+            isi: rangkaian = stdrangkaian::salin_subrangkaian(sisa, badan_awal, sisa.panjang() - badan_awal)
+            akhir: b64 = stdrangkaian::indeks_dari(isi, "-----END ")
+            jika akhir <= 0 {
+                kembalikan nihil sebagai <b8>
+            }
+            badan: rangkaian = stdrangkaian::salin_subrangkaian(isi, 0, akhir)
+            bersih: rangkaian = _pem_bersih(badan)
+            kembalikan stdkode::basis64_dekod(bersih, n_keluar)
+        }
+        penanda: rangkaian = stdrangkaian::gabung("-----END ", nama)
+        penanda = stdrangkaian::gabung(penanda, "-----")
+        lewati: b64 = stdrangkaian::indeks_dari(sisa, penanda)
+        jika lewati < 0 {
+            kembalikan nihil sebagai <b8>
+        }
+        pos = pos + lewati + penanda.panjang()
+    }
+    kembalikan nihil sebagai <b8>
+}

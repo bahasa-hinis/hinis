@@ -1,0 +1,102 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Uji numerik bertanda (b8, b16, b32, b64, b128, bmatra).
+ * Konvensi: kembalikan 0 = lulus; kembalikan !=0 = kode kegagalan tahap.
+ */
+
+fs utama() := b64 {
+    /* ── Batas literal ── */
+    kekal i8: b8 = 127
+    kekal i8_min: b8 = -128
+    kekal i16: b16 = 32767
+    kekal i16_min: b16 = -32768
+    kekal i32: b32 = 2147483647
+    kekal i32_min: b32 = -2147483648
+    kekal i64: b64 = 9223372036854775807
+    kekal i64_min: b64 = -9223372036854775807
+    kekal i128: b128 = 170141183460469231731687303715884105727 sebagai b128
+    kekal i128_min: b128 = -170141183460469231731687303715884105727 sebagai b128
+    kekal im: bmatra = 9223372036854775807
+    kekal im_min: bmatra = -9223372036854775807
+
+    jika i8 != 127 { kembalikan 1 }
+    jika i8_min != -128 { kembalikan 2 }
+    jika i16 != 32767 { kembalikan 3 }
+    jika i16_min != -32768 { kembalikan 4 }
+    jika i32 != 2147483647 { kembalikan 5 }
+    jika i32_min != -2147483648 { kembalikan 6 }
+    jika i64 != 9223372036854775807 { kembalikan 7 }
+    jika i64_min != -9223372036854775807 { kembalikan 8 }
+     expect_i128: b128 = 170141183460469231731687303715884105727 sebagai b128
+    jika i128 != expect_i128 { kembalikan 9 }
+     expect_i128_min: b128 = -170141183460469231731687303715884105727 sebagai b128
+    jika i128_min != expect_i128_min { kembalikan 10 }
+    jika im != 9223372036854775807 { kembalikan 11 }
+    jika im_min != -9223372036854775807 { kembalikan 12 }
+
+    /* ── Aritmetika dasar (b64) ── */
+     a: b64 = 100
+     b: b64 = 7
+    jika a + b != 107 { kembalikan 13 }
+    jika a - b != 93 { kembalikan 14 }
+    jika a * b != 700 { kembalikan 15 }
+    jika a / b != 14 { kembalikan 16 }
+    jika a % b != 2 { kembalikan 17 }
+    jika 0 - a != -100 { kembalikan 18 }
+
+    /* ── Perbandingan ── */
+    jika a < b == benar { kembalikan 19 }
+    jika b > a == benar { kembalikan 20 }
+    jika a <= 100 == salah { kembalikan 21 }
+    jika a >= 100 == salah { kembalikan 22 }
+    jika a == 101 { kembalikan 23 }
+    jika a != 100 { kembalikan 24 }
+
+    /* ── Aritmetika tipe sempit (b8) ── */
+     x: b8 = 10
+     y: b8 = 3
+     z: b8 = x + y
+    jika z != 13 { kembalikan 25 }
+     z2: b8 = x - y
+    jika z2 != 7 { kembalikan 26 }
+     z3: b8 = x * y
+    jika z3 != 30 { kembalikan 27 }
+     z4: b8 = x / y
+    jika z4 != 3 { kembalikan 28 }
+     z5: b8 = x % y
+    jika z5 != 1 { kembalikan 29 }
+
+    /* ── Aritmetika b16/b32/b128/bmatra ── */
+     p: b16 = 20000
+     q: b16 = 500
+     r: b16 = p + q
+    jika r != 20500 { kembalikan 30 }
+     s: b32 = 1000000
+     t: b32 = 250000
+     u: b32 = s / t
+    jika u != 4 { kembalikan 31 }
+     v: b128 = 10
+     w: b128 = v * v
+     vw: b64 = w sebagai b64
+    jika vw != 100 { kembalikan 32 }
+     m1: bmatra = 5
+     m2: bmatra = m1 * m1
+    jika m2 != 25 { kembalikan 33 }
+
+    kembalikan 0
+}

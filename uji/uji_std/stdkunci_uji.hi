@@ -1,0 +1,72 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdkunci: EX antar-fd pada berkas sama (NB), pelepasan via close. */
+butuh "std/stdio"
+butuh "std/stdberkas"
+butuh "std/stdkunci"
+
+fs utama() := b64 {
+    @@jika (target.os == __os_linux__) {
+         jalur: rangkaian = "/tmp/stdkunci_uji.lk"
+        jika stdberkas::tulisberkas(jalur, "x") < 0 {
+            kembalikan 1
+        }
+         fd1: b64 = stdberkas::buka_mode(jalur, "r+")
+         fd2: b64 = stdberkas::buka_mode(jalur, "r+")
+        jika fd1 < 0 || fd2 < 0 {
+            kembalikan 2
+        }
+        jika stdkunci::kunci_tulis(fd1) != 0 {
+            kembalikan 3
+        }
+        /* fd2 EX nonblocking harus gagal */
+        jika stdkunci::coba_kunci_tulis(fd2) != salah {
+            kembalikan 4
+        }
+        /* SH juga harus gagal saat EX dipegang */
+        jika stdkunci::coba_kunci_baca(fd2) != salah {
+            kembalikan 5
+        }
+        /* lepas eksplisit lalu fd2 boleh ambil */
+        jika stdkunci::lepas_kunci(fd1) != 0 {
+            kembalikan 6
+        }
+        jika stdkunci::coba_kunci_tulis(fd2) == salah {
+            kembalikan 7
+        }
+        stdkunci::lepas_kunci(fd2)
+        stdberkas::tutup(fd1)
+        stdberkas::tutup(fd2)
+        stdberkas::hapusberkas(jalur)
+
+        /* Uji path-based kunci_ambil dan kunci_lepas */
+        jalur_path: rangkaian = "/tmp/stdkunci_path_uji.lk"
+        stdberkas::hapusberkas(jalur_path)
+        jika stdkunci::kunci_ambil(jalur_path, 100) == salah {
+            kembalikan 8
+        }
+        jika stdkunci::kunci_ambil(jalur_path, 50) == benar {
+            kembalikan 9
+        }
+        stdkunci::kunci_lepas(jalur_path)
+        jika stdkunci::kunci_ambil(jalur_path, 100) == salah {
+            kembalikan 10
+        }
+        stdkunci::kunci_lepas(jalur_path)
+    }
+    kembalikan 0
+}

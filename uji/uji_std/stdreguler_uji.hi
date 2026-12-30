@@ -1,0 +1,160 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdreguler (P3/R21): literal, titik, kelas+negasi, rentang, escape
+ * \\d \\w, kuantor * + ?, grup+alternasi, jangkar ^ $, grup-kuantor. */
+butuh "std/stdreguler"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+fs vek(pola: rangkaian, teks: rangkaian, hp: bensal, hc: bensal, no: b64) := b64 {
+     penuh_ok: bensal = stdreguler::reg_cocok_penuh(pola, teks) == hp
+     ch: b64 = stdreguler::reg_cari(pola, teks)
+     cari_ok: bensal = jika hc { ch >= 0 } lainnya { ch < 0 }
+    jika !penuh_ok || !cari_ok {
+        stdio::cetakmasalah("vektor %{no} gagal: pola=%{pola}")
+        kembalikan 20 + no
+    }
+
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     g: b64 = 0
+    g = vek("abc", "abc", benar, benar, 0)
+    jika g != 0 { kembalikan g }
+    g = vek("a.c", "abc", benar, benar, 1)
+    jika g != 0 { kembalikan g }
+    g = vek("a[bc]d", "abd", benar, benar, 2)
+    jika g != 0 { kembalikan g }
+    g = vek("a[^b]c", "abc", salah, salah, 3)
+    jika g != 0 { kembalikan g }
+    g = vek("[a-z]+", "hello123", salah, benar, 4)
+    jika g != 0 { kembalikan g }
+    g = vek("\\d+", "nomor42ada", salah, benar, 5)
+    jika g != 0 { kembalikan g }
+    g = vek("colou?r", "color", benar, benar, 6)
+    jika g != 0 { kembalikan g }
+    g = vek("colou?r", "colour", benar, benar, 7)
+    jika g != 0 { kembalikan g }
+    g = vek("(kucing|anjing) kecil", "anjing kecil", benar, benar, 8)
+    jika g != 0 { kembalikan g }
+    g = vek("^awal", "awalan", salah, benar, 9)
+    jika g != 0 { kembalikan g }
+    g = vek("akhir$", "pengakhir", salah, benar, 10)
+    jika g != 0 { kembalikan g }
+    g = vek("z*", "", benar, benar, 11)
+    jika g != 0 { kembalikan g }
+    g = vek("a+b", "aaab", benar, benar, 12)
+    jika g != 0 { kembalikan g }
+    g = vek("\\w+@\\w+\\.com", "saya@contoh.com", benar, benar, 13)
+    jika g != 0 { kembalikan g }
+    g = vek("(ab)*", "ababab", benar, benar, 14)
+    jika g != 0 { kembalikan g }
+    /* negasi & rentang dalam cari */
+    g = vek("[^x]", "bxb", salah, benar, 15)
+    jika g != 0 { kembalikan g }
+    /* ganti pertama + tanpa cocokan */
+    jika stdreguler::reg_ganti("o", "foo boo", "0") != "f0o boo" { kembalikan 40 }
+    jika stdreguler::reg_ganti("z+", "abc", "X") != "abc" { kembalikan 41 }
+    /* ganti semua + jangkar */
+    jika stdreguler::reg_ganti_semua("o", "foo boo", "0") != "f00 b00" { kembalikan 42 }
+    jika stdreguler::reg_ganti_semua("[0-9]+", "a1b22c333", "#") != "a#b#c#" { kembalikan 43 }
+    jika stdreguler::reg_ganti_semua("^a", "aXa", "Q") != "QXa" { kembalikan 44 }
+    /* pisah: kosong-bersebelahan + ekor */
+    g_n = 0
+    g_gabung = ""
+    jika stdreguler::reg_pisah(",", "a,b,,c", tampung) != 4 { kembalikan 45 }
+    jika g_gabung != "[a][b][][c]" { kembalikan 46 }
+    g_n = 0
+    g_gabung = ""
+    jika stdreguler::reg_pisah("[0-9]+", "a1b22", tampung) != 3 { kembalikan 47 }
+    jika g_gabung != "[a][b][]" { kembalikan 48 }
+     cari_keluar: [b64 :> 16]
+    jika stdreguler::reg_cari_semua("[0-9]+", "a1b22c333", (&cari_keluar) sebagai <b64>, 16) != 3 { kembalikan 49 }
+    jika cari_keluar[0] != 1 || cari_keluar[1] != 2 || cari_keluar[2] != 3 || cari_keluar[3] != 5 || cari_keluar[4] != 6 || cari_keluar[5] != 9 { kembalikan 50 }
+    jika stdreguler::reg_cari_semua("[0-9]+", "abc", (&cari_keluar) sebagai <b64>, 16) != 0 { kembalikan 51 }
+    jika stdreguler::reg_cari_semua("[0-9]+", "a1b22", (&cari_keluar) sebagai <b64>, 2) != (0 - 2) { kembalikan 52 }
+     cap_hasil: rangkaian = ""
+    jika stdreguler::reg_tangkap("([a-z]+)@([a-z]+)", "hubungi-budi@contoh", 0, &cap_hasil) != 11 { kembalikan 53 }
+    jika cap_hasil != "budi@contoh" { kembalikan 54 }
+    jika stdreguler::reg_tangkap("([a-z]+)@([a-z]+)", "hubungi-budi@contoh", 1, &cap_hasil) != 4 { kembalikan 55 }
+    jika cap_hasil != "budi" { kembalikan 56 }
+    jika stdreguler::reg_tangkap("([a-z]+)@([a-z]+)", "hubungi-budi@contoh", 2, &cap_hasil) != 6 { kembalikan 57 }
+    jika cap_hasil != "contoh" { kembalikan 58 }
+    jika stdreguler::reg_tangkap("([a-z]+)@([a-z]+)", "tanpa-cocok-!!!", 1, &cap_hasil) != (0 - 1) { kembalikan 59 }
+    jika stdreguler::reg_tangkap("([a-z]+)@([a-z]+)", "hubungi-budi@contoh", 9, &cap_hasil) != (0 - 1) { kembalikan 60 }
+    jika stdreguler::reg_tangkap("(a+)(b+)", "aaabb", 1, &cap_hasil) != 3 { kembalikan 61 }
+    jika cap_hasil != "aaa" { kembalikan 62 }
+    jika stdreguler::reg_tangkap("(a+)(b+)", "aaabb", 2, &cap_hasil) != 2 { kembalikan 63 }
+    jika cap_hasil != "bb" { kembalikan 64 }
+
+    /* himpunan: tolak pola rusak */
+     bad1: stdreguler::RegHimpun = stdreguler::reg_kompilasi("a**")
+    jika bad1.tok != (nihil sebagai <b64>) { kembalikan 65 }
+     bad2: stdreguler::RegHimpun = stdreguler::reg_kompilasi("(a")
+    jika bad2.tok != (nihil sebagai <b64>) { kembalikan 66 }
+     bad3: stdreguler::RegHimpun = stdreguler::reg_kompilasi("[abc")
+    jika bad3.tok != (nihil sebagai <b64>) { kembalikan 67 }
+     bad4: stdreguler::RegHimpun = stdreguler::reg_kompilasi("a^b")
+    jika bad4.tok != (nihil sebagai <b64>) { kembalikan 68 }
+     bad5: stdreguler::RegHimpun = stdreguler::reg_kompilasi("(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)(m)(n)(o)(p)")
+    jika bad5.tok != (nihil sebagai <b64>) { kembalikan 69 }
+    stdreguler::reg_lepas(bad1)
+
+    /* himpunan: cocok/cari/tangkap/panjang paritas */
+     h: stdreguler::RegHimpun = stdreguler::reg_kompilasi("a(b|c)*d")
+    jika h.tok == (nihil sebagai <b64>) { kembalikan 70 }
+    jika !stdreguler::reg_cocok_himpun(h, "abcbcd") { kembalikan 71 }
+    jika stdreguler::reg_cocok_himpun(h, "abx") { kembalikan 72 }
+    jika stdreguler::reg_cari_himpun(h, "xxabdxx") != 2 { kembalikan 73 }
+    jika stdreguler::reg_cari_dari_himpun(h, "abdabd", 1) != 3 { kembalikan 74 }
+    jika stdreguler::reg_panjang_himpun(h, "xxabbdzz", 2) != 4 { kembalikan 75 }
+     th: rangkaian = ""
+    jika stdreguler::reg_tangkap_himpun(h, "xxabdxx", 1, &th) != 1 { kembalikan 76 }
+    jika th != "b" { kembalikan 77 }
+    jika stdreguler::reg_tangkap_himpun(h, "xxabdxx", 9, &th) != (0 - 1) { kembalikan 78 }
+    jika stdreguler::reg_tangkap_himpun(h, "xxabdxx", 16, &th) != (0 - 2) { kembalikan 86 }
+    stdreguler::reg_lepas(h)
+
+    /* himpunan: jangkar tepi (cermin penuh = salah; cari hormat) */
+     hj: stdreguler::RegHimpun = stdreguler::reg_kompilasi("^ab+d$")
+    jika hj.tok == (nihil sebagai <b64>) { kembalikan 79 }
+    jika stdreguler::reg_cocok_himpun(hj, "abbd") { kembalikan 80 }
+    jika stdreguler::reg_cari_himpun(hj, "xxabbd") != (0 - 1) { kembalikan 81 }
+    jika stdreguler::reg_cari_himpun(hj, "abbdxx") != (0 - 1) { kembalikan 82 }
+    jika stdreguler::reg_cari_himpun(hj, "abbd") != 0 { kembalikan 83 }
+    stdreguler::reg_lepas(hj)
+
+    /* himpunan: dua false-negative mesin lama, diperbaiki (Python re) */
+     hf: stdreguler::RegHimpun = stdreguler::reg_kompilasi("\\w+[^0-9]+[^0-9]+[ab]")
+    jika stdreguler::reg_cari_himpun(hf, "abcabc") != 0 { kembalikan 84 }
+    stdreguler::reg_lepas(hf)
+     hg: stdreguler::RegHimpun = stdreguler::reg_kompilasi("[^0-9]*a*[ab]+")
+    jika stdreguler::reg_cari_himpun(hg, ":ayzy") != 0 { kembalikan 85 }
+    stdreguler::reg_lepas(hg)
+
+    stdio::cetak("stdreguler: semua vektor lulus")
+    kembalikan 0
+}
+
+ g_n: b64 = 0
+ g_gabung: rangkaian = ""
+
+fs tampung(pot: rangkaian) := kosong {
+    g_n = g_n + 1
+    g_gabung = stdrangkaian::gabung(stdrangkaian::gabung(g_gabung, "["), stdrangkaian::gabung(pot, "]"))
+}

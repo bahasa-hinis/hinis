@@ -1,0 +1,74 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * test_instruksi_kekal_fana.hi — bukti nyata INSTRUKSI_KEKAL + INSTRUKSI_FANA.
+ * kekal konstanta lokal/global; fana mutable; inisialisasi dari ekspresi.
+ * Gate: exit 0 + cetak OK_KEKAL_FANA.
+ */
+butuh "std/stdio"
+
+kekal G_MAKS: b64 = 100
+ G_HITUNG: b64 = 0
+
+fs tambah() := b64 {
+    G_HITUNG = G_HITUNG + 1
+    kembalikan G_HITUNG
+}
+
+fs utama() := b64 {
+    /* 1. kekal global. */
+    jika G_MAKS != 100 { kembalikan 1 }
+
+    /* 2. fana global mutable. */
+    G_HITUNG = 5
+    tambah()
+    jika G_HITUNG != 6 { kembalikan 2 }
+
+    /* 3. kekal lokal. */
+    kekal lok_maks: b64 = 50
+    jika lok_maks != 50 { kembalikan 3 }
+
+    /* 4. fana lokal + inisialisasi ekspresi. */
+     a: b64 = 10
+     b: b64 = a * 2
+    jika b != 20 { kembalikan 4 }
+
+    /* 5. fana lokal diubah. */
+     c: b64 = 1
+    c = c + 41
+    jika c != 42 { kembalikan 5 }
+
+    /* 6. fana tipe sempit. */
+     d: b8 = 100
+    jika d != 100 sebagai b8 { kembalikan 6 }
+
+    /* 7. fana bensal. */
+     e: bensal = benar
+    jika e == salah { kembalikan 7 }
+
+    /* 8. fana dari panggilan fungsi. */
+     f: b64 = tambah()
+    jika f != 7 { kembalikan 8 }
+
+    /* 9. kekal/fana bertipe rangkaian. */
+    kekal s: rangkaian = "tetap"
+     t: rangkaian = s
+    jika t != "tetap" { kembalikan 9 }
+
+    stdio::cetak("OK_KEKAL_FANA\n")
+    kembalikan 0
+}

@@ -1,0 +1,220 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdmemori"
+
+/*
+ * uji/x86_64/penunjuk.hi — cakupan tip penunjuk<T>:
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Kontrak (DIAG_GRAMMAR §10 + ORACLE_GEN2 / L5 H1):
+ *   - anotasi `penunjuk<T>` (T bawaan atau tip terdaftar)
+ *   - kedalaman nest tip max 8
+ *   - `&` / `*` (skalar), cast alamat ↔ b64, banding `nihil`
+ *   - operasi tak-aman di `riskan`
+ *
+ * Meliputi (jalur STABIL — residual tip: —):
+ *   - lokal / param / return `penunjuk<b64>`
+ *   - alamat `&var`, deref `*p`, mutasi lewat penunjuk
+ *   - heap: alokasi / alokasi_ulang / bebaskan + tulis/baca
+ *   - `penunjuk<Struktur>` di heap + field `(*p).x`
+ *   - field lewat `&` lokal struktur (boxed) + `(*p).field`
+ *   - deref ganda `**pp` / `penunjuk<penunjuk<T>>`
+ *   - field struktur bertipe `penunjuk<…>`
+ *   - `susunan[penunjuk<T> :> N]` + load elemen
+ *   - heap `penunjuk<b64>[i]` (stride elemen; bukan GEP byte)
+ *   - aritmatika `p+n` / `p-n` (skala sizeof elemen; RW-ARC1)
+ *   - ptrdiff `p-p` (jumlah elemen, bukan selisih byte)
+ *   - `&arr[i]` / `&s.field` (alamat elemen / field)
+ *   - cast `penunjuk` ↔ `b64` dan tulis lewat `penunjuk<b8>`
+ *   - nest tip 8 lapis + nilai `nihil`
+ *
+ * Lebur dari: uji/tipe/penunjuk.hi, uji/penunjuk_test.hi,
+ *   uji/penunjuk_aritmatika.hi, uji/bootstrap/smoke_arr_ptr_elem.hi,
+ *   uji/bootstrap/pxr/sebagai_penunjuk.hi, uji/bootstrap/ptr_batas_izinkan8.hi.
+ *
+ * Residual Gen2: —
+ * Non-goal: `(*penunjuk<b8>).field` (b8 tanpa field)
+ * Smoke H1: uji/bootstrap/ptr_batas_*.hi
+ */
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+struktur Wadah {
+    p: <b64>
+}
+
+fs terima_ptr(p: <b64>) := b64 {
+    riskan {
+        jika p == nihil {
+            kembalikan 0
+        }
+        kembalikan *p
+    }
+}
+
+fs kembalikan_ptr(p: <b64>) := <b64> {
+    kembalikan p
+}
+
+fs alamat_atau_nol(p: <b64>) := b64 {
+    riskan {
+        jika p == nihil {
+            kembalikan 0
+        }
+        kembalikan p sebagai b64
+    }
+}
+
+fs utama() := b64 {
+    riskan {
+        /* --- 1. Skalar: & / * / mutasi --- */
+         n: b64 = 42
+         p: <b64> = &n
+        jika *p != 42 { kembalikan 10 }
+        *p = 99
+        jika n != 99 { kembalikan 11 }
+        jika *p != 99 { kembalikan 12 }
+
+        /* --- 2. Param / return --- */
+        jika terima_ptr(nihil) != 0 { kembalikan 20 }
+        jika terima_ptr(p) != 99 { kembalikan 21 }
+         q: <b64> = kembalikan_ptr(p)
+        jika *q != 99 { kembalikan 22 }
+        jika alamat_atau_nol(nihil) != 0 { kembalikan 23 }
+        jika alamat_atau_nol(p) == 0 { kembalikan 24 }
+
+        /* --- 3. Cast alamat ↔ b64 --- */
+         alamat: b64 = p sebagai b64
+        jika alamat == 0 { kembalikan 30 }
+         p_balik: <b64> = alamat sebagai <b64>
+        jika *p_balik != 99 { kembalikan 31 }
+
+        /* --- 4. Heap skalar + alokasi_ulang --- */
+         heap: <b64> = stdmemori::alokasi_nol(8) sebagai <b64>
+        jika heap == nihil { kembalikan 40 }
+        *heap = 12345
+        jika *heap != 12345 { kembalikan 41 }
+        heap = stdmemori::alokasi_ulang(heap sebagai <b8>, 16) sebagai <b64>
+        jika heap == nihil { kembalikan 42 }
+        *heap = 99999
+        jika *heap != 99999 { kembalikan 43 }
+        stdmemori::bebaskan(heap sebagai <b8>)
+
+        /* --- 5. Heap struktur typed --- */
+         ht: <Titik> = stdmemori::alokasi_nol(16) sebagai <Titik>
+        jika ht == nihil { kembalikan 50 }
+        (*ht).x = 100
+        (*ht).y = 200
+        jika (*ht).x != 100 { kembalikan 51 }
+        jika (*ht).y != 200 { kembalikan 52 }
+        stdmemori::bebaskan(ht sebagai <b8>)
+
+        /* --- 5b. Lokal struktur via & + (*p).field (payload, bukan alamat slot) --- */
+         t_lokal: Titik = Titik{ x: 1, y: 2 }
+         pt: <Titik> = &t_lokal
+        jika (*pt).x != 1 { kembalikan 53 }
+        jika (*pt).y != 2 { kembalikan 54 }
+        (*pt).x = 9
+        jika t_lokal.x != 9 { kembalikan 55 }
+
+        /* --- 5c. Deref ganda **pp --- */
+         n_dd: b64 = 42
+         p_dd: <b64> = &n_dd
+         pp_dd: <<b64>> = &p_dd
+        jika **pp_dd != 42 { kembalikan 56 }
+        **pp_dd = 7
+        jika n_dd != 7 { kembalikan 57 }
+
+        /* --- 6. Field bertipe penunjuk --- */
+         n2: b64 = 7
+         w: Wadah = Wadah { p: &n2 }
+        jika *(w.p) != 7 { kembalikan 60 }
+        *(w.p) = 8
+        jika n2 != 8 { kembalikan 61 }
+
+        /* --- 7. Susunan penunjuk --- */
+         a1: b64 = 11
+         a2: b64 = 22
+         arr: [<b64> :> 2] = [&a1, &a2]
+         pa: <b64> = arr[0]
+         pb: <b64> = arr[1]
+        jika *pa != 11 { kembalikan 70 }
+        jika *pb != 22 { kembalikan 71 }
+
+        /* --- 8. Heap penunjuk<b64>[i] (stride elemen, bukan byte) --- */
+         tab: <b64> = stdmemori::alokasi_nol(64) sebagai <b64>
+        jika tab == nihil { kembalikan 75 }
+        tab[0] = 10
+        tab[1] = 20
+        tab[2] = 30
+        tab[5] = 50
+        jika tab[0] != 10 { kembalikan 76 }
+        jika tab[1] != 20 { kembalikan 77 }
+        jika tab[2] != 30 { kembalikan 78 }
+        jika tab[5] != 50 { kembalikan 79 }
+        /* Aritmatika p+n (skala 8 byte untuk b64) */
+         q_tab: <b64> = tab + 1
+        jika *q_tab != 20 { kembalikan 80 }
+        /* p-n + ptrdiff elemen (bukan selisih byte) */
+         q_tab2: <b64> = tab + 2
+         q_back: <b64> = q_tab2 - 1
+        jika *q_back != 20 { kembalikan 82 }
+         d_el: b64 = q_tab2 - tab
+        jika d_el != 2 { kembalikan 83 }
+         d0: b64 = tab - tab
+        jika d0 != 0 { kembalikan 84 }
+        /* int + ptr */
+         q_from_int: <b64> = 2 + tab
+        jika *q_from_int != 30 { kembalikan 85 }
+        stdmemori::bebaskan(tab sebagai <b8>)
+
+        /* --- 8b. &arr[i] + aritmatika pada alamat elemen --- */
+         arr_s: [b64 :> 5] = [10, 20, 30, 40, 50]
+         p_a0: <b64> = &arr_s[0]
+        jika *p_a0 != 10 { kembalikan 86 }
+         p_a2: <b64> = &arr_s[2]
+        jika *p_a2 != 30 { kembalikan 87 }
+        jika (p_a2 - p_a0) != 2 { kembalikan 88 }
+         p_a1: <b64> = p_a2 - 1
+        jika *p_a1 != 20 { kembalikan 89 }
+        *p_a1 = 21
+        jika arr_s[1] != 21 { kembalikan 90 }
+
+        /* --- 8c. &struktur.field (C-like: &t.x ≡ &(t.x)) --- */
+         t_af: Titik = Titik{ x: 3, y: 4 }
+         px: <b64> = &t_af.x
+        jika *px != 3 { kembalikan 91 }
+        *px = 33
+        jika t_af.x != 33 { kembalikan 92 }
+
+        /* --- 9. Nest tip 8 + nihil; tulis lewat penunjuk<b8> --- */
+         p8: <<<<<<<<b64>>>>>>>> = nihil
+        jika p8 != nihil { kembalikan 80 }
+
+         xb: b64 = 0
+         pbyte: <b8> = &xb sebagai <b8>
+        (*pbyte) = 7 sebagai b8
+        jika xb != 7 { kembalikan 81 }
+
+        stdio::cetak("penunjuk: ok")
+        kembalikan 0
+    }
+}

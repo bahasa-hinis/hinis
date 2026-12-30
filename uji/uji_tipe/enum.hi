@@ -1,0 +1,129 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* rapih/enum.hi — cakupan menyeluruh tipe enum.
+ *
+ * Kode balik != 0 = gagal (nomor = urutan pemeriksaan).
+ * Varian unik per berkas (kontrak enum).
+ */
+butuh "std/stdio"
+
+enum Warna {
+    Merah,
+    Hijau,
+    Biru
+}
+
+enum Kode {
+    Nol,
+    Lima = 5,
+    Enam,
+    Sepuluh = 10
+}
+
+enum Arah {
+    Utara,
+    Selatan
+}
+
+struktur PaketWarna {
+    w: Warna,
+    n: b64
+}
+
+kekal G_WARNA: Warna = Hijau
+
+fs balik(a: Arah) := Arah {
+    jika a == Utara { kembalikan Selatan }
+    kembalikan Utara
+}
+
+fs sebagai_angka(a: Arah) := b64 {
+    kembalikan a sebagai b64
+}
+
+fs dari_arm(s: Warna) := b64 {
+    singkap s {
+        ketika Merah { kembalikan 0 }
+        ketika Hijau { kembalikan 1 }
+        ketika Biru { kembalikan 2 }
+        lainnya { kembalikan 99 }
+    }
+    kembalikan 99
+}
+
+fs utama() := b64 {
+    /* 1. varian bare + ordinal implisit */
+     w1: Warna = Hijau
+    jika w1 != Hijau { kembalikan 1 }
+    jika (w1 sebagai b64) != 1 { kembalikan 2 }
+    jika (Merah sebagai b64) != 0 { kembalikan 3 }
+    jika (Biru sebagai b64) != 2 { kembalikan 4 }
+
+    /* 2. ordinal eksplisit */
+    jika (Nol sebagai b64) != 0 { kembalikan 5 }
+    jika (Lima sebagai b64) != 5 { kembalikan 6 }
+    jika (Enam sebagai b64) != 6 { kembalikan 7 }
+    jika (Sepuluh sebagai b64) != 10 { kembalikan 8 }
+     k: Kode = Enam
+    jika (k sebagai b64) != 6 { kembalikan 9 }
+
+    /* 3. singkap */
+     cabang: b64 = 0
+    singkap w1 {
+        ketika Merah { cabang = 1 }
+        ketika Hijau { cabang = 2 }
+        ketika Biru { cabang = 3 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 2 { kembalikan 10 }
+    jika dari_arm(Biru) != 2 { kembalikan 11 }
+    jika dari_arm(Merah) != 0 { kembalikan 12 }
+
+    /* 4. param + return */
+     a1: Arah = balik(Utara)
+    jika a1 != Selatan { kembalikan 13 }
+    jika sebagai_angka(a1) != 1 { kembalikan 14 }
+    jika balik(Selatan) != Utara { kembalikan 15 }
+
+    /* 5. salin lokal */
+     c1: Warna = Hijau
+     c2: Warna = c1
+    c2 = Biru
+    jika c1 != Hijau { kembalikan 16 }
+    jika c2 != Biru { kembalikan 17 }
+
+    /* 6. field struktur baca/tulis */
+     pk: PaketWarna = PaketWarna { w: Hijau, n: 3 }
+    jika pk.w != Hijau { kembalikan 18 }
+    pk.w = Merah
+    jika pk.w != Merah { kembalikan 19 }
+
+    /* 7. susunan enum baca/tulis */
+     arr: [Warna :> 3] = [Merah, Hijau, Biru]
+    jika arr[1] != Hijau { kembalikan 20 }
+     el: Warna = arr[2]
+    jika el != Biru { kembalikan 21 }
+    arr[0] = Biru
+    jika arr[0] != Biru { kembalikan 22 }
+
+    /* 8. global */
+    jika G_WARNA != Hijau { kembalikan 23 }
+    jika (G_WARNA sebagai b64) != 1 { kembalikan 24 }
+
+    stdio::cetak("rapih/enum: ok\n")
+    kembalikan 0
+}

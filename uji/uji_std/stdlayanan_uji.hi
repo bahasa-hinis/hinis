@@ -1,0 +1,222 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* stdlayanan_uji — layanan contoh ujung-ke-ujung (hermetik, fork).
+ *
+ * Pola layanan minimum yang didukung stdlib: handler stdhttp + metrik
+ * stdtelemetri + log akses terstruktur (catat_bidang) + rotasi stdlog.
+ * Handler di bawah ini SAMA dengan contoh manual
+ * `source/uji/uji_std/_contoh_layanan.hi` (disalin agar gate mandiri).
+ *
+ * Strategi: orangtua memilih port bebas (probe 18960-18979) lalu
+ * proses_cabang; anak memblokir di layani(), orangtua menjadi klien
+ * (http_minta_opsi, coba-ulang terbatas) dan memastikan:
+ *   200 + badan "/" | 404 "/tak-ada" | /terbatas 200,200 lalu 429 |
+ *   metrik memuat hit tepat 6 | log akses terstruktur + span tertulis |
+ *   rotasi ".1" terbentuk (batas 512: ≤1 rotasi untuk 6 baris → utuh).
+ * Anak dihentikan via SIGTERM (layani kembali sopan) lalu dituai;
+ * berkas /tmp/layanan_uji.log* selalu dibersihkan.
+ */
+butuh "std/stdberkas"
+butuh "std/stdhttp"
+butuh "std/stdkonfig"
+butuh "std/stdlog"
+butuh "std/stdmemori"
+butuh "std/stdnet"
+butuh "std/stdproses"
+butuh "std/stdrangkaian"
+butuh "std/stdtelemetri"
+butuh "std/stdwaktu"
+
+rahasia  g_batas: <stdtelemetri::Batas> = nihil sebagai <stdtelemetri::Batas>
+
+fs tangani(req_ptr: <b8>, req_len: b64) := rangkaian {
+     mentah: rangkaian = ""
+    riskan {
+         salin: <b8> = stdmemori::alokasi_nol(req_len + 1)
+        stdmemori::salin_memori(salin, req_ptr, req_len)
+        *(salin + req_len) = 0 sebagai b8
+        mentah = salin sebagai rangkaian
+    }
+     metode: rangkaian = "?"
+     jalur: rangkaian = "/"
+     sp1: b64 = stdrangkaian::indeks_dari(mentah, " ")
+    jika sp1 > 0 {
+        metode = stdrangkaian::salin_subrangkaian(mentah, 0, sp1)
+         sisa: rangkaian = stdrangkaian::salin_subrangkaian(mentah, sp1 + 1, stdrangkaian::prangkaian(mentah) - sp1 - 1)
+         sp2: b64 = stdrangkaian::indeks_dari(sisa, " ")
+        jika sp2 > 0 {
+            jalur = stdrangkaian::salin_subrangkaian(sisa, 0, sp2)
+        } lainnya {
+            jalur = sisa
+        }
+    }
+     sp: <stdtelemetri::Span> = stdtelemetri::span_mulai("tangani", stdwaktu::waktu_monotonik_ms())
+     hit: <stdtelemetri::Meter> = stdtelemetri::metrik_counter("layanan_hit")
+    stdtelemetri::counter_tambah(hit, 1)
+     status: b64 = 200
+     frasa: rangkaian = "OK"
+     badan: rangkaian = ""
+    jika stdrangkaian::erangkaian(metode, "GET") && stdrangkaian::erangkaian(jalur, "/") {
+        badan = "ok layanan\n"
+    } lain jika stdrangkaian::erangkaian(metode, "GET") && stdrangkaian::erangkaian(jalur, "/metrik") {
+        badan = stdtelemetri::metrik_tulis()
+    } lain jika stdrangkaian::erangkaian(metode, "GET") && stdrangkaian::erangkaian(jalur, "/terbatas") {
+        jika g_batas == (nihil sebagai <stdtelemetri::Batas>) {
+            g_batas = stdtelemetri::batas_baru(2, 0)
+        }
+         ok: b64 = 0
+        jika g_batas != (nihil sebagai <stdtelemetri::Batas>) {
+            ok = stdtelemetri::batas_ambil(g_batas, 0)
+        }
+        jika ok == 1 {
+            badan = "ok terbatas\n"
+        } lainnya {
+            status = 429
+            frasa = "Too Many Requests"
+            badan = "batas-terlampaui\n"
+        }
+    } lainnya {
+        status = 404
+        frasa = "Not Found"
+        badan = "takditemukan\n"
+    }
+     bt: <stdtelemetri::Meter> = stdtelemetri::metrik_counter("layanan_bait")
+    stdtelemetri::counter_tambah(bt, stdrangkaian::prangkaian(badan))
+    stdtelemetri::span_selesai(sp, stdwaktu::waktu_monotonik_ms())
+     bd: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    jika bd != (nihil sebagai <stdkonfig::Konfig>) {
+        stdkonfig::konfig_taruh(bd, "metode", metode)
+        stdkonfig::konfig_taruh(bd, "jalur", jalur)
+        stdkonfig::konfig_taruh(bd, "status", stdrangkaian::b64_ke_rangkaian(status, 10))
+        stdkonfig::konfig_taruh(bd, "bait", stdrangkaian::b64_ke_rangkaian(stdrangkaian::prangkaian(badan), 10))
+        stdkonfig::konfig_taruh(bd, "span", stdrangkaian::b64_ke_rangkaian(stdtelemetri::span_id(sp), 10))
+        stdlog::catat_bidang(stdlog::Info, "akses", bd)
+        stdkonfig::konfig_lepas(bd)
+    }
+    stdtelemetri::span_lepas(sp)
+     n: b64 = stdrangkaian::prangkaian(badan)
+    kembalikan "HTTP/1.1 %{status} %{frasa}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Length: %{n}\r\nConnection: keep-alive\r\n\r\n%{badan}"
+}
+
+fs utama() := b64 {
+     port: b64 = 0
+     p: b64 = 18960
+    selagi p < 18980 {
+         fd: b64 = stdnet::tcpstopkontak(1)
+        jika fd >= 0 {
+            jika stdnet::tcpjalin(fd, p sebagai tb16) == 0 && stdnet::tcpdengar(fd, 1) == 0 {
+                port = p
+            }
+            stdnet::tcptutup(fd)
+        }
+        jika port != 0 {
+            hentikan
+        }
+        p = p + 1
+    }
+    jika port == 0 {
+        kembalikan 1
+    }
+    stdberkas::hapusberkas("/tmp/layanan_uji.log")
+    stdberkas::hapusberkas("/tmp/layanan_uji.log.1")
+    stdlog::cap_set("layanan")
+    stdlog::aras_set(stdlog::Info)
+    jika stdlog::ke_putar("/tmp/layanan_uji.log", 512) == salah {
+        kembalikan 2
+    }
+     pid: b64 = stdproses::proses_cabang()
+    jika pid < 0 {
+        kembalikan 3
+    }
+    jika pid == 0 {
+        stdhttp::layani(port sebagai tb16, tangani)
+        kembalikan 0
+    }
+     hasil: b64 = 0
+     resp: rangkaian = ""
+     ulang: b64 = 0
+    selagi ulang < 150 {
+        resp = stdhttp::http_minta_opsi("127.0.0.1", port sebagai tb16, "GET", "/", "", "", salah, 1000)
+        jika stdrangkaian::prangkaian(resp) > 0 {
+            hentikan
+        }
+        stdwaktu::tidurmilidetik(20)
+        ulang = ulang + 1
+    }
+    jika stdrangkaian::prangkaian(resp) == 0 {
+        hasil = 4
+    } lain jika stdhttp::status_dari_respons(resp) != 200 {
+        hasil = 5
+    } lain jika !stdrangkaian::erangkaian(stdhttp::body_dari_respons(resp), "ok layanan\n") {
+        hasil = 6
+    } lainnya {
+         r404: rangkaian = stdhttp::http_minta_opsi("127.0.0.1", port sebagai tb16, "GET", "/tak-ada", "", "", salah, 1000)
+        jika stdhttp::status_dari_respons(r404) != 404 {
+            hasil = 7
+        } lain jika !stdrangkaian::berisi(stdhttp::body_dari_respons(r404), "takditemukan") {
+            hasil = 8
+        } lainnya {
+             rl1: rangkaian = stdhttp::http_minta_opsi("127.0.0.1", port sebagai tb16, "GET", "/terbatas", "", "", salah, 1000)
+            jika stdhttp::status_dari_respons(rl1) != 200 {
+                hasil = 9
+            } lain jika !stdrangkaian::erangkaian(stdhttp::body_dari_respons(rl1), "ok terbatas\n") {
+                hasil = 10
+            } lainnya {
+                 rl2: rangkaian = stdhttp::http_minta_opsi("127.0.0.1", port sebagai tb16, "GET", "/terbatas", "", "", salah, 1000)
+                jika stdhttp::status_dari_respons(rl2) != 200 {
+                    hasil = 11
+                } lainnya {
+                     rl3: rangkaian = stdhttp::http_minta_opsi("127.0.0.1", port sebagai tb16, "GET", "/terbatas", "", "", salah, 1000)
+                    jika stdhttp::status_dari_respons(rl3) != 429 {
+                        hasil = 12
+                    } lain jika !stdrangkaian::berisi(stdhttp::body_dari_respons(rl3), "batas-terlampaui") {
+                        hasil = 13
+                    } lainnya {
+                         rm: rangkaian = stdhttp::http_minta_opsi("127.0.0.1", port sebagai tb16, "GET", "/metrik", "", "", salah, 1000)
+                        jika stdhttp::status_dari_respons(rm) != 200 {
+                            hasil = 14
+                        } lain jika !stdrangkaian::berisi(stdhttp::body_dari_respons(rm), "counter layanan_hit 6") {
+                            hasil = 15
+                        } lain jika !stdrangkaian::berisi(stdhttp::body_dari_respons(rm), "counter layanan_bait ") {
+                            hasil = 16
+                        } lainnya {
+                             gabung: rangkaian = stdberkas::bacaberkas("/tmp/layanan_uji.log.1")
+                            gabung = stdrangkaian::gabung(gabung, stdberkas::bacaberkas("/tmp/layanan_uji.log"))
+                            jika stdberkas::jenis_jalur("/tmp/layanan_uji.log.1") != 1 {
+                                hasil = 17
+                            } lain jika !stdrangkaian::berisi(gabung, "jalur=\"/tak-ada\"") {
+                                hasil = 18
+                            } lain jika !stdrangkaian::berisi(gabung, "status=\"429\"") {
+                                hasil = 19
+                            } lain jika !stdrangkaian::berisi(gabung, "span=\"") {
+                                hasil = 20
+                            } lain jika !stdrangkaian::berisi(gabung, "jalur=\"/metrik\"") {
+                                hasil = 21
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    stdproses::kirim_sinyal(pid, 15)
+    stdproses::tunggu_proses(pid)
+    stdlog::ke_stderr()
+    stdberkas::hapusberkas("/tmp/layanan_uji.log")
+    stdberkas::hapusberkas("/tmp/layanan_uji.log.1")
+    kembalikan hasil
+}

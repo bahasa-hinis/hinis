@@ -1,0 +1,72 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Modul API publik — semua deklarasi top-level tanpa `rahasia`.
+ * Diakses dari program lain lewat `top_level_decl::nama`.
+ */
+butuh "std/stdio"
+
+sebutan i64 = b64
+
+tipedata Program
+
+ FANA: rangkaian = "Mutable"
+
+kekal KEKAL: b64 = 100
+
+struktur STRUK {
+    nama: rangkaian,
+    umur: b64
+}
+
+enum ENUM {
+    Satu,
+    Dua,
+    Tiga
+}
+
+gabungan GABUNGAN {
+    Ok | b64
+    Gagal | rangkaian
+    Kosong
+}
+
+/* diri = tip pengadopsi (bukan tip perilaku). Pola uji/x86_64/perilaku.hi */
+perilaku Bentuk {
+    fs nama_bentuk(diri: BentukDasar) := b64 {
+        kembalikan 1
+    }
+}
+
+struktur BentukDasar {
+    perilaku Bentuk
+}
+
+fs tambah(a: b64, b: b64) := b64 {
+    stdio::cetak("Dari impor modul \"fol2\"")
+    kembalikan a + b
+}
+
+fs cetak_program(prog: <Program>) := kosong {
+    riskan {
+        jika prog != nihil {
+            stdio::cetak("top_level_decl::cetak_program: Opaque Program address = %{prog sebagai b64}")
+        } lainnya {
+            stdio::cetak("top_level_decl::cetak_program: Program is nihil")
+        }
+    }
+}

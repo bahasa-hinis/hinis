@@ -1,0 +1,79 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdnet (identitas galat efek-terperiksa): siklus hidup socket lokal
+ * (tanpa koneksi luar) + parse IP dotted-quad via coba/tangkap. */
+butuh "std/stdnet"
+
+fs utama() := b64 {
+     fd: b64 = stdnet::tcpstopkontak(1) // SOCK_STREAM
+    jika fd < 0 { kembalikan 1 }
+
+    /* bind port 0 → kernel pilih port ephemeral; wajib sukses */
+    jika stdnet::tcpjalin(fd, 0 sebagai tb16) != 0 { kembalikan 2 }
+    jika stdnet::tcpdengar(fd, 8) != 0 { kembalikan 3 }
+
+    stdnet::tcptutup(fd)
+
+
+    /* P2/R15: parse IP dotted-quad (sukses langsung, galat via coba) */
+     ip: tb32 = 0
+    stdnet::ip_dari_teks("192.168.10.7", &ip)
+     ipn: b64 = ip sebagai b64
+    jika ipn != 3232238087 { kembalikan 4 } // 0xC0A80A07
+     tolak: [rangkaian :> 4]
+    tolak[0 sebagai tbmatra] = "256.1.1.1"
+    tolak[1 sebagai tbmatra] = "1.2.3"
+    tolak[2 sebagai tbmatra] = "1.2.3.4.5"
+    tolak[3 sebagai tbmatra] = "a.b.c.d"
+     ti: b64 = 0
+    selagi ti < 4 {
+         kena: bensal = salah
+        coba {
+            stdnet::ip_dari_teks(tolak[ti sebagai tbmatra], &ip)
+        } tangkap e {
+            singkap e {
+                ketika 1 {
+                    kena = benar
+                }
+                lainnya {
+                    kembalikan 5
+                }
+            }
+        }
+        jika !kena { kembalikan 6 }
+        ti = ti + 1
+    }
+
+    /* UDP socket siklus hidup */
+     u: b64 = stdnet::udpstopkontak()
+    jika u < 0 { kembalikan 9 }
+    stdnet::tcptutup(u)
+    /* setsockopt pada fd tidak valid harus gagal tanpa crash */
+     fd_palsu: b64 = 987654
+     optval: b64 = 1
+    jika stdnet::tcpsetsockopt(fd_palsu, 1, 2, &optval) >= 0 {
+        /* beberapa platform mungkin berhasil; jadi hanya cek tak hang */
+    }
+    /* GAP-2: loopback wajib punya 127.0.0.1 (host-order 0x7F000001). */
+     ip_lo: tb32 = 0 sebagai tb32
+    jika stdnet::antarmuka_ipv4("lo", &ip_lo) != 0 { kembalikan 10 }
+    jika (ip_lo sebagai b64) != 2130706433 { kembalikan 11 }
+    /* interface fiktif wajib gagal, bukan hang/crash */
+     ip_x: tb32 = 0 sebagai tb32
+    jika stdnet::antarmuka_ipv4("tidak_ada_iface_xyz", &ip_x) == 0 { kembalikan 12 }
+    kembalikan 0
+}

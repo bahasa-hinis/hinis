@@ -1,0 +1,809 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas umum kompilator: daftar kesalahan, mode rinci (verbose), dan pencatatan waktu tahap kompilasi. */
+
+butuh "../ast/types"
+butuh "std/stdmemori"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdlingkungan"
+butuh "std/stdwaktu"
+
+
+kekal KAPASITAS_ERROR_AWAL: b64     = 32
+kekal UKURAN_SLOT_KESALAHAN: b64    = 128
+kekal MAKS_CUPLIKAN_BARIS_DIAG: b64 = 240
+
+
+g_profil_cache: b64 = 0
+
+g_paksa_rinci: b64 = 0
+
+g_kompilasi_t0: b64 = 0
+
+
+fs profil_verbose() := bensal {
+    jika g_profil_cache == 0 {
+        v: rangkaian = stdlingkungan::ambil("HINIS_PROFIL")
+        jika stdrangkaian::erangkaian(v, "1") {
+            g_profil_cache = 2
+        } lainnya {
+            g_profil_cache = 1
+        }
+    }
+
+    kembalikan g_profil_cache == 2
+}
+
+
+fs rinci_aktif() := bensal {
+    jika g_paksa_rinci != 0 {
+
+        kembalikan benar
+    }
+
+    kembalikan profil_verbose()
+}
+
+
+fs atur_rinci(v: b64) := kosong {
+    g_paksa_rinci = v
+}
+
+
+fs cetak_rinci(teks: rangkaian) := kosong {
+    jika rinci_aktif() == salah {
+
+        kembalikan
+    }
+    stdio::cetak(teks)
+}
+
+
+fs kompilasi_catat_mulai() := kosong {
+    riskan {
+        g_kompilasi_t0 = stdwaktu::waktu_monotonik_ms()
+    }
+}
+
+
+fs cetak_berhasil() := kosong {
+    kini: b64 = 0
+    riskan {
+        kini = stdwaktu::waktu_monotonik_ms()
+    }
+    dt: b64 = kini - g_kompilasi_t0
+    jika dt < 0 {
+        dt = 0
+    }
+    detik: b64 = dt / 1000
+    sisa: b64 = dt - detik * 1000
+    fsisa: rangkaian = stdrangkaian::b64_ke_rangkaian(sisa, 10)
+    selagi fsisa.panjang() < 3 {
+        fsisa = stdrangkaian::gabung("0", fsisa)
+    }
+    baris: rangkaian = "[32mBerhasil[0m: kompilasi selesai dalam waktu "
+    baris = stdrangkaian::gabung(baris, stdrangkaian::b64_ke_rangkaian(detik, 10))
+    baris = stdrangkaian::gabung(baris, ".")
+    baris = stdrangkaian::gabung(baris, fsisa)
+    baris = stdrangkaian::gabung(baris, " detik.")
+    stdio::cetak(baris)
+}
+
+
+enum JenisKesalahan {
+    KESALAHAN_PARSER,
+    KESALAHAN_SEMANTIK,
+    KESALAHAN_CODEGEN,
+    KESALAHAN_FATAL
+}
+
+
+struktur Kesalahan {
+    jenis:   JenisKesalahan,
+    berkas:  rangkaian,
+    sumber:  rangkaian,
+    baris:   b64,
+    kolom:   b64,
+    pesan:   rangkaian
+}
+
+
+struktur DaftarKesalahan {
+    entri:     <b8>,
+    jumlah:    b64,
+    kapasitas: b64
+}
+
+
+kekal UKURAN_DAFTAR_KESALAHAN: b64 = 32
+
+
+fs ukuran_wajib(sz: b64, nama_tipe: rangkaian) := b64 {
+    jika sz == 0 {
+        stdio::cetak("FATAL: ukurandari/ukuran alokasi = 0 untuk ")
+        stdio::cetak(nama_tipe)
+        stdio::cetak(" (DataLayout kosong atau tipe belum siap)\n")
+        stdio::keluar(benar)
+    }
+
+    kembalikan sz
+}
+
+
+fs daftar_kesalahan_jumlah(d: <DaftarKesalahan>) := b64 {
+    jika d == (nihil sebagai <DaftarKesalahan>) {
+
+        kembalikan 0
+    }
+    riskan {
+
+        kembalikan (*d).jumlah
+    }
+
+    kembalikan 0
+}
+
+
+fs daftar_kesalahan_tambah(
+    d:      <DaftarKesalahan>,
+    jenis:  JenisKesalahan,
+    berkas: rangkaian,
+    sumber: rangkaian,
+    baris:  b64,
+    kolom:  b64,
+    pesan:  rangkaian
+) := kosong {
+    riskan {
+        jika (*d).jumlah >= (*d).kapasitas {
+            kap_baru: b64 = (*d).kapasitas * 2
+            entri_baru: <b8> = stdmemori::alokasi_nol(kap_baru * UKURAN_SLOT_KESALAHAN)
+            jika entri_baru == (nihil sebagai <b8>) {
+                kembalikan
+            }
+            jika (*d).entri != (nihil sebagai <b8>) && (*d).kapasitas > 0 {
+                stdmemori::salin_memori(entri_baru, (*d).entri, (*d).kapasitas * UKURAN_SLOT_KESALAHAN)
+                stdmemori::bebaskan((*d).entri)
+            }
+            (*d).entri = entri_baru
+            (*d).kapasitas = kap_baru
+        }
+
+        slot: <Kesalahan> = ((*d).entri sebagai b64 + (*d).jumlah * UKURAN_SLOT_KESALAHAN) sebagai <Kesalahan>
+        (*slot).jenis  = jenis
+        (*slot).berkas = berkas
+        (*slot).sumber = sumber
+        (*slot).baris  = baris
+        (*slot).kolom  = kolom
+        (*slot).pesan  = pesan
+        (*d).jumlah = (*d).jumlah + 1
+    }
+}
+
+
+fs daftar_kesalahan_label_jenis(j: JenisKesalahan) := rangkaian {
+    jika (j sebagai b64) == 3 {
+
+        kembalikan "FATAL"
+    }
+    jika (j sebagai b64) == 1 {
+
+        kembalikan "Semantic"
+    }
+    jika (j sebagai b64) == 2 {
+
+        kembalikan "Codegen"
+    }
+
+    kembalikan "Parser"
+}
+
+
+fs kesalahan_cari_awal_baris(src: rangkaian, baris_target: b64) := b64 {
+    n: b64 = src.panjang()
+    baris: b64 = 1
+    i: b64 = 0
+    selagi i < n {
+        jika baris == baris_target {
+
+            kembalikan i
+        }
+        riskan {
+            ch: karakter = src[i]
+            jika ch == '\n' {
+                baris = baris + 1
+            }
+        }
+        i = i + 1
+    }
+    jika baris == baris_target {
+
+        kembalikan i
+    }
+
+    kembalikan 0
+}
+
+
+fs kesalahan_cari_akhir_baris(src: rangkaian, mulai: b64) := b64 {
+    n: b64 = src.panjang()
+    i: b64 = mulai
+    selagi i < n {
+        riskan {
+            ch: karakter = src[i]
+            jika ch == '\n' {
+
+                kembalikan i
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan n
+}
+
+
+fs kesalahan_basename_berkas(jalur: rangkaian) := rangkaian {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+
+        kembalikan ""
+    }
+    i: b64 = n
+    mulai: b64 = 0
+    selagi i > 0 {
+        i = i - 1
+        riskan {
+            jika jalur[i] == '/' {
+                mulai = i + 1
+                i = 0
+            }
+        }
+    }
+
+    kembalikan stdrangkaian::salin_subrangkaian(jalur, mulai, n - mulai)
+}
+
+
+fs jalur_untuk_pengguna(jalur: rangkaian) := rangkaian {
+
+    kembalikan kesalahan_basename_berkas(jalur)
+}
+
+
+fs daftar_kesalahan_cetak_satu(slot: <Kesalahan>) := kosong {
+    berkas: rangkaian     = ""
+    sumber: rangkaian     = ""
+    baris: b64            = 0
+    kolom: b64            = 0
+    pesan: rangkaian      = ""
+    jenis: JenisKesalahan = 0 sebagai JenisKesalahan
+    riskan {
+        berkas = (*slot).berkas
+        sumber = (*slot).sumber
+        baris  = (*slot).baris
+        kolom  = (*slot).kolom
+        pesan  = (*slot).pesan
+        jenis  = (*slot).jenis
+    }
+    nama_berkas: rangkaian = kesalahan_basename_berkas(berkas)
+    jika sumber.panjang() > 0 && baris > 0 {
+        awal: b64 = kesalahan_cari_awal_baris(sumber, baris)
+        akhir: b64 = kesalahan_cari_akhir_baris(sumber, awal)
+        len_penuh: b64 = akhir - awal
+        kolom0: b64 = kolom
+        jika kolom0 > 0 {
+            kolom0 = kolom0 - 1
+        }
+        jika kolom0 > len_penuh {
+            kolom0 = len_penuh
+        }
+        win_mulai: b64 = 0
+        win_len: b64 = len_penuh
+        ell_kiri: bensal = salah
+        ell_kanan: bensal = salah
+        jika len_penuh > MAKS_CUPLIKAN_BARIS_DIAG {
+            win_len = MAKS_CUPLIKAN_BARIS_DIAG
+            setengah: b64 = win_len / 2
+            jika kolom0 > setengah {
+                win_mulai = kolom0 - setengah
+            } lainnya {
+                win_mulai = 0
+            }
+            jika win_mulai + win_len > len_penuh {
+                win_mulai = len_penuh - win_len
+            }
+            jika win_mulai > 0 {
+                ell_kiri = benar
+            }
+            jika win_mulai + win_len < len_penuh {
+                ell_kanan = benar
+            }
+        }
+        teks_baris: rangkaian = ""
+        jika ell_kiri {
+            teks_baris = "..."
+        }
+        j: b64 = 0
+        selagi j < win_len {
+            riskan {
+                c: karakter = sumber[awal + win_mulai + j]
+                jika c == '\t' {
+                    c = ' '
+                }
+                jika c == '\n' {
+                    c = ' '
+                }
+                jika c == '\r' {
+                    c = ' '
+                }
+                teks_baris = stdrangkaian::gabung(teks_baris, "%{c}")
+            }
+            j = j + 1
+        }
+        jika ell_kanan {
+            teks_baris = stdrangkaian::gabung(teks_baris, "...")
+        }
+        esc: karakter = 27 sebagai karakter
+        merah: rangkaian = stdrangkaian::gabung("%{esc}", "[1;31m")
+        reset: rangkaian = stdrangkaian::gabung("%{esc}", "[0m")
+        kuning: rangkaian = stdrangkaian::gabung("%{esc}", "[1;33m")
+        stdio::cetakmasalah("%{merah}KESALAHAN%{reset}")
+        header: rangkaian = " ┌─ "
+        jika nama_berkas != "" {
+            header = stdrangkaian::gabung(header, nama_berkas)
+            header = stdrangkaian::gabung(header, ":")
+        }
+        header = stdrangkaian::gabung(header, "%{baris}")
+        header = stdrangkaian::gabung(header, ":")
+        header = stdrangkaian::gabung(header, "%{kolom}")
+        stdio::cetakmasalah(header)
+        stdio::cetakmasalah(" │")
+        stdio::cetakmasalah(" %{baris} │ %{teks_baris}")
+        panah: b64 = 0
+        jika kolom0 >= win_mulai {
+            panah = kolom0 - win_mulai
+        }
+        jika ell_kiri {
+            panah = panah + 3
+        }
+        spasi: rangkaian = ""
+        k: b64 = 0
+        selagi k < panah {
+            spasi = stdrangkaian::gabung(spasi, " ")
+            k = k + 1
+        }
+        gutter: rangkaian = " "
+        d_g: b64 = baris
+        selagi d_g > 0 {
+            gutter = stdrangkaian::gabung(gutter, " ")
+            d_g = d_g / 10
+        }
+        stdio::cetakmasalah("%{gutter} │ %{spasi}%{kuning}↑%{reset}")
+        stdio::cetakmasalah("      ╰─→ %{pesan}")
+    } lainnya {
+        esc2: karakter = 27 sebagai karakter
+        merah2: rangkaian = stdrangkaian::gabung("%{esc2}", "[1;31m")
+        reset2: rangkaian = stdrangkaian::gabung("%{esc2}", "[0m")
+        s: rangkaian = ""
+        jika nama_berkas != "" {
+            s = stdrangkaian::gabung(nama_berkas, ":")
+        }
+        s = stdrangkaian::gabung(s, "%{baris}")
+        s = stdrangkaian::gabung(s, ":")
+        s = stdrangkaian::gabung(s, "%{kolom}")
+        s = stdrangkaian::gabung(s, ": ")
+        s = stdrangkaian::gabung(s, pesan)
+        stdio::cetakmasalah("%{merah2}KESALAHAN%{reset2} %{s}")
+    }
+}
+
+
+fs daftar_kesalahan_cetak(d: <DaftarKesalahan>) := kosong {
+    daftar_kesalahan_cetak_batas(d, 1000000)
+}
+
+
+fs daftar_kesalahan_cetak_batas(d: <DaftarKesalahan>, max_n: b64) := kosong {
+    i: b64 = 0
+    n: b64 = 0
+    riskan {
+        n = (*d).jumlah
+    }
+    batas: b64 = n
+    jika max_n < n {
+        batas = max_n
+    }
+    selagi i < batas {
+        riskan {
+            slot: <Kesalahan> = ((*d).entri sebagai b64 + i * UKURAN_SLOT_KESALAHAN) sebagai <Kesalahan>
+            daftar_kesalahan_cetak_satu(slot)
+        }
+        i = i + 1
+    }
+    jika n > max_n {
+        sisa: b64 = n - max_n
+        esc3: karakter = 27 sebagai karakter
+        kuning3: rangkaian = stdrangkaian::gabung("%{esc3}", "[1;33m")
+        reset3: rangkaian = stdrangkaian::gabung("%{esc3}", "[0m")
+        stdio::cetakmasalah("%{kuning3}Catatan:%{reset3} %{sisa} kesalahan lain disembunyikan.")
+    }
+}
+
+
+fs daftar_kesalahan_hancurkan(d: <DaftarKesalahan>) := kosong {
+    riskan {
+        stdmemori::bebaskan((*d).entri)
+        (*d).entri     = nihil sebagai <b8>
+        (*d).jumlah    = 0
+        (*d).kapasitas = 0
+    }
+}
+
+
+fs daftar_kesalahan_baru_heap() := <DaftarKesalahan> {
+    p: <DaftarKesalahan> = stdmemori::alokasi_nol(UKURAN_DAFTAR_KESALAHAN) sebagai <DaftarKesalahan>
+    riskan {
+        (*p).kapasitas = KAPASITAS_ERROR_AWAL
+        (*p).jumlah    = 0
+        (*p).entri     = stdmemori::alokasi_nol(KAPASITAS_ERROR_AWAL * UKURAN_SLOT_KESALAHAN)
+    }
+
+    kembalikan p
+}
+
+
+fs daftar_kesalahan_hancurkan_heap(d: <DaftarKesalahan>) := kosong {
+    riskan {
+        daftar_kesalahan_hancurkan(d)
+        stdmemori::bebaskan(d)
+    }
+}
+
+
+fs util_panjang(r: rangkaian) := b64 {
+
+    kembalikan r.panjang()
+}
+
+
+fs util_sama(a: rangkaian, b: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::erangkaian(a, b)
+}
+
+
+fs util_jalur_dalam_jail(jalur: rangkaian) := bensal {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+
+        kembalikan salah
+    }
+    riskan {
+        jika jalur[0] == '/' {
+
+            kembalikan salah
+        }
+    }
+    i: b64 = 0
+    selagi i < n {
+        di_awal_segmen: bensal = salah
+        jika i == 0 {
+            di_awal_segmen = benar
+        } lainnya {
+            riskan {
+                jika jalur[i - 1] == '/' {
+                    di_awal_segmen = benar
+                }
+            }
+        }
+        jika di_awal_segmen {
+            sisa: b64 = n - i
+            jika sisa == 2 {
+                riskan {
+                    jika jalur[i] == '.' {
+                        jika jalur[i + 1] == '.' {
+
+                            kembalikan salah
+                        }
+                    }
+                }
+            }
+            jika sisa >= 3 {
+                riskan {
+                    jika jalur[i] == '.' {
+                        jika jalur[i + 1] == '.' {
+                            jika jalur[i + 2] == '/' {
+
+                                kembalikan salah
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs util_jalur_di_bawah_pustaka(jalur: rangkaian) := bensal {
+    jika jalur.panjang() == 0 {
+
+        kembalikan salah
+    }
+    jika stdrangkaian::mulai_dengan(jalur, "pustaka/") {
+
+        kembalikan benar
+    }
+    jika stdrangkaian::mulai_dengan(jalur, "./pustaka/") {
+
+        kembalikan benar
+    }
+    jika stdrangkaian::berisi(jalur, "/pustaka/") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs util_impor_low_stdlib(import_path: rangkaian) := bensal {
+    jika stdrangkaian::mulai_dengan(import_path, "../internal/low/") == salah && stdrangkaian::mulai_dengan(import_path, "../low/") == salah {
+
+        kembalikan salah
+    }
+    n: b64 = import_path.panjang()
+    jika n <= 3 {
+
+        kembalikan salah
+    }
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(import_path, 3, n - 3)
+
+    kembalikan util_jalur_dalam_jail(sisa)
+}
+
+
+fs util_impor_dalam_jail(import_path: rangkaian, berkas_pemanggil: rangkaian) := bensal {
+    n: b64 = import_path.panjang()
+    jika n == 0 {
+
+        kembalikan salah
+    }
+    riskan {
+        jika import_path[0] == '/' {
+
+            kembalikan salah
+        }
+    }
+    jika util_jalur_dalam_jail(import_path) {
+
+        kembalikan benar
+    }
+    jika util_jalur_di_bawah_pustaka(berkas_pemanggil) {
+
+        kembalikan benar
+    }
+    jika util_impor_low_stdlib(import_path) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs util_cetak_ok(pesan: rangkaian) := kosong {
+    stdio::cetak(pesan)
+    stdio::cetak("\n")
+}
+
+
+fs util_cetak_salah(pesan: rangkaian) := kosong {
+    stdio::cetakmasalah(pesan)
+    stdio::cetakmasalah("\n")
+}
+
+
+fs panik(pesan: rangkaian) := kosong {
+    stdio::cetakmasalah("PANIK: ")
+    stdio::cetakmasalah(pesan)
+    stdio::cetakmasalah("\n")
+    stdio::keluar(benar)
+}
+
+
+fs fmt_b64(n: b64) := rangkaian {
+    jika n == 0 { kembalikan "0" }
+    jika n < 0 {
+        neg_max: b64 = -9223372036854775808
+        jika n == neg_max {
+
+            kembalikan "-9223372036854775808"
+        }
+        pos: b64 = -n
+
+        kembalikan stdrangkaian::gabung("-", fmt_b64(pos))
+    }
+    q: b64 = n / 10
+    r: b64 = n % 10
+    digit: rangkaian = "0"
+    jika r == 1 { digit = "1" }
+    jika r == 2 { digit = "2" }
+    jika r == 3 { digit = "3" }
+    jika r == 4 { digit = "4" }
+    jika r == 5 { digit = "5" }
+    jika r == 6 { digit = "6" }
+    jika r == 7 { digit = "7" }
+    jika r == 8 { digit = "8" }
+    jika r == 9 { digit = "9" }
+    jika q == 0 {
+
+        kembalikan digit
+    }
+
+    kembalikan stdrangkaian::gabung(fmt_b64(q), digit)
+}
+
+
+fs util_ukuran_tipe(j: b64) := b64 {
+    jika j == (types::B128 sebagai b64) { kembalikan 16 }
+    jika j == (types::TB128 sebagai b64) { kembalikan 16 }
+    jika j == (types::A128 sebagai b64) { kembalikan 16 }
+    jika j == (types::IRISANSUS sebagai b64) { kembalikan 16 }
+    jika j == (types::SUSUNAN sebagai b64) { kembalikan 16 }
+    jika j == (types::VEKTOR sebagai b64) { kembalikan 16 }
+    jika j == (types::PASANGAN sebagai b64) { kembalikan 16 }
+    jika j == (types::TUPEL sebagai b64) { kembalikan 16 }
+
+    jika j == (types::B64 sebagai b64) { kembalikan 8 }
+    jika j == (types::TB64 sebagai b64) { kembalikan 8 }
+    jika j == (types::A64 sebagai b64) { kembalikan 8 }
+    jika j == (types::BMATRA sebagai b64) { kembalikan 8 }
+    jika j == (types::TBMATRA sebagai b64) { kembalikan 8 }
+    jika j == (types::PENUNJUK sebagai b64) { kembalikan 8 }
+    jika j == (types::RANGKAIAN sebagai b64) { kembalikan 8 }
+    jika j == (types::FUNGSI sebagai b64) { kembalikan 8 }
+    jika j == (types::NIHIL sebagai b64) { kembalikan 8 }
+    jika j == (types::GENERIK sebagai b64) { kembalikan 8 }
+    jika j == (types::BURAM sebagai b64) { kembalikan 8 }
+    jika j == (types::BENSAL sebagai b64) { kembalikan 8 }
+
+    jika j == (types::B32 sebagai b64) { kembalikan 4 }
+    jika j == (types::TB32 sebagai b64) { kembalikan 4 }
+    jika j == (types::A32 sebagai b64) { kembalikan 4 }
+
+    jika j == (types::B16 sebagai b64) { kembalikan 2 }
+    jika j == (types::TB16 sebagai b64) { kembalikan 2 }
+    jika j == (types::A16 sebagai b64) { kembalikan 2 }
+
+    jika j == (types::B8 sebagai b64) { kembalikan 1 }
+    jika j == (types::TB8 sebagai b64) { kembalikan 1 }
+    jika j == (types::KARAKTER sebagai b64) { kembalikan 1 }
+
+    jika j == (types::KOSONG sebagai b64) { kembalikan 0 }
+    jika j == (types::STRUKTUR sebagai b64) { kembalikan 0 }
+    jika j == (types::ENUM sebagai b64) { kembalikan 0 }
+    jika j == (types::GABUNGAN sebagai b64) { kembalikan 0 }
+    jika j == (types::PERILAKU sebagai b64) { kembalikan 0 }
+    jika j == (types::TIDAK_DIKETAHUI sebagai b64) { kembalikan 0 }
+
+    kembalikan 0
+}
+
+
+fs util_sejajar_tipe(j: b64) := b64 {
+    jika j == (types::VEKTOR sebagai b64) { kembalikan 16 }
+    jika j == (types::B128 sebagai b64) { kembalikan 16 }
+    jika j == (types::TB128 sebagai b64) { kembalikan 16 }
+    jika j == (types::A128 sebagai b64) { kembalikan 16 }
+
+    jika j == (types::B64 sebagai b64) { kembalikan 8 }
+    jika j == (types::TB64 sebagai b64) { kembalikan 8 }
+    jika j == (types::A64 sebagai b64) { kembalikan 8 }
+    jika j == (types::BMATRA sebagai b64) { kembalikan 8 }
+    jika j == (types::TBMATRA sebagai b64) { kembalikan 8 }
+    jika j == (types::RANGKAIAN sebagai b64) { kembalikan 8 }
+    jika j == (types::PENUNJUK sebagai b64) { kembalikan 8 }
+    jika j == (types::SUSUNAN sebagai b64) { kembalikan 8 }
+    jika j == (types::IRISANSUS sebagai b64) { kembalikan 8 }
+    jika j == (types::PASANGAN sebagai b64) { kembalikan 8 }
+    jika j == (types::TUPEL sebagai b64) { kembalikan 8 }
+    jika j == (types::NIHIL sebagai b64) { kembalikan 8 }
+    jika j == (types::GENERIK sebagai b64) { kembalikan 8 }
+    jika j == (types::BURAM sebagai b64) { kembalikan 8 }
+    jika j == (types::FUNGSI sebagai b64) { kembalikan 8 }
+    jika j == (types::BENSAL sebagai b64) { kembalikan 8 }
+    jika j == (types::STRUKTUR sebagai b64) { kembalikan 8 }
+    jika j == (types::ENUM sebagai b64) { kembalikan 8 }
+    jika j == (types::GABUNGAN sebagai b64) { kembalikan 8 }
+    jika j == (types::PERILAKU sebagai b64) { kembalikan 8 }
+
+    jika j == (types::B32 sebagai b64) { kembalikan 4 }
+    jika j == (types::TB32 sebagai b64) { kembalikan 4 }
+    jika j == (types::A32 sebagai b64) { kembalikan 4 }
+
+    jika j == (types::B16 sebagai b64) { kembalikan 2 }
+    jika j == (types::TB16 sebagai b64) { kembalikan 2 }
+    jika j == (types::A16 sebagai b64) { kembalikan 2 }
+
+    jika j == (types::B8 sebagai b64) { kembalikan 1 }
+    jika j == (types::TB8 sebagai b64) { kembalikan 1 }
+    jika j == (types::KARAKTER sebagai b64) { kembalikan 1 }
+    jika j == (types::KOSONG sebagai b64) { kembalikan 1 }
+
+    kembalikan 8
+}
+
+
+fs util_bangun_nama_berkualifikasi(prefiks: rangkaian, nama: rangkaian) := rangkaian {
+    kembalikan "%{prefiks}::%{nama}"
+}
+
+
+fs util_mangle_nama_fungsi(prefiks: rangkaian, nama: rangkaian) := rangkaian {
+    kembalikan "%{prefiks}__%{nama}"
+}
+
+
+fs util_adalah_kesalahan_parser(j: b64) := bensal {
+    jika j == (KESALAHAN_PARSER sebagai b64) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs util_adalah_kesalahan_semantik(j: b64) := bensal {
+    jika j == (KESALAHAN_SEMANTIK sebagai b64) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs util_adalah_kesalahan_codegen(j: b64) := bensal {
+    jika j == (KESALAHAN_CODEGEN sebagai b64) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs util_adalah_kesalahan_fatal(j: b64) := bensal {
+    jika j == (KESALAHAN_FATAL sebagai b64) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs slot_pada(basis: <b8>, i: b64) := <b8> {
+
+    kembalikan (basis sebagai b64 + i * 8) sebagai <b8>
+}

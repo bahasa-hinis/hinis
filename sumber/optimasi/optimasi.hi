@@ -1,0 +1,226 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Definisi tingkat optimasi (-O0 sampai -O3) dan pemetaannya ke bendera pass kompilator. */
+
+kekal OPT_DEBUG: b64       = 0
+kekal OPT_RILIS_CEPAT: b64 = 1
+kekal OPT_RILIS: b64       = 2
+kekal OPT_MAKS: b64        = 2
+
+
+struktur ProfilOptimasi {
+    tingkat:                        b64,
+
+
+    semantic_dce:                   b64,
+
+    hinisir_mem2reg:                b64,
+    hinisir_constfold:              b64,
+    hinisir_simplifycfg:            b64,
+    hinisir_dce:                    b64,
+
+    copy_propagation:               b64,
+    cse_local:                      b64,
+    peephole:                       b64,
+    inline_fungsi_kecil:            b64,
+    interproc_constprop:            b64,
+    loop_invariant_code_motion:     b64,
+    optimasi_induction_variable:    b64,
+    branch_layout:                  b64,
+    tail_call:                      b64,
+    vectorisasi:                    b64
+}
+
+
+fs optimasi_normalisasi_tingkat(tingkat: b64) := b64 {
+    jika tingkat <= OPT_DEBUG {
+
+        kembalikan OPT_DEBUG
+    }
+    jika tingkat >= OPT_MAKS {
+
+        kembalikan OPT_RILIS
+    }
+
+    kembalikan OPT_RILIS_CEPAT
+}
+
+
+fs optimasi_adalah_debug(tingkat: b64) := bensal {
+
+    kembalikan optimasi_normalisasi_tingkat(tingkat) == OPT_DEBUG
+}
+
+
+fs optimasi_adalah_rilis_cepat(tingkat: b64) := bensal {
+
+    kembalikan optimasi_normalisasi_tingkat(tingkat) == OPT_RILIS_CEPAT
+}
+
+
+fs optimasi_adalah_rilis(tingkat: b64) := bensal {
+
+    kembalikan optimasi_normalisasi_tingkat(tingkat) == OPT_RILIS
+}
+
+
+fs optimasi_pakai_semantic_dce(tingkat: b64) := bensal {
+
+    kembalikan benar
+}
+
+
+fs optimasi_pakai_hinisir(tingkat: b64) := bensal {
+
+    kembalikan optimasi_normalisasi_tingkat(tingkat) >= OPT_RILIS_CEPAT
+}
+
+
+fs optimasi_pakai_hinisir_mem2reg(tingkat: b64) := bensal {
+
+    kembalikan optimasi_pakai_hinisir(tingkat)
+}
+
+
+fs optimasi_pakai_hinisir_constfold(tingkat: b64) := bensal {
+
+    kembalikan optimasi_pakai_hinisir(tingkat)
+}
+
+
+fs optimasi_pakai_hinisir_simplifycfg(tingkat: b64) := bensal {
+
+    kembalikan optimasi_pakai_hinisir(tingkat)
+}
+
+
+fs optimasi_pakai_hinisir_dce(tingkat: b64) := bensal {
+
+    kembalikan optimasi_pakai_hinisir(tingkat)
+}
+
+
+fs optimasi_pakai_copy_propagation(tingkat: b64) := bensal {
+
+    kembalikan optimasi_pakai_hinisir(tingkat)
+}
+
+
+fs optimasi_pakai_cse_local(tingkat: b64) := bensal {
+
+    kembalikan optimasi_pakai_hinisir(tingkat)
+}
+
+
+fs optimasi_pakai_peephole(tingkat: b64) := bensal {
+
+    kembalikan optimasi_pakai_hinisir(tingkat)
+}
+
+
+fs optimasi_pakai_branch_layout(tingkat: b64) := bensal {
+
+    kembalikan optimasi_pakai_hinisir(tingkat)
+}
+
+
+fs optimasi_pakai_inline_fungsi_kecil(tingkat: b64) := bensal {
+
+    kembalikan optimasi_adalah_rilis(tingkat)
+}
+
+fs optimasi_pakai_interproc_constprop(tingkat: b64) := bensal {
+
+    kembalikan optimasi_adalah_rilis(tingkat)
+}
+
+
+fs optimasi_pakai_tail_call(tingkat: b64) := bensal {
+
+    kembalikan optimasi_adalah_rilis(tingkat)
+}
+
+
+fs optimasi_pakai_licm(tingkat: b64) := bensal {
+
+    kembalikan optimasi_adalah_rilis(tingkat)
+}
+
+
+fs optimasi_pakai_ivopts(tingkat: b64) := bensal {
+
+    kembalikan optimasi_adalah_rilis(tingkat)
+}
+
+
+fs optimasi_pakai_vectorisasi(tingkat: b64) := bensal {
+
+    kembalikan optimasi_adalah_rilis(tingkat)
+}
+
+
+fs optimasi_pakai_pass_o2_lanjutan(tingkat: b64) := bensal {
+
+    kembalikan salah
+}
+
+
+fs optimasi_profil(tingkat: b64) := ProfilOptimasi {
+    p: ProfilOptimasi
+    t: b64 = optimasi_normalisasi_tingkat(tingkat)
+
+    p.tingkat = t
+    p.semantic_dce = 1
+
+    jika optimasi_pakai_hinisir(t) {
+        p.hinisir_mem2reg = 1
+        p.hinisir_constfold = 1
+        p.hinisir_simplifycfg = 1
+        p.hinisir_dce = 1
+        p.copy_propagation = 1
+        p.cse_local = 1
+        p.peephole = 1
+        p.branch_layout = 1
+    } lainnya {
+        p.hinisir_mem2reg = 0
+        p.hinisir_constfold = 0
+        p.hinisir_simplifycfg = 0
+        p.hinisir_dce = 0
+        p.copy_propagation = 0
+        p.cse_local = 0
+        p.peephole = 0
+        p.branch_layout = 0
+    }
+
+    jika optimasi_adalah_rilis(t) {
+        p.inline_fungsi_kecil = 1
+        p.interproc_constprop = 1
+        p.tail_call = 1
+        p.loop_invariant_code_motion = 1
+        p.optimasi_induction_variable = 1
+        p.vectorisasi = 1
+    } lainnya {
+        p.inline_fungsi_kecil = 0
+        p.interproc_constprop = 0
+        p.tail_call = 0
+        p.loop_invariant_code_motion = 0
+        p.optimasi_induction_variable = 0
+        p.vectorisasi = 0
+    }
+
+    kembalikan p
+}

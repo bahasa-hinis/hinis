@@ -1,0 +1,115 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdalur (R44): pola byte LE/BE, tepi, atomisitas, bulk, lompat. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdalur"
+
+rahasia fs byte_di(p: <b8>, i: b64) := b64 {
+     v: b64 = 0
+    riskan { v = (*(p + i)) sebagai b64 }
+    kembalikan v & 255
+}
+
+rahasia fs cek_byte(p: <b8>, i: b64, harap: b64) := b64 {
+     a: b64 = byte_di(p, i)
+    jika a != (harap & 255) {
+        stdio::cetak("GAGAL byte %{i}: %{a} != %{harap}\n")
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     buf: [b8 :> 64]
+     pb: <b8> = (&buf) sebagai <b8>
+     al: stdalur::Alur
+     pa: <stdalur::Alur> = (&al) sebagai <stdalur::Alur>
+     g: b64 = 0
+     v: b64 = 0
+
+    /* tulis pola */
+    stdalur::mula_tulis(pa, pb, 64)
+    jika stdalur::tulis_b1(pa, 154) == salah { g = g + 1 }
+    jika stdalur::tulis_b2_le(pa, 4660) == salah { g = g + 2 }
+    jika stdalur::tulis_b2_be(pa, 4660) == salah { g = g + 3 }
+    jika stdalur::tulis_b4_be(pa, 3735928559) == salah { g = g + 4 }
+    jika stdalur::tulis_b8_le(pa, -2) == salah { g = g + 5 }
+    v = stdalur::letak(pa)
+    jika v != 17 {
+        stdio::cetak("GAGAL letak %{v}\n")
+        g = g + 6
+    }
+    g = g + cek_byte(pb, 0, 154)
+    g = g + cek_byte(pb, 1, 52)
+    g = g + cek_byte(pb, 2, 18)
+    g = g + cek_byte(pb, 3, 18)
+    g = g + cek_byte(pb, 4, 52)
+    g = g + cek_byte(pb, 5, 222)
+    g = g + cek_byte(pb, 6, 173)
+    g = g + cek_byte(pb, 7, 190)
+    g = g + cek_byte(pb, 8, 239)
+    g = g + cek_byte(pb, 9, 254)
+    g = g + cek_byte(pb, 16, 255)
+
+    /* baca kembali */
+    stdalur::mula_baca(pa, pb, 17)
+    jika stdalur::sisa_baca(pa) != 17 { g = g + 8 }
+    jika stdalur::baca_b1(pa, &v) == salah || v != 154 { g = g + 9 }
+    jika stdalur::baca_b2_le(pa, &v) == salah || v != 4660 { g = g + 10 }
+    jika stdalur::baca_b2_be(pa, &v) == salah || v != 4660 { g = g + 11 }
+    jika stdalur::baca_b4_be(pa, &v) == salah || v != 3735928559 { g = g + 12 }
+    jika stdalur::baca_b8_le(pa, &v) == salah || v != -2 { g = g + 13 }
+    jika stdalur::baca_b1(pa, &v) != salah { g = g + 14 }
+    v = stdalur::letak(pa)
+    jika v != 17 { g = g + 15 }
+
+    /* atomisitas penulis: b4 di kapasitas 3 → gagal TANPA geser */
+    stdalur::mula_tulis(pa, pb, 3)
+    jika stdalur::tulis_b4_le(pa, 1) != salah { g = g + 16 }
+    v = stdalur::letak(pa)
+    jika v != 0 {
+        stdio::cetak("GAGAL atomisitas %{v}\n")
+        g = g + 17
+    }
+    jika stdalur::tulis_b1(pa, 7) == salah { g = g + 18 }
+    jika stdalur::tulis_b2_be(pa, 9) == salah { g = g + 19 }
+    jika stdalur::tulis_b1(pa, 0) != salah { g = g + 20 }
+
+    /* bulk & teks */
+    stdalur::mula_tulis(pa, pb, 64)
+    jika stdalur::tulis_teks(pa, "HALOALUR") != 8 { g = g + 21 }
+    stdalur::mula_baca(pa, pb, 8)
+     tk: rangkaian = stdalur::baca_teks(pa, 4)
+    jika !stdrangkaian::erangkaian(tk, "HALO") { g = g + 22 }
+    v = stdalur::letak(pa)
+    jika v != 4 { g = g + 23 }
+    jika stdalur::baca_teks(pa, 99) != "" { g = g + 24 }
+    v = stdalur::letak(pa)
+    jika v != 4 { g = g + 25 }
+
+    /* lompat/maju/salin */
+    stdalur::mula_baca(pa, pb, 8)
+    jika stdalur::lompat(pa, 6) == salah { g = g + 26 }
+    jika stdalur::maju(pa, 2) == salah { g = g + 27 }
+    v = stdalur::letak(pa)
+    jika v != 8 { g = g + 28 }
+    jika stdalur::maju(pa, 1) != salah { g = g + 29 }
+    jika stdalur::lompat(pa, 0) == salah { g = g + 30 }
+    jika stdalur::baca_salin(pa, pb + 40, 99) != 8 { g = g + 31 }
+    kembalikan g
+}

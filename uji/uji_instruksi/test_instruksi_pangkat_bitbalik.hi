@@ -1,0 +1,74 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * test_instruksi_pangkat_bitbalik.hi — EKSPRESI_PANGKAT (**) dan EKSPRESI_BIT_BALIK (~\).
+ * Gate: exit 0 + cetak OK_PANGKAT_BITBALIK.
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* 1. Pangkat integer: hasil=1; hitung>0: hasil*=basis; hitung--. */
+     p0: b64 = 2 ** 10
+    jika p0 != 1024 { kembalikan 1 }
+
+    jika (5 ** 0) != 1 { kembalikan 2 }
+    jika (7 ** 1) != 7 { kembalikan 3 }
+    jika (2 ** 8) != 256 { kembalikan 4 }
+
+    /* 2. Pangkat pecahan: eksponen bulat, loop FMUL/FSUB/FCMP. */
+     pf: a64 = 3.0 ** 4
+    jika pf != 81.0 { kembalikan 5 }
+
+     pf2: a64 = 2.5 ** 2
+    jika pf2 != 6.25 { kembalikan 6 }
+
+     pf3: a64 = 1.5 ** 0
+    jika pf3 != 1.0 { kembalikan 7 }
+
+    /* 3. Balik bit lebar penuh (b64): ~\ 1 == 1 << 63. */
+     x64: b64 = 1
+     ex64: b64 = 1
+    ex64 = ex64 << 63
+    jika (~\ x64) != ex64 { kembalikan 8 }
+
+    /* 4. Balik bit b32: ~\ 1 == 1 << 31 (hasil ditandai). */
+     x32: b32 = 1
+     ex32: b32 = 1
+    ex32 = ex32 << 31
+    jika (~\ x32) != ex32 { kembalikan 9 }
+
+    /* 5. Balik bit b16: ~\ 1 == 1 << 15. */
+     x16: b16 = 1
+     ex16: b16 = 1
+    ex16 = ex16 << 15
+    jika (~\ x16) != ex16 { kembalikan 10 }
+
+    /* 6. Balik bit b8 — semantik Gen2 (empiris): pola bit RAW tanpa
+       sign-extend — ~\ 1 = 128 (0x80); ~\ 15 = 240 (0xF0). */
+     y8: b8 = 1
+    jika (~\ y8) != 128 { kembalikan 11 }
+
+     z8: b8 = 15
+    jika (~\ z8) != 240 { kembalikan 12 }
+
+    /* 7. Balik bit b8 nilai kecil tetap positif. */
+     w8: b8 = 64
+    jika (~\ w8) != 2 { kembalikan 13 }
+
+    stdio::cetak("OK_PANGKAT_BITBALIK\n")
+    kembalikan 0
+}

@@ -1,0 +1,214 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/enum.hi — cakupan tip enum (ordinal tanpa payload):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Kontrak (DIAG_GRAMMAR §7 + ADR_ENUM_VARIAN):
+ *   - tubuh: varian bernama unik per modul; `= ANGKA` opsional
+ *   - modul sendiri: tip `Nama`, nilai bare `Varian`
+ *   - dilarang: `NamaEnum::Varian`
+ *   - pencocokan: `singkap` / `ketika` pada ordinal (`lainnya` wajib)
+ *   - payload per varian → pakai `gabungan`, bukan enum
+ *
+ * Status tip: STABIL (types::ENUM) — residual tip: —
+ * Meliputi:
+ *   - definisi + koma / baris baru antar varian
+ *   - ordinal implisit 0,1,2… dan `= ANGKA` eksplisit (termasuk > 15)
+ *   - bare varian (assign / banding / cast ke b64)
+ *   - `singkap` / `ketika` (termasuk `kembalikan` di arm)
+ *   - param + return tip enum
+ *   - global kekal/fana; field struktur; susunan[enum]
+ *   - salin lokal by-value
+ *
+ * Non-goal (bukan residual tip lokal):
+ *   - impor lintas modul penuh (`modul::Varian` + `ketika` bare di pengimpor)
+ *   - `NamaEnum::Varian` (dilarang kontrak)
+ *
+ * Lebur dari: uji/tipe/enum.hi, uji/enum_qualify.hi, uji/bootstrap/sem_p1/enum_ok.hi,
+ *   uji/bootstrap/pxd/enum.hi.
+ *
+ * Smoke grammar: uji/bootstrap/grammar_enum_*.hi
+ * Neg: grammar_enum_* + uji/bootstrap/enum_kekal_ubah.hi
+ */
+
+/* --- 1. Dasar --- */
+enum Warna {
+    Merah,
+    Hijau,
+    Biru
+}
+
+/* --- 2. Ordinal eksplisit (termasuk > 15) --- */
+enum Kode {
+    A,
+    B = 5,
+    C,
+    D = 10
+}
+
+enum Besar {
+    P,
+    Q = 16,
+    R = 20,
+    S = 100
+}
+
+/* --- 3. Param / return --- */
+enum Arah {
+    Utara,
+    Selatan
+}
+
+/* --- 4. Enum kedua (varian unik, bukan se-nama) --- */
+enum StatusBerkas {
+    Kosong,
+    AdaIsi
+}
+
+enum Kapasitas {
+    Penuh,
+    Setengah
+}
+
+/* --- 5. Field + global --- */
+struktur PaketWarna {
+    w: Warna,
+    n: b64
+}
+
+kekal G_WARNA: Warna = Hijau
+ H_WARNA: Warna = Merah
+
+fs balik(a: Arah) := Arah {
+    jika a == Utara { kembalikan Selatan }
+    kembalikan Utara
+}
+
+fs sebagai_angka(a: Arah) := b64 {
+    kembalikan a sebagai b64
+}
+
+fs dari_arm(s: Warna) := b64 {
+    singkap s {
+        ketika Merah { kembalikan 0 }
+        ketika Hijau { kembalikan 1 }
+        ketika Biru { kembalikan 2 }
+        lainnya { kembalikan 99 }
+    }
+    kembalikan 99
+}
+
+fs utama() := b64 {
+    /* 1. Bare Varian */
+     w1: Warna = Hijau
+    jika w1 != Hijau { kembalikan 10 }
+    jika (w1 sebagai b64) != 1 { kembalikan 12 }
+    jika (Merah sebagai b64) != 0 { kembalikan 13 }
+    jika (Biru sebagai b64) != 2 { kembalikan 14 }
+     w2: Warna = Biru
+    jika w2 != Biru { kembalikan 15 }
+
+    /* 2. Ordinal eksplisit */
+    jika (A sebagai b64) != 0 { kembalikan 20 }
+    jika (B sebagai b64) != 5 { kembalikan 21 }
+    jika (C sebagai b64) != 6 { kembalikan 22 }
+    jika (D sebagai b64) != 10 { kembalikan 23 }
+     k: Kode = C
+    jika k != C { kembalikan 25 }
+    jika (k sebagai b64) != 6 { kembalikan 26 }
+
+    /* 2b. Ordinal > 15 */
+    jika (Q sebagai b64) != 16 { kembalikan 27 }
+    jika (R sebagai b64) != 20 { kembalikan 28 }
+    jika (S sebagai b64) != 100 { kembalikan 29 }
+     besar: Besar = S
+    jika (besar sebagai b64) != 100 { kembalikan 19 }
+
+    /* 3. singkap */
+     cabang: b64 = 0
+    singkap w1 {
+        ketika Merah { cabang = 1 }
+        ketika Hijau { cabang = 2 }
+        ketika Biru { cabang = 3 }
+        lainnya { cabang = 9 }
+    }
+    jika cabang != 2 { kembalikan 30 }
+    jika dari_arm(Biru) != 2 { kembalikan 31 }
+    jika dari_arm(Merah) != 0 { kembalikan 32 }
+
+    /* 4. Param / return */
+     a0: Arah = Utara
+     a1: Arah = balik(a0)
+    jika a1 != Selatan { kembalikan 40 }
+    jika sebagai_angka(a1) != 1 { kembalikan 41 }
+     a2: Arah = balik(Selatan)
+    jika a2 != Utara { kembalikan 42 }
+
+    /* 5. Dua enum, nama varian unik */
+     s1: StatusBerkas = Kosong
+     s2: Kapasitas = Penuh
+     n1: b64 = 0
+     n2: b64 = 0
+    singkap s1 {
+        ketika Kosong { n1 = 7 }
+        ketika AdaIsi { n1 = 1 }
+        lainnya { n1 = 0 }
+    }
+    singkap s2 {
+        ketika Penuh { n2 = 7 }
+        ketika Setengah { n2 = 1 }
+        lainnya { n2 = 0 }
+    }
+    jika n1 != 7 { kembalikan 50 }
+    jika n2 != 7 { kembalikan 51 }
+    jika (AdaIsi sebagai b64) != 1 { kembalikan 52 }
+    jika (Setengah sebagai b64) != 1 { kembalikan 53 }
+
+    /* 6. Salin lokal */
+     c1: Warna = Hijau
+     c2: Warna = c1
+    c2 = Biru
+    jika c1 != Hijau { kembalikan 60 }
+    jika c2 != Biru { kembalikan 61 }
+
+    /* 7. Field struktur */
+     pk: PaketWarna = PaketWarna { w: Hijau, n: 3 }
+    jika pk.w != Hijau { kembalikan 70 }
+    pk.w = Merah
+    jika pk.w != Merah { kembalikan 71 }
+
+    /* 8. susunan[enum] */
+     arr: [Warna :> 3] = [Merah, Hijau, Biru]
+    jika arr[1] != Hijau { kembalikan 80 }
+     el: Warna = arr[2]
+    jika el != Biru { kembalikan 81 }
+    arr[0] = Biru
+    jika arr[0] != Biru { kembalikan 82 }
+
+    /* 9. Global */
+    jika G_WARNA != Hijau { kembalikan 90 }
+    jika (G_WARNA sebagai b64) != 1 { kembalikan 91 }
+    jika H_WARNA != Merah { kembalikan 92 }
+    H_WARNA = Biru
+    jika H_WARNA != Biru { kembalikan 93 }
+
+    stdio::cetak("enum: ok")
+    kembalikan 0
+}

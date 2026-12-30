@@ -1,0 +1,96 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdformat"
+butuh "std/stdrangkaian"
+
+fs uji_dasar_pembangun() := bensal {
+    b: stdformat::Pembangun = stdformat::buat_pembangun(8)
+    stdformat::pembangun_tambah_rangkaian(&b, "Halo ")
+    stdformat::pembangun_tambah_rangkaian(&b, "Dunia ")
+    stdformat::pembangun_tambah_b64(&b, 2026)
+    stdformat::pembangun_tambah_b8(&b, 33 sebagai b8) // '!'
+
+    s: rangkaian = stdformat::pembangun_ke_rangkaian(&b)
+    jika stdrangkaian::erangkaian(s, "Halo Dunia 2026!") == salah {
+        stdio::cetak("GAGAL: s != Halo Dunia 2026!, got: %{s}\n")
+        kembalikan salah
+    }
+    jika stdformat::pembangun_panjang(&b) != 16 {
+        stdio::cetak("GAGAL: panjang tidak cocok\n")
+        kembalikan salah
+    }
+    kembalikan benar
+}
+
+fs uji_move_dan_borrow() := bensal {
+    b: stdformat::Pembangun = stdformat::buat_pembangun(16)
+    stdformat::pembangun_tambah_rangkaian(&b, "Hinis ")
+    stdformat::pembangun_tambah_b64(&b, 42)
+
+    // Move (:) - pindahkan b ke pindah
+    pindah: stdformat::Pembangun = :b
+    s_pindah: rangkaian = stdformat::pembangun_ke_rangkaian(&pindah)
+    jika stdrangkaian::erangkaian(s_pindah, "Hinis 42") == salah {
+        kembalikan salah
+    }
+
+    // Pinjam ($) dari pindah
+    pinjam: stdformat::Pembangun = $pindah
+    stdformat::pembangun_tambah_rangkaian(&pinjam, " Pinjam")
+    s_pinjam: rangkaian = stdformat::pembangun_ke_rangkaian(&pindah)
+    jika stdrangkaian::erangkaian(s_pinjam, "Hinis 42 Pinjam") == salah {
+        kembalikan salah
+    }
+
+    // Klon
+    klon: stdformat::Pembangun = stdformat::Pembangun_klon(&pindah)
+    stdformat::pembangun_tambah_rangkaian(&klon, " Ekstra")
+    s_klon: rangkaian = stdformat::pembangun_ke_rangkaian(&klon)
+    jika stdrangkaian::erangkaian(s_klon, "Hinis 42 Pinjam Ekstra") == salah {
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+fs uji_angka_negatif_dan_baris() := bensal {
+    b: stdformat::Pembangun = stdformat::buat_pembangun(4)
+    stdformat::pembangun_tambah_baris(&b, "Baris 1")
+    stdformat::pembangun_tambah_b64(&b, 0 - 9876)
+
+    s: rangkaian = stdformat::pembangun_ke_rangkaian(&b)
+    jika stdrangkaian::erangkaian(s, "Baris 1\n-9876") == salah {
+        stdio::cetak("GAGAL: got %{s}\n")
+        kembalikan salah
+    }
+    kembalikan benar
+}
+
+fs utama() := b64 {
+    jika uji_dasar_pembangun() == salah {
+        kembalikan 1
+    }
+    jika uji_move_dan_borrow() == salah {
+        kembalikan 2
+    }
+    jika uji_angka_negatif_dan_baris() == salah {
+        kembalikan 3
+    }
+    stdio::cetak("stdformat_uji: SEMUA TES LULUS (Pembangun, Ext-Drop, Move, Borrow, Klon)\n")
+    kembalikan 0
+}

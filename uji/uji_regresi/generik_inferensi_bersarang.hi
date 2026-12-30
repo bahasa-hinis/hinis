@@ -1,0 +1,69 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji inferensi param tip generic BERSARANG (semantik.hi unifier struktural).
+ *
+ * Sebelum unifier, inferensi hanya jalan untuk bentuk `x: T`. Param
+ * bertipe struktur generic seperti `h: Hasil<T, E>` tidak pernah mengikat
+ * apa pun, jadi pemanggil terpaksa `f<b64, b64>(...)` untuk hal yang
+ * sebenarnya tak ambigu. Berkas ini memanggil SEMUA akseso stdhasil tanpa
+ * satu pun instansiasi eksplisit -- kalau unifier rusak, semua baris di
+ * bawah gagal compile.
+ *
+ * Kode balik != 0 berarti ada yang gagal. */
+butuh "std/stdio"
+butuh "std/stdhasil"
+
+fs utama() := b64 {
+    /* --- satu tingkat: param bertipe Hasil<T,E> --- */
+     a: Hasil<b64, b64> = stdhasil::ok<b64, b64>(7)
+    jika stdhasil::hasil_ada(a) != 1 { kembalikan 1 }
+    jika stdhasil::hasil_nilai(a) != 7 { kembalikan 2 }
+    jika stdhasil::hasil_galat(a) != 0 { kembalikan 3 }
+
+     b: Hasil<b64, b64> = stdhasil::gagal<b64, b64>(9)
+    jika stdhasil::hasil_gagal(b) != 1 { kembalikan 4 }
+    jika stdhasil::hasil_galat(b) != 9 { kembalikan 5 }
+
+    /* --- tipe agility tersembunyi: nilai dan galat beda tipe --- */
+     c: Hasil<rangkaian, b64> = stdhasil::gagal<rangkaian, b64>(13)
+    jika stdhasil::hasil_galat(c) != 13 { kembalikan 6 }
+    jika stdhasil::hasil_ada(c) != 0 { kembalikan 7 }
+
+    /* --- dua tingkat: Maybe<T> di dalam struct param --- */
+     hasil_nested: Hasil<Maybe<rangkaian>, b64> = stdhasil::ok<Maybe<rangkaian>, b64>(
+         stdhasil::mungkin<rangkaian>("hai"))
+    jika stdhasil::hasil_nilai(hasil_nested).ada != 1 { kembalikan 8 }
+    jika stdhasil::mungkin_nilai(stdhasil::hasil_nilai(hasil_nested)) != "hai" { kembalikan 9 }
+
+    /* --- rantai: E diikat dari h1, lalu h2 harus cocok --- */
+     x1: Hasil<b64, b64> = stdhasil::ok_b64(1)
+     x2: Hasil<b64, b64> = stdhasil::ok_b64(2)
+     x3: Hasil<b64, b64> = stdhasil::gagal_b64(77)
+    jika stdhasil::hasil_nilai(stdhasil::hasil_lanjut_b64(x1, x2)) != 2 { kembalikan 10 }
+    jika stdhasil::hasil_galat(stdhasil::hasil_lanjut_b64(x3, x2)) != 77 { kembalikan 11 }
+
+    /* --- nilai balik bertipe generic juga ikut terinferensi --- */
+     t1: Hasil<rangkaian, b64> = stdhasil::hasil_desimal_b64<b64>(x1)
+    jika stdhasil::hasil_nilai(t1) != "1" { kembalikan 12 }
+
+    /* --- eksplisit tetap boleh, dan harus menghasilkan nilai sama --- */
+     t2: Hasil<rangkaian, b64> = stdhasil::hasil_desimal_b64<b64>(x1)
+    jika stdhasil::hasil_nilai<rangkaian, b64>(t2) != "1" { kembalikan 13 }
+
+    stdio::cetak("generik_inferensi_bersarang: ok\n")
+    kembalikan 0
+}

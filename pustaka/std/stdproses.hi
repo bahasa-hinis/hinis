@@ -1,0 +1,424 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembuatan proses anak (fork/exec), pipa, tunggu status keluar, dan eksekusi perintah. */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+
+
+fs proses_cabang() := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__fork()
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs ganti_program_ptr(
+    program: rangkaian,
+    argv_mentah: <b8>,
+    envp_mentah: <b8>
+) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__execve_ptr(program, argv_mentah, envp_mentah)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs ganti_program(
+    program:  rangkaian,
+    argv_arr: [rangkaian],
+    argv_n:   b64,
+    envp_arr: [rangkaian],
+    envp_n:   b64
+) := b64 {
+    av: <b8> = _ptr_array_dari(argv_arr, argv_n)
+    jika av == nihil {
+        kembalikan -2
+    }
+    ev: <b8> = _ptr_array_dari(envp_arr, envp_n)
+    jika ev == nihil {
+        stdmemori::bebaskan(av)
+        kembalikan -2
+    }
+    rc: b64 = ganti_program_ptr(program, av, ev)
+    stdmemori::bebaskan(av)
+    stdmemori::bebaskan(ev)
+    kembalikan rc
+}
+
+
+rahasia fs _ptr_array_dari(daftar_arr: [rangkaian], n: b64) := <b8> {
+
+    total_str: b64 = 0
+    i: b64 = 0
+    riskan {
+        selagi i < n {
+            s: rangkaian = daftar_arr[i] sebagai rangkaian
+            total_str = total_str + s.panjang() + 1
+            i = i + 1
+        }
+    }
+
+
+    buf: <b8> = stdmemori::alokasi_nol(((n + 1) * 8) + total_str)
+    jika buf == nihil {
+        kembalikan nihil sebagai <b8>
+    }
+
+    riskan {
+        tulis: b64 = (n + 1) * 8
+        i = 0
+        selagi i < n {
+            s2: rangkaian = daftar_arr[i] sebagai rangkaian
+            len_s: b64 = s2.panjang()
+            sp: <b8> = s2 sebagai <b8>
+
+            slot: <b64> = ((buf sebagai b64) + (i * 8)) sebagai <b64>
+            *slot = ((buf sebagai b64) + tulis)
+
+            j: b64 = 0
+            selagi j <= len_s {
+                *(buf + tulis + j) = *(sp + j)
+                j = j + 1
+            }
+            tulis = tulis + len_s + 1
+            i = i + 1
+        }
+
+    }
+
+    kembalikan buf
+}
+
+
+fs pipa_buat(fds: <b64>) := b64 {
+    riskan {
+        kb: [b8 :> 8]
+        kp: <b8> = (&kb) sebagai <b8>
+        rc: b64 = osport::__pipa2(kp, 0)
+        jika rc != 0 {
+            kembalikan rc
+        }
+
+        r_lo: b64 = (*(kp)) sebagai b64
+        r_hi: b64 = (*(kp + 1)) sebagai b64
+        r_mid: b64 = (*(kp + 2)) sebagai b64
+        r_uh: b64 = (*(kp + 3)) sebagai b64
+        w_lo: b64 = (*(kp + 4)) sebagai b64
+        w_hi: b64 = (*(kp + 5)) sebagai b64
+        w_mid: b64 = (*(kp + 6)) sebagai b64
+        w_uh: b64 = (*(kp + 7)) sebagai b64
+
+        fd_baca: b64 = r_lo | (r_hi << 8) | (r_mid << 16) | (r_uh << 24)
+        fd_tulis: b64 = w_lo | (w_hi << 8) | (w_mid << 16) | (w_uh << 24)
+
+        *(fds) = fd_baca
+        *(fds + 1) = fd_tulis
+        kembalikan 0
+    }
+}
+
+
+fs salin_fd(lama: b64, baru: b64) := b64 {
+
+    kembalikan osport::__dup3(lama, baru, 0)
+}
+
+
+fs tunggu_proses(pid: b64) := b64 {
+    riskan {
+        st: b64 = 7921
+        sp: <b8> = (&st) sebagai <b8>
+        rc: b64 = osport::__wait4(pid, sp, 0, nihil)
+        jika rc < 0 {
+            kembalikan rc
+        }
+        kembalikan st
+    }
+}
+
+
+fs kode_keluar(status_mentah: b64) := b64 {
+
+    kembalikan (status_mentah >> 8) & 255
+}
+
+
+fs jalankan_status(
+    program:   rangkaian,
+    argv_arr:  [rangkaian],
+    argv_n:    b64,
+    envp_arr:  [rangkaian],
+    envp_n:    b64
+) := b64 {
+    av: <b8> = _ptr_array_dari(argv_arr, argv_n)
+    jika av == nihil {
+        kembalikan -2
+    }
+    ev: <b8> = _ptr_array_dari(envp_arr, envp_n)
+    jika ev == nihil {
+        stdmemori::bebaskan(av)
+        kembalikan -2
+    }
+
+    pid: b64 = proses_cabang()
+    jika pid < 0 {
+        stdmemori::bebaskan(av)
+        stdmemori::bebaskan(ev)
+        kembalikan -1
+    }
+
+    jika pid == 0 {
+
+        ganti_program_ptr(program, av, ev)
+        osport::__keluar_kode(127)
+    }
+
+
+    st: b64 = tunggu_proses(pid)
+
+    stdmemori::bebaskan(av)
+    stdmemori::bebaskan(ev)
+
+    jika st < 0 {
+        kembalikan st
+    }
+
+    kembalikan kode_keluar(st)
+}
+
+
+fs proses_id() := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__getpid()
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs proses_id_orangtua() := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__getppid()
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs kirim_sinyal(pid: b64, sig: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__kill(pid, sig)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs tunggu_takblokir(pid: b64, status_keluar: <b64>) := b64 {
+    st: b64 = 0
+    rc: b64 = 0
+    riskan {
+        rc = osport::__wait4(pid, (&st) sebagai <b8>, 1, nihil)
+    }
+    jika rc < 0 {
+        kembalikan rc
+    }
+    jika rc == 0 {
+        kembalikan 0
+    }
+    jika status_keluar != (nihil sebagai <b64>) {
+        *status_keluar = st
+    }
+    kembalikan 1
+}
+
+
+rahasia fs _tangkap_baca(fd: b64, buf: <b8>, kap: b64, batas_ms: b64, mulai_ms: b64) := b64 {
+    bendera: b64 = osport::__fcntl(fd, 3, 0)
+    osport::__fcntl(fd, 4, bendera | 2048)
+    total: b64 = 0
+    selagi total < kap {
+        r: b64 = osport::__read(fd, buf + total, kap - total)
+        jika r < 0 {
+            jika r == -4 || r == -11 {
+                jika batas_ms > 0 && (stdwaktu::waktu_monotonik_ms() - mulai_ms) > batas_ms {
+                    kembalikan -110
+                }
+                stdwaktu::tidurmilidetik(5)
+            } lainnya {
+                kembalikan r
+            }
+        } lain jika r == 0 {
+            hentikan
+        } lainnya {
+            total = total + r
+        }
+    }
+    kembalikan total
+}
+
+
+rahasia fs _tangkap_di_impl(
+    program:   rangkaian,
+    argv_arr:  [rangkaian],
+    argv_n:    b64,
+    envp_arr:  [rangkaian],
+    envp_n:    b64,
+    data_masuk: rangkaian,
+    keluar:    <rangkaian>,
+    batas_ms:  b64,
+    kerja:     rangkaian
+) := b64 {
+    jika keluar == (nihil sebagai <rangkaian>) {
+        kembalikan -1
+    }
+    av: <b8> = _ptr_array_dari(argv_arr, argv_n)
+    jika av == nihil {
+        kembalikan -2
+    }
+    ev: <b8> = _ptr_array_dari(envp_arr, envp_n)
+    jika ev == nihil {
+        stdmemori::bebaskan(av)
+        kembalikan -2
+    }
+    pin: [b64 :> 2]
+    pout: [b64 :> 2]
+    jika pipa_buat((&pin) sebagai <b64>) != 0 {
+        stdmemori::bebaskan(av)
+        stdmemori::bebaskan(ev)
+        kembalikan -1
+    }
+    jika pipa_buat((&pout) sebagai <b64>) != 0 {
+        osport::__close(pin[0])
+        osport::__close(pin[1])
+        stdmemori::bebaskan(av)
+        stdmemori::bebaskan(ev)
+        kembalikan -1
+    }
+    mulai_ms: b64 = stdwaktu::waktu_monotonik_ms()
+    pid: b64 = proses_cabang()
+    jika pid < 0 {
+        osport::__close(pin[0])
+        osport::__close(pin[1])
+        osport::__close(pout[0])
+        osport::__close(pout[1])
+        stdmemori::bebaskan(av)
+        stdmemori::bebaskan(ev)
+        kembalikan -1
+    }
+    jika pid == 0 {
+        jika kerja.panjang() > 0 {
+            jika osport::__chdir(kerja sebagai <b8>) != 0 {
+                psn: rangkaian = "jalankan: chdir gagal\n"
+                osport::__write(pout[1], psn sebagai <b8>, psn.panjang())
+                osport::__keluar_kode(126)
+            }
+        }
+        osport::__dup3(pin[0], 0, 0)
+        osport::__dup3(pout[1], 1, 0)
+        osport::__close(pin[1])
+        osport::__close(pout[0])
+        ganti_program_ptr(program, av, ev)
+        osport::__keluar_kode(127)
+    }
+    osport::__close(pin[0])
+    osport::__close(pout[1])
+    pin1: b64 = pin[1]
+    pout0: b64 = pout[0]
+    mn: b64 = data_masuk.panjang()
+    tulis: b64 = 0
+    selagi tulis < mn {
+        w: b64 = osport::__write(pin1, (data_masuk sebagai <b8>) + tulis, mn - tulis)
+        jika w <= 0 {
+            hentikan
+        }
+        tulis = tulis + w
+    }
+    osport::__close(pin1)
+    kap: b64 = 65536
+    buf: <b8> = stdmemori::arc_alokasi(kap + 1)
+    hasil: b64 = -12
+    jika buf != nihil {
+        hasil = _tangkap_baca(pout0, buf, kap, batas_ms, mulai_ms)
+    }
+    osport::__close(pout0)
+    jika hasil == -110 {
+        kirim_sinyal(pid, 9)
+        tunggu_proses(pid)
+        stdmemori::bebaskan(av)
+        stdmemori::bebaskan(ev)
+        jika buf != nihil {
+            stdmemori::arc_bebaskan(buf)
+        }
+        kembalikan -110
+    }
+    st: b64 = tunggu_proses(pid)
+    stdmemori::bebaskan(av)
+    stdmemori::bebaskan(ev)
+    jika hasil < 0 {
+        jika buf != nihil {
+            stdmemori::arc_bebaskan(buf)
+        }
+        kembalikan hasil
+    }
+    jika st < 0 {
+        stdmemori::arc_bebaskan(buf)
+        kembalikan st
+    }
+    riskan {
+        *(buf + hasil) = 0 sebagai b8
+    }
+    *keluar = buf sebagai rangkaian
+    kembalikan hasil
+}
+
+
+fs jalankan_tangkap(
+    program:   rangkaian,
+    argv_arr:  [rangkaian],
+    argv_n:    b64,
+    envp_arr:  [rangkaian],
+    envp_n:    b64,
+    data_masuk: rangkaian,
+    keluar:    <rangkaian>,
+    batas_ms:  b64
+) := b64 {
+    kembalikan _tangkap_di_impl(program, argv_arr, argv_n, envp_arr, envp_n, data_masuk, keluar, batas_ms, "")
+}
+
+
+fs jalankan_tangkap_di(
+    program:   rangkaian,
+    argv_arr:  [rangkaian],
+    argv_n:    b64,
+    envp_arr:  [rangkaian],
+    envp_n:    b64,
+    data_masuk: rangkaian,
+    keluar:    <rangkaian>,
+    batas_ms:  b64,
+    kerja:     rangkaian
+) := b64 {
+    kembalikan _tangkap_di_impl(program, argv_arr, argv_n, envp_arr, envp_n, data_masuk, keluar, batas_ms, kerja)
+}

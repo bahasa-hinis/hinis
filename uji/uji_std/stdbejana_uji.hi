@@ -1,0 +1,132 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdbejana (R48): antrean melingkar — FIFO, kapasitas, wrap,
+   jalur blokir (sisi longgar), tutup, dan semantik ownership Hinis. */
+butuh "std/stdio"
+butuh "std/stdbejana"
+
+ g_g: b64 = 0
+
+fs cek(o: bensal, tagihan: rangkaian) := kosong {
+    jika !o {
+        stdio::cetak("GAGAL: %{tagihan}\n")
+        g_g = g_g + 1
+    }
+}
+
+rahasia fs isi8(p: [b8 :> 8], v: b64) := kosong {
+     i: b64 = 0
+    selagi i < 8 {
+        riskan { p[i sebagai tbmatra] = ((v + i) & 255) sebagai b8 }
+        i = i + 1
+    }
+}
+
+rahasia fs cocok8(p: [b8 :> 8], v: b64) := bensal {
+     i: b64 = 0
+    selagi i < 8 {
+         b: b64 = p[i sebagai tbmatra] sebagai b64
+        jika (b & 255) != ((v + i) & 255) {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    kembalikan benar
+}
+
+fs utama() := b64 {
+    /* 1. Pengujian Pola Tradisional (siap manual) */
+     bz: stdbejana::Bejana
+     pz: <stdbejana::Bejana> = (&bz) sebagai <stdbejana::Bejana>
+    cek(stdbejana::siap(pz, 8, 0) == salah, "siap kapasitas nol")
+
+     b: stdbejana::Bejana
+     pb: <stdbejana::Bejana> = (&b) sebagai <stdbejana::Bejana>
+    cek(stdbejana::siap(pb, 8, 3), "siap 3x8")
+    cek(stdbejana::terisi(pb) == 0, "awal kosong")
+
+    /* pengisian sampai penuh */
+     m: [b8 :> 8]
+     out: [b8 :> 8]
+     pm: <b8> = (&m) sebagai <b8>
+     po: <b8> = (&out) sebagai <b8>
+    isi8(m, 100)
+    cek(stdbejana::taruh_seketika(pb, pm), "taruh 1")
+    isi8(m, 200)
+    cek(stdbejana::taruh_seketika(pb, pm), "taruh 2")
+    isi8(m, 300)
+    cek(stdbejana::taruh_seketika(pb, pm), "taruh 3")
+    cek(stdbejana::taruh_seketika(pb, pm) == salah, "taruh 4 penuh→salah")
+    cek(stdbejana::terisi(pb) == 3, "terisi 3")
+    cek(stdbejana::ruang(pb) == 0, "ruang 0")
+
+    /* FIFO + wrap */
+    cek(stdbejana::ambil_seketika(pb, po), "ambil 1")
+    cek(cocok8(out, 100), "isi 100 (FIFO)")
+    isi8(m, 400)
+    cek(stdbejana::taruh_seketika(pb, pm), "taruh 400 (wrap)")
+    cek(stdbejana::terisi(pb) == 3, "terisi 3 lagi")
+    cek(stdbejana::ambil_seketika(pb, po) && cocok8(out, 200), "ambil 200")
+    cek(stdbejana::ambil_seketika(pb, po) && cocok8(out, 300), "ambil 300")
+    cek(stdbejana::ambil_seketika(pb, po) && cocok8(out, 400), "ambil 400")
+    cek(stdbejana::ambil_seketika(pb, po) == salah, "ambil saat kosong→salah")
+
+    /* jalur blokir */
+    isi8(m, 500)
+    cek(stdbejana::taruh(pb, pm), "taruh blokir saat longgar")
+    cek(stdbejana::ambil(pb, po) && cocok8(out, 500), "ambil blokir ada isi")
+
+    /* tutup manual */
+    stdbejana::matikan(pb)
+    cek(stdbejana::tertutup(pb), "tertutup")
+    cek(stdbejana::taruh_seketika(pb, pm) == salah, "taruh_seketika setelah tutup")
+    cek(stdbejana::taruh(pb, pm) == salah, "taruh setelah tutup")
+
+    /* 2. Pengujian Pola Ownership Modern (buat_bejana, move, borrow, auto-drop) */
+     bj: stdbejana::Bejana = stdbejana::buat_bejana(8, 4)
+    cek(stdbejana::ruang(&bj) == 4, "ownership: ruang awal 4")
+    isi8(m, 77)
+    cek(stdbejana::taruh_seketika(&bj, pm), "ownership: taruh 77")
+
+    // Move (:)
+     bj_mv: stdbejana::Bejana = :bj
+    cek(stdbejana::terisi(&bj_mv) == 1, "ownership: move berhasil")
+
+    // Borrow ($)
+     pj: stdbejana::Bejana = $bj_mv
+    cek(stdbejana::ambil_seketika(&pj, po), "ownership: ambil via borrow")
+    cek(cocok8(out, 77), "ownership: isi cocok via borrow")
+    cek(stdbejana::terisi(&bj_mv) == 0, "ownership: terisi berkurang via borrow")
+
+    // Salin-dalam (=)
+    isi8(m, 88)
+    stdbejana::taruh_seketika(&bj_mv, pm)
+     bj_cp: stdbejana::Bejana = bj_mv
+    cek(stdbejana::terisi(&bj_cp) == 1, "ownership: salin berhasil")
+    isi8(m, 99)
+    stdbejana::taruh_seketika(&bj_cp, pm)
+    cek(stdbejana::terisi(&bj_mv) == 1, "ownership: sumber tak terpengaruh")
+    cek(stdbejana::terisi(&bj_cp) == 2, "ownership: salinan bertambah")
+
+    // TANPA matikan manual pada bj_mv dan bj_cp — dibersihkan otomatis via Bejana_lepas!
+    jika g_g > 0 {
+        stdio::cetak("stdbejana: %{g_g} gagal\n")
+        kembalikan 1
+    }
+    stdio::cetak("stdbejana_uji: SEMUA TES LULUS (Manual + Modern Ownership)\n")
+    kembalikan 0
+}

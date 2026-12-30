@@ -1,0 +1,29 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji pustaka publik versi-aware: butuh "tambah" → compiler memilih
+ * pustaka/publik/tambah-1.0.1/sumber/tambah.hi (versi tertinggi).
+ * v1.0.0 sengaja TANPA fungsi tambah() — jika compiler salah memilih
+ * v1.0.0, pemanggilan tambah::tambah gagal (fungsi tidak ditemukan). */
+butuh "tambah"
+butuh "std/stdio"
+
+fs utama() := b64 {
+     hasil: b64 = tambah::tambah(20, 22)
+    stdio::cetak("publik tambah 20+22 = %{hasil}")
+    jika hasil != 42 { kembalikan 1 }
+    kembalikan 0
+}

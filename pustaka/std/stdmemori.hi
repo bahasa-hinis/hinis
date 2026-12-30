@@ -1,0 +1,304 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Alokasi/dealokasi heap manual (malloc/free) serta operasi memori tingkat rendah (salin, isi, banding). */
+
+
+butuh "../internal/low/osport"
+
+
+rahasia kekal MAKS_UKURAN_ALOKASI: b64 = 1099511627775
+
+
+luar fs __internal_hinis_arc_alloc(ukuran: b64) := <b8>
+luar fs __internal_hinis_arc_release(payload: <b8>) := kosong
+
+rahasia luar fs __internal_hinis_memcpy(dst: <b8>, src: <b8>, n: b64) := <b8>
+
+
+fs alokasi(ukuran_diminta_in: b64) := <b8> {
+    jika ukuran_diminta_in <= 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    jika ukuran_diminta_in > MAKS_UKURAN_ALOKASI {
+        kembalikan nihil sebagai <b8>
+    }
+    kembalikan osport::mem_alokasi(ukuran_diminta_in)
+}
+
+
+fs alokasi_nol(ukuran_diminta: b64) := <b8> {
+    kembalikan osport::mem_alokasi_nol(ukuran_diminta)
+}
+
+
+fs bebaskan(ptr: <b8>) := kosong {
+    osport::mem_bebaskan(ptr)
+}
+
+
+fs alokasi_ulang(ptr: <b8>, ukuran_baru: b64) := <b8> {
+    kembalikan osport::mem_alokasi_ulang(ptr, ukuran_baru)
+}
+
+
+fs arc_alokasi(ukuran: b64) := <b8> {
+    riskan {
+        kembalikan __internal_hinis_arc_alloc(ukuran)
+    }
+    kembalikan nihil sebagai <b8>
+}
+
+fs arc_bebaskan(payload: <b8>) := kosong {
+    riskan {
+        __internal_hinis_arc_release(payload)
+    }
+}
+
+
+fs salin_memori(dst: <b8>, src: <b8>, n: b64) := <b8> {
+    riskan {
+        kembalikan __internal_hinis_memcpy(dst, src, n)
+    }
+    kembalikan dst
+}
+
+
+fs pindah_memori(dst: <b8>, src: <b8>, n: b64) := <b8> {
+    jika dst == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    jika src == (nihil sebagai <b8>) {
+        kembalikan dst
+    }
+    jika n <= 0 {
+        kembalikan dst
+    }
+
+    addr_dst: b64 = dst sebagai b64
+    addr_src: b64 = src sebagai b64
+
+    riskan {
+        jika addr_dst > addr_src {
+            selisih: b64 = addr_dst - addr_src
+
+            jika selisih < n {
+                i: b64 = n - 1
+                selagi i >= 0 {
+                    *(dst + i) = *(src + i)
+                    i = i - 1
+                }
+                kembalikan dst
+            }
+        }
+
+        kembalikan __internal_hinis_memcpy(dst, src, n)
+    }
+
+    kembalikan dst
+}
+
+
+fs bandingkan_memori(a: <b8>, b: <b8>, n: b64) := b64 {
+    jika a == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika b == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika n <= 0 {
+        kembalikan 0
+    }
+
+    riskan {
+
+        i: b64 = 0
+        jika n >= 16 {
+            i = simd_lewati_sama(a, b, n)
+        }
+        selagi i < n {
+            ba: b64 = (*(a + i)) sebagai b64
+            bb: b64 = (*(b + i)) sebagai b64
+            jika ba != bb {
+                kembalikan ba - bb
+            }
+            i = i + 1
+        }
+    }
+
+    kembalikan 0
+}
+
+
+fs isi_memori(ptr: <b8>, nilai: b8, n: b64) := <b8> {
+    jika n <= 0 {
+        kembalikan ptr
+    }
+    riskan {
+
+        c8: b64 = (nilai sebagai b64) & 255
+        v: b64 = c8
+        v = v | (v << 8)
+        v = v | (v << 16)
+        v = v | (v << 32)
+        i: b64 = 0
+        alamat: b64 = ptr sebagai b64
+
+        selagi i < n && (((alamat + i) & 7) != 0) {
+            *(ptr + i) = nilai
+            i = i + 1
+        }
+
+        lewati: b64 = 0
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "1: mov %[n], %[t] ; sub %[i], %[t] ; cmp $8, %[t] ; jl 2f ; mov %[v], (%[p], %[i], 1) ; add $8, %[i] ; jmp 1b ; 2: mov %[i], %[o]" {
+                keluaran: [o] "=r" (lewati)
+                masukan: [p] "r" (ptr)
+                masukan: [n] "r" (n)
+                masukan: [v] "r" (v)
+                masukan: [i] "r" (i)
+                masukan: [t] "r" (i)
+                rusak: "memory", "cc"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "1: sub %[t], %[n], %[i] ; cmp %[t], #8 ; b.lo 2f ; str %[v], [%[p], %[i]] ; add %[i], %[i], #8 ; b 1b ; 2: mov %[o], %[i]" {
+                keluaran: [o] "=r" (lewati)
+                masukan: [p] "r" (ptr)
+                masukan: [n] "r" (n)
+                masukan: [v] "r" (v)
+                masukan: [i] "r" (i)
+                masukan: [t] "r" (i)
+                rusak: "memory", "cc"
+            }
+        }
+        i = lewati
+
+        selagi i < n {
+            *(ptr + i) = nilai
+            i = i + 1
+        }
+    }
+    kembalikan ptr
+}
+
+
+fs simd_lewati_sama(a: <b8>, b: <b8>, n: b64) := b64 {
+    lewati: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "xor %[i], %[i] ; 1: mov %[n], %[t] ; sub %[i], %[t] ; cmp $16, %[t] ; jl 2f ; movdqu (%[a], %[i], 1), %xmm2 ; movdqu (%[b], %[i], 1), %xmm3 ; pxor %xmm3, %xmm2 ; movq %xmm2, %[m] ; psrldq $8, %xmm2 ; movq %xmm2, %[t] ; orq %[t], %[m] ; jnz 2f ; add $16, %[i] ; jmp 1b ; 2: mov %[i], %[o]" {
+                keluaran: [o] "=r" (lewati)
+                masukan: [a] "r" (a)
+                masukan: [b] "r" (b)
+                masukan: [n] "r" (n)
+                masukan: [i] "r" (lewati)
+                masukan: [t] "r" (lewati)
+                masukan: [m] "r" (lewati)
+                rusak: "xmm2", "xmm3", "memory", "cc"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "mov %[i], #0 ; 1: sub %[t], %[n], %[i] ; cmp %[t], #16 ; b.lo 2f ; ldr x2, [%[a], %[i]] ; ldr x3, [%[b], %[i]] ; cmp x2, x3 ; b.ne 2f ; add %[t], %[i], #8 ; ldr x2, [%[a], %[t]] ; ldr x3, [%[b], %[t]] ; cmp x2, x3 ; b.ne 2f ; add %[i], %[i], #16 ; b 1b ; 2: mov %[o], %[i]" {
+                keluaran: [o] "=r" (lewati)
+                masukan: [a] "r" (a)
+                masukan: [b] "r" (b)
+                masukan: [n] "r" (n)
+                masukan: [i] "r" (lewati)
+                masukan: [t] "r" (lewati)
+                rusak: "x2", "x3", "memory", "cc"
+            }
+        }
+    }
+    kembalikan lewati
+}
+
+fs profil_mmap() := b64 {
+    kembalikan osport::mem_hit_mmap_n()
+}
+
+fs profil_bebas() := b64 {
+    kembalikan osport::mem_hit_bebas_n()
+}
+
+
+fs ec_alokasi(ukuran_payload: b64) := <b8> {
+    jika ukuran_payload <= 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        basis: <b8> = alokasi(ukuran_payload + 8)
+        jika basis == (nihil sebagai <b8>) {
+            kembalikan nihil sebagai <b8>
+        }
+        basis64: <b64> = basis sebagai <b64>
+        nol: b64 = 0
+        *basis64 = nol
+        kembalikan basis + 8
+    }
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs ec_bebaskan(payload: <b8>) := kosong {
+    jika payload == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        addr: b64 = payload sebagai b64
+        basis: <b8> = (addr - 8) sebagai <b8>
+        bebaskan(basis)
+    }
+}
+
+
+fs mmap_anon(panjang: b64) := <b8> {
+    @@jika (target.os == __os_linux__) {
+        p: <b8> = osport::__mmap(0, panjang, 3, 34, -1, 0)
+        jika (p sebagai b64) == -1 {
+            kembalikan nihil sebagai <b8>
+        }
+        kembalikan p
+    } @@lainnya {
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+fs mmap_berkas(fd: b64, panjang: b64, tulis: bensal) := <b8> {
+    @@jika (target.os == __os_linux__) {
+        prot: b64 = 1
+        jika tulis {
+            prot = 3
+        }
+        p: <b8> = osport::__mmap(0, panjang, prot, 1, fd, 0)
+        jika (p sebagai b64) == -1 {
+            kembalikan nihil sebagai <b8>
+        }
+        kembalikan p
+    } @@lainnya {
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+fs munmap_buf(ptr: <b8>, panjang: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        r: <b8> = osport::__munmap(ptr, panjang)
+        jika (r sebagai b64) == -1 {
+            kembalikan -1
+        }
+        kembalikan 0
+    } @@lainnya {
+        kembalikan -1
+    }
+}

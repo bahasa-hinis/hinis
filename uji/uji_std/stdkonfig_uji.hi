@@ -1,0 +1,60 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdkonfig: bagian, petik, CRLF, komentar, b64-ketat, berkas. */
+butuh "std/stdkonfig"
+butuh "std/stdberkas"
+butuh "std/stdlingkungan"
+
+fs utama() := b64 {
+     teks: rangkaian = "# contoh\n\n[server]\nport = 8080\nhost = \"contoh.test\"\nmode = 'uji coba'\n\n[kunci]\njalan = /var/app\r\njelek tanpa sama-dengan\n"
+     k: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    jika k == nihil { kembalikan 1 }
+    jika stdkonfig::konfig_muat_teks(k, teks) != 4 { kembalikan 2 }
+    jika stdkonfig::konfig_ambil_b64(k, "server", "port", 0) != 8080 { kembalikan 3 }
+    jika stdkonfig::konfig_ambil(k, "server", "host") != "contoh.test" { kembalikan 4 }
+    jika stdkonfig::konfig_ambil(k, "server", "mode") != "uji coba" { kembalikan 5 }
+    jika stdkonfig::konfig_ambil(k, "kunci", "jalan") != "/var/app" { kembalikan 6 }
+    jika stdkonfig::konfig_ambil(k, "tak", "ada") != "" { kembalikan 7 }
+    jika stdkonfig::konfig_ambil_b64(k, "server", "host", 42) != 42 { kembalikan 8 }
+    jika stdkonfig::konfig_jumlah(k) != 4 { kembalikan 9 }
+    /* timpa + muat berkas */
+    jika stdberkas::tulisberkas("/tmp/konfig_uji.ini", teks) < 0 { kembalikan 10 }
+     k2: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    jika stdkonfig::konfig_muat_berkas(k2, "/tmp/konfig_uji.ini") != 4 { kembalikan 11 }
+    jika stdkonfig::konfig_ambil_b64(k2, "server", "port", 0) != 8080 { kembalikan 12 }
+    /* getter bertipe + env + interpolasi + gabung + simpan */
+    jika stdkonfig::konfig_ambil_bensal(k, "server", "tidakada", benar) != benar { kembalikan 13 }
+    stdlingkungan::tetapkan("HINIS_UJI_RUMAH", "/srv/app")
+     teks2: rangkaian = "[jalan]\nrumah = ${HINIS_UJI_RUMAH}/data\njalan = /x\n"
+     k3: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    jika stdkonfig::konfig_muat_teks(k3, teks2) != 2 { kembalikan 14 }
+    jika stdkonfig::konfig_interpolasi_env(stdkonfig::konfig_ambil(k3, "jalan", "rumah")) != "/srv/app/data" { kembalikan 15 }
+    jika stdkonfig::konfig_ambil_env(k3, "jalan", "tidakada", "HINIS_UJI_RUMAH", "/baku") != "/srv/app" { kembalikan 16 }
+    stdlingkungan::hapus("HINIS_UJI_RUMAH")
+    jika stdkonfig::konfig_gabung(k3, k) != 6 { kembalikan 17 }
+    jika stdkonfig::konfig_ambil_b64(k3, "server", "port", 0) != 8080 { kembalikan 18 }
+    jika stdkonfig::konfig_simpan_berkas(k3, "/tmp/konfig_uji_simpan.ini") < 0 { kembalikan 19 }
+     k4: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    jika stdkonfig::konfig_muat_berkas(k4, "/tmp/konfig_uji_simpan.ini") != 6 { kembalikan 20 }
+    jika stdkonfig::konfig_ambil(k4, "server", "mode") != "uji coba" { kembalikan 21 }
+    jika stdkonfig::konfig_ambil(k4, "jalan", "rumah") != "${HINIS_UJI_RUMAH}/data" { kembalikan 22 }
+    stdkonfig::konfig_lepas(k)
+    stdkonfig::konfig_lepas(k2)
+    stdkonfig::konfig_lepas(k3)
+    stdkonfig::konfig_lepas(k4)
+    kembalikan 0
+}

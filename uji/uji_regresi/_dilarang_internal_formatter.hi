@@ -1,0 +1,38 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * uji/_dilarang_internal_formatter.hi — TES NEGATIF (bukan test lulus).
+ *
+ * Dulu: uji_hinis_formatter.hi — verifikasi unit __internal_hinis_formatter
+ * via `luar fs` langsung. Sejak DESAIN §3 (2026-08-22): simbol internal
+ * runtime DILARANG dipanggil/dideklarasikan dari entry user — semantic
+ * menolak dengan galat jelas ("fungsi internal runtime ... tidak tersedia").
+ *
+ * Jalankan manual; HARUS gagal kompilasi dengan galat tersebut:
+ *   hinis uji/_dilarang_internal_formatter.hi
+ *
+ * Pengujian formatter secara sah = lewat interpolasi rangkaian
+ * ("%{...}" — lihat test suite 52). File diawali _ agar dilewati runner.
+ */
+butuh "std/stdio"
+
+luar fs __internal_hinis_formatter(buf: <b8>, size: b64, fmt: <b8>, a1: b64, a2: b64, a3: b64, a4: b64, a5: b64, a6: b64, a7: b64, a8: b64) := b32
+
+fs utama() := b32 {
+    stdio::cetak("--- seharusnya TIDAK tercetak (galat semantic diharapkan) ---")
+    kembalikan 0
+}

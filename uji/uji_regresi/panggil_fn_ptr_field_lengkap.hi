@@ -1,0 +1,234 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/* ============================================================
+ * UJI KOMPREHENSIF PEMANGGILAN LANGSUNG FUNCTION POINTER:
+ * - Field struktur sederhana (s.fn_ptr(...))
+ * - Field bertipe sebutan/alias (sebutan Callback = fs(...))
+ * - Field penunjuk fungsi tanpa return (fs() -> kosong)
+ * - Chained return struct: s.buat_titik(x, y).x
+ * - Nested struct field function pointer: a.b.fn(...)
+ * - Pointer ke struktur: ps.fn(...) dan (*ps).fn(...)
+ * - Callee ekspresi pemanggilan fungsi: ambil_fn()(x)
+ * - Callee ekspresi susunan/array: daftar[i](x)
+ * - Virtual table / delegasi antarmuka sederhana via function pointer
+ * ============================================================ */
+
+sebutan OperasiDua = fs(b64, b64) -> b64
+sebutan PemrosesTeks = fs(rangkaian) -> rangkaian
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+struktur Penghitung {
+    op_alias: OperasiDua,
+    op_langsung: fs(b64) -> b64,
+    cb_efek: fs() -> kosong,
+    bikin_titik: fs(b64, b64) -> Titik,
+    olah_teks: PemrosesTeks
+}
+
+struktur ModulDalam {
+    fn_kali: fs(b64, b64) -> b64
+}
+
+struktur ModulLuar {
+    modul: ModulDalam,
+    tag: b64
+}
+
+/* Pola vtable sederhana */
+struktur VTableOperasi {
+    jalankan: fs(b64, b64) -> b64,
+    nama_op: fs() -> rangkaian
+}
+
+struktur KonteksOperasi {
+    vt: VTableOperasi,
+    faktor: b64
+}
+
+/* Fungsi implementasi konkret */
+fs fn_tambah(a: b64, b: b64) := b64 {
+    kembalikan a + b
+}
+
+fs fn_kurang(a: b64, b: b64) := b64 {
+    kembalikan a - b
+}
+
+fs fn_kuadrat(n: b64) := b64 {
+    kembalikan n * n
+}
+
+fs fn_buat_titik(px: b64, py: b64) := Titik {
+    t: Titik
+    t.x = px
+    t.y = py
+    kembalikan t
+}
+
+fs fn_sapa(nama: rangkaian) := rangkaian {
+    kembalikan "Halo, " + nama + "!"
+}
+
+g_efek_terpanggil: b64 = 0
+
+fs fn_efek_samping() := kosong {
+    g_efek_terpanggil = 1
+}
+
+fs fn_vt_kali(a: b64, b: b64) := b64 {
+    kembalikan a * b
+}
+
+fs fn_vt_nama() := rangkaian {
+    kembalikan "OperasiPerkalian"
+}
+
+fs ambil_penghitung_kuadrat() := fs(b64) -> b64 {
+    kembalikan fn_kuadrat
+}
+
+fs utama() := b64 {
+    /* ============================================================
+     * KATEGORI 1: FIELD STRUKTUR BER-ALIAS & SIGNATURE LANGSUNG
+     * ============================================================ */
+    p: Penghitung
+    p.op_alias = fn_tambah
+    p.op_langsung = fn_kuadrat
+    p.cb_efek = fn_efek_samping
+    p.bikin_titik = fn_buat_titik
+    p.olah_teks = fn_sapa
+
+    r1: b64 = p.op_alias(20, 22)
+    jika r1 != 42 {
+        stdio::cetak("T1.1 GAGAL: p.op_alias(20, 22) != 42")
+        kembalikan 1
+    }
+
+    r2: b64 = p.op_langsung(9)
+    jika r2 != 81 {
+        stdio::cetak("T1.2 GAGAL: p.op_langsung(9) != 81")
+        kembalikan 2
+    }
+
+    p.cb_efek()
+    jika g_efek_terpanggil != 1 {
+        stdio::cetak("T1.3 GAGAL: p.cb_efek() tidak mengubah g_efek_terpanggil")
+        kembalikan 3
+    }
+
+    sapaan: rangkaian = p.olah_teks("Hinis")
+    jika sapaan != "Halo, Hinis!" {
+        stdio::cetak("T1.4 GAGAL: p.olah_teks('Hinis') != 'Halo, Hinis!'")
+        kembalikan 4
+    }
+    stdio::cetak("T1 OK: Field fn ptr ber-alias, langsung, void, dan string")
+
+    /* ============================================================
+     * KATEGORI 2: CHAINED RETURN STRUCT DARI FN PTR
+     * ============================================================ */
+    tx: b64 = p.bikin_titik(123, 456).x
+    ty: b64 = p.bikin_titik(123, 456).y
+    jika tx != 123 || ty != 456 {
+        stdio::cetak("T2.1 GAGAL: p.bikin_titik(123, 456) field access salah")
+        kembalikan 5
+    }
+    stdio::cetak("T2 OK: Chained return struct dari field function pointer")
+
+    /* ============================================================
+     * KATEGORI 3: NESTED STRUCT FIELD FUNCTION POINTER
+     * ============================================================ */
+    luar_obj: ModulLuar
+    luar_obj.modul.fn_kali = fn_vt_kali
+    luar_obj.tag = 99
+
+    r_nested: b64 = luar_obj.modul.fn_kali(6, 7)
+    jika r_nested != 42 {
+        stdio::cetak("T3.1 GAGAL: luar_obj.modul.fn_kali(6, 7) != 42")
+        kembalikan 6
+    }
+    stdio::cetak("T3 OK: Nested struct field function pointer")
+
+    /* ============================================================
+     * KATEGORI 4: POINTER KE STRUKTUR (DOT & DEREF)
+     * ============================================================ */
+    ptr_p: <Penghitung> = &p
+    r_ptr_dot: b64 = ptr_p.op_alias(30, 40)
+    jika r_ptr_dot != 70 {
+        stdio::cetak("T4.1 GAGAL: ptr_p.op_alias(30, 40) != 70")
+        kembalikan 7
+    }
+
+    r_ptr_deref: b64 = 0
+    riskan {
+        r_ptr_deref = (*ptr_p).op_langsung(5)
+    }
+    jika r_ptr_deref != 25 {
+        stdio::cetak("T4.2 GAGAL: (*ptr_p).op_langsung(5) != 25")
+        kembalikan 8
+    }
+    stdio::cetak("T4 OK: Pointer ke struct via dot dan deref")
+
+    /* ============================================================
+     * KATEGORI 5: CALLEE EKSPRESI (CHAINED FUNCTION CALL)
+     * ============================================================ */
+    r_chain_call: b64 = ambil_penghitung_kuadrat()(12)
+    jika r_chain_call != 144 {
+        stdio::cetak("T5.1 GAGAL: ambil_penghitung_kuadrat()(12) != 144")
+        kembalikan 9
+    }
+    stdio::cetak("T5 OK: Chained callee expression fn()(x)")
+
+    /* ============================================================
+     * KATEGORI 6: CALLEE EKSPRESI DARI SUSUNAN (ARRAY OF FN PTR)
+     * ============================================================ */
+    tabel_fn: [fs(b64, b64) -> b64 :> 2]
+    tabel_fn[0] = fn_tambah
+    tabel_fn[1] = fn_kurang
+
+    r_arr0: b64 = tabel_fn[0](50, 10)
+    r_arr1: b64 = tabel_fn[1](50, 10)
+    jika r_arr0 != 60 || r_arr1 != 40 {
+        stdio::cetak("T6.1 GAGAL: tabel_fn[i](50, 10) salah")
+        kembalikan 10
+    }
+    stdio::cetak("T6 OK: Function pointer dari elemen susunan")
+
+    /* ============================================================
+     * KATEGORI 7: VTABLE & DELEGASI POLA VIRTUAL METHOD
+     * ============================================================ */
+    k: KonteksOperasi
+    k.vt.jalankan = fn_vt_kali
+    k.vt.nama_op = fn_vt_nama
+    k.faktor = 3
+
+    nm: rangkaian = k.vt.nama_op()
+    hasil_vt: b64 = k.vt.jalankan(k.faktor, 10)
+    jika nm != "OperasiPerkalian" || hasil_vt != 30 {
+        stdio::cetak("T7.1 GAGAL: delegasi vtable salah")
+        kembalikan 11
+    }
+    stdio::cetak("T7 OK: Virtual table pattern via struct function pointer")
+
+    stdio::cetak("SEMUA PENGUJIAN FUNCTION POINTER FIELD BERHASIL 100%!")
+    kembalikan 0
+}

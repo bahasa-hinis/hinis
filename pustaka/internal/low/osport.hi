@@ -1,0 +1,1650 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * low/osport.hi — L2 OS port (HAL) Hinis
+ *
+ * R50-a2: SSOT LINTAS-ARSITEKTUR — file TUNGGAL di internal/low/
+ * (tidak per-OS/per-arch); target-aware lewat @@jika di dalam berkas
+ * dan resolver target-low (fallback agnostik bila target-file tak ada).
+ * sis/nosis/mem TETAP per-arch (asm & tabel syscall memang per-ars).
+ *
+ * SSOT: docs/ADR_MODULARITAS_OS.md
+ * G1: Linux via sis/nosis
+ * G2: macOS hosted via sis_darwin (libSystem luar + riskan)
+ *      Gelombang 2.1 = x86_64-apple-darwin · 2.2 = aarch64-apple-darwin
+ * G3: Windows hosted via sis_windows (Win32 luar + riskan, UTF-16 path)
+ * G5: freestanding/bare via sis_bare + crt0 (tanpa OS)
+ * G6: FreeBSD hosted via sis_freebsd (libc luar + riskan)
+ *      Gelombang 6.1 = x86_64-unknown-freebsd · 6.2 = aarch64-unknown-freebsd
+ * G7 residual: Win32 RtlGenRandom (SystemFunction036); Android/iOS bukan produk (CLI → linux/macos)
+ *
+ * (c) 2026 Heru Fancyson
+ */
+
+// ATURAN IMPOR §C (ATURAN_IMPOR_GEN3.md): impor lokal wajib ./ ../ .../ —
+// impor bare hanya valid untuk pustaka standar (std/) dan publik.
+// Berkas ini berada di pustaka/internal/low/<os>/<arch>/; impor sesama
+// direktori memakai relatif ./ — bukan bare "internal/low/sis".
+// Impor target EKSPLISIT per-OS/arch (tanpa overlay tersembunyi):
+// setiap cabang menyebut berkas nyatanya; Ast pass hanya mendaftarkan
+// cabang yang cocok untuk target aktif.
+@@jika (target.os == __os_linux__ && target.arch == __x86_64__) {
+    butuh "./linux/x86_64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_linux__ && target.arch == __aarch64__) {
+    butuh "./linux/aarch64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_linux__ && target.arch == __riscv64__) {
+    butuh "./linux/riscv64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_macos__ && target.arch == __aarch64__) {
+    butuh "./darwin/aarch64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_freebsd__ && target.arch == __x86_64__) {
+    butuh "./freebsd/x86_64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_freebsd__ && target.arch == __aarch64__) {
+    butuh "./freebsd/aarch64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __x86_64__) {
+    butuh "./freestanding/x86_64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __aarch64__) {
+    butuh "./freestanding/aarch64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __riscv64__) {
+    butuh "./freestanding/riscv64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_windows__ && target.arch == __x86_64__) {
+    butuh "./windows/x86_64/sis.hi" sebagai sis
+} @@lainjika (target.os == __os_windows__ && target.arch == __aarch64__) {
+    butuh "./windows/aarch64/sis.hi" sebagai sis
+}
+
+@@jika (target.os == __os_macos__ && target.arch == __aarch64__) {
+    butuh "./darwin/aarch64/sis_darwin.hi" sebagai sis_darwin
+}
+
+@@jika (target.os == __os_windows__ && target.arch == __x86_64__) {
+    butuh "./windows/x86_64/sis_windows.hi" sebagai sis_windows
+} @@lainjika (target.os == __os_windows__ && target.arch == __aarch64__) {
+    butuh "./windows/aarch64/sis_windows.hi" sebagai sis_windows
+}
+
+@@jika (target.os == __os_freebsd__ && target.arch == __x86_64__) {
+    butuh "./freebsd/x86_64/sis_freebsd.hi" sebagai sis_freebsd
+} @@lainjika (target.os == __os_freebsd__ && target.arch == __aarch64__) {
+    butuh "./freebsd/aarch64/sis_freebsd.hi" sebagai sis_freebsd
+}
+
+@@jika (target.os == __os_freestanding__ && target.arch == __x86_64__) {
+    butuh "./freestanding/x86_64/sis_bare.hi" sebagai sis_bare
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __aarch64__) {
+    butuh "./freestanding/aarch64/sis_bare.hi" sebagai sis_bare
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __riscv64__) {
+    butuh "./freestanding/riscv64/sis_bare.hi" sebagai sis_bare
+}
+
+@@jika (target.os == __os_linux__ && target.arch == __x86_64__) {
+    butuh "./linux/x86_64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_linux__ && target.arch == __aarch64__) {
+    butuh "./linux/aarch64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_linux__ && target.arch == __riscv64__) {
+    butuh "./linux/riscv64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_macos__ && target.arch == __aarch64__) {
+    butuh "./darwin/aarch64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_freebsd__ && target.arch == __x86_64__) {
+    butuh "./freebsd/x86_64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_freebsd__ && target.arch == __aarch64__) {
+    butuh "./freebsd/aarch64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __x86_64__) {
+    butuh "./freestanding/x86_64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __aarch64__) {
+    butuh "./freestanding/aarch64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __riscv64__) {
+    butuh "./freestanding/riscv64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_windows__ && target.arch == __x86_64__) {
+    butuh "./windows/x86_64/nosis.hi" sebagai nosis
+} @@lainjika (target.os == __os_windows__ && target.arch == __aarch64__) {
+    butuh "./windows/aarch64/nosis.hi" sebagai nosis
+}
+
+@@jika (target.os == __os_linux__ && target.arch == __x86_64__) {
+    butuh "./linux/x86_64/mem.hi" sebagai mem
+} @@lainjika (target.os == __os_linux__ && target.arch == __aarch64__) {
+    butuh "./linux/aarch64/mem.hi" sebagai mem
+} @@lainjika (target.os == __os_linux__ && target.arch == __riscv64__) {
+    butuh "./linux/riscv64/mem.hi" sebagai mem
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __x86_64__) {
+    butuh "./freestanding/x86_64/mem.hi" sebagai mem
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __aarch64__) {
+    butuh "./freestanding/aarch64/mem.hi" sebagai mem
+} @@lainjika (target.os == __os_freestanding__ && target.arch == __riscv64__) {
+    butuh "./freestanding/riscv64/mem.hi" sebagai mem
+}
+
+
+__O_RDONLY: b64   = 0
+
+
+/* R50-a2: O_DIRECTORY = 00200000 oktal = 65536 di SEMUA ars Linux
+ * (asm-generic juga) — satu nilai, tanpa cabang. */
+fs __o_directory() := b64 {
+
+    kembalikan 65536
+}
+
+
+__O_WRONLY: b64   = 1
+__O_RDWR: b64     = 2
+__O_CREAT: b64    = 64
+__O_EXCL: b64     = 128
+__O_TRUNC: b64    = 512
+__O_APPEND: b64   = 1024
+__O_NONBLOCK: b64 = 2048
+__O_CLOEXEC: b64  = 524288
+__AT_FDCWD: b64   = -100
+
+
+@@jika (target.os == __os_macos__) {
+    __O_RDONLY = sis_darwin::DARWIN_O_RDONLY
+    __O_WRONLY = sis_darwin::DARWIN_O_WRONLY
+    __O_RDWR = sis_darwin::DARWIN_O_RDWR
+    __O_CREAT = sis_darwin::DARWIN_O_CREAT
+    __O_EXCL = sis_darwin::DARWIN_O_EXCL
+    __O_TRUNC = sis_darwin::DARWIN_O_TRUNC
+    __O_APPEND = sis_darwin::DARWIN_O_APPEND
+    __O_NONBLOCK = sis_darwin::DARWIN_O_NONBLOCK
+    __O_CLOEXEC = sis_darwin::DARWIN_O_CLOEXEC
+    __AT_FDCWD = sis_darwin::DARWIN_AT_FDCWD
+}
+
+
+@@jika (target.os == __os_windows__) {
+    __O_RDONLY = sis_windows::WIN_O_RDONLY
+    __O_WRONLY = sis_windows::WIN_O_WRONLY
+    __O_RDWR = sis_windows::WIN_O_RDWR
+    __O_CREAT = sis_windows::WIN_O_CREAT
+    __O_EXCL = sis_windows::WIN_O_EXCL
+    __O_TRUNC = sis_windows::WIN_O_TRUNC
+    __O_APPEND = sis_windows::WIN_O_APPEND
+    __O_NONBLOCK = sis_windows::WIN_O_NONBLOCK
+    __O_CLOEXEC = sis_windows::WIN_O_CLOEXEC
+    __AT_FDCWD = sis_windows::WIN_AT_FDCWD
+}
+
+
+@@jika (target.os == __os_freebsd__) {
+    __O_RDONLY = sis_freebsd::FREEBSD_O_RDONLY
+    __O_WRONLY = sis_freebsd::FREEBSD_O_WRONLY
+    __O_RDWR = sis_freebsd::FREEBSD_O_RDWR
+    __O_CREAT = sis_freebsd::FREEBSD_O_CREAT
+    __O_EXCL = sis_freebsd::FREEBSD_O_EXCL
+    __O_TRUNC = sis_freebsd::FREEBSD_O_TRUNC
+    __O_APPEND = sis_freebsd::FREEBSD_O_APPEND
+    __O_NONBLOCK = sis_freebsd::FREEBSD_O_NONBLOCK
+    __O_CLOEXEC = sis_freebsd::FREEBSD_O_CLOEXEC
+    __AT_FDCWD = sis_freebsd::FREEBSD_AT_FDCWD
+}
+
+
+@@jika (target.os == __os_freestanding__) {
+    __O_RDONLY = sis_bare::BARE_O_RDONLY
+    __O_WRONLY = sis_bare::BARE_O_WRONLY
+    __O_RDWR = sis_bare::BARE_O_RDWR
+    __O_CREAT = sis_bare::BARE_O_CREAT
+    __O_EXCL = sis_bare::BARE_O_EXCL
+    __O_TRUNC = sis_bare::BARE_O_TRUNC
+    __O_APPEND = sis_bare::BARE_O_APPEND
+    __O_NONBLOCK = sis_bare::BARE_O_NONBLOCK
+    __O_CLOEXEC = sis_bare::BARE_O_CLOEXEC
+    __AT_FDCWD = sis_bare::BARE_AT_FDCWD
+}
+
+
+struktur in_addr {
+    s_addr: tb32
+}
+
+
+struktur sockaddr_in {
+    sin_family:   tb16,
+    sin_port:     tb16,
+    sin_addr:     in_addr,
+    sin_zero:     [tb8 :> 8]
+}
+
+
+fs __openat(dirfd: b64, path: b64, flags: b64, mode: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::openat(dirfd, path sebagai <b8>, flags, mode)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        dirfd = dirfd
+        mode = mode
+        kembalikan sis_windows::buka_berkas_utf8(path sebagai <b8>, flags)
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::openat(dirfd, path sebagai <b8>, flags, mode)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__openat(dirfd, path, flags, mode)
+    }
+}
+
+
+fs __close(fd: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::close(fd)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        ok: b64 = 0
+        riskan {
+            ok = sis_windows::CloseHandle(fd)
+        }
+        jika ok == 0 {
+            kembalikan -1
+        }
+        kembalikan 0
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::close(fd)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__close(fd)
+    }
+}
+
+
+fs __read(fd: b64, buf: <b8>, count: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::read(fd, buf, count)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        h: b64 = sis_windows::handle_stdio(fd)
+        kembalikan sis_windows::baca_handle(h, buf, count)
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::read(fd, buf, count)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__read(fd, buf, count)
+    }
+}
+
+
+fs __write(fd: b64, buf: <b8>, count: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::write(fd, buf, count)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        h: b64 = sis_windows::handle_stdio(fd)
+        kembalikan sis_windows::tulis_handle(h, buf, count)
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::write(fd, buf, count)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__write(fd, buf, count)
+    }
+}
+
+
+fs __mkdirat(dirfd: b64, path: b64, mode: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::mkdirat(dirfd, path sebagai <b8>, mode)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        dirfd = dirfd
+        mode = mode
+        wide: [tb16 :> 1024]
+        i: b64 = 0
+        selagi i < 1024 {
+            wide[i] = 0 sebagai tb16
+            i = i + 1
+        }
+        wn: b64 = sis_windows::utf8_ke_lebar(path sebagai <b8>, (&wide[0]) sebagai <tb16>, 1024)
+        jika wn == 0 {
+            kembalikan -1
+        }
+        ok: b64 = 0
+        riskan {
+            ok = sis_windows::CreateDirectoryW((&wide[0]) sebagai <tb16>, nihil sebagai <b8>)
+        }
+        jika ok == 0 {
+            kembalikan -1
+        }
+        kembalikan 0
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::mkdirat(dirfd, path sebagai <b8>, mode)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__mkdirat(dirfd, path, mode)
+    }
+}
+
+
+/* Port R50-a2 (dari osport.hi per-arch Linux, kini dihapus): syscall
+ * Linux yang belum ada di berkas unified. Semua Linux-saja (OS lain -1,
+ * porting menyusul) kecuali __getsockopt yg mendelegasikan ke sis. */
+fs __faccessat(dirfd: b64, jalur: <b8>, mode: b64, bendera: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall4(nosis::__SYS_faccessat, dirfd, jalur sebagai b64, mode, bendera)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __fsync(fd: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall1(nosis::__SYS_fsync, fd)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __getcwd(buf: <b8>, ukuran: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall2(nosis::__SYS_getcwd, buf sebagai b64, ukuran)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __getpid() := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall0(nosis::__SYS_getpid)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __getppid() := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall0(nosis::__SYS_getppid)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __getsockopt(sockfd: b64, level: b64, optname: b64, optval: <b8>, optlen: <b64>) := b64 {
+    @@jika (target.os == __os_macos__) {
+        sockfd = sockfd
+        level = level
+        optname = optname
+        optval = optval
+        optlen = optlen
+        kembalikan -1
+    } @@lainjika (target.os == __os_windows__) {
+        sockfd = sockfd
+        level = level
+        optname = optname
+        optval = optval
+        optlen = optlen
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        sockfd = sockfd
+        level = level
+        optname = optname
+        optval = optval
+        optlen = optlen
+        kembalikan -1
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__getsockopt(sockfd, level, optname, optval, optlen)
+    }
+}
+
+
+fs __inotify_add_watch(fd: b64, jalur: <b8>, topeng: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall3(nosis::__SYS_inotify_add_watch, fd, jalur sebagai b64, topeng)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __inotify_init1(bendera: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall1(nosis::__SYS_inotify_init1, bendera)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __inotify_rm_watch(fd: b64, wd: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall2(nosis::__SYS_inotify_rm_watch, fd, wd)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __kill(pid: b64, sig: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall2(nosis::__SYS_kill, pid, sig)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __linkat(dirfd_lama: b64, jalur_lama: <b8>, dirfd_baru: b64, jalur_baru: <b8>, bendera: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall5(nosis::__SYS_linkat, dirfd_lama, jalur_lama sebagai b64, dirfd_baru, jalur_baru sebagai b64, bendera)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __symlinkat(target_lama: <b8>, dirfd_baru: b64, jalur_baru: <b8>) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall3(nosis::__SYS_symlinkat, target_lama sebagai b64, dirfd_baru, jalur_baru sebagai b64)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs __unlinkat(dirfd: b64, path: <b8>, flags: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::unlinkat(dirfd, path, flags)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        dirfd = dirfd
+        flags = flags
+        wide: [tb16 :> 1024]
+        i: b64 = 0
+        selagi i < 1024 {
+            wide[i] = 0 sebagai tb16
+            i = i + 1
+        }
+        wn: b64 = sis_windows::utf8_ke_lebar(path, (&wide[0]) sebagai <tb16>, 1024)
+        jika wn == 0 {
+            kembalikan -1
+        }
+        ok: b64 = 0
+        riskan {
+            ok = sis_windows::DeleteFileW((&wide[0]) sebagai <tb16>)
+        }
+        jika ok == 0 {
+            kembalikan -1
+        }
+        kembalikan 0
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::unlinkat(dirfd, path, flags)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__unlinkat(dirfd, path, flags)
+    }
+}
+
+
+fs __renameat(olddirfd: b64, oldpath: b64, newdirfd: b64, newpath: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::renameat(olddirfd, oldpath sebagai <b8>, newdirfd, newpath sebagai <b8>)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        olddirfd = olddirfd
+        newdirfd = newdirfd
+        ow: [tb16 :> 1024]
+        nw: [tb16 :> 1024]
+        i: b64 = 0
+        selagi i < 1024 {
+            ow[i] = 0 sebagai tb16
+            nw[i] = 0 sebagai tb16
+            i = i + 1
+        }
+        a: b64 = sis_windows::utf8_ke_lebar(oldpath sebagai <b8>, (&ow[0]) sebagai <tb16>, 1024)
+        b: b64 = sis_windows::utf8_ke_lebar(newpath sebagai <b8>, (&nw[0]) sebagai <tb16>, 1024)
+        jika a == 0 {
+            kembalikan -1
+        }
+        jika b == 0 {
+            kembalikan -1
+        }
+        ok: b64 = 0
+        riskan {
+            ok = sis_windows::MoveFileW((&ow[0]) sebagai <tb16>, (&nw[0]) sebagai <tb16>)
+        }
+        jika ok == 0 {
+            kembalikan -1
+        }
+        kembalikan 0
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::renameat(olddirfd, oldpath sebagai <b8>, newdirfd, newpath sebagai <b8>)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__renameat(olddirfd, oldpath, newdirfd, newpath)
+    }
+}
+
+
+fs __lseek(fd: b64, offset: <b8>, whence: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::lseek(fd, offset sebagai b64, whence)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        method: b64 = sis_windows::FILE_BEGIN
+        jika whence == 1 {
+            method = sis_windows::FILE_CURRENT
+        }
+        jika whence == 2 {
+            method = sis_windows::FILE_END
+        }
+        r: b64 = -1
+        riskan {
+            r = sis_windows::SetFilePointer(fd, offset sebagai b64, nihil sebagai <b8>, method)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::lseek(fd, offset sebagai b64, whence)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__lseek(fd, offset, whence)
+    }
+}
+
+
+fs __fcntl(fd: b64, n_get: b64, flags: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::fcntl(fd, n_get, flags)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        fd = fd
+        n_get = n_get
+        flags = flags
+        kembalikan 0
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::fcntl(fd, n_get, flags)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__fcntl(fd, n_get, flags)
+    }
+}
+
+
+fs __mmap(alamat: b64, panjang: b64, prot: b64, flags: b64, fd: b64, offset: b64) := <b8> {
+    @@jika (target.os == __os_macos__) {
+        fl: b64 = flags
+        jika flags == 34 {
+            fl = sis_darwin::DARWIN_MAP_ANON_PRIV
+        }
+        base: <b8> = alamat sebagai <b8>
+        jika alamat == 0 {
+            base = nihil sebagai <b8>
+        }
+        p: <b8> = nihil sebagai <b8>
+        riskan {
+            p = sis_darwin::mmap(base, panjang, prot, fl, fd, offset)
+        }
+        kembalikan p
+    } @@lainjika (target.os == __os_windows__) {
+        flags = flags
+        fd = fd
+        offset = offset
+        wprot: b64 = sis_windows::PAGE_READWRITE
+        jika prot == 1 {
+            wprot = sis_windows::PAGE_READONLY
+        }
+        jika prot == 7 {
+            wprot = sis_windows::PAGE_EXECUTE_READWRITE
+        }
+        base: <b8> = nihil sebagai <b8>
+        jika alamat != 0 {
+            base = alamat sebagai <b8>
+        }
+        p: <b8> = nihil sebagai <b8>
+        riskan {
+            p = sis_windows::VirtualAlloc(base, panjang, sis_windows::MEM_COMMIT | sis_windows::MEM_RESERVE, wprot)
+        }
+        kembalikan p
+    } @@lainjika (target.os == __os_freebsd__) {
+        fl: b64 = flags
+        jika flags == 34 {
+            fl = sis_freebsd::FREEBSD_MAP_ANON_PRIV
+        }
+        base: <b8> = alamat sebagai <b8>
+        jika alamat == 0 {
+            base = nihil sebagai <b8>
+        }
+        p: <b8> = nihil sebagai <b8>
+        riskan {
+            p = sis_freebsd::mmap(base, panjang, prot, fl, fd, offset)
+        }
+        kembalikan p
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan nihil sebagai <b8>
+    } @@lainnya {
+        kembalikan sis::__mmap(alamat, panjang, prot, flags, fd, offset)
+    }
+}
+
+
+fs __munmap(alamat: <b8>, panjang: b64) := <b8> {
+    @@jika (target.os == __os_macos__) {
+        rc: b64 = -1
+        riskan {
+            rc = sis_darwin::munmap(alamat, panjang)
+        }
+        jika rc != 0 {
+            kembalikan -1 sebagai <b8>
+        }
+        kembalikan alamat
+    } @@lainjika (target.os == __os_windows__) {
+        panjang = panjang
+        ok: b64 = 0
+        riskan {
+            ok = sis_windows::VirtualFree(alamat, 0, sis_windows::MEM_RELEASE)
+        }
+        jika ok == 0 {
+            kembalikan -1 sebagai <b8>
+        }
+        kembalikan alamat
+    } @@lainjika (target.os == __os_freebsd__) {
+        rc: b64 = -1
+        riskan {
+            rc = sis_freebsd::munmap(alamat, panjang)
+        }
+        jika rc != 0 {
+            kembalikan -1 sebagai <b8>
+        }
+        kembalikan alamat
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan nihil sebagai <b8>
+    } @@lainnya {
+        kembalikan sis::__munmap(alamat, panjang)
+    }
+}
+
+
+fs __epochtime() := b64 {
+    @@jika (target.os == __os_macos__) {
+        ts: [b64 :> 2]
+        ts[0] = 0
+        ts[1] = 0
+        riskan {
+            sis_darwin::clock_gettime(0, (&ts[0]) sebagai <b8>)
+        }
+        kembalikan ts[0]
+    } @@lainjika (target.os == __os_windows__) {
+        /* FILETIME 100ns sejak 1601-01-01 → detik Unix. */
+        ft: [tb32 :> 2]
+        ft[0] = 0 sebagai tb32
+        ft[1] = 0 sebagai tb32
+        riskan {
+            sis_windows::GetSystemTimeAsFileTime((&ft[0]) sebagai <b8>)
+        }
+        lo: b64 = ft[0] sebagai b64
+        hi: b64 = ft[1] sebagai b64
+        ticks: b64 = (hi * 4294967296) + lo
+        jika ticks < 116444736000000000 {
+            kembalikan 0
+        }
+        kembalikan (ticks - 116444736000000000) / 10000000
+    } @@lainjika (target.os == __os_freebsd__) {
+        ts: [b64 :> 2]
+        ts[0] = 0
+        ts[1] = 0
+        riskan {
+            sis_freebsd::clock_gettime(0, (&ts[0]) sebagai <b8>)
+        }
+        kembalikan ts[0]
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__epochtime()
+    }
+}
+
+
+fs __clock_gettime(clk_id: b64, tp: <b8>) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::clock_gettime(clk_id, tp)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        clk_id = clk_id
+        sec: b64 = __epochtime()
+        p: <b64> = tp sebagai <b64>
+        *p = sec
+        *(p + 1) = 0
+        kembalikan 0
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::clock_gettime(clk_id, tp)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__clock_gettime(clk_id, tp)
+    }
+}
+
+
+/* Kunci berkas antar-proses (flock): mods = OR SH=1/EX=2/NB=4/UN=8.
+   Linux saja — OS lain -1 (porting menyusul). */
+fs __flock(fd: b64, mods: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall2(nosis::__SYS_flock, fd, mods)
+    } @@lainnya {
+        fd = fd
+        mods = mods
+        kembalikan -1
+    }
+}
+
+
+/* Izin berkas (mode POSIX): chmod via fchmodat(AT_FDCWD); fchmod; umask.
+   Linux saja — OS lain -1 (porting menyusul). */
+fs __chmod(jalur: <b8>, mode: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall4(nosis::__SYS_fchmodat, -100, jalur sebagai b64, mode, 0)
+    } @@lainnya {
+        jalur = jalur
+        mode = mode
+        kembalikan -1
+    }
+}
+
+fs __fchmod(fd: b64, mode: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall2(nosis::__SYS_fchmod, fd, mode)
+    } @@lainnya {
+        fd = fd
+        mode = mode
+        kembalikan -1
+    }
+}
+
+fs __umask(mode: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall1(nosis::__SYS_umask, mode)
+    } @@lainnya {
+        mode = mode
+        kembalikan -1
+    }
+}
+
+
+/* ioctl mentah: fd, minta (kode operasi), arg (penunjuk struktur). */
+fs __ioctl(fd: b64, minta: b64, arg: <b8>) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall3(nosis::__SYS_ioctl, fd, minta, arg sebagai b64)
+    } @@lainnya {
+        fd = fd
+        minta = minta
+        arg = arg
+        kembalikan -1
+    }
+}
+
+
+/* Isi struct new_utsname (6 field char[65] = 390 B) dg info inti.
+   Linux: syscall uname per-arch; OS lain: -1 (porting menyusul). */
+fs __uname(buf: <b8>) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall1(nosis::__SYS_uname, buf sebagai b64)
+    } @@lainnya {
+        buf = buf
+        kembalikan -1
+    }
+}
+
+
+fs __tidurdetik(detik: b64) := kosong {
+    @@jika (target.os == __os_macos__) {
+        riskan {
+            sis_darwin::usleep(detik * 1000000)
+        }
+    } @@lainjika (target.os == __os_windows__) {
+        riskan {
+            sis_windows::Sleep(detik * 1000)
+        }
+    } @@lainjika (target.os == __os_freebsd__) {
+        riskan {
+            sis_freebsd::usleep(detik * 1000000)
+        }
+    } @@lainjika (target.os == __os_freestanding__) {
+        detik = detik
+        /* tanpa timer OS — busy-wait board-specific menyusul */
+    } @@lainnya {
+        sis::__tidurdetik(detik)
+    }
+}
+
+
+fs __tidurmilidetik(mili: b64) := kosong {
+    @@jika (target.os == __os_macos__) {
+        riskan {
+            sis_darwin::usleep(mili * 1000)
+        }
+    } @@lainjika (target.os == __os_windows__) {
+        riskan {
+            sis_windows::Sleep(mili)
+        }
+    } @@lainjika (target.os == __os_freebsd__) {
+        riskan {
+            sis_freebsd::usleep(mili * 1000)
+        }
+    } @@lainjika (target.os == __os_freestanding__) {
+        mili = mili
+    } @@lainnya {
+        sis::__tidurmilidetik(mili)
+    }
+}
+
+
+fs __exit(pilihan: bensal) := b64 {
+    @@jika (target.os == __os_macos__) {
+        k: b64 = 0
+        jika pilihan {
+            k = 1
+        }
+        riskan {
+            sis_darwin::_exit(k)
+        }
+        kembalikan k
+    } @@lainjika (target.os == __os_windows__) {
+        k: b64 = 0
+        jika pilihan {
+            k = 1
+        }
+        riskan {
+            sis_windows::ExitProcess(k)
+        }
+        kembalikan k
+    } @@lainjika (target.os == __os_freebsd__) {
+        k: b64 = 0
+        jika pilihan {
+            k = 1
+        }
+        riskan {
+            sis_freebsd::_exit(k)
+        }
+        kembalikan k
+    } @@lainjika (target.os == __os_freestanding__) {
+        k: b64 = 0
+        jika pilihan {
+            k = 1
+        }
+        /* crt0 menghentikan CPU setelah utama() kembali. */
+        kembalikan k
+    } @@lainnya {
+        kembalikan sis::__exit(pilihan)
+    }
+}
+
+
+/* [P1/R7] Keluar dengan KODE status penuh 0..255 (tidak hanya bensal).
+ * Nilai di luar 0..255 disamarkan & 255 sesuai konvensi POSIX waitpid.
+ * Additif — tidak mengubah __exit lama. */
+fs __keluar_kode(kode: b64) := b64 {
+    k: b64 = kode & 255
+    @@jika (target.os == __os_macos__) {
+        riskan {
+            sis_darwin::_exit(k)
+        }
+        kembalikan k
+    } @@lainjika (target.os == __os_windows__) {
+        riskan {
+            sis_windows::ExitProcess(k)
+        }
+        kembalikan k
+    } @@lainjika (target.os == __os_freebsd__) {
+        riskan {
+            sis_freebsd::_exit(k)
+        }
+        kembalikan k
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan k
+    } @@lainnya {
+        kembalikan sis::__syscall1(nosis::__SYS_exit_group, k)
+    }
+}
+
+
+fs __getrandom(buf: b64, len: b64, flags: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        flags = flags
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::getentropy(buf sebagai <b8>, len)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        /* Residual G3 → G7: RtlGenRandom (SystemFunction036) via advapi32. */
+        flags = flags
+        ok: b8 = 0 sebagai b8
+        riskan {
+            ok = sis_windows::SystemFunction036(buf sebagai <b8>, len)
+        }
+        jika ok == (0 sebagai b8) {
+            kembalikan -1
+        }
+        kembalikan len
+    } @@lainjika (target.os == __os_freebsd__) {
+        flags = flags
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::getentropy(buf sebagai <b8>, len)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__getrandom(buf, len, flags)
+    }
+}
+
+
+/* readlinkat — resolve isi symlink ke buffer (untuk path biner pemanggil).
+ * Linux: sis/nosis. OS lain: belum disediakan (kembalikan -1). */
+fs __readlinkat(dirfd: b64, path: <b8>, buf: <b8>, bufsiz: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        dirfd = dirfd
+        buf = buf
+        kembalikan -1
+    } @@lainjika (target.os == __os_windows__) {
+        dirfd = dirfd
+        buf = buf
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        dirfd = dirfd
+        buf = buf
+        kembalikan -1
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__readlinkat(dirfd, path, buf, bufsiz)
+    }
+}
+
+
+fs __prangkaian(r: rangkaian) := b64 {
+    /* Linux: sis (strlen via runtime). Lain OS / bare: hitung C-string lokal
+     * agar freestanding tidak menarik rantai sis____* (residual G5). */
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__prangkaian(r)
+    } @@lainnya {
+        p: <b8> = r sebagai <b8>
+        jika p == nihil {
+            kembalikan 0
+        }
+        n: b64 = 0
+        selagi (*((p sebagai b64 + n) sebagai <b8>)) != (0 sebagai b8) {
+            n = n + 1
+        }
+        kembalikan n
+    }
+}
+
+
+/* [Fase 2] rt_sigaction — pasang penangan sinyal (graceful shutdown). */
+fs __rt_sigaction(sig: b64, act: <b8>, lama: <b8>, sigsetsize: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__rt_sigaction(sig, act, lama, sigsetsize)
+    } @@lainnya {
+        sig = sig
+        act = act
+        lama = lama
+        sigsetsize = sigsetsize
+        kembalikan -1
+    }
+}
+
+
+fs __cetak(pesan: rangkaian) := kosong {
+    @@jika (target.os == __os_macos__) {
+        n: b64 = __prangkaian(pesan)
+        nl: b8 = 10
+        riskan {
+            jika n > 0 {
+                sis_darwin::write(1, pesan sebagai <b8>, n)
+            }
+            sis_darwin::write(1, (&nl) sebagai <b8>, 1)
+        }
+    } @@lainjika (target.os == __os_windows__) {
+        n: b64 = __prangkaian(pesan)
+        nl: b8 = 10
+        h: b64 = sis_windows::handle_stdio(1)
+        jika n > 0 {
+            sis_windows::tulis_handle(h, pesan sebagai <b8>, n)
+        }
+        sis_windows::tulis_handle(h, (&nl) sebagai <b8>, 1)
+    } @@lainjika (target.os == __os_freebsd__) {
+        n: b64 = __prangkaian(pesan)
+        nl: b8 = 10
+        riskan {
+            jika n > 0 {
+                sis_freebsd::write(1, pesan sebagai <b8>, n)
+            }
+            sis_freebsd::write(1, (&nl) sebagai <b8>, 1)
+        }
+    } @@lainjika (target.os == __os_freestanding__) {
+        nl: [b8 :> 2]
+        nl[0] = 10 sebagai b8
+        nl[1] = 0 sebagai b8
+        riskan {
+            sis_bare::serial_write_string(pesan sebagai <b8>)
+            sis_bare::serial_write_string((&nl[0]) sebagai <b8>)
+        }
+    } @@lainnya {
+        sis::__cetak(pesan)
+    }
+}
+
+
+fs __cetakmasalah(pesan: rangkaian) := kosong {
+    @@jika (target.os == __os_macos__) {
+        n: b64 = __prangkaian(pesan)
+        nl: b8 = 10
+        riskan {
+            jika n > 0 {
+                sis_darwin::write(2, pesan sebagai <b8>, n)
+            }
+            sis_darwin::write(2, (&nl) sebagai <b8>, 1)
+        }
+    } @@lainjika (target.os == __os_windows__) {
+        n: b64 = __prangkaian(pesan)
+        nl: b8 = 10
+        h: b64 = sis_windows::handle_stdio(2)
+        jika n > 0 {
+            sis_windows::tulis_handle(h, pesan sebagai <b8>, n)
+        }
+        sis_windows::tulis_handle(h, (&nl) sebagai <b8>, 1)
+    } @@lainjika (target.os == __os_freebsd__) {
+        n: b64 = __prangkaian(pesan)
+        nl: b8 = 10
+        riskan {
+            jika n > 0 {
+                sis_freebsd::write(2, pesan sebagai <b8>, n)
+            }
+            sis_freebsd::write(2, (&nl) sebagai <b8>, 1)
+        }
+    } @@lainjika (target.os == __os_freestanding__) {
+        nl: [b8 :> 2]
+        nl[0] = 10 sebagai b8
+        nl[1] = 0 sebagai b8
+        riskan {
+            sis_bare::serial_write_string(pesan sebagai <b8>)
+            sis_bare::serial_write_string((&nl[0]) sebagai <b8>)
+        }
+    } @@lainnya {
+        sis::__cetakmasalah(pesan)
+    }
+}
+
+
+fs __socket(domain: b64, ty: b64, protocol: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::socket(domain, ty, protocol)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        domain = domain
+        ty = ty
+        protocol = protocol
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::socket(domain, ty, protocol)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__socket(domain, ty, protocol)
+    }
+}
+
+
+fs __bind(fd: b64, addr: <b8>, addrlen: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::bind(fd, addr, addrlen)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        fd = fd
+        addr = addr
+        addrlen = addrlen
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::bind(fd, addr, addrlen)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__bind(fd, addr, addrlen)
+    }
+}
+
+
+fs __listen(fd: b64, backlog: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::listen(fd, backlog)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        fd = fd
+        backlog = backlog
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::listen(fd, backlog)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__listen(fd, backlog)
+    }
+}
+
+
+fs __accept(fd: b64, addr: <b8>, addrlen: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        len: b64 = addrlen
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::accept(fd, addr, (&len) sebagai <b8>)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        fd = fd
+        addr = addr
+        addrlen = addrlen
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        len: b64 = addrlen
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::accept(fd, addr, (&len) sebagai <b8>)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__accept(fd, addr, addrlen)
+    }
+}
+
+
+fs __shutdown(fd: b64, how: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::shutdown(fd, how)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        fd = fd
+        how = how
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::shutdown(fd, how)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__shutdown(fd, how)
+    }
+}
+
+
+fs __setsockopt(sockfd: b64, level: b64, optname: b64, optval: <b8>, optlen: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::setsockopt(sockfd, level, optname, optval, optlen)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        sockfd = sockfd
+        level = level
+        optname = optname
+        optval = optval
+        optlen = optlen
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::setsockopt(sockfd, level, optname, optval, optlen)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__setsockopt(sockfd, level, optname, optval, optlen)
+    }
+}
+
+
+fs __sendto(fd: b64, buf: <b8>, len: b64, flags: b64, dest_addr: <b8>, addrlen: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::sendto(fd, buf, len, flags, dest_addr, addrlen)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        fd = fd
+        buf = buf
+        len = len
+        flags = flags
+        dest_addr = dest_addr
+        addrlen = addrlen
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::sendto(fd, buf, len, flags, dest_addr, addrlen)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__sendto(fd, buf, len, flags, dest_addr, addrlen)
+    }
+}
+
+
+fs __recvfrom(fd: b64, buf: <b8>, len: b64, flags: b64, src_addr: <b8>, addrlen: <b8>) := b64 {
+    @@jika (target.os == __os_macos__) {
+        r: b64 = -1
+        riskan {
+            r = sis_darwin::recvfrom(fd, buf, len, flags, src_addr, addrlen)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_windows__) {
+        fd = fd
+        buf = buf
+        len = len
+        flags = flags
+        src_addr = src_addr
+        addrlen = addrlen
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        r: b64 = -1
+        riskan {
+            r = sis_freebsd::recvfrom(fd, buf, len, flags, src_addr, addrlen)
+        }
+        kembalikan r
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__recvfrom(fd, buf, len, flags, src_addr, addrlen)
+    }
+}
+
+
+fs __epollcreate1(flags: b64) := b64 {
+    @@jika (target.os == __os_macos__) {
+        flags = flags
+        kembalikan -1
+    } @@lainjika (target.os == __os_windows__) {
+        flags = flags
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        flags = flags
+        kembalikan -1
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__epollcreate1(flags)
+    }
+}
+
+
+fs __epollctl(epfd: b64, op: b64, fd: b64, event: <b8>) := b64 {
+    @@jika (target.os == __os_macos__) {
+        epfd = epfd
+        op = op
+        fd = fd
+        event = event
+        kembalikan -1
+    } @@lainjika (target.os == __os_windows__) {
+        epfd = epfd
+        op = op
+        fd = fd
+        event = event
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        epfd = epfd
+        op = op
+        fd = fd
+        event = event
+        kembalikan -1
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__epollctl(epfd, op, fd, event)
+    }
+}
+
+
+fs __epollpwait(
+    epfd: b64,
+    events: <b8>,
+    maxevents: b64,
+    timeout: b64,
+    sigmask: <b8>,
+    sigsetsize: tb64
+) := b64 {
+    @@jika (target.os == __os_macos__) {
+        epfd = epfd
+        events = events
+        maxevents = maxevents
+        timeout = timeout
+        sigmask = sigmask
+        sigsetsize = sigsetsize
+        kembalikan -1
+    } @@lainjika (target.os == __os_windows__) {
+        epfd = epfd
+        events = events
+        maxevents = maxevents
+        timeout = timeout
+        sigmask = sigmask
+        sigsetsize = sigsetsize
+        kembalikan -1
+    } @@lainjika (target.os == __os_freebsd__) {
+        epfd = epfd
+        events = events
+        maxevents = maxevents
+        timeout = timeout
+        sigmask = sigmask
+        sigsetsize = sigsetsize
+        kembalikan -1
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan -1
+    } @@lainnya {
+        kembalikan sis::__epollpwait(epfd, events, maxevents, timeout, sigmask, sigsetsize)
+    }
+}
+
+
+fs keluar(kode: bensal) := b64 {
+    kembalikan __exit(kode)
+}
+
+
+fs tulis(hand: b64, buf: <b8>, n: b64) := b64 {
+    kembalikan __write(hand, buf, n)
+}
+
+
+fs baca(hand: b64, buf: <b8>, n: b64) := b64 {
+    kembalikan __read(hand, buf, n)
+}
+
+
+fs berkas_buka(jalur: rangkaian, flags: b64, mode: b64) := b64 {
+    kembalikan __openat(osport::__AT_FDCWD, jalur sebagai b64, flags, mode)
+}
+
+
+fs berkas_tutup(hand: b64) := b64 {
+    kembalikan __close(hand)
+}
+
+
+fs mem_petakan(n: b64, prot: b64) := <b8> {
+    @@jika (target.os == __os_macos__) {
+        kembalikan __mmap(0, n, prot, sis_darwin::DARWIN_MAP_ANON_PRIV, -1, 0)
+    } @@lainjika (target.os == __os_windows__) {
+        kembalikan __mmap(0, n, prot, 0, -1, 0)
+    } @@lainjika (target.os == __os_freebsd__) {
+        kembalikan __mmap(0, n, prot, sis_freebsd::FREEBSD_MAP_ANON_PRIV, -1, 0)
+    } @@lainjika (target.os == __os_freestanding__) {
+        kembalikan nihil sebagai <b8>
+    } @@lainnya {
+        kembalikan __mmap(0, n, prot, 34, -1, 0)
+    }
+}
+
+
+fs mem_lepas(p: <b8>, n: b64) := <b8> {
+    kembalikan __munmap(p, n)
+}
+
+
+/* ============================================================
+   [P2] Tambahan HAL: connect / pipe2 / dup3 / getdents64
+   Pola sama dengan __readlinkat: OS non-Linux belum disediakan
+   (kembalikan -1) sampai gelombang porting berikutnya.
+   ============================================================ */
+
+/* connect(fd, sockaddr*, len) — syscall 3-argumen. */
+fs __sambung(fd: b64, addr: <b8>, len: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall3(nosis::__SYS_connect, fd, addr sebagai b64, len)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+/* pipe2(pipefd[2], flags) — tulis dua fd ke penunjuk. */
+fs __pipa2(fds: <b64>, flags: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall2(nosis::__SYS_pipe2, fds sebagai b64, flags)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+/* dup3(oldfd, newfd, flags). */
+fs __dup3(lama: b64, baru: b64, flags: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall3(nosis::__SYS_dup3, lama, baru, flags)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+/* getdents64(fd, buffer, n) — baca entri direktori mentah. */
+fs __getdents64(fd: b64, buf: <b8>, n: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall3(nosis::__SYS_getdents64, fd, buf sebagai b64, n)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+/* [GAP-1] statfs(path, buf120) — info filesystem (struct statfs 120B:
+ * 11×u64 + 4×u64 cadangan; layout sama di x86_64/aarch64/riscv64).
+ * OS non-Linux: belum disediakan (-1). */
+fs __statfs(jalur: <b8>, buf: <b8>) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall2(nosis::__SYS_statfs, jalur sebagai b64, buf sebagai b64)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+/* [PUSTAKA] statx(dirfd, pathname, flags, mask, buf) — metadata berkas
+ * modern (kernel >= 4.11); struktur hasil seragam lintas arsitektur.
+ * OS non-Linux: belum disediakan (-1). */
+fs __statx(
+    dirfd:   b64,
+    jalur:   <b8>,
+    bendera: b64,
+    topeng:  b64,
+    buf:     <b8>
+) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan sis::__syscall5(nosis::__SYS_statx, dirfd, jalur sebagai b64, bendera, topeng, buf sebagai b64)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+/* Wrapper API mem: ekspos low mem melalui osport (single modular spearhead). */
+fs mem_alokasi(ukuran_diminta_in: b64) := <b8> {
+    @@jika (target.os == __os_linux__ || target.os == __os_freestanding__) {
+        kembalikan mem::mem_alokasi(ukuran_diminta_in)
+    } @@lainnya {
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+fs mem_alokasi_nol(ukuran_diminta: b64) := <b8> {
+    @@jika (target.os == __os_linux__ || target.os == __os_freestanding__) {
+        kembalikan mem::mem_alokasi_nol(ukuran_diminta)
+    } @@lainnya {
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+fs mem_bebaskan(ptr: <b8>) := kosong {
+    @@jika (target.os == __os_linux__ || target.os == __os_freestanding__) {
+        mem::mem_bebaskan(ptr)
+    }
+}
+
+fs mem_alokasi_ulang(ptr: <b8>, ukuran_baru: b64) := <b8> {
+    @@jika (target.os == __os_linux__ || target.os == __os_freestanding__) {
+        kembalikan mem::mem_alokasi_ulang(ptr, ukuran_baru)
+    } @@lainnya {
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+fs mem_hit_mmap_n() := b64 {
+    @@jika (target.os == __os_linux__ || target.os == __os_freestanding__) {
+        kembalikan mem::mem_hit_mmap_n()
+    } @@lainnya {
+        kembalikan 0
+    }
+}
+
+fs mem_hit_bebas_n() := b64 {
+    @@jika (target.os == __os_linux__ || target.os == __os_freestanding__) {
+        kembalikan mem::mem_hit_bebas_n()
+    } @@lainnya {
+        kembalikan 0
+    }
+}
+
+/* Wrapper API sis/nosis: ekspos low sis melalui osport (single modular
+ * spearhead). Dipakai stdproses/stdsinkron; TANPA impor low langsung. */
+fs __fork() := b64 { kembalikan sis::__fork() }
+fs __execve_ptr(jalur: rangkaian, argv: <b8>, envp: <b8>) := b64 { kembalikan sis::__execve_ptr(jalur, argv, envp) }
+fs __wait4(pid: b64, status: <b8>, options: b64, ru: <b8>) := b64 { kembalikan sis::__wait4(pid, status, options, ru) }
+fs __chdir(jalur: <b8>) := b64 {
+    @@jika (target.os == __os_linux__ || target.os == __os_freestanding__) {
+        kembalikan sis::__chdir(jalur)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+fs __syscall3(nomor: b64, a1: b64, a2: b64, a3: b64) := b64 { kembalikan sis::__syscall3(nomor, a1, a2, a3) }
+fs __syscall4(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64) := b64 { kembalikan sis::__syscall4(nomor, a1, a2, a3, a4) }
+fs __SYS_futex_nomor() := b64 { kembalikan nosis::__SYS_futex }
+fs __fd(nomor: b64, a1: b64, a2: rangkaian, a3: b64, a4: b64) := b64 { kembalikan sis::__fd(nomor, a1, a2, a3, a4) }
+fs __execve(a1: rangkaian, a2: [rangkaian], a3: [rangkaian]) := b64 { kembalikan sis::__execve(a1, a2, a3) }

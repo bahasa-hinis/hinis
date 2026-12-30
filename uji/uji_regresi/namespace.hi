@@ -1,0 +1,82 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "./support/local1" sebagai lc1
+
+
+fs utama() := b64 {
+    stdio::cetak("Memanggil fungsi dari modul lain: %{lc1::tambah(25)}")
+    
+    // Pemanggilan variabel global publik dengan separator `::`
+    stdio::cetak(lc1::Global1)
+    stdio::cetak(lc1::Gloabl3)
+
+    // stdio::cetak(lc1::Global2) -> Error: Karena variabel Global2 memang bersifat rahasia
+
+    // Penggunaan struct publik dari modul lain
+     s: lc1::Struct1
+    s.nama = "Struktur Publik"
+    s.usia = 5 sebagai b32
+    stdio::cetak("Struct1.nama: %{s.nama}, Struct1.usia: %{s.usia}")
+
+    // Penggunaan enum publik dari modul lain
+     stat: lc1::Status1 = lc1::Aktif
+    stdio::cetak("Status1: %{stat}")
+
+    // Bisa, karena nama alias i64_publik bersifat publik
+     x: lc1::i64_publik = 10
+    stdio::cetak("Nilai x (dari alias lc1::i64_publik): %{x}")
+
+    kembalikan 0
+}
+
+
+/*
+== USULAN SINTAKS UNTUK KONSISTENSI ==
+Jika semua top-level declaration (variabel, struct, enum, alias) diakses 
+menggunakan separator `::`, kodenya akan terlihat seperti ini. 
+Ini akan membuat konsistensi dengan pemanggilan fungsi dan menghindari potensi
+konflik nama.
+
+butuh "std/stdio"
+butuh "./support/local1"
+
+fs utama() := b64 {
+    // Pemanggilan fungsi
+    stdio::cetak("Memanggil fungsi: %{local1::tambah(25)}")
+
+    // Pemanggilan variabel global
+    stdio::cetak(local1::Global1)
+    stdio::cetak(local1::Gloabl3)
+
+    // Deklarasi variabel dengan struct dari modul lain
+    fana s: local1::Struct1
+    s.nama = "Struktur Publik"
+    s.usia = 5
+    stdio::cetak("Struct1.nama: %{s.nama}, Struct1.usia: %{s.usia}")
+
+    // Deklarasi variabel dengan enum dari modul lain
+    fana stat: local1::Status1 = local1::Status1::Aktif
+    stdio::cetak("Status1: %{stat}")
+
+    // Deklarasi variabel dengan alias tipe dari modul lain
+    fana x: local1::i64_publik = 10
+    stdio::cetak("Nilai x (dari alias local1::i64_publik): %{x}")
+
+    kembalikan 0
+}
+*/

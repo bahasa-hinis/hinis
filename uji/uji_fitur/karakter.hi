@@ -1,0 +1,166 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdperpus"
+
+/*
+ * uji/x86_64/karakter.hi — cakupan lengkap tipe karakter (char):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Status tip: STABIL (types::KARAKTER) — residual —.
+ * Meliputi:
+ *   - literal ('A', digit, escape '\n' / '\t')
+ *   - parameter / kembalikan fungsi
+ *   - field struktur + susunan[karakter :> N]
+ *   - banding (==, !=, <, >, >=, <=) + && pada rentang huruf
+ *   - cast ke/dari b64; cast literal rangkaian 1-byte → karakter
+ *   - stdperpus::inihuruf / iniangka / inihurufangka / iniheksadesimal
+ *
+ * Lebur dari: uji/tipe/karakter.hi, uji/test_and.hi, uji/test_inihuruf.hi,
+ *             pola cast dari uji/bootstrap/lex/string_char.hi.
+ * Non-goal: rangkaian→b8/tb8 first-byte; cast rangkaian→karakter multi-byte /
+ *           kosong / non-literal = fail-loud (grammar_karakter_cast_*).
+ * Smoke bootstrap (lex/string_char) tetap di folder bootstrap.
+ */
+
+struktur Huruf {
+    a: karakter,
+    b: karakter,
+    n: b64
+}
+
+fs terima_kar(c: karakter) := kosong {
+     lokal: karakter = c
+}
+
+fs ambil_a() := karakter { kembalikan 'A' }
+fs ambil_digit() := karakter { kembalikan '5' }
+fs ambil_nl() := karakter { kembalikan '\n' }
+
+fs kode_kar(c: karakter) := b64 {
+    kembalikan c sebagai b64
+}
+
+fs dari_kode(n: b64) := karakter {
+    kembalikan n sebagai karakter
+}
+
+fs jumlah_tiga_kar(s: [karakter :> 3]) := b64 {
+     a: b64 = s[0] sebagai b64
+     b: b64 = s[1] sebagai b64
+     c: b64 = s[2] sebagai b64
+    kembalikan a + b + c
+}
+
+fs buat_tiga_kar() := [karakter :> 3] {
+    kembalikan ['x', 'y', 'z']
+}
+
+fs utama() := b64 {
+    /* --- Literal / lokal / kekal --- */
+    kekal huruf_a: karakter = 'A'
+     huruf_z: karakter = 'Z'
+     digit: karakter = '5'
+     spasi: karakter = ' '
+     nl: karakter = '\n'
+     tab: karakter = '\t'
+
+    jika huruf_a != 'A' { kembalikan 1 }
+    jika huruf_z != 'Z' { kembalikan 2 }
+    jika digit != '5' { kembalikan 3 }
+    jika nl != '\n' { kembalikan 4 }
+    jika tab != '\t' { kembalikan 5 }
+
+    /* --- Parameter / kembalian --- */
+    terima_kar('B')
+    terima_kar(nl)
+     ra: karakter = ambil_a()
+     rd: karakter = ambil_digit()
+     rn: karakter = ambil_nl()
+    jika ra != 'A' { kembalikan 10 }
+    jika rd != '5' { kembalikan 11 }
+    jika rn != '\n' { kembalikan 12 }
+
+    /* --- Banding & rentang (dari test_and) --- */
+     c: karakter = 'f'
+    jika c == 'f' {
+        /* ok */
+    } lainnya {
+        kembalikan 20
+    }
+    jika c != 'g' {
+        /* ok */
+    } lainnya {
+        kembalikan 21
+    }
+    jika (c >= 'a' && c <= 'z') == salah { kembalikan 22 }
+    jika ('A' < 'B') == salah { kembalikan 23 }
+    jika ('9' > '0') == salah { kembalikan 24 }
+
+    /* --- Cast b64 (dari lex/string_char) --- */
+    jika (huruf_a sebagai b64) != 65 { kembalikan 30 }
+    jika kode_kar('x') != 120 { kembalikan 31 }
+    jika dari_kode(65) != 'A' { kembalikan 32 }
+    jika (kode_kar('x') + 2) != 122 { kembalikan 33 }
+
+    /* --- Cast literal rangkaian 1-byte → karakter --- */
+    jika ("A" sebagai karakter) != 'A' { kembalikan 34 }
+    jika ("x" sebagai karakter) != 'x' { kembalikan 35 }
+
+    /* --- stdperpus (dari test_inihuruf / test_and) --- */
+    jika stdperpus::inihuruf('f') == salah { kembalikan 40 }
+    jika stdperpus::inihuruf('Z') == salah { kembalikan 41 }
+    jika stdperpus::inihuruf('5') == benar { kembalikan 42 }
+    jika stdperpus::iniangka('5') == salah { kembalikan 43 }
+    jika stdperpus::iniangka('f') == benar { kembalikan 44 }
+    jika stdperpus::inihurufangka('a') == salah { kembalikan 45 }
+    jika stdperpus::inihurufangka('9') == salah { kembalikan 46 }
+    jika stdperpus::inihurufangka(' ') == benar { kembalikan 47 }
+    jika stdperpus::iniheksadesimal('a') == salah { kembalikan 48 }
+    jika stdperpus::iniheksadesimal('F') == salah { kembalikan 49 }
+    jika stdperpus::iniheksadesimal('g') == benar { kembalikan 50 }
+
+    /* --- Susunan --- */
+     arr: [karakter :> 3] = ['a', 'b', 'c']
+    jika arr[0] != 'a' { kembalikan 60 }
+    jika arr[1] != 'b' { kembalikan 61 }
+    jika arr[2] != 'c' { kembalikan 62 }
+    jika jumlah_tiga_kar(arr) != (('a' sebagai b64) + ('b' sebagai b64) + ('c' sebagai b64)) {
+        kembalikan 63
+    }
+
+     buat: [karakter :> 3] = buat_tiga_kar()
+    jika buat[0] != 'x' { kembalikan 64 }
+    jika buat[2] != 'z' { kembalikan 65 }
+
+    /* --- Field struktur --- */
+     h: Huruf = Huruf{ a: 'P', b: 'Q', n: 2 }
+    jika h.a != 'P' { kembalikan 70 }
+    jika h.b != 'Q' { kembalikan 71 }
+    jika h.n != 2 { kembalikan 72 }
+
+     paket: [Huruf :> 2] = [
+        Huruf{ a: '1', b: '2', n: 1 },
+        Huruf{ a: '3', b: '4', n: 2 }
+    ]
+    jika paket[0].a != '1' { kembalikan 73 }
+    jika paket[1].b != '4' { kembalikan 74 }
+    jika paket[1].n != 2 { kembalikan 75 }
+
+    stdio::cetak("karakter: ok")
+    kembalikan 0
+}

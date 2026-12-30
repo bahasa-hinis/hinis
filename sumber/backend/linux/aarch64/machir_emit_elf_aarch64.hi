@@ -1,0 +1,267 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Penyandi biner instruksi dasar dan helper penulisan berkas ELF64 untuk aarch64. */
+
+butuh "../../../ir/machir"
+butuh "./abi_aapcs64"
+butuh "../../../util/util"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdio"
+
+
+fs aarch64_w16(buf: <b8>, pos: b64, val: b64) := kosong {
+    riskan {
+        *(buf + pos)     = (val & 255) sebagai b8
+        *(buf + pos + 1) = ((val >> 8) & 255) sebagai b8
+    }
+}
+
+
+fs aarch64_w32(buf: <b8>, pos: b64, val: b64) := kosong {
+    riskan {
+        *(buf + pos)     = (val & 255) sebagai b8
+        *(buf + pos + 1) = ((val >> 8) & 255) sebagai b8
+        *(buf + pos + 2) = ((val >> 16) & 255) sebagai b8
+        *(buf + pos + 3) = ((val >> 24) & 255) sebagai b8
+    }
+}
+
+
+fs aarch64_w64(buf: <b8>, pos: b64, val: b64) := kosong {
+    aarch64_w32(buf, pos, val & 4294967295)
+    aarch64_w32(buf, pos + 4, (val >> 32) & 4294967295)
+}
+
+
+fs aarch64_enc_ret() := b64 {
+
+    kembalikan 0xd65f03c0
+}
+
+
+fs aarch64_enc_prologue_stp() := b64 {
+
+    kembalikan 0xa9bf7bfd
+}
+
+
+fs aarch64_enc_prologue_mov_fp() := b64 {
+
+    kembalikan 0x910003fd
+}
+
+
+fs aarch64_enc_epilogue_ldp() := b64 {
+
+    kembalikan 0xa8c17bfd
+}
+
+
+fs aarch64_enc_mov_reg(dst: b64, src: b64) := b64 {
+
+    kembalikan 0xaa0003e0 | ((src & 31) << 16) | (dst & 31)
+}
+
+
+fs aarch64_enc_mov_imm(dst: b64, imm: b64) := b64 {
+    uimm: b64 = imm & 65535
+
+    kembalikan 0xd2800000 | (uimm << 5) | (dst & 31)
+}
+
+
+fs aarch64_enc_add_reg(dst: b64, s1: b64, s2: b64) := b64 {
+
+    kembalikan 0x8b000000 | ((s2 & 31) << 16) | ((s1 & 31) << 5) | (dst & 31)
+}
+
+
+fs aarch64_enc_sub_reg(dst: b64, s1: b64, s2: b64) := b64 {
+
+    kembalikan 0xcb000000 | ((s2 & 31) << 16) | ((s1 & 31) << 5) | (dst & 31)
+}
+
+
+fs aarch64_enc_mul_reg(dst: b64, s1: b64, s2: b64) := b64 {
+
+    kembalikan 0x9b007c00 | ((s2 & 31) << 16) | ((s1 & 31) << 5) | (dst & 31)
+}
+
+fs aarch64_enc_str_imm(src: b64, base: b64, off: b64) := b64 {
+    p_off: b64 = off / 8
+    jika off < 0 { p_off = (-off) / 8 }
+
+    kembalikan 0xf9000000 | ((p_off & 511) << 10) | ((base & 31) << 5) | (src & 31)
+}
+
+
+fs aarch64_enc_ldr_imm(dst: b64, base: b64, off: b64) := b64 {
+    p_off: b64 = off / 8
+    jika off < 0 { p_off = (-off) / 8 }
+
+    kembalikan 0xf9400000 | ((p_off & 511) << 10) | ((base & 31) << 5) | (dst & 31)
+}
+
+
+fs machir_tulis_berkas_elf_aarch64(mod: <machir::MachModul>, berkas_keluar: rangkaian) := bensal {
+    jika mod == (nihil sebagai <machir::MachModul>) { kembalikan salah }
+
+    cap: b64 = 16777216
+    buf: <b8> = stdmemori::alokasi_nol(cap)
+    pos: b64 = 0
+
+    riskan {
+        *(buf + 0) = 127 sebagai b8
+        *(buf + 1) = 69 sebagai b8
+        *(buf + 2) = 76 sebagai b8
+        *(buf + 3) = 70 sebagai b8
+        *(buf + 4) = 2 sebagai b8
+        *(buf + 5) = 1 sebagai b8
+        *(buf + 6) = 1 sebagai b8
+        *(buf + 7) = 0 sebagai b8
+        stdmemori::isi_memori((buf sebagai b64 + 8) sebagai <b8>, 0 sebagai b8, 8)
+    }
+    pos = 16
+
+    aarch64_w16(buf, pos, 1)
+    pos = pos + 2
+    aarch64_w16(buf, pos, abi_aapcs64::EM_AARCH64)
+    pos = pos + 2
+    aarch64_w32(buf, pos, 1)
+    pos = pos + 4
+    aarch64_w64(buf, pos, 0)
+    pos = pos + 8
+    aarch64_w64(buf, pos, 0)
+    pos = pos + 8
+    shoff_pos: b64 = pos
+    aarch64_w64(buf, pos, 0)
+    pos = pos + 8
+    aarch64_w32(buf, pos, 0)
+    pos = pos + 4
+    aarch64_w16(buf, pos, 64)
+    pos = pos + 2
+    aarch64_w16(buf, pos, 0)
+    pos = pos + 2
+    aarch64_w16(buf, pos, 0)
+    pos = pos + 2
+    aarch64_w16(buf, pos, 64)
+    pos = pos + 2
+    shnum_pos: b64 = pos
+    aarch64_w16(buf, pos, 0)
+    pos = pos + 2
+    shstrndx_pos: b64 = pos
+    aarch64_w16(buf, pos, 0)
+    pos = pos + 2
+
+    text_offset: b64 = pos
+    n_fn: b64 = (*mod).jumlah_fungsi
+    arr_f: <b8> = (*mod).fungsi
+    fi: b64 = 0
+
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada(arr_f, fi) sebagai <b64>
+        f_ptr: <b8> = (*slot_f) sebagai <b8>
+        f: <machir::MachFungsi> = f_ptr sebagai <machir::MachFungsi>
+
+        jika pos + 4096 > cap {
+            stdio::cetakmasalah("hinis: emit-ELF aarch64: buffer 16MiB habis — modul terlalu besar\n")
+            stdmemori::bebaskan(buf)
+            kembalikan salah
+        }
+        aarch64_w32(buf, pos, aarch64_enc_prologue_stp())
+        pos = pos + 4
+        aarch64_w32(buf, pos, aarch64_enc_prologue_mov_fp())
+        pos = pos + 4
+
+        n_blok: b64 = (*f).jumlah_blok
+        arr_b: <b8> = (*f).blok
+        bi: b64 = 0
+
+        selagi bi < n_blok {
+            slot_b: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+            b_ptr: <b8> = (*slot_b) sebagai <b8>
+            bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+
+            n_inst: b64 = (*bl).jumlah
+            arr_i: <b8> = (*bl).inst
+            ii: b64 = 0
+
+            selagi ii < n_inst {
+                slot_i: <b64> = util::slot_pada(arr_i, ii) sebagai <b64>
+                i_ptr: <b8> = (*slot_i) sebagai <b8>
+                inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+                op: b64 = (*inst).op
+
+                jika op == machir::MACH_INST_MOV {
+                    dst: <machir::MachOperan> = (*inst).dst
+                    src: <machir::MachOperan> = (*inst).src
+                    jika dst != (nihil sebagai <machir::MachOperan>) && (*dst).jenis == machir::MACH_OP_MEM {
+                        aarch64_w32(buf, pos, aarch64_enc_str_imm((*src).reg_id, (*dst).reg_id, (*dst).imm))
+                        pos = pos + 4
+                    } lain jika src != (nihil sebagai <machir::MachOperan>) && (*src).jenis == machir::MACH_OP_MEM {
+                        aarch64_w32(buf, pos, aarch64_enc_ldr_imm((*dst).reg_id, (*src).reg_id, (*src).imm))
+                        pos = pos + 4
+                    } lain jika src != (nihil sebagai <machir::MachOperan>) && (*src).jenis == machir::MACH_OP_IMM {
+                        aarch64_w32(buf, pos, aarch64_enc_mov_imm((*dst).reg_id, (*src).imm))
+                        pos = pos + 4
+                    } lainnya {
+                        aarch64_w32(buf, pos, aarch64_enc_mov_reg((*dst).reg_id, (*src).reg_id))
+                        pos = pos + 4
+                    }
+                } lain jika op == machir::MACH_INST_ADD {
+                    dst_a: <machir::MachOperan> = (*inst).dst
+                    src_a: <machir::MachOperan> = (*inst).src
+                    aarch64_w32(buf, pos, aarch64_enc_add_reg((*dst_a).reg_id, (*dst_a).reg_id, (*src_a).reg_id))
+                    pos = pos + 4
+                } lain jika op == machir::MACH_INST_SUB {
+                    dst_s: <machir::MachOperan> = (*inst).dst
+                    src_s: <machir::MachOperan> = (*inst).src
+                    aarch64_w32(buf, pos, aarch64_enc_sub_reg((*dst_s).reg_id, (*dst_s).reg_id, (*src_s).reg_id))
+                    pos = pos + 4
+                } lain jika op == machir::MACH_INST_IMUL {
+                    dst_m: <machir::MachOperan> = (*inst).dst
+                    src_m: <machir::MachOperan> = (*inst).src
+                    aarch64_w32(buf, pos, aarch64_enc_mul_reg((*dst_m).reg_id, (*dst_m).reg_id, (*src_m).reg_id))
+                    pos = pos + 4
+                } lain jika op == machir::MACH_INST_RET {
+                    aarch64_w32(buf, pos, aarch64_enc_epilogue_ldp())
+                    pos = pos + 4
+                    aarch64_w32(buf, pos, aarch64_enc_ret())
+                    pos = pos + 4
+                }
+
+                ii = ii + 1
+            }
+            bi = bi + 1
+        }
+        fi = fi + 1
+    }
+    text_size: b64 = pos - text_offset
+
+    fd: b64 = stdberkas::buka_tulis(berkas_keluar)
+    jika fd < 0 {
+        stdmemori::bebaskan(buf)
+        kembalikan salah
+    }
+    count_w: b64 = stdberkas::tulis_buffer(fd, buf, pos)
+    stdberkas::tutup(fd)
+    stdmemori::bebaskan(buf)
+
+    kembalikan count_w == pos
+}

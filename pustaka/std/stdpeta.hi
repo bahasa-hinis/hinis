@@ -1,0 +1,863 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Tabel hash generik (Peta dan PetaB64) dengan manajemen memori eksplisit. */
+
+
+butuh "std/stdhash"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+kekal PETA_KAPASITAS_MIN: b64 = 8
+kekal PETA_SLOT_KOSONG:   b64 = 0
+kekal PETA_SLOT_ISI:      b64 = 1
+kekal PETA_SLOT_HAPUS:    b64 = 2
+
+kekal PETA_UKURAN_BADAN:  b64 = 40
+
+
+struktur Peta {
+    kunci:      <rangkaian>,
+    nilai:      <b64>,
+    aktif:      <b64>,
+    kapasitas:  b64,
+    jumlah:     b64
+}
+
+
+fs buat_peta(kapasitas_awal: b64) := Peta {
+    kap: b64 = kapasitas_awal
+    jika kap < PETA_KAPASITAS_MIN {
+        kap = PETA_KAPASITAS_MIN
+    }
+    p: Peta
+    p.kapasitas = kap
+    p.jumlah = 0
+    riskan {
+        p.kunci = stdmemori::alokasi_nol(kap * 8) sebagai <rangkaian>
+        p.nilai = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        p.aktif = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        jika p.kunci == (nihil sebagai <rangkaian>) || p.nilai == (nihil sebagai <b64>) || p.aktif == (nihil sebagai <b64>) {
+            jika p.kunci != (nihil sebagai <rangkaian>) {
+                stdmemori::bebaskan(p.kunci sebagai <b8>)
+                p.kunci = nihil sebagai <rangkaian>
+            }
+            jika p.nilai != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(p.nilai sebagai <b8>)
+                p.nilai = nihil sebagai <b64>
+            }
+            jika p.aktif != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(p.aktif sebagai <b8>)
+                p.aktif = nihil sebagai <b64>
+            }
+            p.kapasitas = 0
+        }
+    }
+
+    kembalikan p
+}
+
+
+fs peta_baru(kapasitas_awal: b64) := <Peta> {
+    badan: <Peta> = stdmemori::alokasi_nol(PETA_UKURAN_BADAN) sebagai <Peta>
+    jika badan == (nihil sebagai <Peta>) {
+        kembalikan nihil sebagai <Peta>
+    }
+    p: Peta = buat_peta(kapasitas_awal)
+    jika p.kapasitas == 0 {
+        riskan {
+            stdmemori::bebaskan(badan sebagai <b8>)
+        }
+        kembalikan nihil sebagai <Peta>
+    }
+    riskan {
+        (*badan).kunci = p.kunci
+        (*badan).nilai = p.nilai
+        (*badan).aktif = p.aktif
+        (*badan).kapasitas = p.kapasitas
+        (*badan).jumlah = p.jumlah
+
+        p.kunci = nihil sebagai <rangkaian>
+        p.nilai = nihil sebagai <b64>
+        p.aktif = nihil sebagai <b64>
+    }
+
+    kembalikan badan
+}
+
+
+fs peta_jumlah(p: <Peta>) := b64 {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan 0
+    }
+
+    kembalikan (*p).jumlah
+}
+
+
+fs peta_kapasitas(p: <Peta>) := b64 {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan 0
+    }
+
+    kembalikan (*p).kapasitas
+}
+
+
+fs peta_iter_mulai(p: <Peta>) := b64 {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan 0
+    }
+
+    kembalikan 0
+}
+
+
+fs peta_iter_lanjut(
+    p: <Peta>,
+    kursor: <b64>,
+    kunci_out: <rangkaian>,
+    nilai_out: <b64>
+) := b8 {
+    jika p == (nihil sebagai <Peta>) || kursor == (nihil sebagai <b64>) || kunci_out == (nihil sebagai <rangkaian>) || nilai_out == (nihil sebagai <b64>) {
+        kembalikan 0 sebagai b8
+    }
+
+    i: b64 = *kursor
+    riskan {
+        selagi i < (*p).kapasitas {
+            jika (*p).aktif[i] == PETA_SLOT_ISI {
+                *kunci_out = (*p).kunci[i]
+                *nilai_out = (*p).nilai[i]
+                *kursor = i + 1
+                kembalikan 1 sebagai b8
+            }
+            i = i + 1
+        }
+    }
+    *kursor = i
+
+    kembalikan 0 sebagai b8
+}
+
+
+rahasia fs peta_rehash(p: <Peta>) := kosong {
+    kap_lama: b64 = (*p).kapasitas
+    kap_baru: b64 = kap_lama * 2
+
+    riskan {
+        kunci_baru: <rangkaian> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <rangkaian>
+        nilai_baru: <b64> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <b64>
+        aktif_baru: <b64> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <b64>
+        jika kunci_baru == (nihil sebagai <rangkaian>) || nilai_baru == (nihil sebagai <b64>) || aktif_baru == (nihil sebagai <b64>) {
+            jika kunci_baru != (nihil sebagai <rangkaian>) {
+                stdmemori::bebaskan(kunci_baru sebagai <b8>)
+            }
+            jika nilai_baru != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(nilai_baru sebagai <b8>)
+            }
+            jika aktif_baru != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(aktif_baru sebagai <b8>)
+            }
+            kembalikan
+        }
+
+        i: b64 = 0
+        selagi i < kap_lama {
+            jika (*p).aktif[i] == PETA_SLOT_ISI {
+                idx: b64 = (stdhash::djb2((*p).kunci[i]) & 0x7FFFFFFFFFFFFFFF) % kap_baru
+                ulangi {
+                    jika aktif_baru[idx] == PETA_SLOT_KOSONG {
+                        kunci_baru[idx] = (*p).kunci[i]
+                        nilai_baru[idx] = (*p).nilai[i]
+                        aktif_baru[idx] = PETA_SLOT_ISI
+                        hentikan
+                    }
+                    idx = (idx + 1) % kap_baru
+                }
+            }
+            i = i + 1
+        }
+
+        stdmemori::bebaskan((*p).kunci sebagai <b8>)
+        stdmemori::bebaskan((*p).nilai sebagai <b8>)
+        stdmemori::bebaskan((*p).aktif sebagai <b8>)
+        (*p).kunci = kunci_baru
+        (*p).nilai = nilai_baru
+        (*p).aktif = aktif_baru
+        (*p).kapasitas = kap_baru
+    }
+}
+
+
+fs peta_sisip(p: <Peta>, k: rangkaian, v: b64) := b8 {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan 0 sebagai b8
+    }
+    kapasitas: b64 = (*p).kapasitas
+    jika kapasitas < 1 {
+        kembalikan 0 sebagai b8
+    }
+
+
+    jika (((*p).jumlah + 1) * 4) > (kapasitas * 3) {
+        peta_rehash(p)
+        kapasitas = (*p).kapasitas
+    }
+
+    hash: b64 = stdhash::djb2(k)
+
+    indeks: b64 = (hash & 0x7FFFFFFFFFFFFFFF) % kapasitas
+    awal_indeks: b64 = indeks
+    slot_hapus: b64 = kapasitas
+
+    riskan {
+        lakukan {
+            st: b64 = (*p).aktif[indeks]
+            jika st == PETA_SLOT_KOSONG {
+                pasang: b64 = indeks
+                jika slot_hapus != kapasitas {
+                    pasang = slot_hapus
+                }
+                (*p).kunci[pasang] = k
+                (*p).nilai[pasang] = v
+                (*p).aktif[pasang] = PETA_SLOT_ISI
+                (*p).jumlah = (*p).jumlah + 1
+                kembalikan 1 sebagai b8
+            }
+            jika st == PETA_SLOT_HAPUS {
+                jika slot_hapus == kapasitas {
+                    slot_hapus = indeks
+                }
+            } lain jika stdrangkaian::erangkaian((*p).kunci[indeks], k) == benar {
+                (*p).nilai[indeks] = v
+                kembalikan 1 sebagai b8
+            }
+            indeks = (indeks + 1) % kapasitas
+        } selagi indeks != awal_indeks
+    }
+
+    kembalikan 0 sebagai b8
+}
+
+
+fs peta_ambil(p: <Peta>, k: rangkaian, hasil: [b64 :> 1]) := b8 {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan 0 sebagai b8
+    }
+    kapasitas: b64 = (*p).kapasitas
+    jika kapasitas < 1 {
+        kembalikan 0 sebagai b8
+    }
+    hash: b64 = stdhash::djb2(k)
+
+    indeks: b64 = (hash & 0x7FFFFFFFFFFFFFFF) % kapasitas
+    awal_indeks: b64 = indeks
+
+    riskan {
+        lakukan {
+            st: b64 = (*p).aktif[indeks]
+            jika st == PETA_SLOT_KOSONG {
+                kembalikan 0 sebagai b8
+            }
+            jika st == PETA_SLOT_ISI {
+                jika stdrangkaian::erangkaian((*p).kunci[indeks], k) == benar {
+                    hasil[0] = (*p).nilai[indeks]
+                    kembalikan 1 sebagai b8
+                }
+            }
+            indeks = (indeks + 1) % kapasitas
+        } selagi indeks != awal_indeks
+    }
+
+    kembalikan 0 sebagai b8
+}
+
+
+fs peta_ada(p: <Peta>, k: rangkaian) := b8 {
+    buang: [b64 :> 1] = [0]
+
+    kembalikan peta_ambil(p, k, buang)
+}
+
+
+fs peta_hapus(p: <Peta>, k: rangkaian) := b8 {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan 0 sebagai b8
+    }
+    kapasitas: b64 = (*p).kapasitas
+    jika kapasitas < 1 {
+        kembalikan 0 sebagai b8
+    }
+    hash: b64 = stdhash::djb2(k)
+
+    indeks: b64 = (hash & 0x7FFFFFFFFFFFFFFF) % kapasitas
+    awal_indeks: b64 = indeks
+
+    riskan {
+        lakukan {
+            st: b64 = (*p).aktif[indeks]
+            jika st == PETA_SLOT_KOSONG {
+                kembalikan 0 sebagai b8
+            }
+            jika st == PETA_SLOT_ISI {
+                jika stdrangkaian::erangkaian((*p).kunci[indeks], k) == benar {
+                    (*p).aktif[indeks] = PETA_SLOT_HAPUS
+                    jika (*p).jumlah > 0 {
+                        (*p).jumlah = (*p).jumlah - 1
+                    }
+                    kembalikan 1 sebagai b8
+                }
+            }
+            indeks = (indeks + 1) % kapasitas
+        } selagi indeks != awal_indeks
+    }
+
+    kembalikan 0 sebagai b8
+}
+
+
+fs peta_lepas_isi(p: <Peta>) := kosong {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan
+    }
+    riskan {
+        kptr: <b8> = (*p).kunci sebagai <b8>
+        vptr: <b8> = (*p).nilai sebagai <b8>
+        aptr: <b8> = (*p).aktif sebagai <b8>
+        jika kptr != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(kptr)
+        }
+        jika vptr != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(vptr)
+        }
+        jika aptr != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(aptr)
+        }
+        (*p).kunci = nihil sebagai <rangkaian>
+        (*p).nilai = nihil sebagai <b64>
+        (*p).aktif = nihil sebagai <b64>
+        (*p).kapasitas = 0
+        (*p).jumlah = 0
+    }
+}
+
+
+fs Peta_lepas(p: <Peta>) := kosong {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan
+    }
+    peta_lepas_isi(p)
+    riskan {
+        stdmemori::bebaskan(p sebagai <b8>)
+    }
+}
+
+
+fs peta_bebaskan(p: <Peta>) := kosong {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan
+    }
+    peta_lepas_isi(p)
+    riskan {
+        stdmemori::bebaskan(p sebagai <b8>)
+    }
+}
+
+
+fs Peta_klon(s: <Peta>) := <Peta> {
+    jika s == (nihil sebagai <Peta>) {
+        kembalikan nihil sebagai <Peta>
+    }
+    riskan {
+        kap: b64 = (*s).kapasitas
+        jika kap < PETA_KAPASITAS_MIN {
+            kap = PETA_KAPASITAS_MIN
+        }
+        dd: <Peta> = stdmemori::ec_alokasi(PETA_UKURAN_BADAN) sebagai <Peta>
+        jika dd == (nihil sebagai <Peta>) {
+            kembalikan nihil sebagai <Peta>
+        }
+        nk: <rangkaian> = stdmemori::alokasi_nol(kap * 8) sebagai <rangkaian>
+        nv: <b64> = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        na: <b64> = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        jika nk == (nihil sebagai <rangkaian>) || nv == (nihil sebagai <b64>) || na == (nihil sebagai <b64>) {
+            jika nk != (nihil sebagai <rangkaian>) {
+                stdmemori::bebaskan(nk sebagai <b8>)
+            }
+            jika nv != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(nv sebagai <b8>)
+            }
+            jika na != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(na sebagai <b8>)
+            }
+            stdmemori::ec_bebaskan(dd sebagai <b8>)
+            kembalikan nihil sebagai <Peta>
+        }
+        (*dd).kunci = nk
+        (*dd).nilai = nv
+        (*dd).aktif = na
+        (*dd).kapasitas = kap
+        (*dd).jumlah = 0
+        disalin: b64 = 0
+        gagal: b64 = 0
+        i: b64 = 0
+        selagi i < kap && gagal == 0 {
+            st: b64 = PETA_SLOT_KOSONG
+            jika i < (*s).kapasitas {
+                st = (*s).aktif[i]
+            }
+            (*dd).aktif[i] = st
+            jika st == PETA_SLOT_ISI {
+                ks: rangkaian = (*s).kunci[i]
+                pj: b64 = ks.panjang()
+                nb: <b8> = stdmemori::arc_alokasi(pj + 1)
+                jika nb == (nihil sebagai <b8>) {
+                    gagal = 1
+                } lainnya {
+                    riskan {
+                        stdmemori::salin_memori(nb, ks sebagai <b8>, pj)
+                        *(nb + pj) = 0 sebagai b8
+                    }
+                    (*dd).kunci[i] = nb sebagai rangkaian
+                    (*dd).nilai[i] = (*s).nilai[i]
+                    disalin = disalin + 1
+                }
+            } lainnya {
+                (*dd).kunci[i] = ""
+                (*dd).nilai[i] = 0
+            }
+            i = i + 1
+        }
+        jika gagal != 0 {
+            j: b64 = 0
+            selagi j < kap {
+                jika (*dd).aktif[j] == PETA_SLOT_ISI {
+                    buang: <b8> = (*dd).kunci[j] sebagai <b8>
+                    stdmemori::arc_bebaskan(buang)
+                    (*dd).aktif[j] = PETA_SLOT_KOSONG
+                }
+                j = j + 1
+            }
+            stdmemori::bebaskan(nk sebagai <b8>)
+            stdmemori::bebaskan(nv sebagai <b8>)
+            stdmemori::bebaskan(na sebagai <b8>)
+            stdmemori::ec_bebaskan(dd sebagai <b8>)
+            kembalikan nihil sebagai <Peta>
+        }
+        (*dd).jumlah = disalin
+        kembalikan dd
+    }
+    kembalikan nihil sebagai <Peta>
+}
+
+
+fs peta_ambil_atau(p: <Peta>, k: rangkaian, bawaan: b64) := b64 {
+    hasil: [b64 :> 1] = [0]
+    jika peta_ambil(p, k, hasil) == (1 sebagai b8) {
+        kembalikan hasil[0]
+    }
+    kembalikan bawaan
+}
+
+
+fs peta_berisi(p: <Peta>, k: rangkaian) := bensal {
+    kembalikan peta_ada(p, k) == (1 sebagai b8)
+}
+
+
+fs peta_bersihkan(p: <Peta>) := kosong {
+    jika p == (nihil sebagai <Peta>) {
+        kembalikan
+    }
+    riskan {
+        kap: b64 = (*p).kapasitas
+        i: b64 = 0
+        selagi i < kap {
+            (*p).aktif[i] = PETA_SLOT_KOSONG
+            (*p).kunci[i] = ""
+            (*p).nilai[i] = 0
+            i = i + 1
+        }
+        (*p).jumlah = 0
+    }
+}
+
+
+fs peta_sisip_nilai<V>(p: <Peta>, k: rangkaian, v: V) := b8 {
+    kembalikan peta_sisip(p, k, v sebagai b64)
+}
+
+
+fs peta_ambil_nilai_atau<V>(p: <Peta>, k: rangkaian, bawaan: V) := V {
+    hasil: [b64 :> 1] = [0]
+    jika peta_ambil(p, k, hasil) == (1 sebagai b8) {
+        kembalikan hasil[0] sebagai V
+    }
+    kembalikan bawaan
+}
+
+
+struktur PetaB64 {
+    kunci:      <b64>,
+    nilai:      <b64>,
+    aktif:      <b64>,
+    kapasitas:  b64,
+    jumlah:     b64
+}
+
+
+rahasia fs peta_hash_b64(k: b64) := b64 {
+    x: b64 = k + 0x9E3779B97F4A7C15
+    x = (x ^ ((x >> 30) & 0x3FFFFFFFF)) * 0xBF58476D1CE4E5B9
+    x = (x ^ ((x >> 27) & 0x1FFFFFFFFF)) * 0x94D049BB133111EB
+    x = x ^ ((x >> 31) & 0x1FFFFFFFF)
+    kembalikan x & 0x7FFFFFFFFFFFFFFF
+}
+
+
+fs buat_peta_b64(kapasitas_awal: b64) := PetaB64 {
+    kap: b64 = kapasitas_awal
+    jika kap < PETA_KAPASITAS_MIN {
+        kap = PETA_KAPASITAS_MIN
+    }
+    kptr: <b64> = nihil sebagai <b64>
+    vptr: <b64> = nihil sebagai <b64>
+    aptr: <b64> = nihil sebagai <b64>
+    riskan {
+        kptr = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        vptr = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        aptr = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        jika kptr == (nihil sebagai <b64>) || vptr == (nihil sebagai <b64>) || aptr == (nihil sebagai <b64>) {
+            jika kptr != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(kptr sebagai <b8>)
+                kptr = nihil sebagai <b64>
+            }
+            jika vptr != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(vptr sebagai <b8>)
+                vptr = nihil sebagai <b64>
+            }
+            jika aptr != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(aptr sebagai <b8>)
+                aptr = nihil sebagai <b64>
+            }
+            kap = 0
+        }
+    }
+    kembalikan PetaB64 {
+        kunci: kptr,
+        nilai: vptr,
+        aktif: aptr,
+        kapasitas: kap,
+        jumlah: 0
+    }
+}
+
+
+fs peta_b64_baru(kapasitas_awal: b64) := <PetaB64> {
+    badan: <PetaB64> = stdmemori::ec_alokasi(PETA_UKURAN_BADAN) sebagai <PetaB64>
+    jika badan == (nihil sebagai <PetaB64>) {
+        kembalikan nihil sebagai <PetaB64>
+    }
+    p: PetaB64 = buat_peta_b64(kapasitas_awal)
+    jika p.kapasitas == 0 {
+        stdmemori::ec_bebaskan(badan sebagai <b8>)
+        kembalikan nihil sebagai <PetaB64>
+    }
+    riskan {
+        (*badan).kunci = p.kunci
+        (*badan).nilai = p.nilai
+        (*badan).aktif = p.aktif
+        (*badan).kapasitas = p.kapasitas
+        (*badan).jumlah = p.jumlah
+        p.kunci = nihil sebagai <b64>
+        p.nilai = nihil sebagai <b64>
+        p.aktif = nihil sebagai <b64>
+    }
+    kembalikan badan
+}
+
+
+fs peta_b64_lepas_isi(p: <PetaB64>) := kosong {
+    jika p == (nihil sebagai <PetaB64>) {
+        kembalikan
+    }
+    riskan {
+        jika (*p).kunci != (nihil sebagai <b64>) {
+            stdmemori::bebaskan((*p).kunci sebagai <b8>)
+        }
+        jika (*p).nilai != (nihil sebagai <b64>) {
+            stdmemori::bebaskan((*p).nilai sebagai <b8>)
+        }
+        jika (*p).aktif != (nihil sebagai <b64>) {
+            stdmemori::bebaskan((*p).aktif sebagai <b8>)
+        }
+        (*p).kunci = nihil sebagai <b64>
+        (*p).nilai = nihil sebagai <b64>
+        (*p).aktif = nihil sebagai <b64>
+        (*p).kapasitas = 0
+        (*p).jumlah = 0
+    }
+}
+
+
+fs PetaB64_lepas(p: <PetaB64>) := kosong {
+    jika p == (nihil sebagai <PetaB64>) {
+        kembalikan
+    }
+    peta_b64_lepas_isi(p)
+    stdmemori::ec_bebaskan(p sebagai <b8>)
+}
+
+
+fs peta_b64_bebaskan(p: <PetaB64>) := kosong {
+    PetaB64_lepas(p)
+}
+
+
+fs PetaB64_klon(s: <PetaB64>) := <PetaB64> {
+    jika s == (nihil sebagai <PetaB64>) {
+        kembalikan nihil sebagai <PetaB64>
+    }
+    riskan {
+        kap: b64 = (*s).kapasitas
+        jika kap < PETA_KAPASITAS_MIN {
+            kap = PETA_KAPASITAS_MIN
+        }
+        dd: <PetaB64> = stdmemori::ec_alokasi(PETA_UKURAN_BADAN) sebagai <PetaB64>
+        jika dd == (nihil sebagai <PetaB64>) {
+            kembalikan nihil sebagai <PetaB64>
+        }
+        nk: <b64> = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        nv: <b64> = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        na: <b64> = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        jika nk == (nihil sebagai <b64>) || nv == (nihil sebagai <b64>) || na == (nihil sebagai <b64>) {
+            jika nk != (nihil sebagai <b64>) { stdmemori::bebaskan(nk sebagai <b8>) }
+            jika nv != (nihil sebagai <b64>) { stdmemori::bebaskan(nv sebagai <b8>) }
+            jika na != (nihil sebagai <b64>) { stdmemori::bebaskan(na sebagai <b8>) }
+            stdmemori::ec_bebaskan(dd sebagai <b8>)
+            kembalikan nihil sebagai <PetaB64>
+        }
+        jika (*s).kunci != (nihil sebagai <b64>) && (*s).kapasitas == kap {
+            stdmemori::salin_memori(nk sebagai <b8>, (*s).kunci sebagai <b8>, kap * 8)
+            stdmemori::salin_memori(nv sebagai <b8>, (*s).nilai sebagai <b8>, kap * 8)
+            stdmemori::salin_memori(na sebagai <b8>, (*s).aktif sebagai <b8>, kap * 8)
+        }
+        (*dd).kunci = nk
+        (*dd).nilai = nv
+        (*dd).aktif = na
+        (*dd).kapasitas = kap
+        (*dd).jumlah = (*s).jumlah
+        kembalikan dd
+    }
+    kembalikan nihil sebagai <PetaB64>
+}
+
+
+fs peta_b64_jumlah(p: <PetaB64>) := b64 {
+    jika p == (nihil sebagai <PetaB64>) {
+        kembalikan 0
+    }
+    kembalikan (*p).jumlah
+}
+
+
+fs peta_b64_kapasitas(p: <PetaB64>) := b64 {
+    jika p == (nihil sebagai <PetaB64>) {
+        kembalikan 0
+    }
+    kembalikan (*p).kapasitas
+}
+
+
+rahasia fs peta_b64_rehash(p: <PetaB64>) := kosong {
+    kap_lama: b64 = (*p).kapasitas
+    kap_baru: b64 = kap_lama * 2
+    riskan {
+        kunci_baru: <b64> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <b64>
+        nilai_baru: <b64> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <b64>
+        aktif_baru: <b64> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <b64>
+        jika kunci_baru == (nihil sebagai <b64>) || nilai_baru == (nihil sebagai <b64>) || aktif_baru == (nihil sebagai <b64>) {
+            jika kunci_baru != (nihil sebagai <b64>) { stdmemori::bebaskan(kunci_baru sebagai <b8>) }
+            jika nilai_baru != (nihil sebagai <b64>) { stdmemori::bebaskan(nilai_baru sebagai <b8>) }
+            jika aktif_baru != (nihil sebagai <b64>) { stdmemori::bebaskan(aktif_baru sebagai <b8>) }
+            kembalikan
+        }
+        i: b64 = 0
+        selagi i < kap_lama {
+            jika (*p).aktif[i] == PETA_SLOT_ISI {
+                idx: b64 = peta_hash_b64((*p).kunci[i]) % kap_baru
+                ulangi {
+                    jika aktif_baru[idx] == PETA_SLOT_KOSONG {
+                        kunci_baru[idx] = (*p).kunci[i]
+                        nilai_baru[idx] = (*p).nilai[i]
+                        aktif_baru[idx] = PETA_SLOT_ISI
+                        hentikan
+                    }
+                    idx = (idx + 1) % kap_baru
+                }
+            }
+            i = i + 1
+        }
+        stdmemori::bebaskan((*p).kunci sebagai <b8>)
+        stdmemori::bebaskan((*p).nilai sebagai <b8>)
+        stdmemori::bebaskan((*p).aktif sebagai <b8>)
+        (*p).kunci = kunci_baru
+        (*p).nilai = nilai_baru
+        (*p).aktif = aktif_baru
+        (*p).kapasitas = kap_baru
+    }
+}
+
+
+fs peta_b64_sisip(p: <PetaB64>, k: b64, v: b64) := b8 {
+    jika p == (nihil sebagai <PetaB64>) {
+        kembalikan 0 sebagai b8
+    }
+    kapasitas: b64 = (*p).kapasitas
+    jika kapasitas < 1 {
+        kembalikan 0 sebagai b8
+    }
+    jika (((*p).jumlah + 1) * 4) > (kapasitas * 3) {
+        peta_b64_rehash(p)
+        kapasitas = (*p).kapasitas
+    }
+    indeks: b64 = peta_hash_b64(k) % kapasitas
+    awal_indeks: b64 = indeks
+    slot_hapus: b64 = kapasitas
+    riskan {
+        lakukan {
+            st: b64 = (*p).aktif[indeks]
+            jika st == PETA_SLOT_KOSONG {
+                pasang: b64 = indeks
+                jika slot_hapus != kapasitas {
+                    pasang = slot_hapus
+                }
+                (*p).kunci[pasang] = k
+                (*p).nilai[pasang] = v
+                (*p).aktif[pasang] = PETA_SLOT_ISI
+                (*p).jumlah = (*p).jumlah + 1
+                kembalikan 1 sebagai b8
+            }
+            jika st == PETA_SLOT_HAPUS {
+                jika slot_hapus == kapasitas {
+                    slot_hapus = indeks
+                }
+            } lain jika (*p).kunci[indeks] == k {
+                (*p).nilai[indeks] = v
+                kembalikan 1 sebagai b8
+            }
+            indeks = (indeks + 1) % kapasitas
+        } selagi indeks != awal_indeks
+    }
+    kembalikan 0 sebagai b8
+}
+
+
+fs peta_b64_ambil(p: <PetaB64>, k: b64, hasil: [b64 :> 1]) := b8 {
+    jika p == (nihil sebagai <PetaB64>) {
+        kembalikan 0 sebagai b8
+    }
+    kapasitas: b64 = (*p).kapasitas
+    jika kapasitas < 1 {
+        kembalikan 0 sebagai b8
+    }
+    indeks: b64 = peta_hash_b64(k) % kapasitas
+    awal_indeks: b64 = indeks
+    riskan {
+        lakukan {
+            st: b64 = (*p).aktif[indeks]
+            jika st == PETA_SLOT_KOSONG {
+                kembalikan 0 sebagai b8
+            }
+            jika st == PETA_SLOT_ISI && (*p).kunci[indeks] == k {
+                hasil[0] = (*p).nilai[indeks]
+                kembalikan 1 sebagai b8
+            }
+            indeks = (indeks + 1) % kapasitas
+        } selagi indeks != awal_indeks
+    }
+    kembalikan 0 sebagai b8
+}
+
+
+fs peta_b64_ambil_atau(p: <PetaB64>, k: b64, bawaan: b64) := b64 {
+    hasil: [b64 :> 1] = [0]
+    jika peta_b64_ambil(p, k, hasil) == (1 sebagai b8) {
+        kembalikan hasil[0]
+    }
+    kembalikan bawaan
+}
+
+
+fs peta_b64_ada(p: <PetaB64>, k: b64) := b8 {
+    buang: [b64 :> 1] = [0]
+    kembalikan peta_b64_ambil(p, k, buang)
+}
+
+
+fs peta_b64_berisi(p: <PetaB64>, k: b64) := bensal {
+    kembalikan peta_b64_ada(p, k) == (1 sebagai b8)
+}
+
+
+fs peta_b64_hapus(p: <PetaB64>, k: b64) := b8 {
+    jika p == (nihil sebagai <PetaB64>) {
+        kembalikan 0 sebagai b8
+    }
+    kapasitas: b64 = (*p).kapasitas
+    jika kapasitas < 1 {
+        kembalikan 0 sebagai b8
+    }
+    indeks: b64 = peta_hash_b64(k) % kapasitas
+    awal_indeks: b64 = indeks
+    riskan {
+        lakukan {
+            st: b64 = (*p).aktif[indeks]
+            jika st == PETA_SLOT_KOSONG {
+                kembalikan 0 sebagai b8
+            }
+            jika st == PETA_SLOT_ISI && (*p).kunci[indeks] == k {
+                (*p).aktif[indeks] = PETA_SLOT_HAPUS
+                jika (*p).jumlah > 0 {
+                    (*p).jumlah = (*p).jumlah - 1
+                }
+                kembalikan 1 sebagai b8
+            }
+            indeks = (indeks + 1) % kapasitas
+        } selagi indeks != awal_indeks
+    }
+    kembalikan 0 sebagai b8
+}
+
+
+fs peta_b64_bersihkan(p: <PetaB64>) := kosong {
+    jika p == (nihil sebagai <PetaB64>) {
+        kembalikan
+    }
+    riskan {
+        kap: b64 = (*p).kapasitas
+        i: b64 = 0
+        selagi i < kap {
+            (*p).aktif[i] = PETA_SLOT_KOSONG
+            (*p).kunci[i] = 0
+            (*p).nilai[i] = 0
+            i = i + 1
+        }
+        (*p).jumlah = 0
+    }
+}

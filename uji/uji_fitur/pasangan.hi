@@ -1,0 +1,132 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/pasangan.hi — map statis pasangan[rangkaian => V]
+ * Host: Linux x86_64. ADR: docs/ADR_PASANGAN.md
+ *
+ * Status tip: STABIL (types::PASANGAN) — residual tip: —
+ * Meliputi:
+ *   - anotasi pasangan[rangkaian => V] + literal { "k": v }
+ *   - N fixed dari jumlah entri; encode pasangan_N_V
+ *   - baca/tulis x["k"] (fana); kekal: baca OK
+ *   - value b64 / rangkaian; satu entri; salin fana y = x
+ *   - global kekal pasangan + indeks literal
+ *
+ * Non-goal (bukan residual tip statis):
+ *   - kunci ekspresi runtime / non-literal (pakai std/stdpeta)
+ *   - akses kunci pada param/ret/field tanpa himpunan kunci di tip
+ *   - tambah kunci baru / N dinamis
+ *
+ * Neg: uji/bootstrap/pasangan_*.hi
+ */
+
+kekal G_PAS: pasangan[rangkaian => b64] = {
+    "g": 5,
+    "h": 6
+}
+
+fs utama() := b64 {
+    /* --- 1. Literal fana + baca/tulis --- */
+     x: pasangan[rangkaian => b64] = {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4,
+        "e": 5
+    }
+     v: b64 = x["a"]
+    jika v != 1 {
+        kembalikan 1
+    }
+    jika x["e"] != 5 {
+        kembalikan 2
+    }
+    x["b"] = 99
+    jika x["b"] != 99 {
+        kembalikan 3
+    }
+    jika x["c"] != 3 {
+        kembalikan 4
+    }
+
+    /* --- 2. kekal lokal: baca --- */
+    kekal y: pasangan[rangkaian => b64] = {
+        "k": 10
+    }
+    jika y["k"] != 10 {
+        kembalikan 5
+    }
+
+    /* --- 3. Satu entri --- */
+     satu: pasangan[rangkaian => b64] = {
+        "only": 42
+    }
+    jika satu["only"] != 42 {
+        kembalikan 6
+    }
+    satu["only"] = 43
+    jika satu["only"] != 43 {
+        kembalikan 7
+    }
+
+    /* --- 4. Value rangkaian --- */
+     xs: pasangan[rangkaian => rangkaian] = {
+        "nama": "hinis",
+        "tip": "pasangan"
+    }
+    jika xs["nama"] != "hinis" {
+        kembalikan 8
+    }
+    xs["tip"] = "map-statis"
+    jika xs["tip"] != "map-statis" {
+        kembalikan 9
+    }
+
+    /* --- 5. Salin fana y = x (blob + N ikut) --- */
+     z: pasangan[rangkaian => b64] = {
+        "p": 1,
+        "q": 2
+    }
+     z2: pasangan[rangkaian => b64] = z
+    jika z2["p"] != 1 {
+        kembalikan 10
+    }
+    jika z2["q"] != 2 {
+        kembalikan 11
+    }
+    z2["q"] = 20
+    jika z2["q"] != 20 {
+        kembalikan 12
+    }
+    /* salin by-value: sumber tidak ikut berubah */
+    jika z["q"] != 2 {
+        kembalikan 13
+    }
+
+    /* --- 6. Global kekal --- */
+    jika G_PAS["g"] != 5 {
+        kembalikan 14
+    }
+    jika G_PAS["h"] != 6 {
+        kembalikan 15
+    }
+
+    stdio::cetak("pasangan: ok")
+    kembalikan 0
+}

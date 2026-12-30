@@ -1,0 +1,89 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdsandi"
+
+rahasia fs sama(a: <b8>, b: <b8>, n: b64) := b64 {
+     i: b64 = 0
+    selagi i < n {
+         x: b64 = 0
+         y: b64 = 0
+        riskan {
+            x = ((*(a + i)) sebagai b64) & 255
+            y = ((*(b + i)) sebagai b64) & 255
+        }
+        jika x != y {
+            kembalikan 1
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     n: b64 = 0
+     k1: <b8> = stdkode::heksa_dekod("00000000000000000000000000000000", &n)
+     n1: <b8> = stdkode::heksa_dekod("000000000000000000000000", &n)
+     tag1: <b8> = stdkode::heksa_dekod("58e2fccefa7e3061367f1d57a4e7455a", &n)
+     ct: <b8> = nihil sebagai <b8>
+     tag: <b8> = nihil sebagai <b8>
+     pt: <b8> = nihil sebagai <b8>
+    riskan {
+        ct = stdmemori::alokasi_nol(128)
+        tag = stdmemori::alokasi_nol(16)
+        pt = stdmemori::alokasi_nol(128)
+    }
+     nihil8: <b8> = nihil sebagai <b8>
+    jika stdsandi::aes_gcm_kemas(k1, 16, n1, nihil8, 0, nihil8, 0, ct, tag) != 0 { kembalikan 1 }
+    jika sama(tag, tag1, 16) != 0 { kembalikan 2 }
+    jika stdsandi::aes_gcm_buka(k1, 16, n1, nihil8, 0, nihil8, 0, tag1, pt) != 0 { kembalikan 3 }
+     k2: <b8> = stdkode::heksa_dekod("00112233445566778899aabbccddeeff", &n)
+     n2: <b8> = stdkode::heksa_dekod("cafebabefacedbaddecaf888", &n)
+     a2: <b8> = stdkode::heksa_dekod("feedfacedeadbeeffeedfacedeadbeefabaddad2", &n)
+     p2: <b8> = stdkode::heksa_dekod("d9313225f88406e5a5590c5aff5269a86a7a9530d8a28c1b0ed2ec147c5d3043", &n)
+     c2: <b8> = stdkode::heksa_dekod("8ae7c60466d172bce77122602f8f23fdab52209aa4cfc05012186e361b9837ff", &n)
+     t2: <b8> = stdkode::heksa_dekod("4054143d23e785a28eae6320fa864b21", &n)
+    jika stdsandi::aes_gcm_kemas(k2, 16, n2, a2, 20, p2, 32, ct, tag) != 32 { kembalikan 4 }
+    jika sama(ct, c2, 32) != 0 { kembalikan 5 }
+    jika sama(tag, t2, 16) != 0 {
+         th: rangkaian = stdkode::heksa_enkod(tag, 16)
+        stdio::cetak("tag=%{th}\n")
+        kembalikan 6
+    }
+    jika stdsandi::aes_gcm_buka(k2, 16, n2, a2, 20, c2, 32, t2, pt) != 32 { kembalikan 7 }
+    jika sama(pt, p2, 32) != 0 { kembalikan 8 }
+    riskan {
+        *(tag + 15) = ((*(tag + 15)) sebagai b64 + 1) sebagai b8
+    }
+    jika stdsandi::aes_gcm_buka(k2, 16, n2, a2, 20, c2, 32, tag, pt) != (0 - 1) { kembalikan 9 }
+     k3: <b8> = stdkode::heksa_dekod("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", &n)
+     n3: <b8> = stdkode::heksa_dekod("000102030405060708090a0b", &n)
+     a3: <b8> = stdkode::heksa_dekod("0001020304050607", &n)
+     p3: <b8> = stdkode::heksa_dekod("000102030405060708090a0b0c0d0e0f1011121314151617", &n)
+     c3: <b8> = stdkode::heksa_dekod("4703d418c1e0c41c85489d80bde4766293c79527e46e496b", &n)
+     t3: <b8> = stdkode::heksa_dekod("814047a2e560f8226ac82b248f58fbff", &n)
+    jika stdsandi::aes_gcm_kemas(k3, 32, n3, a3, 8, p3, 24, ct, tag) != 24 { kembalikan 10 }
+    jika sama(ct, c3, 24) != 0 { kembalikan 11 }
+    jika sama(tag, t3, 16) != 0 { kembalikan 12 }
+    jika stdsandi::aes_gcm_buka(k3, 32, n3, a3, 8, c3, 24, t3, pt) != 24 { kembalikan 13 }
+    jika sama(pt, p3, 24) != 0 { kembalikan 14 }
+    jika stdsandi::aes_gcm_kemas(k1, 24, n1, nihil8, 0, nihil8, 0, ct, tag) != (0 - 2) { kembalikan 15 }
+    stdio::cetak("aes-gcm: ok\n")
+    kembalikan 0
+}

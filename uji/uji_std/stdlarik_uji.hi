@@ -1,0 +1,132 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdlarik (Fase F3.1 & F3.4):
+ * - Larik<b64>, Larik<b8>, Larik<rangkaian>, Larik<Titik> (struct abadi), Larik<<SimbolUji> >
+ * - tumbuh otomatis (auto-grow 2x), ambil, set, ambil_atau, coba_set, pop, bersihkan
+ * - kontrak ownership Hinis: Ext-Drop otomatis, Ext-Klon (`=`, D13), pinjam (`$`), pindah (`:`, D14)
+ * - antarmuka publik 100% bebas `riskan` di kode pemanggil. */
+
+butuh "std/stdlarik"
+butuh "std/stdrangkaian"
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+struktur SimbolUji {
+    id:   b64,
+    kode: b64
+}
+
+fs utama() := b64 {
+    /* 1. Larik<b64>: buat, tumbuh otomatis dari kapasitas minimum, ambil, set */
+     d: stdlarik::Larik<b64> = stdlarik::buat_larik<b64>(2)
+    jika stdlarik::larik_kapasitas<b64>(d) < 8 { kembalikan 1 }
+    jika !stdlarik::larik_kosong<b64>(d) { kembalikan 2 }
+
+     i: b64 = 0
+    selagi i < 20 {
+        jika stdlarik::larik_tambah<b64>(d, (i + 1) * 10) != (1 sebagai b8) {
+            kembalikan 3
+        }
+        i = i + 1
+    }
+    jika stdlarik::larik_panjang<b64>(d) != 20 { kembalikan 4 }
+    jika stdlarik::larik_kapasitas<b64>(d) < 20 { kembalikan 5 }
+    jika stdlarik::larik_kosong<b64>(d) { kembalikan 6 }
+
+    i = 0
+    selagi i < 20 {
+        jika stdlarik::larik_ambil<b64>(d, i) != (i + 1) * 10 {
+            kembalikan 7
+        }
+        i = i + 1
+    }
+
+    stdlarik::larik_set<b64>(d, 5, 999)
+    jika stdlarik::larik_ambil<b64>(d, 5) != 999 { kembalikan 8 }
+
+    /* 2. Varian non-panic: larik_ambil_atau & larik_coba_set */
+    jika stdlarik::larik_ambil_atau<b64>(d, 0 - 1, 777) != 777 { kembalikan 9 }
+    jika stdlarik::larik_ambil_atau<b64>(d, 20, 888) != 888 { kembalikan 10 }
+    jika stdlarik::larik_coba_set<b64>(d, 99, 123) { kembalikan 11 }
+    jika !stdlarik::larik_coba_set<b64>(d, 0, 111) { kembalikan 12 }
+    jika stdlarik::larik_ambil<b64>(d, 0) != 111 { kembalikan 13 }
+
+    /* 3.Ownership D13: salin-dalam otomatis (`=`) melalui Larik_klon */
+     salinan: stdlarik::Larik<b64> = d
+    stdlarik::larik_set<b64>(salinan, 0, 555)
+    jika stdlarik::larik_ambil<b64>(d, 0) != 111 { kembalikan 14 }
+    jika stdlarik::larik_ambil<b64>(salinan, 0) != 555 { kembalikan 15 }
+
+    /* 4. Ownership: pinjam (`$`) berbagi buffer yang sama tanpa drop ganda */
+     pinjaman: stdlarik::Larik<b64> = $d
+    stdlarik::larik_set<b64>(pinjaman, 1, 222)
+    jika stdlarik::larik_ambil<b64>(d, 1) != 222 { kembalikan 16 }
+
+    /* 5. Ownership: pindah (`:`) memindahkan kepemilikan ke variabel baru */
+     pindahan: stdlarik::Larik<b64> = :salinan
+    jika stdlarik::larik_panjang<b64>(pindahan) != 20 { kembalikan 17 }
+    jika stdlarik::larik_ambil<b64>(pindahan, 0) != 555 { kembalikan 18 }
+
+    /* 6. Pop & bersihkan */
+     terakhir: b64 = stdlarik::larik_pop<b64>(pindahan)
+    jika terakhir != 200 { kembalikan 19 }
+    jika stdlarik::larik_panjang<b64>(pindahan) != 19 { kembalikan 20 }
+    stdlarik::larik_bersihkan<b64>(pindahan)
+    jika stdlarik::larik_panjang<b64>(pindahan) != 0 { kembalikan 21 }
+
+    /* 7. Larik<b8> (elemen 1-byte) */
+     db: stdlarik::Larik<b8> = stdlarik::buat_larik<b8>(4)
+    stdlarik::larik_tambah<b8>(db, 10 sebagai b8)
+    stdlarik::larik_tambah<b8>(db, 20 sebagai b8)
+    stdlarik::larik_tambah<b8>(db, 30 sebagai b8)
+    jika (stdlarik::larik_ambil<b8>(db, 0) sebagai b64) != 10 { kembalikan 22 }
+    jika (stdlarik::larik_ambil<b8>(db, 1) sebagai b64) != 20 { kembalikan 23 }
+    jika (stdlarik::larik_ambil<b8>(db, 2) sebagai b64) != 30 { kembalikan 24 }
+
+    /* 8. Larik<rangkaian> */
+     ds: stdlarik::Larik<rangkaian> = stdlarik::buat_larik<rangkaian>(4)
+    stdlarik::larik_tambah<rangkaian>(ds, "alfa")
+    stdlarik::larik_tambah<rangkaian>(ds, "beta")
+    stdlarik::larik_tambah<rangkaian>(ds, "gamma")
+    jika !stdrangkaian::erangkaian(stdlarik::larik_ambil<rangkaian>(ds, 1), "beta") {
+        kembalikan 25
+    }
+
+    /* 9. Larik<Titik> (elemen struct abadi) */
+     dt: stdlarik::Larik<Titik> = stdlarik::buat_larik<Titik>(4)
+     t0: Titik = Titik { x: 3, y: 4 }
+     t1: Titik = Titik { x: 7, y: 8 }
+    stdlarik::larik_tambah<Titik>(dt, t0)
+    stdlarik::larik_tambah<Titik>(dt, t1)
+     baca_t1: Titik = stdlarik::larik_ambil<Titik>(dt, 1)
+    jika baca_t1.x != 7 || baca_t1.y != 8 { kembalikan 26 }
+
+    /* 10. Larik<<SimbolUji> > (elemen penunjuk ke struct, pola tabel kompiler) */
+     dp: stdlarik::Larik<<SimbolUji> > = stdlarik::buat_larik<<SimbolUji> >(4)
+     s0: SimbolUji = SimbolUji { id: 101, kode: 202 }
+    stdlarik::larik_tambah<<SimbolUji> >(dp, &s0)
+     ps0: <SimbolUji> = stdlarik::larik_ambil<<SimbolUji> >(dp, 0)
+    riskan {
+        jika (*ps0).id != 101 || (*ps0).kode != 202 { kembalikan 27 }
+    }
+
+    /* TANPA larik_lepas — seluruh Larik di atas dibebaskan otomatis via Ext-Drop. */
+    kembalikan 0
+}

@@ -1,0 +1,183 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Uji aritmetika b128 (Gen3): produk 64×64→128, shift lintas-kata,
+ * carry add/sub, cast ekstensi, banding, bitwise dua-kata.
+ * Konvensi uji_numerik: kembalikan 0 = lulus; !=0 = nomor tahap gagal.
+ *
+ * CATATAN: TANPA helper ber-parameter b128 — ABI dua-kata untuk
+ * param/ret lewat-nilai adalah tahap berikutnya; nilai b128 hanya
+ * hidup sebagai lokal/ekspresi di sini. Semua kurung eksplisit
+ * (preseden `sebagai` thd operator biner tak dipercaya).
+ *
+ * Dasar matematis (dihitung ulang dari definisi, bukan hafalan):
+ *   T1 signed (−4)(−8)=32 hi=0 ; unsigned (2^64−4)(2^64−8) mod 2^128
+ *     = 2^128−12·2^64+32 → hi pola 2^64−12 (b64: −12), lo=32
+ *   T2 1<<100: (>>100)=1 ; (>>64)=2^36 ; lo=0 ; (>>90)=2^10
+ *   T3 (−1)+2 = 1 (carry lo→hi wrap mod 2^128)
+ *   T4 (2^127−1)+1 = 2^127 → hi pola 2^63, lo=0
+ *   T5 sext variabel −1: >>120 = −1 ; == (0−1)
+ *   T6 banding dua kata (hi dulu, lo unsigned)
+ *   T7 bitwise per-kata
+ *   T8 pinjam silang-kata 2^64−1
+ *   T9 (3·2^64+5)(2^64+7) mod 2^128 = 26·2^64+35
+ *   T10 geser count variabel (5<<70 → hi=320 ; >>70 → 5)
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* T1 */
+     a1: b64 = 0 - 4
+     b1: b64 = 0 - 8
+     c1: b128 = (a1 sebagai b128) * (b1 sebagai b128)
+    jika ((c1 >> 64) sebagai b64) != 0 {
+        kembalikan 1
+    }
+    jika ((c1 & 18446744073709551615) sebagai b64) != 32 {
+        kembalikan 1
+    }
+     au1: tb64 = 18446744073709551615 - 3
+     bu1: tb64 = 18446744073709551615 - 7
+     cu1: tb128 = (au1 sebagai tb128) * (bu1 sebagai tb128)
+    jika (((cu1 sebagai b128) >> 64) sebagai b64) != 0 - 12 {
+        kembalikan 1
+    }
+    jika ((cu1 sebagai b128 & 18446744073709551615) sebagai b64) != 32 {
+        kembalikan 1
+    }
+
+    /* T2 */
+     d2: b128 = 1
+     e2: b128 = d2 << 100
+    jika ((e2 >> 100) sebagai b64) != 1 {
+        kembalikan 2
+    }
+    jika ((e2 >> 64) sebagai b64) != 68719476736 {
+        kembalikan 2
+    }
+    jika ((e2 & 18446744073709551615) sebagai b64) != 0 {
+        kembalikan 2
+    }
+    jika ((e2 >> 90) sebagai b64) != 1024 {
+        kembalikan 2
+    }
+
+    /* T3 */
+     g3: b128 = 0 - 1
+     h3: b128 = g3 + 2
+    jika ((h3 >> 64) sebagai b64) != 0 {
+        kembalikan 3
+    }
+    jika ((h3 & 18446744073709551615) sebagai b64) != 1 {
+        kembalikan 3
+    }
+
+    /* T4 — 1<<127 = 2^127 (hi=2^63,lo=0); −1 uji borrow → hi=2^63−1, lo=all-1 */
+     i4: b128 = (1 sebagai b128) << 127
+    jika ((i4 >> 64) sebagai b64) != 0 - 9223372036854775808 {
+        kembalikan 4
+    }
+    jika ((i4 & 18446744073709551615) sebagai b64) != 0 {
+        kembalikan 4
+    }
+     j4: b128 = i4 - (1 sebagai b128)
+    jika ((j4 >> 64) sebagai b64) != 9223372036854775807 {
+        kembalikan 4
+    }
+    jika ((j4 & 18446744073709551615) sebagai b64) != 0 - 1 {
+        kembalikan 4
+    }
+
+    /* T5 */
+     k5: b64 = 0 - 1
+     l5: b128 = k5 sebagai b128
+    jika ((l5 >> 120) sebagai b64) != 0 - 1 {
+        kembalikan 5
+    }
+    jika !(l5 == (0 sebagai b128 - 1)) {
+        kembalikan 5
+    }
+
+    /* T6 */
+     m6a: b128 = ((1 sebagai b128) << 64) + (0 sebagai b128)
+     m6b: b128 = ((2 sebagai b128) << 64) + (0 sebagai b128 - 1)
+    jika !(m6a < m6b) {
+        kembalikan 6
+    }
+    jika m6b < m6a {
+        kembalikan 6
+    }
+    jika !(m6a == ((1 sebagai b128) << 64)) {
+        kembalikan 6
+    }
+    jika !((0 sebagai b128 - 1) < (1 sebagai b128)) {
+        kembalikan 6
+    }
+    jika !((1 sebagai b128) < ((1 sebagai b128) << 64)) {
+        kembalikan 6
+    }
+
+    /* T7 */
+     n7: b128 = ((72057594037927936 sebagai b128) << 64) + (4286574336 sebagai b128)
+     o7: b128 = n7 & (18446744073709551615 sebagai tb128)
+    jika ((o7 >> 64) sebagai b64) != 0 {
+        kembalikan 7
+    }
+    jika ((o7 & 18446744073709551615) sebagai b64) != 4286574336 {
+        kembalikan 7
+    }
+    jika !((n7 ^ n7) == (0 sebagai b128)) {
+        kembalikan 7
+    }
+
+    /* T8 */
+     p8: b128 = (1 sebagai b128) << 64
+     q8: b128 = p8 - (1 sebagai b128)
+    jika ((q8 >> 64) sebagai b64) != 0 {
+        kembalikan 8
+    }
+    jika ((q8 & 18446744073709551615) sebagai b64) != 0 - 1 {
+        kembalikan 8
+    }
+
+    /* T9 */
+     r9: b128 = ((3 sebagai b128) << 64) + (5 sebagai b128)
+     s9: b128 = ((1 sebagai b128) << 64) + (7 sebagai b128)
+     t9: b128 = r9 * s9
+    jika ((t9 >> 64) sebagai b64) != 26 {
+        kembalikan 9
+    }
+    jika ((t9 & 18446744073709551615) sebagai b64) != 35 {
+        kembalikan 9
+    }
+
+    /* T10 */
+     u10: b64 = 70
+     v10: b128 = 5
+     w10: b128 = v10 << u10
+    jika ((w10 >> 64) sebagai b64) != 320 {
+        kembalikan 10
+    }
+    jika ((w10 & 18446744073709551615) sebagai b64) != 0 {
+        kembalikan 10
+    }
+    jika ((w10 >> u10) sebagai b64) != 5 {
+        kembalikan 10
+    }
+
+    kembalikan 0
+}

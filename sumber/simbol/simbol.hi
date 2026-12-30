@@ -1,0 +1,534 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Tabel simbol berlingkup (scope) berbasis hash untuk variabel, fungsi, dan metadata memori. */
+
+butuh "../ast/types"
+butuh "../util/util"
+butuh "std/stdmemori"
+butuh "std/stdpeta"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+
+
+g_dbg_symbol_scan_n: b64 = 0
+g_dbg_symbol_naik_n: b64 = 0
+
+
+tipedata Modul
+
+
+enum ModifikasiAkses {
+    AKSES_TIDAK_ADA,
+    AKSES_RAHASIA
+}
+
+
+enum JenisSimbol {
+    SIMBOL_VAR,
+    SIMBOL_FUNGSI,
+    SIMBOL_STRUKTUR,
+    SIMBOL_ENUM,
+    SIMBOL_PERILAKU,
+    SIMBOL_GABUNGAN,
+    SIMBOL_PARAM,
+    SIMBOL_FANA,
+    SIMBOL_KEKAL
+}
+
+
+enum JenisMemori {
+    MEMORI_TUMPUK,
+    MEMORI_ARC,
+    MEMORI_STATIS
+}
+
+
+struktur InfoFungsi {
+    params:          <Simbol>,
+    jumlah_param:    b64,
+    tipe_kembalian:  types::JenisTipeData,
+    nama_kembalian:  rangkaian,
+    apakah_utama:    bensal
+}
+
+
+struktur Simbol {
+    nama:                       rangkaian,
+    nama_asli:                  rangkaian,
+    nama_berkualifikasi:        rangkaian,
+    modul_induk:                rangkaian,
+
+    mod:                        <Modul>,
+
+    tipe_data:                  types::JenisTipeData,
+    jenis:                      JenisSimbol,
+
+    modifikasi:                 ModifikasiAkses,
+    apakah_privat:              bensal,
+    apakah_global:              bensal,
+    apakah_extern:              bensal,
+    apakah_c:                   bensal,
+    apakah_publik_c:            bensal,
+    apakah_impor:               bensal,
+    apakah_ekspor:            bensal,
+
+    apakah_kekal:               bensal,
+    apakah_fana:                bensal,
+
+    apakah_penunjuk:            bensal,
+    kedalaman_penunjuk:         b64,
+    penunjuk_bisa_ubah:         bensal,
+    apakah_referensi:           bensal,
+
+    tipe_dalam_penunjuk:        types::JenisTipeData,
+    nama_tipe_dalam_penunjuk:   rangkaian,
+
+    tipe_dasar_penunjuk:        types::JenisTipeData,
+    nama_tipe_dasar_penunjuk:   rangkaian,
+
+    jenis_memori:               JenisMemori,
+
+    apakah_arc:                 bensal,
+    jumlah_referensi:           b64,
+    apakah_keluar_scope:        bensal,
+
+    keluar_fungsi:              bensal,
+    dikembalikan:               bensal,
+    dikirim_ke_fungsi:          bensal,
+
+    id_scope:                   b64,
+    baris_deklarasi:            b64,
+
+    sudah_diinisialisasi:       bensal,
+
+    nama_tipe_resolve:          rangkaian,
+
+    ukuran_susunan:             b64,
+    tipe_elemen_susunan:        types::JenisTipeData,
+    nama_elemen_susunan:        rangkaian,
+    inner_array_element_type:   types::JenisTipeData,
+    inner_array_size:           b64,
+
+    tipe_tupel:                 <b8>,
+    jumlah_tupel:               b64,
+
+    info_fungsi:                InfoFungsi,
+
+    apakah_dialokasi_malloc:    bensal,
+    apakah_deklarasi_maju:      bensal,
+
+    nilai_konstanta:            b64,
+    punya_nilai_konstanta:      bensal
+}
+
+
+struktur TabelSimbol {
+    induk:                  <b8>,
+    simbol:                 <Simbol>,
+    jumlah:                 b64,
+    kapasitas:              b64,
+    id_scope:               b64,
+    peta_nama:              stdpeta::Peta,
+    peta_kual:              stdpeta::Peta
+}
+
+
+fs tabel_simbol_baru(induk: <TabelSimbol>, id_scope: b64) := <TabelSimbol> {
+    tabel: <TabelSimbol> = stdmemori::alokasi_nol(ukurandari(TabelSimbol)) sebagai <TabelSimbol>
+    jika tabel == (nihil sebagai <TabelSimbol>) {
+        kembalikan nihil sebagai <TabelSimbol>
+    }
+
+    riskan {
+        (*tabel).induk     = induk sebagai <b8>
+        (*tabel).jumlah    = 0
+        (*tabel).id_scope  = id_scope
+        init_cap: b64 = 16
+        init_hash: b64 = 32
+        jika induk == (nihil sebagai <TabelSimbol>) {
+            init_cap = 512
+            init_hash = 1024
+        }
+        (*tabel).kapasitas = init_cap
+        arr: <Simbol> = stdmemori::alokasi_nol(init_cap * 8) sebagai <Simbol>
+        jika arr == (nihil sebagai <Simbol>) {
+            stdmemori::bebaskan(tabel sebagai <b8>)
+            kembalikan nihil sebagai <TabelSimbol>
+        }
+        (*tabel).simbol    = arr
+        (*tabel).peta_nama = stdpeta::buat_peta(init_hash)
+        (*tabel).peta_kual = stdpeta::buat_peta(init_hash)
+    }
+
+    kembalikan tabel
+}
+
+
+rahasia fs tabel_simbol_perbesar(tabel: <TabelSimbol>) := kosong {
+    riskan {
+        jika (*tabel).kapasitas > (9223372036854775807 / 2) {
+            kembalikan
+        }
+        kap_baru: b64 = (*tabel).kapasitas * 2
+        jika kap_baru > (9223372036854775807 / 8) {
+            kembalikan
+        }
+        arr_baru: <b8> = stdmemori::alokasi_ulang((*tabel).simbol sebagai <b8>, kap_baru * 8)
+        jika arr_baru == (nihil sebagai <b8>) {
+            kembalikan
+        }
+
+        kap_lama: b64 = (*tabel).kapasitas
+        p_atas: <b8> = (arr_baru sebagai b64 + kap_lama * 8) sebagai <b8>
+        stdmemori::isi_memori(p_atas, 0 sebagai b8, (kap_baru - kap_lama) * 8)
+
+        (*tabel).simbol    = arr_baru sebagai <Simbol>
+        (*tabel).kapasitas = kap_baru
+    }
+}
+
+
+fs tabel_simbol_sisip(tabel: <TabelSimbol>, sym: <Simbol>) := kosong {
+    jika tabel == (nihil sebagai <TabelSimbol>) || sym == (nihil sebagai <Simbol>) {
+        kembalikan
+    }
+    riskan {
+        jika (*sym).nama_berkualifikasi.panjang() > 0 {
+            ada_q: <Simbol> = tabel_simbol_cari_berkualifikasi(tabel, (*sym).nama_berkualifikasi)
+            jika ada_q != nihil sebagai <Simbol> {
+                kembalikan
+            }
+        }
+        jika (*tabel).jumlah >= (*tabel).kapasitas {
+            tabel_simbol_perbesar(tabel)
+            jika (*tabel).jumlah >= (*tabel).kapasitas {
+                kembalikan
+            }
+        }
+
+        slot: <b64> = util::slot_pada((*tabel).simbol, (*tabel).jumlah) sebagai <b64>
+        (*slot) = sym sebagai b64
+        (*tabel).jumlah = (*tabel).jumlah + 1
+
+        jika (*tabel).peta_nama.kapasitas == 0 {
+            (*tabel).peta_nama = stdpeta::buat_peta(32)
+        }
+        jika (*tabel).peta_kual.kapasitas == 0 {
+            (*tabel).peta_kual = stdpeta::buat_peta(32)
+        }
+
+        boleh_ke_nama: bensal = benar
+        jika (*sym).apakah_impor {
+            jika (*sym).nama_berkualifikasi.panjang() > 0 {
+                jika stdrangkaian::erangkaian((*sym).nama, (*sym).nama_berkualifikasi) == salah {
+                    boleh_ke_nama = salah
+                }
+            }
+        }
+
+        jika boleh_ke_nama {
+            stdpeta::peta_sisip(&((*tabel).peta_nama), (*sym).nama, sym sebagai b64)
+        }
+
+        jika (*sym).nama_berkualifikasi.panjang() > 0 {
+            stdpeta::peta_sisip(&((*tabel).peta_kual), (*sym).nama_berkualifikasi, sym sebagai b64)
+        }
+    }
+}
+
+
+fs tabel_simbol_cari_lokal(tabel: <TabelSimbol>, nama: rangkaian) := <Simbol> {
+    jika tabel == (nihil sebagai <TabelSimbol>) || nama.panjang() == 0 {
+        kembalikan nihil sebagai <Simbol>
+    }
+    riskan {
+        jika (*tabel).peta_nama.kapasitas > 0 {
+            kotak: [b64 :> 1]
+            jika stdpeta::peta_ambil(&((*tabel).peta_nama), nama, kotak) == (1 sebagai b8) {
+                sym: <Simbol> = kotak[0] sebagai <Simbol>
+                jika sym != nihil sebagai <Simbol> {
+                    kembalikan sym
+                }
+            }
+        }
+    }
+    kembalikan nihil sebagai <Simbol>
+}
+
+
+fs tabel_simbol_cari_lokal_hash(tabel: <TabelSimbol>, nama: rangkaian, h_val: b64) := <Simbol> {
+    kembalikan tabel_simbol_cari_lokal(tabel, nama)
+}
+
+
+fs tabel_simbol_cari(tabel: <TabelSimbol>, nama: rangkaian) := <Simbol> {
+    jika tabel == (nihil sebagai <TabelSimbol>) || nama.panjang() == 0 {
+        kembalikan nihil sebagai <Simbol>
+    }
+    saat_ini: <TabelSimbol> = tabel
+    selagi saat_ini != nihil sebagai <TabelSimbol> {
+        hasil: <Simbol> = tabel_simbol_cari_lokal(saat_ini, nama)
+        jika hasil != nihil sebagai <Simbol> {
+            kembalikan hasil
+        }
+        riskan {
+            saat_ini = (*saat_ini).induk sebagai <TabelSimbol>
+        }
+    }
+
+    kembalikan nihil sebagai <Simbol>
+}
+
+
+fs tabel_simbol_hancurkan(tabel: <TabelSimbol>) := kosong {
+    jika tabel == nihil sebagai <TabelSimbol> {
+        kembalikan
+    }
+    riskan {
+        jika (*tabel).simbol != (nihil sebagai <Simbol>) {
+            stdmemori::bebaskan((*tabel).simbol sebagai <b8>)
+        }
+        stdpeta::peta_lepas_isi(&((*tabel).peta_nama))
+        stdpeta::peta_lepas_isi(&((*tabel).peta_kual))
+        stdmemori::bebaskan(tabel sebagai <b8>)
+    }
+}
+
+
+fs simbol_baru(nama: rangkaian, jenis: JenisSimbol, baris: b64) := <Simbol> {
+    sz_u: tbmatra = ukurandari(Simbol)
+    sz_sym: b64 = sz_u sebagai b64
+    jika sz_sym < 1024 {
+        sz_sym = 1024
+    }
+    s: <Simbol> = stdmemori::alokasi_nol(sz_sym) sebagai <Simbol>
+    if_blk: <b8> = stdmemori::alokasi_nol(ukurandari(InfoFungsi) + 8) sebagai <b8>
+    riskan {
+        if_ctr: <b64>      = if_blk sebagai <b64>
+        (*if_ctr)                       = 0
+        if_pay: <b8>       = (if_blk sebagai b64 + 8) sebagai <b8>
+        (*s).info_fungsi                = if_pay sebagai InfoFungsi
+        (*s).nama                       = nama
+        (*s).nama_asli                  = nama
+        (*s).nama_berkualifikasi        = ""
+        (*s).modul_induk                = ""
+        (*s).nama_tipe_resolve          = ""
+        (*s).nama_tipe_dalam_penunjuk   = ""
+        (*s).nama_tipe_dasar_penunjuk   = ""
+        (*s).nama_elemen_susunan        = ""
+        (*s).jenis                      = jenis
+        (*s).baris_deklarasi            = baris
+        (*s).apakah_global              = salah
+        (*s).apakah_privat              = salah
+        (*s).apakah_extern              = salah
+        (*s).apakah_c                   = salah
+        (*s).apakah_publik_c            = salah
+        (*s).apakah_impor               = salah
+        (*s).apakah_kekal               = salah
+        (*s).apakah_fana                = salah
+        (*s).sudah_diinisialisasi       = salah
+        (*s).nilai_konstanta            = 0
+        (*s).punya_nilai_konstanta      = salah
+        (*s).modifikasi                 = AKSES_TIDAK_ADA
+        (*s).info_fungsi.params         = nihil sebagai <b8>
+        (*s).info_fungsi.jumlah_param   = 0
+        (*s).info_fungsi.nama_kembalian = ""
+        (*s).info_fungsi.apakah_utama   = salah
+    }
+
+    kembalikan s
+}
+
+
+fs tabel_simbol_jumlah(tabel: <TabelSimbol>) := b64 {
+    jika tabel == nihil sebagai <TabelSimbol> {
+
+        kembalikan 0
+    }
+    n: b64 = 0
+    riskan {
+        n = (*tabel).jumlah
+    }
+
+    kembalikan n
+}
+
+
+fs simbol_adalah_ekspor(s: <Simbol>) := bensal {
+    jika s == nihil sebagai <Simbol> {
+
+        kembalikan salah
+    }
+    riskan {
+        jika (*s).apakah_privat {
+
+            kembalikan salah
+        }
+        jika (*s).modifikasi == AKSES_RAHASIA {
+
+            kembalikan salah
+        }
+    }
+
+    kembalikan benar
+}
+
+
+fs simbol_adalah_fungsi(s: <Simbol>) := bensal {
+    jika s == nihil sebagai <Simbol> {
+
+        kembalikan salah
+    }
+    riskan {
+        jika (*s).jenis == SIMBOL_FUNGSI {
+
+            kembalikan benar
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs simbol_buat_fungsi(nama: rangkaian, ns: rangkaian, privat: bensal, baris: b64) := <Simbol> {
+    nm: rangkaian       = stdrangkaian::salin_rangkaian(nama)
+    s: <Simbol> = simbol_baru(nm, SIMBOL_FUNGSI, baris)
+    riskan {
+        (*s).apakah_global = benar
+        (*s).nama_asli     = stdrangkaian::salin_rangkaian(nama)
+        (*s).apakah_privat = privat
+        jika privat {
+            (*s).modifikasi = AKSES_RAHASIA
+        } lainnya {
+            (*s).modifikasi = AKSES_TIDAK_ADA
+        }
+        jika ns.panjang() > 0 {
+            (*s).nama_berkualifikasi = util::util_bangun_nama_berkualifikasi(ns, nama)
+        }
+        jika stdrangkaian::erangkaian(nama, "utama") {
+            (*s).info_fungsi.apakah_utama = benar
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs tabel_simbol_sisip_fungsi(
+    tabel:  <TabelSimbol>,
+    nama:   rangkaian,
+    ns:     rangkaian,
+    privat: bensal,
+    baris:  b64
+) := <Simbol> {
+    jika tabel == nihil sebagai <TabelSimbol> {
+
+        kembalikan nihil sebagai <Simbol>
+    }
+    jika nama.panjang() == 0 {
+
+        kembalikan nihil sebagai <Simbol>
+    }
+    jika stdrangkaian::erangkaian(nama, "utama") {
+
+        kembalikan nihil sebagai <Simbol>
+    }
+    ada: <Simbol> = tabel_simbol_cari_lokal(tabel, nama)
+    jika ada != nihil sebagai <Simbol> {
+
+        kembalikan ada
+    }
+    s: <Simbol> = simbol_buat_fungsi(nama, ns, privat, baris)
+    tabel_simbol_sisip(tabel, s)
+
+    kembalikan s
+}
+
+
+fs tabel_simbol_cari_berkualifikasi(
+    tabel:               <TabelSimbol>,
+    nama_berkualifikasi: rangkaian
+) := <Simbol> {
+    jika tabel == (nihil sebagai <TabelSimbol>) || nama_berkualifikasi.panjang() == 0 {
+        kembalikan nihil sebagai <Simbol>
+    }
+    saat_ini: <TabelSimbol> = tabel
+    selagi saat_ini != nihil sebagai <TabelSimbol> {
+        riskan {
+            jika (*saat_ini).peta_kual.kapasitas > 0 {
+                kotak_kual: [b64 :> 1]
+                jika stdpeta::peta_ambil(&((*saat_ini).peta_kual), nama_berkualifikasi, kotak_kual) == (1 sebagai b8) {
+                    kembalikan kotak_kual[0] sebagai <Simbol>
+                }
+            }
+            jika (*saat_ini).peta_nama.kapasitas > 0 {
+                kotak_nama: [b64 :> 1]
+                jika stdpeta::peta_ambil(&((*saat_ini).peta_nama), nama_berkualifikasi, kotak_nama) == (1 sebagai b8) {
+                    kembalikan kotak_nama[0] sebagai <Simbol>
+                }
+            }
+            n: b64 = (*saat_ini).jumlah
+            i: b64 = 0
+            selagi i < n {
+                slot: <b64> = util::slot_pada((*saat_ini).simbol, i) sebagai <b64>
+                sym: <Simbol> = (*slot) sebagai <Simbol>
+                jika sym != nihil sebagai <Simbol> {
+                    jika (*sym).nama_berkualifikasi.panjang() > 0 {
+                        jika stdrangkaian::erangkaian((*sym).nama_berkualifikasi, nama_berkualifikasi) {
+                            kembalikan sym
+                        }
+                    }
+                    jika stdrangkaian::erangkaian((*sym).nama, nama_berkualifikasi) {
+                        kembalikan sym
+                    }
+                }
+                i = i + 1
+            }
+            saat_ini = (*saat_ini).induk sebagai <TabelSimbol>
+        }
+    }
+
+    kembalikan nihil sebagai <Simbol>
+}
+
+
+fs tabel_simbol_cari_dengan_jenis(
+    tabel: <TabelSimbol>,
+    nama:  rangkaian,
+    jenis: JenisSimbol
+) := <Simbol> {
+    jika tabel == (nihil sebagai <TabelSimbol>) || nama.panjang() == 0 {
+        kembalikan nihil sebagai <Simbol>
+    }
+    saat_ini: <TabelSimbol> = tabel
+    selagi saat_ini != nihil sebagai <TabelSimbol> {
+        hasil: <Simbol> = tabel_simbol_cari_lokal(saat_ini, nama)
+        jika hasil != nihil sebagai <Simbol> {
+            riskan {
+                jika (*hasil).jenis == jenis {
+                    kembalikan hasil
+                }
+            }
+        }
+        riskan {
+            saat_ini = (*saat_ini).induk sebagai <TabelSimbol>
+        }
+    }
+
+    kembalikan nihil sebagai <Simbol>
+}

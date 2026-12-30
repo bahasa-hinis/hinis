@@ -1,0 +1,295 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Fungsi asersi dan pelaporan hasil untuk pengujian unit. */
+
+
+butuh "std/stdio"
+butuh "std/stdwaktu"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdacak"
+
+
+rahasia  _total: b64 = 0
+rahasia  _lulus: b64 = 0
+rahasia  _subuji_total: b64 = 0
+
+
+fs reset() := kosong {
+    _total = 0
+    _lulus = 0
+    _subuji_total = 0
+}
+
+
+fs asersi(kondisi: bensal, nama: rangkaian) := kosong {
+    _total = _total + 1
+    jika kondisi {
+        _lulus = _lulus + 1
+    } lainnya {
+        jika nama.panjang() == 0 {
+            stdio::cetakmasalah("  GAGAL: (tanpa nama)")
+        } lainnya {
+            stdio::cetakmasalah("  GAGAL: %{nama}")
+        }
+    }
+}
+
+
+fs total() := b64 {
+
+    kembalikan _total
+}
+
+
+fs gagal() := b64 {
+
+    kembalikan _total - _lulus
+}
+
+
+fs lapor(label_uji: rangkaian) := b64 {
+    g: b64 = gagal()
+    jika g == 0 {
+        stdio::cetak("[LULUS %{label_uji}] %{_lulus}/%{_total} asersi")
+    } lainnya {
+        stdio::cetakmasalah("[GAGAL %{label_uji}] %{_lulus}/%{_total} asersi")
+    }
+
+    kembalikan g
+}
+
+
+rahasia fs _prangkaian_cepat(s: rangkaian) := b64 {
+    p: <b8> = s sebagai <b8>
+    n: b64 = 0
+    riskan {
+        selagi *(p + n) != (0 sebagai b8) {
+            n = n + 1
+        }
+    }
+
+    kembalikan n
+}
+
+
+fs ukur_kosong(nama: rangkaian, iterasi: b64, fn: fs() -> kosong) := kosong {
+
+    jika iterasi <= 0 {
+        kembalikan
+    }
+
+    t0: b64 = stdwaktu::waktu_monotonik_ns()
+    i: b64 = 0
+    selagi i < iterasi {
+        fn()
+        i = i + 1
+    }
+    t1: b64 = stdwaktu::waktu_monotonik_ns()
+
+    total_ns: b64 = t1 - t0
+    jika total_ns < 0 {
+        total_ns = 0
+    }
+    per_op: b64 = 0
+    jika iterasi > 0 {
+        per_op = total_ns / iterasi
+    }
+
+    stdio::cetak("[UKUR %{nama}] %{iterasi} kali, %{per_op} ns/op")
+}
+
+
+rahasia  _lewat: b64 = 0
+
+
+fs lewati(nama: rangkaian, alasan: rangkaian) := kosong {
+    _lewat = _lewat + 1
+    stdio::cetak("[LEWATI %{nama}] %{alasan}")
+}
+
+
+fs jumlah_lewat() := b64 {
+    kembalikan _lewat
+}
+
+
+fs subuji(nama: rangkaian, kondisi: bensal) := kosong {
+    _subuji_total = _subuji_total + 1
+    asersi(kondisi, nama)
+}
+
+
+fs jumlah_subuji() := b64 {
+    kembalikan _subuji_total
+}
+
+
+fs asersi_sama_byte(aktual: b8, harap: b8, nama: rangkaian) := kosong {
+    jika aktual == harap {
+        asersi(benar, nama)
+    } lainnya {
+        stdio::cetak("[BEDA %{nama}] dapat %{aktual}, harap %{harap}")
+        asersi(salah, nama)
+    }
+}
+
+
+fs asersi_sama_bufer(aktual: <b8>, panjang_aktual: b64, harap: <b8>, panjang_harap: b64, nama: rangkaian) := kosong {
+    jika panjang_aktual != panjang_harap {
+        stdio::cetak("[BEDA %{nama}] panjang %{panjang_aktual}, harap %{panjang_harap}")
+        asersi(salah, nama)
+        kembalikan
+    }
+    i: b64 = 0
+    selagi i < panjang_aktual {
+        a: b8 = 0
+        h: b8 = 0
+        riskan {
+            a = *(aktual + i)
+            h = *(harap + i)
+        }
+        jika a != h {
+            stdio::cetak("[BEDA %{nama}] byte %{i}: %{a}, harap %{h}")
+            asersi(salah, nama)
+            kembalikan
+        }
+        i = i + 1
+    }
+    asersi(benar, nama)
+}
+
+
+fs asersi_sama_b64(aktual: b64, harap: b64, nama: rangkaian) := kosong {
+    jika aktual == harap {
+        asersi(benar, nama)
+    } lainnya {
+        stdio::cetak("[BEDA %{nama}] dapat %{aktual}, harap %{harap}")
+        asersi(salah, nama)
+    }
+}
+
+
+fs asersi_sama_rangkaian(aktual: rangkaian, harap: rangkaian, nama: rangkaian) := kosong {
+    jika stdrangkaian::erangkaian(aktual, harap) {
+        asersi(benar, nama)
+    } lainnya {
+        stdio::cetak("[BEDA %{nama}] dapat [%{aktual}], harap [%{harap}]")
+        asersi(salah, nama)
+    }
+}
+
+
+fs ukur(nama: rangkaian, iterasi: b64, fn: fs() -> kosong) := b64 {
+    jika iterasi <= 0 {
+        kembalikan -1
+    }
+    t0: b64 = stdwaktu::waktu_monotonik_ns()
+    i: b64 = 0
+    selagi i < iterasi {
+        fn()
+        i = i + 1
+    }
+    t1: b64 = stdwaktu::waktu_monotonik_ns()
+    total_ns: b64 = t1 - t0
+    jika total_ns < 0 {
+        total_ns = 0
+    }
+    per_op: b64 = total_ns / iterasi
+    stdio::cetak("[UKUR %{nama}] %{iterasi} kali, %{per_op} ns/op")
+    kembalikan per_op
+}
+
+
+rahasia  _jam_beku: b64 = 0
+rahasia  _jam_beku_aktif: bensal = salah
+
+
+fs jam_bekukan(ns: b64) := kosong {
+    _jam_beku = ns
+    _jam_beku_aktif = benar
+}
+
+
+fs jam_majukan(delta_ns: b64) := kosong {
+    jika _jam_beku_aktif {
+        _jam_beku = _jam_beku + delta_ns
+    }
+}
+
+
+fs jam_bebaskan() := kosong {
+    _jam_beku_aktif = salah
+}
+
+
+fs jam_sekarang() := b64 {
+    jika _jam_beku_aktif {
+        kembalikan _jam_beku
+    }
+
+    kembalikan stdwaktu::waktu_monotonik_ns()
+}
+
+
+fs acak_rentang(batas: b64) := b64 {
+    jika batas <= 0 {
+        kembalikan 0
+    }
+
+    kembalikan stdacak::acak_cepat() % batas
+}
+
+
+fs fuzz_jalankan(nama: rangkaian, iterasi: b64, benih: b64, ukuran_maks: b64, fn: fs(<b8>, b64) -> kosong) := b64 {
+    jika iterasi <= 0 || ukuran_maks <= 0 {
+        kembalikan -1
+    }
+    stdacak::rand_benih(benih)
+    riskan {
+        buf: <b8> = stdmemori::arc_alokasi(ukuran_maks)
+        i: b64 = 0
+        selagi i < iterasi {
+            n: b64 = 1 + acak_rentang(ukuran_maks)
+            stdacak::acak_isi(buf, n)
+            fn(buf, n)
+            i = i + 1
+        }
+    }
+    stdio::cetak("[FUZZ %{nama}] %{iterasi} iterasi, benih %{benih}")
+
+    kembalikan iterasi
+}
+
+
+fs tabel_jalankan(nama: rangkaian, n: b64, fn: fs(b64) -> b64) := b64 {
+    jika n < 0 {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < n {
+        rc: b64 = fn(i)
+        jika rc != 0 {
+            stdio::cetak("[TABEL %{nama}#%{i}] gagal: %{rc}")
+            kembalikan rc
+        }
+        i = i + 1
+    }
+    stdio::cetak("[TABEL %{nama}] %{n} kasus lolos")
+
+    kembalikan 0
+}

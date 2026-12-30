@@ -1,0 +1,121 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* milik_klon_nilai.hi — Ext-Klon: dispatch T_klon whole-value (custom clone).
+ *
+ * Memastikan salin-dalam (`fana b = a`) pada tipe bertipe-buffer memanggil
+ * `T_klon` (bukan memcpy dangkal):
+ *  1. salinan independen penuh (tulis via salinan tak mengubah sumber).
+ *  2. kedua pemilik di-drop terpisah tanpa double-free/crash
+ *     (T_lepas + ec_bebaskan per blok).
+ *  3. move `:m` tetap tanpa-drop.
+ * Konvensi uji_campur: sukses = exit 0.
+ */
+butuh "std/stdio"
+butuh "std/stdmemori"
+
+struktur Pencatat {
+    buf: <b64>,
+    n: b64
+}
+
+ g_lepas: b64 = 0
+
+fs Pencatat_lepas(p: <Pencatat>) := kosong {
+    g_lepas = g_lepas + 1
+    jika p == (nihil sebagai <Pencatat>) {
+        kembalikan
+    }
+    riskan {
+        jika (*p).buf != (nihil sebagai <b64>) {
+            stdmemori::bebaskan((*p).buf sebagai <b8>)
+        }
+        stdmemori::ec_bebaskan(p sebagai <b8>)
+    }
+}
+
+fs Pencatat_klon(s: <Pencatat>) := <Pencatat> {
+    jika s == (nihil sebagai <Pencatat>) {
+        kembalikan nihil sebagai <Pencatat>
+    }
+    riskan {
+         d: <Pencatat> = stdmemori::ec_alokasi(16) sebagai <Pencatat>
+        jika d == (nihil sebagai <Pencatat>) {
+            kembalikan nihil sebagai <Pencatat>
+        }
+         n: b64 = (*s).n
+        (*d).n = n
+        (*d).buf = nihil sebagai <b64>
+        jika (*s).buf != (nihil sebagai <b64>) && n > 0 {
+             nb: <b64> = stdmemori::alokasi_nol(n * 8) sebagai <b64>
+            jika nb == (nihil sebagai <b64>) {
+                stdmemori::ec_bebaskan(d sebagai <b8>)
+                kembalikan nihil sebagai <Pencatat>
+            }
+             i: b64 = 0
+            selagi i < n {
+                nb[i] = (*s).buf[i]
+                i = i + 1
+            }
+            (*d).buf = nb
+        }
+        kembalikan d
+    }
+    kembalikan nihil sebagai <Pencatat>
+}
+
+fs buat_cat(n: b64) := Pencatat {
+     c: Pencatat = Pencatat { buf: nihil sebagai <b64>, n: n }
+    riskan {
+        c.buf = stdmemori::alokasi_nol(n * 8) sebagai <b64>
+         i: b64 = 0
+        selagi i < n {
+            c.buf[i] = 11 + i
+            i = i + 1
+        }
+    }
+    kembalikan c
+}
+
+fs uji_klon() := b64 {
+     a: Pencatat = buat_cat(3)
+     b: Pencatat = a
+    riskan {
+        b.buf[0] = 99
+        jika a.buf[0] != 11 { kembalikan 1 }
+        jika b.buf[0] != 99 { kembalikan 2 }
+    }
+    jika b.n != 3 { kembalikan 3 }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    /* 1+2. Klon independen + dua drop tanpa crash. */
+    jika uji_klon() != 0 { kembalikan 1 }
+    jika g_lepas != 2 { kembalikan 2 }
+
+    /* 3. Move tetap tanpa-drop. */
+     m: Pencatat = buat_cat(2)
+     n2: Pencatat = :m
+    jika g_lepas != 2 { kembalikan 3 }
+    jika n2.n != 2 { kembalikan 4 }
+    riskan {
+        jika n2.buf[1] != 12 { kembalikan 5 }
+    }
+
+    stdio::cetak("milik-klon-nilai: ok\n")
+    kembalikan 0
+}

@@ -1,0 +1,189 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas pemeriksaan dan pengelolaan hak akses/izin berkas. */
+
+
+butuh "std/stdrangkaian"
+butuh "../internal/low/osport"
+
+
+kekal HAK_STIKI: b64 = 512
+kekal HAK_SETGID: b64 = 1024
+kekal HAK_SETUID: b64 = 2048
+
+kekal HAK_P_BACA: b64 = 256
+kekal HAK_P_TULIS: b64 = 128
+kekal HAK_P_JALAN: b64 = 64
+kekal HAK_K_BACA: b64 = 32
+kekal HAK_K_TULIS: b64 = 16
+kekal HAK_K_JALAN: b64 = 8
+kekal HAK_L_BACA: b64 = 4
+kekal HAK_L_TULIS: b64 = 2
+kekal HAK_L_JALAN: b64 = 1
+
+
+kekal MODE_400: b64 = 256
+kekal MODE_444: b64 = 292
+kekal MODE_600: b64 = 384
+kekal MODE_644: b64 = 420
+kekal MODE_700: b64 = 448
+kekal MODE_755: b64 = 493
+kekal MODE_777: b64 = 511
+
+
+fs ubah(jalur: rangkaian, mode: b64) := b64 {
+    jika jalur.panjang() == 0 {
+        kembalikan -2
+    }
+    kembalikan osport::__chmod(jalur sebagai <b8>, mode)
+}
+
+
+fs ubah_fd(fd: b64, mode: b64) := b64 {
+    kembalikan osport::__fchmod(fd, mode)
+}
+
+
+fs topeng(mode: b64) := b64 {
+    kembalikan osport::__umask(mode)
+}
+
+
+fs topeng_sekarang() := b64 {
+    p: b64 = osport::__umask(0)
+    jika p < 0 {
+        kembalikan p
+    }
+    pulih: b64 = osport::__umask(p)
+    jika pulih < 0 {
+        kembalikan -1
+    }
+    kembalikan p
+}
+
+
+fs punya(mode: b64, bit: b64) := bensal {
+    kembalikan (mode & bit) != 0
+}
+
+
+fs pasang(mode: b64, bit: b64) := b64 {
+    kembalikan mode | bit
+}
+
+
+fs lepas_bit(mode: b64, bit: b64) := b64 {
+    kembalikan mode & (4095 - bit)
+}
+
+rahasia fs haruf_bit(mode: b64, bit: b64, aktif: karakter) := karakter {
+    jika (mode & bit) != 0 {
+        kembalikan aktif
+    }
+    kembalikan '-'
+}
+
+
+fs format(mode: b64) := rangkaian {
+    keluar: rangkaian = ""
+    g: b64 = 0
+    selagi g < 3 {
+
+        dasar: b64 = 64
+        jika g == 1 {
+            dasar = 8
+        } lain jika g == 2 {
+            dasar = 1
+        }
+        r: karakter = haruf_bit(mode, dasar * 4, 'r')
+        t: karakter = haruf_bit(mode, dasar * 2, 'w')
+        jalan: bensal = (mode & dasar) != 0
+        x: karakter = '-'
+        jika jalan {
+            x = 'x'
+        }
+        bendera: b64 = 0
+        jika g == 0 {
+            bendera = HAK_SETUID
+        } lain jika g == 1 {
+            bendera = HAK_SETGID
+        } lainnya {
+            bendera = HAK_STIKI
+        }
+        jika (mode & bendera) != 0 {
+            jika jalan {
+                x = 's'
+            } lainnya {
+                x = 'S'
+            }
+            jika g == 2 {
+                jika jalan {
+                    x = 't'
+                } lainnya {
+                    x = 'T'
+                }
+            }
+        }
+        keluar = stdrangkaian::gabung(stdrangkaian::gabung(stdrangkaian::gabung(keluar, "%{r}"), "%{t}"), "%{x}")
+        g = g + 1
+    }
+    kembalikan keluar
+}
+
+
+fs urai(teks: rangkaian) := b64 {
+    n: b64 = teks.panjang()
+    jika n != 9 {
+        kembalikan -1
+    }
+    mode: b64 = 0
+    g: b64 = 0
+    selagi g < 3 {
+
+        dasar: b64 = 64
+        jika g == 1 {
+            dasar = 8
+        } lain jika g == 2 {
+            dasar = 1
+        }
+        cr: karakter = teks[g * 3]
+        cw: karakter = teks[g * 3 + 1]
+        cx: karakter = teks[g * 3 + 2]
+        jika cr == 'r' || cr == 'R' {
+            mode = mode | (dasar * 4)
+        } lain jika cr != '-' {
+            kembalikan -1
+        }
+        jika cw == 'w' || cw == 'W' {
+            mode = mode | (dasar * 2)
+        } lain jika cw != '-' {
+            kembalikan -1
+        }
+        jika cx == 'x' || cx == 'X' {
+            mode = mode | dasar
+        } lain jika cx == 's' || cx == 'S' || cx == 't' || cx == 'T' {
+
+            jika cx == 's' || cx == 't' {
+                mode = mode | dasar
+            }
+        } lain jika cx != '-' {
+            kembalikan -1
+        }
+        g = g + 1
+    }
+    kembalikan mode
+}

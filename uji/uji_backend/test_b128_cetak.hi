@@ -1,0 +1,87 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Cetak desimal penuh b128/tb128 via formatter %w/%W (R51-fmt).
+ *
+ * Konvensi uji_terus: kembalikan 0 = lulus; !=0 = nomor tahap gagal.
+ * Setiap tahap membandingkan rangkaian hasil interpolasi "%{v}" dengan
+ * literal desimal yang diharapkan (assert string sejati — gagal non-nol
+ * bila formatter salah; tidak seperti b128.hi yang vacuous).
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* 1: b128 literal 2^127-1 (jalur fold dua-kata dari teks). */
+     m1: b128 = 170141183460469231731687303715884105727 sebagai b128
+    jika ("%{m1}" == "170141183460469231731687303715884105727") == salah { kembalikan 1 }
+
+    /* 2: b128 literal -(2^127-1). */
+     m2: b128 = 0 - 170141183460469231731687303715884105727 sebagai b128
+    jika ("%{m2}" == "-170141183460469231731687303715884105727") == salah { kembalikan 2 }
+
+    /* 3: tb128 literal 2^128-1. */
+     m3: tb128 = 340282366920938463463374607431768211455 sebagai tb128
+    jika ("%{m3}" == "340282366920938463463374607431768211455") == salah { kembalikan 3 }
+
+    /* 4: b128 -2^127 via geser (jalur aritmetika, bukan literal). */
+     m4: b128 = (1 sebagai b128) << 127
+    jika ("%{m4}" == "-170141183460469231731687303715884105728") == salah { kembalikan 4 }
+
+    /* 5: batas 2^64 — tb128 (0,1) dan (maks,0): transisi hi nol→tak-nol. */
+     m5a: tb128 = 18446744073709551615 sebagai tb128
+    jika ("%{m5a}" == "18446744073709551615") == salah { kembalikan 5 }
+     m5b: tb128 = 18446744073709551616 sebagai tb128
+    jika ("%{m5b}" == "18446744073709551616") == salah { kembalikan 6 }
+
+    /* 6: kecil: 0, 1, -1 (jalur nol & satu digit). */
+     m6a: b128 = 0 sebagai b128
+    jika ("%{m6a}" == "0") == salah { kembalikan 7 }
+     m6b: b128 = 1 sebagai b128
+    jika ("%{m6b}" == "1") == salah { kembalikan 8 }
+     m6c: b128 = (0 - 1) sebagai b128
+    jika ("%{m6c}" == "-1") == salah { kembalikan 9 }
+
+    /* 7: 2^100 via geser (div berulang multi-iterasi). */
+     m7: tb128 = (1 sebagai tb128) << 100
+    jika ("%{m7}" == "1267650600228229401496703205376") == salah { kembalikan 10 }
+
+    /* 8: dua wide dalam satu string (chunk multi-nilai). */
+     m8: rangkaian = "%{m1}|%{m3}"
+    jika (m8 == "170141183460469231731687303715884105727|340282366920938463463374607431768211455") == salah { kembalikan 11 }
+
+    /* 9: 7 sempit + 1 wide (kasus genang 7+2: pre-flush chunk). */
+     n0: b64 = 0
+     m9: rangkaian = "%{n0}-%{n0}-%{n0}-%{n0}-%{n0}-%{n0}-%{n0}-%{m1}"
+    jika (m9 == "0-0-0-0-0-0-0-170141183460469231731687303715884105727") == salah { kembalikan 12 }
+
+    /* 10: 4 wide = 8 slot pas (batas chunk tepat). */
+     m10: rangkaian = "%{m6b}-%{m6b}-%{m6b}-%{m6b}"
+    jika (m10 == "1-1-1-1") == salah { kembalikan 13 }
+
+    /* 11: 8 sempit + 1 wide (wide membuka chunk baru). */
+     m11: rangkaian = "%{n0}-%{n0}-%{n0}-%{n0}-%{n0}-%{n0}-%{n0}-%{n0}-%{m3}"
+    jika (m11 == "0-0-0-0-0-0-0-0-340282366920938463463374607431768211455") == salah { kembalikan 14 }
+
+    /* 12: tepi 64-bit dalam wadah 128: INT64_MIN/MAX sebagai b128. */
+     m12a: b128 = (0 - 9223372036854775807 - 1) sebagai b128
+    jika ("%{m12a}" == "-9223372036854775808") == salah { kembalikan 15 }
+     m12b: b128 = 9223372036854775807 sebagai b128
+    jika ("%{m12b}" == "9223372036854775807") == salah { kembalikan 16 }
+
+    stdio::cetak("b128-cetak: ok")
+    kembalikan 0
+}

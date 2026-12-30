@@ -1,0 +1,90 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdsandi"
+butuh "std/stdtls"
+
+rahasia fs sama(a: <b8>, b: <b8>, n: b64) := b64 {
+     i: b64 = 0
+    selagi i < n {
+         x: b64 = 0
+         y: b64 = 0
+        riskan {
+            x = ((*((a sebagai b64 + i) sebagai <b8>)) sebagai b64)
+            y = ((*((b sebagai b64 + i) sebagai <b8>)) sebagai b64)
+        }
+        jika x != y {
+            kembalikan 1
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     n: b64 = 0
+     priv: <b8> = stdkode::heksa_dekod("d09d0bc5d23c9ab59058c82a8de9e92db319dcb96f34ecea779e84072d8f366c", &n)
+     sp: <b8> = stdkode::heksa_dekod("3d3e3581d0b14c7f610445290a29887ddcf749ebd74e2030175a1b2bffc2b137", &n)
+     ch: <b8> = stdkode::heksa_dekod("16030100820100007e0303000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000002130301000053002b0003020304000a00040002001d000d000400020807003300260024001d0020674053d00323bbd225cce1410877d3ca5d23db7bc824357c13efc4323f4ad13d0000000e000c0000096c6f63616c686f7374", &n)
+     sh: <b8> = stdkode::heksa_dekod("0200005603033edbf083141824916630e999bc6b2a5996c314b194a25abfb9ef74c93a53029200130300002e002b0002030400330024001d00203d3e3581d0b14c7f610445290a29887ddcf749ebd74e2030175a1b2bffc2b137", &n)
+     hs_h: <b8> = stdkode::heksa_dekod("2ff83988ba1920003f1d1d55f95e8d5a871286d73bfde99c3255148be2b49ee3", &n)
+     chs_h: <b8> = stdkode::heksa_dekod("69debf3da94cfc549bce3f3d5ee4c4fb40301ee0bff6e0c7f882ba10475a3ad8", &n)
+     shs_h: <b8> = stdkode::heksa_dekod("eb9e72ebc4c02ccd4f3a3e387d367ecd17904f4628863a0dadb3c47552f5348f", &n)
+     hs: <b8> = nihil sebagai <b8>
+     chs: <b8> = nihil sebagai <b8>
+     shs: <b8> = nihil sebagai <b8>
+     h1: <b8> = nihil sebagai <b8>
+     tr: <b8> = stdtls::tls13_transkrip_baru()
+    riskan {
+        hs = stdmemori::alokasi_nol(32)
+        chs = stdmemori::alokasi_nol(32)
+        shs = stdmemori::alokasi_nol(32)
+        h1 = stdmemori::alokasi_nol(32)
+    }
+     shared: <b8> = nihil sebagai <b8>
+    riskan {
+        shared = stdmemori::alokasi_nol(32)
+    }
+    jika stdsandi::x25519(shared, priv, sp) == salah {
+        kembalikan 1
+    }
+    stdtls::tls13_rahasia_handshake(shared, hs)
+    stdtls::tls13_transkrip_tambah(tr, ch + 5, 130)
+    stdtls::tls13_transkrip_tambah(tr, sh, 90)
+    stdtls::tls13_transkrip_ringkasan(tr, h1)
+    stdtls::tls13_rahasia_trafik(hs, h1, chs, shs)
+    jika sama(hs, hs_h, 32) != 0 || sama(chs, chs_h, 32) != 0 || sama(shs, shs_h, 32) != 0 {
+        kembalikan 2
+    }
+    riskan {
+        stdmemori::bebaskan(priv)
+        stdmemori::bebaskan(sp)
+        stdmemori::bebaskan(ch)
+        stdmemori::bebaskan(sh)
+        stdmemori::bebaskan(hs_h)
+        stdmemori::bebaskan(chs_h)
+        stdmemori::bebaskan(shs_h)
+        stdmemori::bebaskan(hs)
+        stdmemori::bebaskan(chs)
+        stdmemori::bebaskan(shs)
+        stdmemori::bebaskan(h1)
+        stdmemori::bebaskan(shared)
+    }
+    stdtls::tls13_transkrip_lepas(tr)
+    kembalikan 0
+}

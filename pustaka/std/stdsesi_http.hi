@@ -1,0 +1,180 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengelolaan sesi HTTP sisi server berbasis token. */
+
+butuh "std/stdacak"
+butuh "std/stdkode"
+butuh "std/stdkonfig"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+
+kekal SESI_NAMA_COOKIE: rangkaian = "sesi"
+
+struktur SesiHttp {
+    data: <stdkonfig::Konfig>,
+    kedaluwarsa: <stdkonfig::Konfig>,
+    baku_ttl: b64
+}
+
+fs sesi_baru(ttl_detik: b64) := <SesiHttp> {
+    s: <SesiHttp> = nihil sebagai <SesiHttp>
+    riskan {
+        s = stdmemori::alokasi_nol(24) sebagai <SesiHttp>
+    }
+    jika s == (nihil sebagai <SesiHttp>) {
+        kembalikan nihil sebagai <SesiHttp>
+    }
+    (*s).data = stdkonfig::konfig_baru()
+    (*s).kedaluwarsa = stdkonfig::konfig_baru()
+    (*s).baku_ttl = ttl_detik
+    jika (*s).data == (nihil sebagai <stdkonfig::Konfig>) {
+        riskan {
+            stdmemori::bebaskan(s sebagai <b8>)
+        }
+        kembalikan nihil sebagai <SesiHttp>
+    }
+    jika (*s).kedaluwarsa == (nihil sebagai <stdkonfig::Konfig>) {
+        stdkonfig::konfig_lepas((*s).data)
+        riskan {
+            stdmemori::bebaskan(s sebagai <b8>)
+        }
+        kembalikan nihil sebagai <SesiHttp>
+    }
+    kembalikan s
+}
+
+fs sesi_lepas(s: <SesiHttp>) := kosong {
+    jika s == (nihil sebagai <SesiHttp>) {
+        kembalikan
+    }
+    stdkonfig::konfig_lepas((*s).data)
+    stdkonfig::konfig_lepas((*s).kedaluwarsa)
+    riskan {
+        stdmemori::bebaskan(s sebagai <b8>)
+    }
+}
+
+fs sesi_buat(s: <SesiHttp>, ttl_detik: b64) := rangkaian {
+    jika s == (nihil sebagai <SesiHttp>) {
+        kembalikan ""
+    }
+    id: rangkaian = csrf_token_baru(16)
+    jika id.panjang() == 0 {
+        kembalikan ""
+    }
+    ttl: b64 = ttl_detik
+    jika ttl == 0 {
+        ttl = (*s).baku_ttl
+    }
+    exp: b64 = stdwaktu::waktuepoch() + ttl
+    stdkonfig::konfig_taruh((*s).kedaluwarsa, id, "%{exp}")
+    kembalikan id
+}
+
+fs sesi_hidup(s: <SesiHttp>, id: rangkaian) := bensal {
+    jika s == (nihil sebagai <SesiHttp>) {
+        kembalikan salah
+    }
+    jika id.panjang() == 0 {
+        kembalikan salah
+    }
+    exp: rangkaian = stdkonfig::konfig_ambil((*s).kedaluwarsa, "", id)
+    jika exp.panjang() == 0 {
+        kembalikan salah
+    }
+    v: b64 = 0
+    jika stdrangkaian::ke_b64_ketat(exp, 10, &v) == salah {
+        kembalikan salah
+    }
+    kembalikan stdwaktu::waktuepoch() < v
+}
+
+fs sesi_taruh(s: <SesiHttp>, id: rangkaian, kunci: rangkaian, nilai: rangkaian) := kosong {
+    jika s == (nihil sebagai <SesiHttp>) {
+        kembalikan
+    }
+    jika sesi_hidup(s, id) == salah {
+        kembalikan
+    }
+    stdkonfig::konfig_taruh((*s).data, "%{id}.%{kunci}", nilai)
+}
+
+fs sesi_ambil(s: <SesiHttp>, id: rangkaian, kunci: rangkaian) := rangkaian {
+    jika s == (nihil sebagai <SesiHttp>) {
+        kembalikan ""
+    }
+    jika sesi_hidup(s, id) == salah {
+        kembalikan ""
+    }
+    kembalikan stdkonfig::konfig_ambil((*s).data, "", "%{id}.%{kunci}")
+}
+
+fs sesi_hapus(s: <SesiHttp>, id: rangkaian) := kosong {
+    jika s == (nihil sebagai <SesiHttp>) {
+        kembalikan
+    }
+    stdkonfig::konfig_taruh((*s).kedaluwarsa, id, "0")
+}
+
+fs sesi_bersihkan(s: <SesiHttp>) := b64 {
+    jika s == (nihil sebagai <SesiHttp>) {
+        kembalikan -1
+    }
+    buang: b64 = 0
+    kini: b64 = stdwaktu::waktuepoch()
+    k: <stdkonfig::Konfig> = (*s).kedaluwarsa
+    i: b64 = 0
+    selagi i < stdkonfig::konfig_jumlah(k) {
+        kn: rangkaian = ""
+        vn: rangkaian = ""
+        riskan {
+            kn = (*k).kunci[i]
+            vn = (*k).nilai[i]
+        }
+        v: b64 = 0
+        jika stdrangkaian::ke_b64_ketat(vn, 10, &v) == salah || kini >= v {
+            stdkonfig::konfig_taruh((*s).kedaluwarsa, kn, "0")
+            buang = buang + 1
+        }
+        i = i + 1
+    }
+    kembalikan buang
+}
+
+fs sesi_cookie_keluar(id: rangkaian) := rangkaian {
+    kembalikan "sesi=%{id}; Path=/; HttpOnly"
+}
+
+rahasia fs csrf_token_baru(n_bajt: b64) := rangkaian {
+    jika n_bajt <= 0 || n_bajt > 64 {
+        kembalikan ""
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(n_bajt)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    stdacak::acak_isi(buf, n_bajt)
+    hasil: rangkaian = stdkode::heksa_enkod(buf, n_bajt)
+    riskan {
+        stdmemori::bebaskan(buf)
+    }
+    kembalikan hasil
+}

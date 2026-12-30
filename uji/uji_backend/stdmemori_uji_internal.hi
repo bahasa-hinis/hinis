@@ -1,0 +1,50 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji alokator v2 (internal/low) via stdalokasi — satu-satunya pintu
+ * resmi alokasi-raw. Menutup uji lama stdmemori (R46). */
+butuh "std/stdmemori"
+butuh "std/stdio"
+
+fs utama() := b64 {
+     p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = stdmemori::alokasi_nol(64)
+    }
+    jika p == (nihil sebagai <b8>) { kembalikan 1 }
+    riskan {
+         i: b64 = 0
+        selagi i < 64 {
+            *(p + i) = (i % 251) sebagai b8
+            i = i + 1
+        }
+    }
+    riskan {
+        stdmemori::isi_memori(p + 8, 7 sebagai b8, 16)
+    }
+    riskan {
+         j: b64 = 8
+        selagi j < 24 {
+            jika *(p + j) != (7 sebagai b8) { kembalikan 2 }
+            j = j + 1
+        }
+    }
+    riskan {
+        stdmemori::bebaskan(p)
+    }
+    stdio::cetak("uji-alokasi-internal: ok\n")
+    kembalikan 0
+}

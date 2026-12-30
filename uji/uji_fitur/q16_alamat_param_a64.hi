@@ -1,0 +1,41 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* FC3/Q16: alamat parameter a64 menghasilkan byte IEEE yang benar */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdkode"
+fs tulis_bits(v: a64, dst: <b8>) := kosong {
+    riskan {
+        stdmemori::salin_memori(dst, (&v) sebagai <b8>, 8)
+    }
+}
+fs utama() := b64 {
+     buf: [b8 :> 8]
+     p: <b8> = (&buf) sebagai <b8>
+    tulis_bits(2.5, p)
+    /* LE 2.5 = 00 00 00 00 00 00 04 40 */
+    riskan {
+        jika *(p) != (0 sebagai b8) { kembalikan 1 }
+        jika *(p + 6) != (4 sebagai b8) { kembalikan 2 }
+        jika *(p + 7) != (0x40 sebagai b8) { kembalikan 3 }
+    }
+     hx: rangkaian = stdkode::heksa_enkod(p, 8)
+    jika !stdrangkaian::erangkaian(hx, "0000000000000440") { kembalikan 4 }
+    stdio::cetak("q16 ok")
+    kembalikan 0
+}

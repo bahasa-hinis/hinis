@@ -1,0 +1,421 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Klien dan server HTTPS di atas lapisan koneksi TLS (stdtls_conn). */
+
+butuh "std/stdacak"
+butuh "std/stdalamat"
+butuh "std/stdhttp"
+butuh "std/stdial"
+butuh "std/stdmemori"
+butuh "std/stdnet"
+butuh "std/stdrangkaian"
+butuh "std/stdtls_conn"
+butuh "std/stdtrust"
+butuh "std/stdwaktu"
+
+
+kekal HTTPS_PORT_BAWAAN: b64 = 443
+kekal HTTPS_BATAS_JAWAB: b64 = 8388608
+kekal HTTPS_POTONGAN:   b64 = 8192
+
+
+struktur Https {
+    fd:   b64,
+    k:    <stdtls_conn::TlsKlien>,
+    acak: <b8>,
+    priv: <b8>
+
+}
+
+
+fs https_baru() := <Https> {
+    h: <Https> = stdmemori::alokasi_nol(32) sebagai <Https>
+    jika h == (nihil sebagai <Https>) {
+        kembalikan nihil sebagai <Https>
+    }
+    (*h).fd = -1
+    (*h).k = nihil sebagai <stdtls_conn::TlsKlien>
+    (*h).acak = nihil sebagai <b8>
+    (*h).priv = nihil sebagai <b8>
+    riskan {
+        (*h).acak = stdmemori::alokasi_nol(32)
+        (*h).priv = stdmemori::alokasi_nol(32)
+    }
+    jika (*h).acak == (nihil sebagai <b8>) || (*h).priv == (nihil sebagai <b8>) {
+        https_lepas(h)
+        kembalikan nihil sebagai <Https>
+    }
+    stdacak::acak_isi((*h).acak, 32)
+    stdacak::acak_isi((*h).priv, 32)
+    kembalikan h
+
+}
+
+
+fs https_tutup(h: <Https>) := kosong {
+    jika h == (nihil sebagai <Https>) {
+        kembalikan
+    }
+    jika (*h).k != (nihil sebagai <stdtls_conn::TlsKlien>) {
+        stdtls_conn::tls_klien_tutup((*h).k)
+        (*h).k = nihil sebagai <stdtls_conn::TlsKlien>
+    }
+    jika (*h).fd >= 0 {
+        stdnet::tcptutup((*h).fd)
+        (*h).fd = -1
+    }
+
+}
+
+
+fs https_lepas(h: <Https>) := kosong {
+    jika h == (nihil sebagai <Https>) {
+        kembalikan
+    }
+    https_tutup(h)
+    riskan {
+        stdmemori::bebaskan((*h).acak)
+        stdmemori::bebaskan((*h).priv)
+        stdmemori::bebaskan(h sebagai <b8>)
+    }
+
+}
+
+
+fs _https_port_normalisasi(port: b64) := tb16 {
+    jika port > 0 && port < 65536 {
+        kembalikan port sebagai tb16
+    }
+
+    kembalikan HTTPS_PORT_BAWAAN sebagai tb16
+
+}
+
+
+fs https_hubung(h: <Https>, host: rangkaian, port: b64, batas_ms: b64, ca_der: <b8>, ca_n: b64) := b64 {
+    jika h == (nihil sebagai <Https>) {
+        kembalikan -1
+    }
+    jika host.panjang() == 0 {
+        kembalikan -1
+    }
+    https_tutup(h)
+    p: tb16 = _https_port_normalisasi(port)
+    fd: b64 = stdial::dial(host, p, batas_ms)
+    jika fd < 0 {
+        kembalikan -3
+    }
+    (*h).fd = fd
+    (*h).k = stdtls_conn::tls_klien_baru()
+    jika (*h).k == (nihil sebagai <stdtls_conn::TlsKlien>) {
+        https_tutup(h)
+        kembalikan -2
+    }
+    rc: b64 = stdtls_conn::tls_klien_hubung((*h).k, fd, host, (*h).acak, (*h).priv, ca_der, ca_n, host, stdwaktu::waktuepoch())
+    jika rc != 0 {
+        https_tutup(h)
+        kembalikan -4
+    }
+    kembalikan 0
+
+}
+
+
+fs https_hubung_trust(h: <Https>, host: rangkaian, port: b64, batas_ms: b64, trust: <stdtrust::Trust>) := b64 {
+    jika trust == (nihil sebagai <stdtrust::Trust>) {
+        kembalikan -1
+    }
+    n_ca: b64 = 0
+    ca: <b8> = stdtrust::trust_ambil(trust, 0, &n_ca)
+    jika ca == (nihil sebagai <b8>) || n_ca <= 0 {
+        kembalikan -5
+    }
+    kembalikan https_hubung(h, host, port, batas_ms, ca, n_ca)
+
+}
+
+
+fs https_kirim(h: <Https>, req: rangkaian) := b64 {
+    jika h == (nihil sebagai <Https>) || (*h).k == (nihil sebagai <stdtls_conn::TlsKlien>) {
+        kembalikan -1
+    }
+    n: b64 = req.panjang()
+    jika n == 0 {
+        kembalikan -1
+    }
+    kembalikan stdtls_conn::tls_klien_kirim((*h).k, req sebagai <b8>, n)
+
+}
+
+
+fs https_terima(h: <Https>, buf: <b8>, n: b64) := b64 {
+    jika h == (nihil sebagai <Https>) || (*h).k == (nihil sebagai <stdtls_conn::TlsKlien>) {
+        kembalikan -1
+    }
+    jika buf == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan -1
+    }
+    kembalikan stdtls_conn::tls_klien_terima((*h).k, buf, n)
+
+}
+
+
+fs _https_minta_siap(h: <Https>, host: rangkaian, port: b64, metode: rangkaian, jalur: rangkaian, isi: rangkaian, jenis_isi: rangkaian) := rangkaian {
+    host_tampil: rangkaian = host
+    jika port > 0 && port != HTTPS_PORT_BAWAAN {
+        host_tampil = stdrangkaian::gabung(host, stdrangkaian::gabung(":", stdrangkaian::b64_ke_rangkaian(port, 10)))
+    }
+    req: rangkaian = stdhttp::bangun_permintaan(metode, jalur, host_tampil, isi, jenis_isi)
+    jika https_kirim(h, req) < 0 {
+        kembalikan ""
+    }
+    kembalikan _https_baca_respons(h)
+
+}
+
+
+fs https_minta(host: rangkaian, port: b64, metode: rangkaian, jalur: rangkaian, isi: rangkaian, jenis_isi: rangkaian, batas_ms: b64, ca_der: <b8>, ca_n: b64) := rangkaian {
+    h: <Https> = https_baru()
+    jika h == (nihil sebagai <Https>) {
+        kembalikan ""
+    }
+    keluar: rangkaian = ""
+    rc: b64 = https_hubung(h, host, port, batas_ms, ca_der, ca_n)
+    jika rc == 0 {
+        keluar = _https_minta_siap(h, host, _https_port_normalisasi(port) sebagai b64, metode, jalur, isi, jenis_isi)
+    }
+    https_lepas(h)
+    kembalikan keluar
+
+}
+
+
+fs https_minta_trust(host: rangkaian, port: b64, metode: rangkaian, jalur: rangkaian, isi: rangkaian, jenis_isi: rangkaian, batas_ms: b64, trust: <stdtrust::Trust>) := rangkaian {
+    h: <Https> = https_baru()
+    jika h == (nihil sebagai <Https>) {
+        kembalikan ""
+    }
+    keluar: rangkaian = ""
+    rc: b64 = https_hubung_trust(h, host, port, batas_ms, trust)
+    jika rc == 0 {
+        keluar = _https_minta_siap(h, host, _https_port_normalisasi(port) sebagai b64, metode, jalur, isi, jenis_isi)
+    }
+    https_lepas(h)
+    kembalikan keluar
+
+}
+
+
+fs https_ambil(url: rangkaian, metode: rangkaian, batas_ms: b64, ca_der: <b8>, ca_n: b64) := rangkaian {
+    u: stdalamat::Alamat = stdalamat::urai(url)
+    jika !u.sahih {
+        kembalikan ""
+    }
+    jika u.skema != "https" {
+        kembalikan ""
+    }
+    port: b64 = HTTPS_PORT_BAWAAN
+    jika u.port > 0 {
+        port = u.port
+    }
+    jalur: rangkaian = u.jalur
+    jika jalur.panjang() == 0 {
+        jalur = "/"
+    }
+    kueri: rangkaian = u.kueri
+    jika kueri.panjang() > 0 {
+        jalur = stdrangkaian::gabung(jalur, stdrangkaian::gabung("?", kueri))
+    }
+    kembalikan https_minta(u.host, port, metode, jalur, "", "", batas_ms, ca_der, ca_n)
+
+}
+
+
+fs _https_baca_respons(h: <Https>) := rangkaian {
+    keluar: <b8> = nihil sebagai <b8>
+    buf: <b8> = nihil sebagai <b8>
+    total: b64 = 0
+    meluap: b64 = 0
+    riskan {
+        keluar = stdmemori::arc_alokasi(HTTPS_BATAS_JAWAB + 1)
+        jika keluar == (nihil sebagai <b8>) {
+            kembalikan ""
+        }
+        buf = stdmemori::alokasi_nol(HTTPS_POTONGAN)
+        jika buf == (nihil sebagai <b8>) {
+            stdmemori::arc_bebaskan(keluar)
+            kembalikan ""
+        }
+        selagi benar {
+            r: b64 = https_terima(h, buf, HTTPS_POTONGAN)
+            jika r <= 0 {
+                hentikan
+            }
+            jika total + r > HTTPS_BATAS_JAWAB {
+                meluap = 1
+                hentikan
+            }
+            stdmemori::salin_memori(keluar + total, buf, r)
+            total = total + r
+        }
+        stdmemori::bebaskan(buf)
+        *((keluar sebagai b64 + total) sebagai <b8>) = 0 sebagai b8
+        jika meluap != 0 || total == 0 {
+            riskan {
+                stdmemori::arc_bebaskan(keluar)
+            }
+            kembalikan ""
+        }
+        kembalikan keluar sebagai rangkaian
+    }
+
+}
+
+
+struktur HttpsServer {
+    fd:   b64,
+    s:    <stdtls_conn::TlsServer>,
+    acak: <b8>,
+    priv: <b8>
+}
+
+
+fs https_server_baru() := <HttpsServer> {
+    h: <HttpsServer> = stdmemori::alokasi_nol(32) sebagai <HttpsServer>
+    jika h == (nihil sebagai <HttpsServer>) {
+        kembalikan nihil sebagai <HttpsServer>
+    }
+    (*h).fd = -1
+    (*h).s = nihil sebagai <stdtls_conn::TlsServer>
+    (*h).acak = nihil sebagai <b8>
+    (*h).priv = nihil sebagai <b8>
+    riskan {
+        (*h).acak = stdmemori::alokasi_nol(32)
+        (*h).priv = stdmemori::alokasi_nol(32)
+    }
+    jika (*h).acak == (nihil sebagai <b8>) || (*h).priv == (nihil sebagai <b8>) {
+        https_server_lepas(h)
+        kembalikan nihil sebagai <HttpsServer>
+    }
+
+    kembalikan h
+}
+
+
+fs https_server_tutup(h: <HttpsServer>) := kosong {
+    jika h == (nihil sebagai <HttpsServer>) {
+        kembalikan
+    }
+    jika (*h).s != (nihil sebagai <stdtls_conn::TlsServer>) {
+        stdtls_conn::tls_server_tutup((*h).s)
+        (*h).s = nihil sebagai <stdtls_conn::TlsServer>
+    }
+    jika (*h).fd >= 0 {
+        stdnet::tcptutup((*h).fd)
+        (*h).fd = -1
+    }
+}
+
+
+fs https_server_lepas(h: <HttpsServer>) := kosong {
+    jika h == (nihil sebagai <HttpsServer>) {
+        kembalikan
+    }
+    https_server_tutup(h)
+    riskan {
+        stdmemori::bebaskan((*h).acak)
+        stdmemori::bebaskan((*h).priv)
+        stdmemori::bebaskan(h sebagai <b8>)
+    }
+}
+
+
+fs https_server_hubung(
+    h: <HttpsServer>,
+    fd: b64,
+    sert_der: <b8>,
+    sert_n: b64,
+    kunci_seed32: <b8>,
+    kunci_pub32: <b8>,
+    kini: b64,
+    tiket_kunci16: <b8>
+) := b64 {
+    jika h == (nihil sebagai <HttpsServer>) {
+        kembalikan -1
+    }
+    https_server_tutup(h)
+    s: <stdtls_conn::TlsServer> = stdtls_conn::tls_server_baru()
+    jika s == (nihil sebagai <stdtls_conn::TlsServer>) {
+        kembalikan -2
+    }
+    stdacak::acak_isi((*h).acak, 32)
+    stdacak::acak_isi((*h).priv, 32)
+    rc: b64 = stdtls_conn::tls_server_hubung(s, fd, sert_der, sert_n, kunci_seed32, kunci_pub32, (*h).acak, (*h).priv, kini, tiket_kunci16)
+    jika rc != 0 {
+        stdnet::tcptutup(fd)
+        stdtls_conn::tls_server_lepas(s)
+        kembalikan rc
+    }
+    (*h).fd = fd
+    (*h).s = s
+
+    kembalikan 0
+}
+
+
+fs https_server_dilanjutkan(h: <HttpsServer>) := b64 {
+    jika h == (nihil sebagai <HttpsServer>) {
+        kembalikan 0
+    }
+    jika (*h).s == (nihil sebagai <stdtls_conn::TlsServer>) {
+        kembalikan 0
+    }
+    ps: <stdtls_conn::TlsServer> = nihil sebagai <stdtls_conn::TlsServer>
+    riskan {
+        ps = (*h).s
+    }
+    v: b64 = 0
+    riskan {
+        v = (*ps).dilanjutkan
+    }
+
+    kembalikan v
+}
+
+
+fs https_server_kirim(h: <HttpsServer>, data: <b8>, n: b64) := b64 {
+    jika h == (nihil sebagai <HttpsServer>) {
+        kembalikan -1
+    }
+    jika (*h).s == (nihil sebagai <stdtls_conn::TlsServer>) {
+        kembalikan -1
+    }
+
+    kembalikan stdtls_conn::tls_server_kirim((*h).s, data, n)
+}
+
+
+fs https_server_terima(h: <HttpsServer>, keluar: <b8>, n: b64) := b64 {
+    jika h == (nihil sebagai <HttpsServer>) {
+        kembalikan -1
+    }
+    jika (*h).s == (nihil sebagai <HttpsServer>) {
+        kembalikan -1
+    }
+
+    kembalikan stdtls_conn::tls_server_terima((*h).s, keluar, n)
+}

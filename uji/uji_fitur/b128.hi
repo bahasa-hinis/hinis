@@ -1,0 +1,56 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+
+fs buat(n: b128) := b128 {
+    stdio::cetak("%{n}")
+
+    kembalikan n
+}
+
+
+fs buat_tb(n: tb128) := tb128 {
+    stdio::cetak("%{n}")
+
+    kembalikan n
+}
+
+
+fs utama() := b64 {
+     b128_min: b128 = buat(-170_141_183_460_469_231_731_687_303_715_884_105_727 sebagai b128)
+    stdio::cetak("%{b128_min}")
+
+     i128_min: b128 = -170_141_183_460_469_231_731_687_303_715_884_105_727 sebagai b128
+     i128_maks: b128 = 170_141_183_460_469_231_731_687_303_715_884_105_727 sebagai b128
+    stdio::cetak("%{i128_min}")
+    stdio::cetak("%{i128_maks}")
+    
+     u128: tb128 = 340_282_366_920_938_463_463_374_607_431_768_211_455 sebagai tb128
+    stdio::cetak("%{u128}")
+
+     u128_fn: tb128 = buat_tb(340_282_366_920_938_463_463_374_607_431_768_211_455 sebagai tb128)
+    stdio::cetak("%{u128_fn}")
+
+     u128_nol: tb128 = buat_tb(0 sebagai tb128)
+    stdio::cetak("%{u128_nol}")
+
+     u128_ganda: tb128 = buat_tb(buat_tb(123456789012345678901234567890 sebagai tb128))
+    stdio::cetak("%{u128_ganda}")
+    
+    kembalikan 0
+}

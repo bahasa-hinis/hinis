@@ -1,0 +1,44 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdacak"
+butuh "std/stdio"
+
+fs utama() := b64 {
+    stdio::cetak("--- Memulai Tes stdacak.hi ---")
+
+    // 1. Tes acak()
+     nilai_acak1 : b64 = stdacak::acak()
+     nilai_acak2 : b64 = stdacak::acak()
+    
+    stdio::cetak("Menghasilkan nilai acak 1:")
+    stdio::cetak("%{nilai_acak1}")
+    
+    stdio::cetak("Menghasilkan nilai acak 2:")
+    stdio::cetak("%{nilai_acak2}")
+
+    // 2. Tes getrandom_ke() untuk mendapatkan byte acak dari OS
+     wadah: [b8 :> 8]
+     n_acak: b64 = 0
+    riskan {
+        n_acak = stdacak::getrandom_ke((&wadah) sebagai <b8>, 8, 0)
+    }
+    stdio::cetak("Mengisi 8 byte acak dari OS:")
+    stdio::cetak("%{n_acak}")
+
+    stdio::cetak("--- Tes stdacak.hi Selesai ---")
+    kembalikan 0
+}

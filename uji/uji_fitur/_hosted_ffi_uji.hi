@@ -1,0 +1,59 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* R50-b/R50-bL/R50-bL3: uji hosted FFI libc — lintas-ars (aarch64/riscv64 via
+ * qemu) DAN native x86_64 (--dinamis -lc).
+ * FFI WAJIB di dalam riskan. Butuh -lc (+ sysroot cross utk asing).
+ * R50-bL:  printf VARIADIC arg integer/penunjuk LULUS (lintas-ars).
+ * R50-bL2: arg FLOAT variadic (a64) + RETURN float (atof) LULUS lintas-ars —
+ *   klasifikasi FPR (fpr_mask): aarch64 fmov dN, riscv64 fmv.d.x,
+ *   x86_64 movq %xmm (arg) + movb $N,%al (jumlah reg FP utk va_start SysV).
+ * R50-bL3: arg FP + selang-seling integer/pointer. Dua fakta ABI teruji:
+ *   - SysV (x86_64) & AAPCS64 (aarch64): kelas SSE/VFP TIDAK menggeser slot
+ *     integer → float di kanal FP, int/ptr deret sendiri.
+ *   - rv64g psABI: varargs SATU deret register integer — float variadic =
+ *     bit-pattern di slot POSISI DEKLARASINYA (fakta clang-20 & glibc rv).
+ *   Konsekuensi lintas-ars: urutan deklarasi = urutan konsumsi format
+ *   (slot tak terpakai tak boleh menyela deret rv).
+ * fflush(0) wajib sebelum keluar (Hinis keluar via syscall, bukan libc exit →
+ * buffer stdio tak ter-flush otomatis). */
+butuh "std/stdio"
+
+luar fs "C" printf(fmt: <b8>, d1: a64, i1: b64, s1: <b8>) := b64
+luar fs "C" puts(s: <b8>) := b64
+luar fs "C" getenv(nama: <b8>) := <b8>
+luar fs "C" atof(s: <b8>) := a64
+luar fs "C" atoi(s: <b8>) := b64
+luar fs "C" fflush(f: <b8>) := b64
+
+fs utama() := b64 {
+    riskan {
+        /* Satu pemanggilan menguji tiga kelas sekaligus: FP + integer + ptr. */
+        printf("vararg: d=%.2f i=%lld s=%s\n" sebagai <b8>, 2.5, 41, "empat-dua")
+        /* R50-bL2: return float (atof) → kanal FP return (xmm0/d0/fa0). */
+         r: a64 = atof("2.75" sebagai <b8>)
+        printf("atof=%.2f\n" sebagai <b8>, r, 0, nihil sebagai <b8>)
+        puts("ffi-puts: ok" sebagai <b8>)
+         h: <b8> = getenv("HINIS_FFI_UJI")
+        jika h != (nihil sebagai <b8>) {
+            puts(h)
+        }
+         n: b64 = atoi("42" sebagai <b8>)
+        fflush(nihil sebagai <b8>)
+        stdio::cetak("atoi=%{n}\n")
+    }
+    kembalikan 0
+}

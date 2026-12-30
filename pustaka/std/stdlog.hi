@@ -1,0 +1,288 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pencatatan log berlevel (TingkatLog) ke keluaran standar atau berkas. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdwaktu"
+butuh "std/stdsinkron"
+butuh "std/stdpeta"
+butuh "std/stdkonfig"
+butuh "std/stdjson"
+
+
+enum TingkatLog {
+    Rupak,
+    Info,
+    Peringatan,
+    Galat,
+    Parah
+}
+
+
+g_aras: b64 = 0
+g_fd: b64 = -1
+g_cap: rangkaian = ""
+g_kunci: b64 = 0
+g_zona: rangkaian = "utc"
+g_milik_fd: b64 = 0
+
+rahasia fs pk() := <b64> {
+    kembalikan (&g_kunci) sebagai <b64>
+}
+
+
+fs aras_set(tingkat: b64) := kosong {
+    riskan { g_aras = tingkat }
+}
+
+fs aras_get() := b64 {
+    kembalikan g_aras
+}
+
+
+rahasia fs tutup_milik() := kosong {
+    lama_fd: b64 = -1
+    milik: b64 = 0
+    riskan {
+        lama_fd = g_fd
+        milik = g_milik_fd
+    }
+    jika milik != 0 && lama_fd >= 0 {
+        stdberkas::tutup(lama_fd)
+    }
+    riskan {
+        g_fd = -1
+        g_milik_fd = 0
+    }
+}
+
+
+fs ke_berkas(jalur: rangkaian) := bensal {
+    stdsinkron::kunci_masuk(pk())
+    tutup_milik()
+    r: b64 = -1
+    jika !stdrangkaian::erangkaian(jalur, "") {
+        r = stdberkas::buka_mode(jalur, "a")
+    }
+    jika r >= 0 {
+        riskan {
+            g_fd = r
+            g_milik_fd = 1
+        }
+    }
+    stdsinkron::kunci_keluar(pk())
+    kembalikan r >= 0
+}
+
+
+fs ke_fd(fd: b64) := kosong {
+    stdsinkron::kunci_masuk(pk())
+    tutup_milik()
+    riskan {
+        jika fd >= 0 {
+            g_fd = fd
+        }
+    }
+    stdsinkron::kunci_keluar(pk())
+}
+
+
+fs ke_stderr() := kosong {
+    ke_berkas("")
+}
+
+
+fs cap_set(teks: rangkaian) := kosong {
+    riskan { g_cap = teks }
+}
+
+fs cap_get() := rangkaian {
+    kembalikan g_cap
+}
+
+
+fs zona_set(zona: rangkaian) := kosong {
+    riskan {
+        jika zona.panjang() > 0 {
+            g_zona = zona
+        }
+    }
+}
+
+fs zona_get() := rangkaian {
+    kembalikan g_zona
+}
+
+
+rahasia fs tingkat_teks(t: b64) := rangkaian {
+    jika t == 0 { kembalikan "RUPAK" }
+    jika t == 1 { kembalikan "INFO" }
+    jika t == 2 { kembalikan "PERINGATAN" }
+    jika t == 3 { kembalikan "GALAT" }
+    jika t == 4 { kembalikan "PARAH" }
+    kembalikan "TAKDIKETAHUI"
+}
+
+
+fs catat(tingkat: b64, pesan: rangkaian) := bensal {
+    jika tingkat < g_aras {
+        kembalikan salah
+    }
+    stdsinkron::kunci_masuk(pk())
+    zona: rangkaian = "utc"
+    riskan { zona = g_zona }
+    stempel: rangkaian = stdwaktu::format_iso_waktu(stdwaktu::waktuepoch(), zona)
+    baris: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung("[", stempel), "] ")
+    baris = stdrangkaian::gabung(baris, tingkat_teks(tingkat))
+    jika !stdrangkaian::erangkaian(g_cap, "") {
+        baris = stdrangkaian::gabung(stdrangkaian::gabung(baris, " "), g_cap)
+    }
+    baris = stdrangkaian::gabung(stdrangkaian::gabung(baris, ": "), pesan)
+    baris = stdrangkaian::gabung(baris, "\n")
+    fd: b64 = -1
+    riskan { fd = g_fd }
+    jika fd < 0 {
+        fd = 2
+    }
+    t: b64 = stdberkas::tulis(fd, baris)
+    _putar_jika_perlu()
+    stdsinkron::kunci_keluar(pk())
+    kembalikan t >= 0
+}
+
+
+fs catat_bidang(tingkat: b64, pesan: rangkaian, bidang: <stdkonfig::Konfig>) := bensal {
+    lengkap: rangkaian = pesan
+    jika bidang != (nihil sebagai <stdkonfig::Konfig>) {
+        i: b64 = 0
+        n: b64 = stdkonfig::konfig_jumlah(bidang)
+        selagi i < n {
+            kn: rangkaian = ""
+            vn: rangkaian = ""
+            riskan {
+                kn = (*bidang).kunci[i]
+                vn = (*bidang).nilai[i]
+            }
+            lengkap = stdrangkaian::gabung(lengkap, " %{kn}=\"%{vn}\"")
+            i = i + 1
+        }
+    }
+    kembalikan catat(tingkat, lengkap)
+}
+
+
+fs catat_json(tingkat: b64, pesan: rangkaian, bidang: <stdkonfig::Konfig>) := bensal {
+    obj: <stdjson::Json> = stdjson::json_objek_baru()
+    jika obj == (nihil sebagai <stdjson::Json>) {
+        kembalikan salah
+    }
+    stdjson::json_sisip(obj, "pesan", stdjson::json_teks(pesan))
+    stdjson::json_sisip(obj, "aras", stdjson::json_teks(tingkat_teks(tingkat)))
+    cap: rangkaian = ""
+    riskan { cap = g_cap }
+    jika !stdrangkaian::erangkaian(cap, "") {
+        stdjson::json_sisip(obj, "cap", stdjson::json_teks(cap))
+    }
+    jika bidang != (nihil sebagai <stdkonfig::Konfig>) {
+        i: b64 = 0
+        n: b64 = stdkonfig::konfig_jumlah(bidang)
+        selagi i < n {
+            kn: rangkaian = ""
+            vn: rangkaian = ""
+            riskan {
+                kn = (*bidang).kunci[i]
+                vn = (*bidang).nilai[i]
+            }
+            stdjson::json_sisip(obj, kn, stdjson::json_teks(vn))
+            i = i + 1
+        }
+    }
+    teks: rangkaian = stdjson::json_ke_rangkaian(obj)
+    stdjson::json_lepas(obj)
+    kembalikan catat(tingkat, teks)
+}
+
+
+rahasia  g_jalur: rangkaian = ""
+rahasia  g_batas_putar: b64 = 0
+
+
+fs ke_putar(jalur: rangkaian, batas_bajt: b64) := bensal {
+    jika jalur.panjang() == 0 || batas_bajt <= 0 {
+        kembalikan salah
+    }
+    stdsinkron::kunci_masuk(pk())
+    g_jalur = jalur
+    g_batas_putar = batas_bajt
+    stdsinkron::kunci_keluar(pk())
+    kembalikan ke_berkas(jalur)
+}
+
+
+rahasia fs _putar_jika_perlu() := kosong {
+    jalur: rangkaian = ""
+    batas: b64 = 0
+    fd: b64 = -1
+    riskan {
+        jalur = g_jalur
+        batas = g_batas_putar
+        fd = g_fd
+    }
+    jika jalur.panjang() == 0 || batas <= 0 || fd < 0 {
+        kembalikan
+    }
+    ukuran: b64 = stdberkas::ukuran_berkas(jalur)
+    jika ukuran < batas {
+        kembalikan
+    }
+    stdberkas::tutup(fd)
+    riskan {
+        g_fd = -1
+    }
+    lama: rangkaian = "%{jalur}.1"
+    stdberkas::hapusberkas(lama)
+    stdberkas::gantinama(jalur, lama)
+    baru: b64 = stdberkas::buka_mode(jalur, "a")
+    riskan {
+        jika baru >= 0 {
+            g_fd = baru
+        }
+    }
+}
+
+
+fs rupak(pesan: rangkaian) := bensal {
+    kembalikan catat(Rupak, pesan)
+}
+
+fs info(pesan: rangkaian) := bensal {
+    kembalikan catat(Info, pesan)
+}
+
+fs peringatan(pesan: rangkaian) := bensal {
+    kembalikan catat(Peringatan, pesan)
+}
+
+fs galat(pesan: rangkaian) := bensal {
+    kembalikan catat(Galat, pesan)
+}
+
+fs parah(pesan: rangkaian) := bensal {
+    kembalikan catat(Parah, pesan)
+}

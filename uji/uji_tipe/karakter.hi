@@ -1,0 +1,85 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* rapih/karakter.hi — cakupan menyeluruh tipe karakter.
+ *
+ * Kode balik != 0 = gagal (nomor = urutan pemeriksaan).
+ */
+butuh "std/stdio"
+
+ g_huruf: karakter = 'z'
+kekal K_HURUF: karakter = 'K'
+
+struktur BungkusHuruf {
+    h: karakter,
+    n: b64
+}
+
+fs samakah(a: karakter, b: karakter) := bensal {
+    kembalikan a == b
+}
+
+fs utama() := b64 {
+    /* 1. literal + kesetaraan */
+     c: karakter = 'A'
+     d: karakter = 'B'
+    jika c != 'A' { kembalikan 1 }
+    jika (c == d) != salah { kembalikan 2 }
+    jika samakah(c, 'A') != benar { kembalikan 3 }
+    jika samakah(c, d) != salah { kembalikan 4 }
+
+    /* 2. urutan */
+    jika (c < d) != benar { kembalikan 5 }
+    jika (d > c) != benar { kembalikan 6 }
+    jika (c <= 'A') != benar { kembalikan 7 }
+    jika (d >= 'B') != benar { kembalikan 8 }
+
+    /* 3. global + kekal */
+    jika g_huruf != 'z' { kembalikan 9 }
+    g_huruf = 'Q'
+    jika g_huruf != 'Q' { kembalikan 10 }
+    jika K_HURUF != 'K' { kembalikan 11 }
+
+    /* 4. susunan statis */
+     ka: [karakter :> 3] = ['x', 'y', 'w']
+    jika ka[0] != 'x' { kembalikan 12 }
+    jika ka[1] != 'y' { kembalikan 13 }
+    jika ka[2] != 'w' { kembalikan 14 }
+    ka[2] = 'v'
+    jika ka[2] != 'v' { kembalikan 15 }
+
+    /* 5. field struktur baca/tulis */
+     w: BungkusHuruf = BungkusHuruf { h: 'Q', n: 9 }
+    jika w.h != 'Q' { kembalikan 16 }
+    jika w.n != 9 { kembalikan 17 }
+    w.h = 'R'
+    jika w.h != 'R' { kembalikan 18 }
+
+    /* 6. kontrol alir memakai perbandingan karakter */
+     n: b64 = 0
+     e: karakter = 'a'
+    selagi e < 'd' {
+        n = n + 1
+        jika e == 'a' { e = 'b' }
+        lainnya {
+            jika e == 'b' { e = 'c' } lainnya { e = 'd' }
+        }
+    }
+    jika n != 3 { kembalikan 19 }
+
+    stdio::cetak("rapih/karakter: ok\n")
+    kembalikan 0
+}

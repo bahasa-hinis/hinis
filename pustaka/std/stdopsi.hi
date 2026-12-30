@@ -1,0 +1,745 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai flag dan opsi baris perintah untuk program pengguna. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdlingkungan"
+
+
+rahasia  _argv_base: b64 = 0
+rahasia  _argc:      b64 = 0
+
+
+rahasia  _col_nama: <rangkaian> = nihil sebagai <rangkaian>
+rahasia  _col_huruf:      <b64> = nihil sebagai <b64>
+rahasia  _col_butuh:      <b64> = nihil sebagai <b64>
+rahasia  _col_ket:  <rangkaian> = nihil sebagai <rangkaian>
+rahasia  _col_wajib:      <b64> = nihil sebagai <b64>
+rahasia  _jml_def:                  b64 = 0
+rahasia  _kap_def:                  b64 = 0
+
+
+fs opsi_tambah(
+    nama_panjang: rangkaian,
+    huruf:        karakter,
+    butuh_nilai:  bensal,
+    keterangan:   rangkaian
+) := kosong {
+    riskan {
+        jika _jml_def >= _kap_def {
+            kap_baru: b64 = jika _kap_def == 0 { 8 } lainnya { _kap_def * 2 }
+
+            nb: <rangkaian> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <rangkaian>
+            nh: <b64> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <b64>
+            nn: <b64> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <b64>
+            nk: <rangkaian> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <rangkaian>
+            nw: <b64> = stdmemori::alokasi_nol(kap_baru * 8) sebagai <b64>
+            jika nb == nihil || nh == nihil || nn == nihil || nk == nihil || nw == nihil {
+                jika nb != nihil {
+                    stdmemori::bebaskan(nb sebagai <b8>)
+                }
+                jika nh != nihil {
+                    stdmemori::bebaskan(nh sebagai <b8>)
+                }
+                jika nn != nihil {
+                    stdmemori::bebaskan(nn sebagai <b8>)
+                }
+                jika nk != nihil {
+                    stdmemori::bebaskan(nk sebagai <b8>)
+                }
+                jika nw != nihil {
+                    stdmemori::bebaskan(nw sebagai <b8>)
+                }
+                kembalikan
+            }
+            ci: b64 = 0
+            selagi ci < _jml_def {
+                nb[ci] = _col_nama[ci]
+                nh[ci] = _col_huruf[ci]
+                nn[ci] = _col_butuh[ci]
+                nk[ci] = _col_ket[ci]
+                nw[ci] = _col_wajib[ci]
+                ci = ci + 1
+            }
+            jika (_col_nama sebagai b64) != 0 {
+                stdmemori::bebaskan(_col_nama sebagai <b8>)
+            }
+            jika (_col_huruf sebagai b64) != 0 {
+                stdmemori::bebaskan(_col_huruf sebagai <b8>)
+            }
+            jika (_col_butuh sebagai b64) != 0 {
+                stdmemori::bebaskan(_col_butuh sebagai <b8>)
+            }
+            jika (_col_ket sebagai b64) != 0 {
+                stdmemori::bebaskan(_col_ket sebagai <b8>)
+            }
+            jika (_col_wajib sebagai b64) != 0 {
+                stdmemori::bebaskan(_col_wajib sebagai <b8>)
+            }
+            _col_nama = nb
+            _col_huruf = nh
+            _col_butuh = nn
+            _col_ket = nk
+            _col_wajib = nw
+            _kap_def = kap_baru
+        }
+
+        _col_nama[_jml_def] = nama_panjang
+        _col_huruf[_jml_def] = huruf sebagai b64
+        _col_butuh[_jml_def] = butuh_nilai sebagai b64
+        _col_ket[_jml_def] = keterangan
+        _col_wajib[_jml_def] = 0
+        _jml_def = _jml_def + 1
+    }
+}
+
+
+fs opsi_bersih_def() := kosong {
+    _jml_def = 0
+    _eks_n = 0
+}
+
+
+fs opsi_urai(argv_arr: [rangkaian], argc: b64) := kosong {
+    riskan {
+        buf: <b8> = stdmemori::alokasi_nol((argc + 1) * 8)
+        jika buf == nihil {
+            kembalikan
+        }
+        i: b64 = 0
+        selagi i < argc {
+            s: rangkaian = argv_arr[i] sebagai rangkaian
+            slot: <b64> = ((buf sebagai b64) + (i * 8)) sebagai <b64>
+            *slot = s sebagai b64
+            i = i + 1
+        }
+        jika _argv_base != 0 {
+            stdmemori::bebaskan(_argv_base sebagai <b8>)
+        }
+        _argv_base = buf sebagai b64
+        _argc = argc
+    }
+}
+
+
+rahasia fs _arg_ke(i: b64) := rangkaian {
+    riskan {
+        slot: <b64> = (_argv_base + (i * 8)) sebagai <b64>
+        kembalikan (*slot) sebagai rangkaian
+    }
+}
+
+
+rahasia fs _awalan_panjang(s: rangkaian) := bensal {
+    jika s.panjang() < 3 {
+        kembalikan salah
+    }
+
+    riskan {
+        p: <b8> = s sebagai <b8>
+        kembalikan (*(p)) == (45 sebagai b8) && (*(p + 1)) == (45 sebagai b8)
+    }
+}
+
+
+rahasia fs _awalan_pendek(s: rangkaian) := bensal {
+    n: b64 = s.panjang()
+    jika n < 2 {
+        kembalikan salah
+    }
+
+    riskan {
+        p: <b8> = s sebagai <b8>
+        jika (*(p)) != (45 sebagai b8) {
+            kembalikan salah
+        }
+        kembalikan (*(p + 1)) != (45 sebagai b8)
+    }
+}
+
+
+rahasia fs _cari_nama(nama: rangkaian) := b64 {
+    j: b64 = 0
+    selagi j < _jml_def {
+        riskan {
+            jika stdrangkaian::erangkaian(_col_nama[j], nama) {
+                kembalikan j
+            }
+        }
+        j = j + 1
+    }
+
+    kembalikan -1
+}
+
+
+rahasia fs _cari_huruf(k: karakter) := b64 {
+    j: b64 = 0
+    selagi j < _jml_def {
+        riskan {
+            jika (_col_huruf[j] sebagai karakter) == k {
+                kembalikan j
+            }
+        }
+        j = j + 1
+    }
+
+    kembalikan -1
+}
+
+
+fs opsi_ada(nama_panjang: rangkaian) := bensal {
+    idx_def: b64 = _cari_nama(nama_panjang)
+    jika idx_def < 0 {
+        kembalikan salah
+    }
+
+    huruf_d: karakter = _col_huruf[idx_def] sebagai karakter
+
+    i: b64 = 1
+    selagi i < _argc {
+        a: rangkaian = _arg_ke(i)
+        jika a == "--" {
+            hentikan
+        }
+
+        jika _awalan_panjang(a) {
+            badan: rangkaian = stdrangkaian::sisa_dari(a, "--")
+            pos_sama: b64 = stdrangkaian::indeks_dari(badan, "=")
+            nama_murni: rangkaian = badan
+            jika pos_sama > 0 {
+                nama_murni = stdrangkaian::potong(badan, 0, pos_sama)
+            }
+            jika stdrangkaian::erangkaian(nama_murni, nama_panjang) {
+                kembalikan benar
+            }
+        } lain jika _awalan_pendek(a) {
+            badan_p: rangkaian = stdrangkaian::sisa_dari(a, "-")
+            riskan {
+                jika badan_p[0] == huruf_d {
+                    kembalikan benar
+                }
+            }
+        }
+
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs opsi_nilai(nama_panjang: rangkaian) := rangkaian {
+    idx_def: b64 = _cari_nama(nama_panjang)
+    jika idx_def < 0 {
+        kembalikan ""
+    }
+
+    butuh_nilai: bensal = _col_butuh[idx_def] == 1
+    huruf_d: karakter = _col_huruf[idx_def] sebagai karakter
+
+    i: b64 = 1
+    selagi i < _argc {
+        a: rangkaian = _arg_ke(i)
+        jika a == "--" {
+            hentikan
+        }
+
+        jika _awalan_panjang(a) {
+            badan: rangkaian = stdrangkaian::sisa_dari(a, "--")
+            pos_sama: b64 = stdrangkaian::indeks_dari(badan, "=")
+            jika pos_sama > 0 {
+                nama_eq: rangkaian = stdrangkaian::potong(badan, 0, pos_sama)
+                jika stdrangkaian::erangkaian(nama_eq, nama_panjang) {
+                    kembalikan stdrangkaian::sisa_dari(badan, "%{nama_eq}=")
+                }
+            } lainnya {
+                jika stdrangkaian::erangkaian(badan, nama_panjang) {
+                    jika !butuh_nilai {
+                        kembalikan "benar"
+                    }
+                    jika (i + 1) < _argc {
+                        kembalikan _arg_ke(i + 1)
+                    }
+                    kembalikan ""
+                }
+            }
+        } lain jika _awalan_pendek(a) {
+            badan_p: rangkaian = stdrangkaian::sisa_dari(a, "-")
+            pakai_pendek: bensal = salah
+            riskan {
+                pakai_pendek = badan_p[0] == huruf_d
+            }
+            jika pakai_pendek {
+                np: b64 = badan_p.panjang()
+                jika np > 1 {
+                    kembalikan stdrangkaian::salin_subrangkaian(badan_p, 1, np - 1)
+                }
+                jika !butuh_nilai {
+                    kembalikan "benar"
+                }
+                jika (i + 1) < _argc {
+                    kembalikan _arg_ke(i + 1)
+                }
+                kembalikan ""
+            }
+        }
+
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs opsi_nilai_semua(
+    nama_panjang: rangkaian,
+    keluar:       <rangkaian>,
+    kapasitas:    b64,
+    jumlah_keluar: <b64>
+) := b64 {
+    jika jumlah_keluar != nihil {
+        *jumlah_keluar = 0
+    }
+    idx_def: b64 = _cari_nama(nama_panjang)
+    jika idx_def < 0 {
+        kembalikan 0
+    }
+
+    butuh_nilai: bensal = _col_butuh[idx_def] == 1
+    huruf_d: karakter = _col_huruf[idx_def] sebagai karakter
+
+    tertulis: b64 = 0
+    total: b64 = 0
+    i: b64 = 1
+    selagi i < _argc {
+        a: rangkaian = _arg_ke(i)
+        jika a == "--" {
+            hentikan
+        }
+
+        temu: rangkaian = ""
+        cocok: bensal = salah
+        makan: bensal = salah
+        jika _awalan_panjang(a) {
+            badan: rangkaian = stdrangkaian::sisa_dari(a, "--")
+            pos_sama: b64 = stdrangkaian::indeks_dari(badan, "=")
+            jika pos_sama > 0 {
+                nama_eq: rangkaian = stdrangkaian::potong(badan, 0, pos_sama)
+                jika stdrangkaian::erangkaian(nama_eq, nama_panjang) {
+                    temu = stdrangkaian::sisa_dari(badan, "%{nama_eq}=")
+                    cocok = benar
+                }
+            } lainnya {
+                jika stdrangkaian::erangkaian(badan, nama_panjang) {
+                    cocok = benar
+                    jika !butuh_nilai {
+                        temu = "benar"
+                    } lain jika (i + 1) < _argc {
+                        temu = _arg_ke(i + 1)
+                        makan = benar
+                    }
+                }
+            }
+        } lain jika _awalan_pendek(a) {
+            badan_p: rangkaian = stdrangkaian::sisa_dari(a, "-")
+            pakai_pendek: bensal = salah
+            riskan {
+                pakai_pendek = badan_p[0] == huruf_d
+            }
+            jika pakai_pendek {
+                cocok = benar
+                np: b64 = badan_p.panjang()
+                jika np > 1 {
+                    temu = stdrangkaian::salin_subrangkaian(badan_p, 1, np - 1)
+                } lain jika !butuh_nilai {
+                    temu = "benar"
+                } lain jika (i + 1) < _argc {
+                    temu = _arg_ke(i + 1)
+                    makan = benar
+                }
+            }
+        }
+
+        jika cocok {
+            total = total + 1
+            jika keluar != nihil && tertulis < kapasitas {
+                keluar[tertulis] = stdrangkaian::salin_rangkaian(temu)
+                tertulis = tertulis + 1
+            }
+            jika makan {
+                i = i + 1
+            }
+        }
+
+        i = i + 1
+    }
+
+    jika jumlah_keluar != nihil {
+        *jumlah_keluar = total
+    }
+
+    kembalikan tertulis
+}
+
+
+rahasia fs _opsi_butuh_nilai(a: rangkaian) := bensal {
+    jika _awalan_panjang(a) {
+        badan: rangkaian = stdrangkaian::sisa_dari(a, "--")
+        pos_sama: b64 = stdrangkaian::indeks_dari(badan, "=")
+        jika pos_sama > 0 {
+            kembalikan salah
+        }
+        idx_def: b64 = _cari_nama(badan)
+        jika idx_def >= 0 {
+            kembalikan _col_butuh[idx_def] == 1
+        }
+        kembalikan salah
+    }
+
+    jika _awalan_pendek(a) {
+        badan_p: rangkaian = stdrangkaian::sisa_dari(a, "-")
+
+        jika badan_p.panjang() > 1 {
+            kembalikan salah
+        }
+        kk: karakter = badan_p[0]
+        idx_def2: b64 = _cari_huruf(kk)
+        jika idx_def2 >= 0 {
+            kembalikan _col_butuh[idx_def2] == 1
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs opsi_posisi_jumlah() := b64 {
+    jumlah: b64 = 0
+    menunggu: bensal = salah
+    i: b64 = 1
+
+    selagi i < _argc {
+        a: rangkaian = _arg_ke(i)
+
+        jika menunggu {
+            menunggu = salah
+        } lainnya {
+            jika a == "--" {
+                jumlah = jumlah + (_argc - i - 1)
+                hentikan
+            }
+            jika _awalan_panjang(a) || _awalan_pendek(a) {
+                menunggu = _opsi_butuh_nilai(a)
+            } lainnya {
+                jumlah = jumlah + 1
+            }
+        }
+
+        i = i + 1
+    }
+
+    kembalikan jumlah
+}
+
+
+fs opsi_posisi(i_target: b64) := rangkaian {
+    lewat: b64 = 0
+    menunggu: bensal = salah
+    k: b64 = 1
+
+    selagi k < _argc {
+        a: rangkaian = _arg_ke(k)
+
+        jika menunggu {
+            menunggu = salah
+        } lainnya {
+            jika a == "--" {
+                sisa_idx: b64 = k + 1 + (i_target - lewat)
+                jika sisa_idx < _argc {
+                    kembalikan _arg_ke(sisa_idx)
+                }
+                kembalikan ""
+            }
+            jika _awalan_panjang(a) || _awalan_pendek(a) {
+                menunggu = _opsi_butuh_nilai(a)
+            } lainnya {
+                jika lewat == i_target {
+                    kembalikan a
+                }
+                lewat = lewat + 1
+            }
+        }
+
+        k = k + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs opsi_bantuan(judul: rangkaian, program: rangkaian) := rangkaian {
+    hasil: rangkaian = "%{judul}\n\nPemakaian: %{program} [opsi] [argumen...]\n\nOpsi:\n"
+
+    j: b64 = 0
+    selagi j < _jml_def {
+        np: rangkaian = _col_nama[j]
+        ket: rangkaian = _col_ket[j]
+        hk: karakter = _col_huruf[j] sebagai karakter
+        bn: bensal = _col_butuh[j] == 1
+
+        baris: rangkaian = "  "
+        jika hk != ' ' {
+            baris = "-%{hk}, "
+        } lainnya {
+            baris = "    "
+        }
+        baris = "%{baris}--%{np}"
+        jika bn {
+            baris = "%{baris} NILAI"
+        }
+        hasil = "%{hasil}%{baris}\n      %{ket}\n"
+        j = j + 1
+    }
+
+    kembalikan hasil
+}
+
+
+fs opsi_tambah_wajib(nama_panjang: rangkaian) := bensal {
+    idx_def: b64 = _cari_nama(nama_panjang)
+    jika idx_def < 0 {
+        kembalikan salah
+    }
+    _col_wajib[idx_def] = 1
+    kembalikan benar
+}
+
+
+fs opsi_wajib_hilang() := rangkaian {
+    j: b64 = 0
+    selagi j < _jml_def {
+        wajib: bensal = _col_wajib[j] == 1
+        jika wajib {
+            nm: rangkaian = _col_nama[j]
+            jika opsi_ada(nm) == salah && opsi_nilai(nm) == "" {
+                kembalikan nm
+            }
+        }
+        j = j + 1
+    }
+    kembalikan ""
+}
+
+
+rahasia  _eks_grup: <rangkaian> = nihil sebagai <rangkaian>
+rahasia  _eks_n: b64 = 0
+rahasia  _eks_kap: b64 = 0
+
+rahasia kekal _EKS_MAKS_NAMA: b64 = 16
+
+
+fs opsi_eksklusif(grup: rangkaian) := bensal {
+    jika grup.panjang() == 0 {
+        kembalikan salah
+    }
+    cacah: b64 = 1
+    q: b64 = 0
+    selagi q < grup.panjang() {
+        riskan {
+            jika (grup[q]) == ',' {
+                cacah = cacah + 1
+            }
+        }
+        q = q + 1
+    }
+    jika cacah > _EKS_MAKS_NAMA {
+        kembalikan salah
+    }
+    riskan {
+        jika _eks_n >= _eks_kap {
+            kap_baru: b64 = jika _eks_kap == 0 { 4 } lainnya { _eks_kap * 2 }
+            nb: <rangkaian> = stdmemori::alokasi_ulang(_eks_grup sebagai <b8>, kap_baru * 8) sebagai <rangkaian>
+            jika nb == nihil {
+                kembalikan salah
+            }
+            _eks_grup = nb
+            _eks_kap = kap_baru
+        }
+        _eks_grup[_eks_n] = stdrangkaian::salin_rangkaian(grup)
+        _eks_n = _eks_n + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs opsi_bersih_eksklusif() := kosong {
+    _eks_n = 0
+}
+
+
+fs opsi_eksklusif_langgar() := rangkaian {
+    g: b64 = 0
+    selagi g < _eks_n {
+        pecah: [rangkaian :> 16]
+        total: b64 = 0
+        tulis: b64 = 0
+        riskan {
+            tulis = stdrangkaian::pisah(_eks_grup[g], ",", (&pecah) sebagai <rangkaian>, 16, &total)
+        }
+        pertama: rangkaian = ""
+        k: b64 = 0
+        selagi k < tulis {
+            jika opsi_ada(pecah[k]) {
+                jika pertama.panjang() == 0 {
+                    pertama = pecah[k]
+                } lainnya {
+                    kembalikan "%{pertama}+%{pecah[k]}"
+                }
+            }
+            k = k + 1
+        }
+        g = g + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs opsi_wajib_pesan() := rangkaian {
+    h: rangkaian = opsi_wajib_hilang()
+    jika h.panjang() == 0 {
+        kembalikan ""
+    }
+
+    kembalikan "opsi: wajib hilang: %{h}"
+}
+
+
+fs opsi_eksklusif_pesan() := rangkaian {
+    v: rangkaian = opsi_eksklusif_langgar()
+    jika v.panjang() == 0 {
+        kembalikan ""
+    }
+
+    kembalikan "opsi: eksklusif langgar: %{v}"
+}
+
+
+fs opsi_takdikenal() := rangkaian {
+    i: b64 = 1
+    selagi i < _argc {
+        a: rangkaian = _arg_ke(i)
+        jika a == "--" {
+            hentikan
+        }
+        jika _awalan_panjang(a) {
+            badan: rangkaian = stdrangkaian::sisa_dari(a, "--")
+            pos_sama: b64 = stdrangkaian::indeks_dari(badan, "=")
+            nama_murni: rangkaian = badan
+            jika pos_sama > 0 {
+                nama_murni = stdrangkaian::potong(badan, 0, pos_sama)
+            }
+            jika _cari_nama(nama_murni) < 0 {
+                kembalikan nama_murni
+            }
+            jika _opsi_butuh_nilai(a) {
+                i = i + 1
+            }
+        } lain jika _awalan_pendek(a) {
+            badan_p: rangkaian = stdrangkaian::sisa_dari(a, "-")
+            kk: karakter = ' '
+            riskan {
+                kk = badan_p[0]
+            }
+            jika _cari_huruf(kk) < 0 {
+                kembalikan stdrangkaian::salin_subrangkaian(badan_p, 0, 1)
+            }
+            jika _opsi_butuh_nilai(a) {
+                i = i + 1
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs opsi_perintah() := rangkaian {
+    jika opsi_posisi_jumlah() == 0 {
+        kembalikan ""
+    }
+    kembalikan opsi_posisi(0)
+}
+
+
+fs opsi_nilai_b64(nama_panjang: rangkaian, baku: b64) := b64 {
+    teks: rangkaian = opsi_nilai(nama_panjang)
+    jika teks.panjang() == 0 {
+        kembalikan baku
+    }
+    v: b64 = 0
+    jika stdrangkaian::ke_b64_ketat(teks, 10, &v) == salah {
+        kembalikan baku
+    }
+    kembalikan v
+}
+
+
+fs opsi_nilai_a64(nama_panjang: rangkaian, baku: a64) := a64 {
+    teks: rangkaian = opsi_nilai(nama_panjang)
+    jika teks.panjang() == 0 {
+        kembalikan baku
+    }
+    v: a64 = 0.0
+    jika stdrangkaian::ke_a64(teks, &v) == salah {
+        kembalikan baku
+    }
+    kembalikan v
+}
+
+
+fs opsi_nilai_bensal(nama_panjang: rangkaian, baku: bensal) := bensal {
+    teks: rangkaian = stdrangkaian::huruf_kecil(opsi_nilai(nama_panjang))
+    jika teks.panjang() == 0 {
+        kembalikan baku
+    }
+    jika stdrangkaian::erangkaian(teks, "benar") || stdrangkaian::erangkaian(teks, "1") || stdrangkaian::erangkaian(teks, "ya") || stdrangkaian::erangkaian(teks, "true") {
+        kembalikan benar
+    }
+    jika stdrangkaian::erangkaian(teks, "salah") || stdrangkaian::erangkaian(teks, "0") || stdrangkaian::erangkaian(teks, "tidak") || stdrangkaian::erangkaian(teks, "false") {
+        kembalikan salah
+    }
+    kembalikan baku
+}
+
+
+fs opsi_nilai_env(nama_panjang: rangkaian, env_nama: rangkaian, baku: rangkaian) := rangkaian {
+    teks: rangkaian = opsi_nilai(nama_panjang)
+    jika teks.panjang() > 0 {
+        kembalikan teks
+    }
+    dari_env: rangkaian = stdlingkungan::ambil(env_nama)
+    jika dari_env.panjang() > 0 {
+        kembalikan dari_env
+    }
+    kembalikan baku
+}

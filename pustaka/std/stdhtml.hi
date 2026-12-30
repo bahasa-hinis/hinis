@@ -1,0 +1,157 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas pelolosan (escaping) dan sanitasi teks HTML. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+kekal ENTITAS: rangkaian = "&<>\"'"
+kekal ENT_AMP: rangkaian = "&amp;"
+kekal ENT_LT: rangkaian = "&lt;"
+kekal ENT_GT: rangkaian = "&gt;"
+kekal ENT_QUOT: rangkaian = "&quot;"
+kekal ENT_APOS: rangkaian = "&#39;"
+
+
+fs _perlu_escape(c: karakter) := bensal {
+    i: b64 = 0
+    n: b64 = ENTITAS.panjang()
+    selagi i < n {
+        jika ENTITAS[i] == c {
+            kembalikan benar
+        }
+        i = i + 1
+    }
+    kembalikan salah
+}
+
+
+fs _tulis_entitas(dst: <b8>, p: b64, c: karakter) := b64 {
+    ent: rangkaian = ""
+    jika c == '&' {
+        ent = ENT_AMP
+    } lain jika c == '<' {
+        ent = ENT_LT
+    } lain jika c == '>' {
+        ent = ENT_GT
+    } lain jika c == '"' {
+        ent = ENT_QUOT
+    } lainnya {
+        ent = ENT_APOS
+    }
+    i: b64 = 0
+    n: b64 = ent.panjang()
+    selagi i < n {
+        dst[p + i] = ent[i] sebagai b8
+        i = i + 1
+    }
+    kembalikan p + n
+}
+
+
+fs html_escape(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    riskan {
+        dst: <b8> = stdmemori::arc_alokasi(n * 6 + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        p: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            c: karakter = s[i]
+            jika _perlu_escape(c) {
+                p = _tulis_entitas(dst, p, c)
+            } lainnya {
+                dst[p] = c sebagai b8
+                p = p + 1
+            }
+            i = i + 1
+        }
+        dst[p] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs html_escape_atribut(s: rangkaian) := rangkaian {
+    kembalikan html_escape(s)
+}
+
+
+fs html_atribut(nama: rangkaian, nilai: rangkaian) := rangkaian {
+    kembalikan stdrangkaian::gabung(
+        stdrangkaian::gabung(nama, "=\""),
+        stdrangkaian::gabung(html_escape_atribut(nilai), "\""))
+}
+
+
+fs html_tautan_aman(url: rangkaian, teks: rangkaian) := rangkaian {
+    kembalikan stdrangkaian::gabung(
+        stdrangkaian::gabung("<a href=\"", html_escape_atribut(url)),
+        stdrangkaian::gabung("\">", stdrangkaian::gabung(html_escape(teks), "</a>")))
+}
+
+
+fs html_url_aman(url: rangkaian) := bensal {
+    n: b64 = url.panjang()
+    jika n == 0 {
+        kembalikan salah
+    }
+
+    jika url[0] == '/' {
+        kembalikan benar
+    }
+
+    jika n >= 7 && stdrangkaian::berisi(stdrangkaian::potong(url, 0, 7), "http://") {
+        kembalikan benar
+    }
+    jika n >= 8 && stdrangkaian::berisi(stdrangkaian::potong(url, 0, 8), "https://") {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+
+fs html_elemen(nama: rangkaian, isi: rangkaian, atribut: rangkaian) := rangkaian {
+    tag_buka: rangkaian = "<"
+    tag_buka = stdrangkaian::gabung(tag_buka, nama)
+    jika atribut.panjang() > 0 {
+        jika atribut[0] != ' ' {
+            tag_buka = stdrangkaian::gabung(tag_buka, " ")
+        }
+        tag_buka = stdrangkaian::gabung(tag_buka, atribut)
+    }
+    tag_buka = stdrangkaian::gabung(tag_buka, ">")
+
+    tag_tutup: rangkaian = "</"
+    tag_tutup = stdrangkaian::gabung(tag_tutup, nama)
+    tag_tutup = stdrangkaian::gabung(tag_tutup, ">")
+
+    kembalikan stdrangkaian::gabung(
+        tag_buka,
+        stdrangkaian::gabung(html_escape(isi), tag_tutup))
+}
+
+
+fs html_mentah(isi: rangkaian) := rangkaian {
+    kembalikan isi
+}

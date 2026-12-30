@@ -1,0 +1,119 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdrangkaian: API lama + tambahan P1 (parser ketat, formatter,
+ * manipulasi string, pisah/gabung). */
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* API lama */
+    jika stdrangkaian::prangkaian("abcd") != 4 { kembalikan 1 }
+    jika !stdrangkaian::erangkaian("sama", "sama") { kembalikan 2 }
+    jika stdrangkaian::erangkaian("sama", "beda") { kembalikan 3 }
+    jika stdrangkaian::indeks_dari("hello dunia", "dunia") != 6 { kembalikan 4 }
+    jika stdrangkaian::indeks_dari("abc", "x") != (0 - 1) { kembalikan 5 }
+    jika !stdrangkaian::berisi("Hinis", "nis") { kembalikan 6 }
+    jika !stdrangkaian::mulai_dengan("pustaka.std", "pustaka") { kembalikan 7 }
+    jika !stdrangkaian::berakhiran("berkas.hi", ".hi") { kembalikan 8 }
+
+    /* ke_b64 lama masih jalan */
+    jika stdrangkaian::ke_b64("42") != 42 { kembalikan 9 }
+
+    /* P1/R1 parser ketat basis 2..36 */
+     v: b64 = 0
+    jika !stdrangkaian::ke_b64_ketat("-ff", 16, &v) || v != (0 - 255) { kembalikan 10 }
+    jika !stdrangkaian::ke_b64_ketat("255", 16, &v) || v != 597 { kembalikan 40 } // 0x255
+    jika !stdrangkaian::ke_b64_ketat("1010", 2, &v) || v != 10 { kembalikan 11 }
+    jika !stdrangkaian::ke_b64_ketat("+7", 8, &v) || v != 7 { kembalikan 12 }
+    jika stdrangkaian::ke_b64_ketat("12x", 10, &v) { kembalikan 13 } // sampah
+    jika stdrangkaian::ke_b64_ketat("", 10, &v) { kembalikan 14 }    // kosong
+    jika stdrangkaian::ke_b64_ketat("-", 10, &v) { kembalikan 15 }   // tanda saja
+    jika stdrangkaian::ke_b64_ketat("9", 9, &v) { kembalikan 16 }    // digit > basis
+    jika stdrangkaian::ke_b64_ketat("123", 1, &v) { kembalikan 17 }  // basis salah
+    jika !stdrangkaian::ke_b64_ketat("-9223372036854775808", 10, &v) || v != (0 - 9223372036854775807 - 1) { kembalikan 18 }
+    jika stdrangkaian::ke_b64_ketat("9223372036854775808", 10, &v) { kembalikan 19 } // luap MAKS+1
+
+    /* formatter integer */
+     s: rangkaian = stdrangkaian::b64_ke_rangkaian(0 - 9223372036854775807 - 1, 10)
+    jika !stdrangkaian::erangkaian(s, "-9223372036854775808") { kembalikan 20 }
+     h: rangkaian = stdrangkaian::b64_ke_rangkaian(255, 16)
+    jika !stdrangkaian::erangkaian(h, "ff") { kembalikan 21 }
+    jika stdrangkaian::prangkaian(stdrangkaian::b64_ke_rangkaian(0, 10)) != 1 { kembalikan 22 } // "0"
+
+    /* ke_a64 ketat */
+     x: a64 = 0.0
+    jika !stdrangkaian::ke_a64("-2.5e-3", &x) { kembalikan 23 }
+    jika !(x > 0.0 - 0.00251 && x < 0.0 - 0.00249) { kembalikan 24 }
+    jika !stdrangkaian::ke_a64(".5", &x) || !(x == 0.5) { kembalikan 25 }
+    jika !stdrangkaian::ke_a64("3.", &x) || !(x == 3.0) { kembalikan 26 }
+    jika stdrangkaian::ke_a64("1.2.3", &x) { kembalikan 27 }
+    jika stdrangkaian::ke_a64("1e", &x) { kembalikan 28 }
+    jika stdrangkaian::ke_a64("12abc", &x) { kembalikan 29 }
+    jika !stdrangkaian::ke_a64("1e3", &x) || !(x == 1000.0) { kembalikan 30 }
+
+    /* manipulasi huruf & potong aman */
+     besar: rangkaian = stdrangkaian::huruf_besar("kuda")
+    jika !stdrangkaian::erangkaian(besar, "KUDA") { kembalikan 31 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::huruf_kecil(besar), "kuda") { kembalikan 32 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::potong("abcdefgh", 2, 3), "cde") { kembalikan 33 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::potong("abc", 1, 99), "bc") { kembalikan 34 } // clamp
+    jika stdrangkaian::prangkaian(stdrangkaian::potong("abc", 9, 2)) != 0 { kembalikan 35 }     // mulai lewat
+
+    /* sisa_dari / ganti_semua / trim / pad */
+    jika !stdrangkaian::erangkaian(stdrangkaian::sisa_dari("key=nilai", "key="), "nilai") { kembalikan 36 }
+    jika stdrangkaian::prangkaian(stdrangkaian::sisa_dari("xyz", "key=")) != 0 { kembalikan 37 }
+    /* R51-lesi#4: sisa_setelah — cari di POSISI MANA PUN (sisa_dari hanya prefiks) */
+    jika !stdrangkaian::erangkaian(stdrangkaian::sisa_setelah("a=1; key=val; b=2", "key="), "val; b=2") { kembalikan 51 }
+    jika stdrangkaian::prangkaian(stdrangkaian::sisa_setelah("abc", "xy")) != 0 { kembalikan 52 }          // tak ada → ""
+    jika !stdrangkaian::erangkaian(stdrangkaian::sisa_setelah("key=", "key="), "") { kembalikan 53 }      // cocok di ujung → ""
+    jika stdrangkaian::prangkaian(stdrangkaian::sisa_dari("a=1; key=v", "key=")) != 0 { kembalikan 54 }   // prefiks saja: middle → "" (dokumentasi)
+    jika !stdrangkaian::erangkaian(stdrangkaian::ganti_semua("aXbXc", "X", "-"), "a-b-c") { kembalikan 38 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::ganti_semua("aaa", "aa", "b"), "ba") { kembalikan 39 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::hapus_spasi_ujung("  isi \t"), "isi") { kembalikan 40 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::hapus_spasi_awal("  x"), "x") { kembalikan 41 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::hapus_spasi_akhir("y "), "y") { kembalikan 42 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::rata_kiri("ab", 5, '.'), "ab...") { kembalikan 43 }
+    jika !stdrangkaian::erangkaian(stdrangkaian::rata_kanan("ab", 5, '0'), "000ab") { kembalikan 44 }
+
+    /* pisah + gabung_arr */
+     bagian: [rangkaian :> 8]
+     jml: b64 = 0
+     n: b64 = stdrangkaian::pisah("a,b,,c", ",", (&bagian) sebagai <rangkaian>, 8, &jml)
+    jika n != 4 || jml != 4 { kembalikan 45 }
+    jika !stdrangkaian::erangkaian(bagian[2], "") { kembalikan 46 } // elemen kosong tetap ada
+    jika !stdrangkaian::erangkaian(stdrangkaian::gabung_arr((&bagian) sebagai <rangkaian>, jml, "|"), "a|b||c") { kembalikan 47 }
+     n2: b64 = stdrangkaian::pisah("1;2;3;4;5", ";", (&bagian) sebagai <rangkaian>, 3, &jml)
+    jika n2 != (0 - 1) || jml != 5 { kembalikan 48 } // kapasitas kurang → -1, total tetap dilapor
+    jika stdrangkaian::pisah("x,y", "", (&bagian) sebagai <rangkaian>, 8, &jml) != (0 - 2) { kembalikan 49 }
+
+    /* hitung_karakter */
+    jika stdrangkaian::hitung_karakter("banana", 'a') != 3 { kembalikan 50 }
+
+    /* balik_rangkaian (per code point UTF-8 sejak perbaikan BUG-11) */
+    jika stdrangkaian::balik_rangkaian("abcd") != "dcba" { kembalikan 51 }
+    jika stdrangkaian::balik_rangkaian("") != "" { kembalikan 52 }
+    jika stdrangkaian::balik_rangkaian("x") != "x" { kembalikan 53 }
+    jika stdrangkaian::balik_rangkaian("a\xE2\x96\x88b") != "b\xE2\x96\x88a" { kembalikan 57 }
+    jika stdrangkaian::balik_rangkaian("\xE2\x96\x88") != "\xE2\x96\x88" { kembalikan 58 }
+    jika stdrangkaian::balik_rangkaian("h\xC3\xA9llo") != "oll\xC3\xA9h" { kembalikan 59 }
+
+    /* ulang */
+    jika stdrangkaian::ulang("ab", 3) != "ababab" { kembalikan 54 }
+    jika stdrangkaian::ulang("ab", 0) != "" { kembalikan 55 }
+    jika stdrangkaian::ulang("ab", 0 - 2) != "" { kembalikan 56 }
+
+    kembalikan 0
+}

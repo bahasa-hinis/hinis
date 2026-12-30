@@ -1,0 +1,152 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdlog (R45): penyaringan aras, berkas append, label cap, format. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdkonfig"
+butuh "std/stdlog"
+
+fs utama() := b64 {
+     g: b64 = 0
+     jalur: rangkaian = "/tmp/stdlog_uji.log"
+    stdberkas::hapusberkas(jalur)
+
+    /* berkas + aras GALAT: hanya galat/parah lolos */
+    jika stdlog::ke_berkas(jalur) == salah {
+        stdio::cetak("GAGAL ke_berkas\n")
+        kembalikan 1
+    }
+    stdlog::aras_set(stdlog::Galat)
+    stdlog::cap_set("uji")
+    jika stdlog::info("info-keluar-rupa") != salah { g = g + 1 }
+    jika stdlog::peringatan("warning-keluar-rupa") != salah { g = g + 2 }
+    jika stdlog::galat("galat-tertulis") == salah { g = g + 3 }
+    jika stdlog::parah("parah-tertulis") == salah { g = g + 4 }
+
+    /* longgarkan aras → peringatan ikut */
+    stdlog::aras_set(stdlog::Rupak)
+    jika stdlog::peringatan("peringatan-tertulis") == salah { g = g + 5 }
+
+    /* isi berkas */
+     isi: rangkaian = stdberkas::bacaberkas(jalur)
+    jika stdrangkaian::prangkaian(isi) == 0 {
+        stdio::cetak("GAGAL berkas kosong\n")
+        kembalikan 6
+    }
+    jika !stdrangkaian::berisi(isi, "galat-tertulis") { g = g + 7 }
+    jika !stdrangkaian::berisi(isi, "parah-tertulis") { g = g + 8 }
+    jika !stdrangkaian::berisi(isi, "peringatan-tertulis") { g = g + 9 }
+    jika stdrangkaian::berisi(isi, "info-keluar-rupa") { g = g + 10 }
+    jika stdrangkaian::berisi(isi, "warning-keluar-rupa") { g = g + 11 }
+    jika !stdrangkaian::berisi(isi, "[20") { g = g + 12 }        /* stempel tahun */
+    jika !stdrangkaian::berisi(isi, "GALAT uji:") { g = g + 13 } /* level + cap */
+
+    /* kembali stderr (berkas lama ditutup; baris baru tak muncul lagi) */
+    stdlog::ke_stderr()
+    jika stdlog::info("ke-stderr-saja") == salah { g = g + 14 }
+     isi2: rangkaian = stdberkas::bacaberkas(jalur)
+
+
+    jika stdrangkaian::berisi(isi2, "ke-stderr-saja") { g = g + 15 }
+
+    /* bidang terstruktur */
+     bidang: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    stdkonfig::konfig_taruh(bidang, "modul", "bersih")
+    stdkonfig::konfig_taruh(bidang, "kode", "7")
+     jalur2: rangkaian = "/tmp/stdlog_bidang.log"
+    stdberkas::hapusberkas(jalur2)
+    jika stdlog::ke_berkas(jalur2) == salah { g = g + 16 }
+    stdlog::aras_set(stdlog::Rupak)
+    stdlog::cap_set("")
+    jika stdlog::catat_bidang(stdlog::Info, "selesai", bidang) == salah { g = g + 17 }
+    stdlog::ke_stderr()
+     isi3: rangkaian = stdberkas::bacaberkas(jalur2)
+    jika !stdrangkaian::berisi(isi3, "selesai modul=\"bersih\" kode=\"7\"") { g = g + 18 }
+    stdkonfig::konfig_lepas(bidang)
+
+    /* rotasi ukuran */
+     jalur3: rangkaian = "/tmp/stdlog_putar.log"
+    stdberkas::hapusberkas(jalur3)
+    stdberkas::hapusberkas("/tmp/stdlog_putar.log.1")
+    jika stdlog::ke_putar(jalur3, 40) == salah { g = g + 19 }
+    stdlog::aras_set(stdlog::Rupak)
+    stdlog::cap_set("")
+    stdlog::info("baris-pertama-yang-cukup-panjang-untuk-rotasi")
+    stdlog::info("baris-kedua")
+    stdlog::ke_stderr()
+    jika stdberkas::jenis_jalur("/tmp/stdlog_putar.log.1") != 1 { g = g + 20 }
+    stdberkas::hapusberkas(jalur2)
+    stdberkas::hapusberkas(jalur3)
+    stdberkas::hapusberkas("/tmp/stdlog_putar.log.1")
+
+    /* zona waktu: roundtrip + stempel tetap valid (warisan stdcatatan) */
+    stdlog::zona_set("wib")
+    jika stdlog::zona_get() != "wib" { g = g + 21 }
+     jalur4: rangkaian = "/tmp/stdlog_zona.log"
+    stdberkas::hapusberkas(jalur4)
+    jika stdlog::ke_berkas(jalur4) == salah { g = g + 22 }
+    stdlog::aras_set(stdlog::Rupak)
+    stdlog::cap_set("")
+    jika stdlog::info("baris-zona") == salah { g = g + 23 }
+    stdlog::ke_stderr()
+     isi4: rangkaian = stdberkas::bacaberkas(jalur4)
+    jika !stdrangkaian::berisi(isi4, "[20") { g = g + 24 }
+    jika !stdrangkaian::berisi(isi4, "baris-zona") { g = g + 25 }
+    stdlog::zona_set("utc")
+    jika stdlog::zona_get() != "utc" { g = g + 26 }
+    stdberkas::hapusberkas(jalur4)
+
+    /* sink fd pinjaman: tertulis + tak ditutup saat sink diganti */
+     jalur5: rangkaian = "/tmp/stdlog_fd.log"
+    stdberkas::hapusberkas(jalur5)
+     fdp: b64 = stdberkas::buka_tulis(jalur5)
+    jika fdp < 0 { g = g + 27 }
+    stdlog::ke_fd(fdp)
+    stdlog::aras_set(stdlog::Rupak)
+    stdlog::cap_set("")
+    jika stdlog::info("baris-fd") == salah { g = g + 28 }
+    stdlog::ke_stderr()
+    jika stdberkas::tulis(fdp, "masih-buka") < 0 { g = g + 29 }
+    stdberkas::tutup(fdp)
+     isi5: rangkaian = stdberkas::bacaberkas(jalur5)
+    jika !stdrangkaian::berisi(isi5, "baris-fd") { g = g + 30 }
+    stdberkas::hapusberkas(jalur5)
+
+    /* varian JSON: objek valid, kunci pesan/aras/cap/bidang */
+     jalur6: rangkaian = "/tmp/stdlog_json.log"
+    stdberkas::hapusberkas(jalur6)
+    jika stdlog::ke_berkas(jalur6) == salah { g = g + 31 }
+    stdlog::aras_set(stdlog::Rupak)
+    stdlog::cap_set("jsonuji")
+     bidang6: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    stdkonfig::konfig_taruh(bidang6, "modul", "bersih")
+    stdkonfig::konfig_taruh(bidang6, "kode", "7")
+    jika stdlog::catat_json(stdlog::Info, "selesai-json", bidang6) == salah { g = g + 32 }
+    stdkonfig::konfig_lepas(bidang6)
+     isi6: rangkaian = stdberkas::bacaberkas(jalur6)
+    jika !stdrangkaian::berisi(isi6, "\"pesan\":\"selesai-json\"") { g = g + 33 }
+    jika !stdrangkaian::berisi(isi6, "\"aras\":\"INFO\"") { g = g + 34 }
+    jika !stdrangkaian::berisi(isi6, "\"cap\":\"jsonuji\"") { g = g + 35 }
+    jika !stdrangkaian::berisi(isi6, "\"modul\":\"bersih\"") { g = g + 36 }
+    jika !stdrangkaian::berisi(isi6, "\"kode\":\"7\"") { g = g + 37 }
+    stdberkas::hapusberkas(jalur6)
+
+    stdberkas::hapusberkas(jalur)
+    jika g > 0 { stdio::cetak("stdlog: %{g} gagal\n") }
+    kembalikan g
+}

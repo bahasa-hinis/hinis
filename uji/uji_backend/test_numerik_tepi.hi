@@ -1,0 +1,87 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Uji kasus tepi numerik: overflow, wrap, negatif, batas min/max, -0.0, Inf.
+ * Konvensi: terus memeriksa semua tahap; kembalikan 0 = lulus,
+ *           kembalikan !=0 = kode tahap pertama yang gagal.
+ *
+ * CATATAN ANALISIS STABILITAS (backend Gen3):
+ *  DITEMUKAN BUG: aritmetika integer sempit (b8/tb8) dihitung 64-bit penuh
+ *  TANPA wrap mod lebar-tipe:
+ *    100+100  b8 = 200  (harus -56)   [T1 gagal]
+ *    200+100 tb8 = 300  (harus 44)    [T2 gagal]
+ *    -(-128)  b8 = 128  (harus -128)  [T4 gagal]
+ *    -128 / -1 b8 = 128 (harus -128)  [T5 gagal]
+ *  (Konsisten dengan bug identity di test_numerik_konversi.hi.)
+ *  Semua kasus b64/asli 64-bit & float LULUS (wrap, -0.0, +Inf).
+ *  Uji memakai harapan matematis; kegagalan = bug di atas.
+ */
+
+fs utama() := b64 {
+     gagal_pertama: b64 = 0
+
+    /* ── Overflow b8 (harapan matematis: wrap ke -56) ── */
+     a: b8 = 100
+     b: b8 = 100
+     c: b8 = a + b
+     d: b64 = c sebagai b64
+    jika d != (0 - 56) { jika gagal_pertama == 0 { gagal_pertama = 1 } }
+
+    /* ── Overflow tb8 (harapan: wrap ke 44) ── */
+     e: tb8 = 200
+     f: tb8 = 100
+     g: tb8 = e + f
+     h: b64 = g sebagai b64
+    jika h != 44 { jika gagal_pertama == 0 { gagal_pertama = 2 } }
+
+    /* ── Negatif b8 ── */
+     i: b8 = -100
+     j: b64 = i sebagai b64
+    jika j != (0 - 100) { jika gagal_pertama == 0 { gagal_pertama = 3 } }
+
+    /* ── Negasi -(-128) b8 = -128 (wrap) ── */
+     k: b8 = -128
+     l: b8 = -k
+     m: b64 = l sebagai b64
+    jika m != (0 - 128) { jika gagal_pertama == 0 { gagal_pertama = 4 } }
+
+    /* ── Min b8 dibagi -1 = overflow? (harapan: -128) ── */
+     n: b8 = -128
+     o: b8 = -1
+     p: b8 = n / o
+     q: b64 = p sebagai b64
+    jika q != (0 - 128) { jika gagal_pertama == 0 { gagal_pertama = 5 } }
+
+    /* ── b64 max + 1 (harapan: wrap ke negatif) ── */
+     r: b64 = 9223372036854775807
+     s: b64 = 1
+     t2: b64 = r + s
+    jika t2 >= 0 { jika gagal_pertama == 0 { gagal_pertama = 6 } }
+
+    /* ── -0.0 float ── */
+     t: a64 = -0.0
+    jika t == 0.0 == salah { jika gagal_pertama == 0 { gagal_pertama = 7 } }
+    jika t != 0.0 { jika gagal_pertama == 0 { gagal_pertama = 8 } }
+
+    /* ── 1.0/0.0 = +Inf (harapan: hasil > 1.0) ── */
+     u: a64 = 1.0
+     v: a64 = 0.0
+     w: a64 = u / v
+    jika w < u { jika gagal_pertama == 0 { gagal_pertama = 9 } }
+
+    kembalikan gagal_pertama
+}

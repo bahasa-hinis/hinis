@@ -1,0 +1,63 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * uji/x86_64/tb64_literal.hi — literal integer TAK-BERTANDA besar (tb64).
+ *
+ * Mengunci fix (17-Agu-2026): parse_integer_teks mengakumulasi dalam domain
+ * SIGNED (b64) dan clamp di INT64_MAX → literal tb64 dalam rentang
+ * (2^63-1, 2^64-1] dipotong jadi INT64_MAX (mis. 18446744073709551615 jadi
+ * 9223372036854775807). Kini akumulasi di tb64 (unsigned), clamp di
+ * UINT64_MAX, hasil = bit pattern. Semantic b64 menolak literal positif
+ * ber-bit-63 (error "melampaui batas tipe b64").
+ *
+ * Cakupan:
+ *   - max tb64 18446744073709551615 (0xFFFFFFFFFFFFFFFF)
+ *   - 2^63     9223372036854775808 (0x8000000000000000)
+ *   - aritmetika wrap tb64: max + 1 == 0
+ *   - perbandingan literal besar
+ *   - literal hex/biner besar
+ */
+
+fs utama() := b64 {
+    /* max tb64 */
+     m: tb64 = 18446744073709551615
+     y: tb64 = m >> 63
+    jika y != 1 { kembalikan 1 }
+     z: tb64 = m / 2
+    jika z != 9223372036854775807 { kembalikan 2 }
+
+    /* 2^63 */
+     x: tb64 = 9223372036854775808
+     xh: tb64 = x >> 63
+    jika xh != 1 { kembalikan 3 }
+
+    /* aritmetika wrap: max + 1 == 0 */
+     w: tb64 = m + 1
+    jika w != 0 { kembalikan 4 }
+
+    /* perbandingan literal besar */
+    jika m != 18446744073709551615 { kembalikan 5 }
+    jika x != 9223372036854775808 { kembalikan 6 }
+
+    /* literal hex/biner besar */
+     h: tb64 = 0xFFFFFFFFFFFFFFFF
+    jika h != m { kembalikan 7 }
+     b: tb64 = 0b1000000000000000000000000000000000000000000000000000000000000000
+    jika b != x { kembalikan 8 }
+
+    kembalikan 0
+}

@@ -1,0 +1,888 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas pemrosesan teks dan transformasi data tingkat tinggi. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdhash"
+
+gm: [b64 :> 42460]
+
+g_in: <b8>
+g_in_n: b64
+g_pos: b64
+g_bitbuf: b64
+g_bitcnt: b64
+g_out: <b8>
+g_out_kap: b64
+g_out_n: b64
+g_wbuf: b64
+g_wcnt: b64
+
+
+rahasia fs dasar_panjang(k: b64) := b64 {
+
+    jika k == 285 {
+        kembalikan 258
+    }
+    b: b64 = 3
+    inc: b64 = 1
+    cnt4: b64 = 0
+    j: b64 = 0
+    selagi j < k - 257 {
+        b = b + inc
+        cnt4 = cnt4 + 1
+        jika inc == 1 && cnt4 == 8 {
+            inc = 2
+            cnt4 = 0
+        } lain jika inc > 1 && cnt4 == 4 {
+            inc = inc * 2
+            cnt4 = 0
+        }
+        j = j + 1
+    }
+    kembalikan b
+}
+
+rahasia fs tambah_panjang(k: b64) := b64 {
+    jika k < 265 || k == 285 {
+        kembalikan 0
+    }
+    kembalikan 1 + ((k - 265) >> 2)
+}
+
+rahasia fs dasar_jarak(j: b64) := b64 {
+
+    b: b64 = 1
+    i: b64 = 1
+    selagi i <= j {
+        inc: b64 = 1
+        jika i > 4 {
+            inc = 1 << ((i - 3) >> 1)
+        }
+        b = b + inc
+        i = i + 1
+    }
+    kembalikan b
+}
+
+rahasia fs tambah_jarak(j: b64) := b64 {
+    jika j < 4 {
+        kembalikan 0
+    }
+    kembalikan (j - 2) >> 1
+}
+
+
+rahasia fs bangun_huffman(basis: b64, jumlah: b64, len_dari: b64) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        gm[basis + i] = 0
+        gm[basis + 16 + i] = 0
+        gm[basis + 32 + i] = 0
+        i = i + 1
+    }
+    i = 0
+    selagi i < jumlah {
+        l: b64 = gm[len_dari + i]
+        jika l > 0 && l < 16 {
+            gm[basis + l] = gm[basis + l] + 1
+        }
+        i = i + 1
+    }
+    kum: b64 = 0
+    code: b64 = 0
+    l2: b64 = 1
+    selagi l2 < 16 {
+        gm[basis + 32 + l2] = kum
+        gm[basis + 16 + l2] = code
+        kum = kum + gm[basis + l2]
+        code = (code + gm[basis + l2]) << 1
+        l2 = l2 + 1
+    }
+
+    l3: b64 = 1
+    selagi l3 < 16 {
+        k: b64 = 0
+        i = 0
+        selagi i < jumlah {
+            jika gm[len_dari + i] == l3 {
+                gm[basis + 48 + gm[basis + 32 + l3] + k] = i
+                k = k + 1
+            }
+            i = i + 1
+        }
+        l3 = l3 + 1
+    }
+}
+
+rahasia fs siap_kode_of(basis: b64, jumlah: b64, len_dari: b64, of: b64) := kosong {
+
+    k: b64 = 0
+    selagi k < 16 {
+        gm[42400 + k] = 0
+        k = k + 1
+    }
+    i: b64 = 0
+    selagi i < jumlah {
+        l: b64 = gm[len_dari + i]
+        jika l > 0 && l < 16 {
+            gm[of + i] = gm[basis + 16 + l] + gm[42400 + l]
+            gm[42400 + l] = gm[42400 + l] + 1
+        }
+        i = i + 1
+    }
+}
+
+rahasia fs siapkan() := kosong {
+    jika gm[1128] == 1 {
+        kembalikan
+    }
+
+    i: b64 = 0
+    selagi i <= 143 {
+        gm[416 + i] = 8
+        i = i + 1
+    }
+    selagi i <= 255 {
+        gm[416 + i] = 9
+        i = i + 1
+    }
+    selagi i <= 279 {
+        gm[416 + i] = 7
+        i = i + 1
+    }
+    selagi i <= 287 {
+        gm[416 + i] = 8
+        i = i + 1
+    }
+
+    i = 0
+    selagi i < 32 {
+        gm[416 + 288 + i] = 5
+        i = i + 1
+    }
+
+    gm[804 + 0] = 16
+    gm[804 + 1] = 17
+    gm[804 + 2] = 18
+    gm[804 + 3] = 0
+    gm[804 + 4] = 8
+    gm[804 + 5] = 7
+    gm[804 + 6] = 9
+    gm[804 + 7] = 6
+    gm[804 + 8] = 10
+    gm[804 + 9] = 5
+    gm[804 + 10] = 11
+    gm[804 + 11] = 4
+    gm[804 + 12] = 12
+    gm[804 + 13] = 3
+    gm[804 + 14] = 13
+    gm[804 + 15] = 2
+    gm[804 + 16] = 14
+    gm[804 + 17] = 1
+    gm[804 + 18] = 15
+
+    i = 0
+    selagi i < 288 {
+        gm[42100 + i] = gm[416 + i]
+        i = i + 1
+    }
+    bangun_huffman(0, 288, 416)
+    bangun_huffman(336, 32, 416 + 288)
+    siap_kode_of(0, 288, 416, 840)
+    gm[1128] = 1
+}
+
+
+[[melempar]]
+rahasia fs bit1() := b64 {
+    jika g_bitcnt == 0 {
+        jika g_pos >= g_in_n {
+            lempar 1
+        }
+        b: b64 = 0
+        riskan { b = (*(g_in + g_pos)) sebagai b64 }
+        g_pos = g_pos + 1
+        g_bitbuf = b
+        g_bitcnt = 8
+    }
+    v: b64 = g_bitbuf & 1
+    g_bitbuf = g_bitbuf >> 1
+    g_bitcnt = g_bitcnt - 1
+    kembalikan v
+}
+
+[[melempar]]
+rahasia fs ambil(n: b64) := b64 {
+
+    v: b64 = 0
+    k: b64 = 0
+    selagi k < n {
+        b: b64 = bit1()
+        v = v | (b << k)
+        k = k + 1
+    }
+    kembalikan v
+}
+
+[[melempar]]
+rahasia fs hdec(basis: b64) := b64 {
+    code: b64 = 0
+    first: b64 = 0
+    l: b64 = 1
+    selagi l < 16 {
+        b: b64 = bit1()
+        code = (code << 1) | b
+        c: b64 = gm[basis + l]
+        jika code >= first && code < first + c {
+            kembalikan gm[basis + 48 + gm[basis + 32 + l] + (code - first)]
+        }
+        first = (first + c) << 1
+        l = l + 1
+    }
+    lempar 1
+}
+
+rahasia fs keluar_byte(v: b64) := bensal {
+    jika g_out_n >= g_out_kap {
+        kembalikan salah
+    }
+    riskan { *(g_out + g_out_n) = (v & 255) sebagai b8 }
+    g_out_n = g_out_n + 1
+    kembalikan benar
+}
+
+
+[[melempar]]
+rahasia fs blok_stored() := kosong {
+
+    g_bitbuf = 0
+    g_bitcnt = 0
+    jika g_pos + 4 > g_in_n {
+        lempar 1
+    }
+    ln: b64 = 0
+    nl: b64 = 0
+    riskan {
+        ln = (*(g_in + g_pos)) sebagai b64
+        ln = ln | (((*(g_in + g_pos + 1)) sebagai b64) << 8)
+        nl = (*(g_in + g_pos + 2)) sebagai b64
+        nl = nl | (((*(g_in + g_pos + 3)) sebagai b64) << 8)
+    }
+    g_pos = g_pos + 4
+    balik: b64 = (ln ^ 255) & 255
+    jika balik != (nl & 255) {
+        lempar 1
+    }
+    i: b64 = 0
+    selagi i < ln {
+        jika g_pos >= g_in_n {
+            lempar 1
+        }
+        v: b64 = 0
+        riskan { v = (*(g_in + g_pos)) sebagai b64 }
+        g_pos = g_pos + 1
+        jika keluar_byte(v) == salah {
+            lempar 2
+        }
+        i = i + 1
+    }
+}
+
+[[melempar]]
+rahasia fs blok_kompres() := kosong {
+    selagi benar {
+        sym: b64 = hdec(0)
+        jika sym < 256 {
+            jika keluar_byte(sym) == salah {
+                lempar 2
+            }
+        } lain jika sym == 256 {
+            kembalikan
+        } lainnya {
+
+            jika sym > 285 {
+                lempar 1
+            }
+            dp: b64 = dasar_panjang(sym)
+            tp: b64 = tambah_panjang(sym)
+            et: b64 = ambil(tp)
+            pj: b64 = dp + et
+
+            dj: b64 = hdec(336)
+            jika dj > 29 {
+                lempar 1
+            }
+            tj: b64 = tambah_jarak(dj)
+            ej: b64 = ambil(tj)
+            jj: b64 = dasar_jarak(dj) + ej
+            jika jj > g_out_n {
+                lempar 1
+            }
+            mul: b64 = g_out_n - jj
+            i: b64 = 0
+            selagi i < pj {
+                v: b64 = 0
+                riskan { v = (*(g_out + mul + i)) sebagai b64 }
+                jika keluar_byte(v) == salah {
+                    lempar 2
+                }
+                i = i + 1
+            }
+        }
+    }
+}
+
+rahasia fs simpan_pj(i: b64, v: b64) := kosong {
+
+    jika i < g_hlit {
+        gm[416 + i] = v
+    } lainnya {
+        gm[416 + 288 + (i - g_hlit)] = v
+    }
+}
+
+g_hlit: b64 = 288
+
+[[melempar]]
+rahasia fs blok_dyn() := kosong {
+    hlit: b64 = ambil(5)
+    hdist: b64 = ambil(5)
+    hclen: b64 = ambil(4)
+    hlit = hlit + 257
+    hdist = hdist + 1
+    hclen = hclen + 4
+    jika hlit > 288 || hdist > 32 {
+        lempar 1
+    }
+    g_hlit = hlit
+
+    i: b64 = 0
+    selagi i < 19 {
+        gm[42430 + i] = 0
+        i = i + 1
+    }
+    i = 0
+    selagi i < hclen {
+        ur: b64 = gm[804 + i]
+        v3: b64 = ambil(3)
+        gm[42430 + ur] = v3
+        i = i + 1
+    }
+    bangun_huffman(736, 19, 42430)
+
+    i = 0
+    tot: b64 = hlit + hdist
+    rp: b64 = 0
+    k: b64 = 0
+    sal: b64 = 0
+    selagi i < tot {
+        q: b64 = hdec(736)
+        jika q < 16 {
+            simpan_pj(i, q)
+            i = i + 1
+        } lain jika q == 16 {
+            rp = ambil(2)
+            jika i == 0 {
+                lempar 1
+            }
+            simpan_pj_baca(i - 1, &sal)
+            k = 3 + rp
+            selagi k > 0 && i < tot {
+                simpan_pj(i, sal)
+                i = i + 1
+                k = k - 1
+            }
+        } lain jika q == 17 {
+            rp = ambil(3)
+            k = 3 + rp
+            selagi k > 0 && i < tot {
+                simpan_pj(i, 0)
+                i = i + 1
+                k = k - 1
+            }
+        } lainnya {
+            rp = ambil(7)
+            k = 11 + rp
+            selagi k > 0 && i < tot {
+                simpan_pj(i, 0)
+                i = i + 1
+                k = k - 1
+            }
+        }
+    }
+    bangun_huffman(0, hlit, 416)
+    bangun_huffman(336, hdist, 416 + 288)
+    blok_kompres()
+}
+
+rahasia fs simpan_pj_baca(i: b64, keluar: <b64>) := kosong {
+    jika i < g_hlit {
+        *keluar = gm[416 + i]
+    } lainnya {
+        *keluar = gm[416 + 288 + (i - g_hlit)]
+    }
+}
+
+
+[[melempar]]
+fs kuncup(mampat: <b8>, n: b64, keluar: <b8>, kapasitas: b64) := b64 {
+    jika mampat == nihil sebagai <b8> || keluar == nihil sebagai <b8> || kapasitas <= 0 {
+        lempar 1
+    }
+    siapkan()
+    g_in = mampat
+    g_in_n = n
+    g_pos = 0
+    g_bitbuf = 0
+    g_bitcnt = 0
+    g_out = keluar
+    g_out_kap = kapasitas
+    g_out_n = 0
+    inflate_isi()
+    kembalikan g_out_n
+}
+
+[[melempar]]
+rahasia fs inflate_isi() := kosong {
+
+    akhir: bensal = salah
+    selagi akhir == salah {
+        fin: b64 = bit1()
+        tip: b64 = ambil(2)
+        singkap tip {
+            ketika 0 {
+                blok_stored()
+            }
+            ketika 1 {
+                blok_kompres()
+            }
+            ketika 2 {
+                blok_dyn()
+            }
+            lainnya {
+                lempar 1
+            }
+        }
+        jika fin == 1 {
+            akhir = benar
+        }
+    }
+}
+
+
+rahasia fs bit_tulis(v: b64) := bensal {
+    g_wbuf = g_wbuf | ((v & 1) << g_wcnt)
+    g_wcnt = g_wcnt + 1
+    jika g_wcnt == 8 {
+        jika keluar_byte(g_wbuf) == salah {
+            kembalikan salah
+        }
+        g_wbuf = 0
+        g_wcnt = 0
+    }
+    kembalikan benar
+}
+
+rahasia fs kode_tulis(code: b64, len: b64) := bensal {
+
+    k: b64 = len - 1
+    selagi k >= 0 {
+        jika bit_tulis((code >> k) & 1) == salah {
+            kembalikan salah
+        }
+        k = k - 1
+    }
+    kembalikan benar
+}
+
+rahasia fs tambah_tulis(v: b64, n: b64) := bensal {
+
+    k: b64 = 0
+    selagi k < n {
+        jika bit_tulis((v >> k) & 1) == salah {
+            kembalikan salah
+        }
+        k = k + 1
+    }
+    kembalikan benar
+}
+
+rahasia fs sematkan(h: b64, pos: b64) := kosong {
+
+    riskan {
+        gm[9322 + (pos & 32767)] = gm[1130 + h]
+        gm[1130 + h] = pos
+    }
+}
+
+rahasia fs kode_panjang(k: b64) := b64 {
+
+    s: b64 = 257
+    baik: b64 = 257
+    selagi s <= 285 {
+        jika dasar_panjang(s) <= k {
+            baik = s
+        }
+        s = s + 1
+    }
+    kembalikan baik
+}
+
+rahasia fs kode_jarak(d: b64) := b64 {
+    j: b64 = 0
+    baik: b64 = 0
+    selagi j <= 29 {
+        jika dasar_jarak(j) <= d {
+            baik = j
+        }
+        j = j + 1
+    }
+    kembalikan baik
+}
+
+
+[[melempar]]
+fs kembang(mentah: <b8>, n: b64, keluar: <b8>, kapasitas: b64) := b64 {
+    jika mentah == nihil sebagai <b8> || keluar == nihil sebagai <b8> {
+        lempar 1
+    }
+    siapkan()
+    g_out = keluar
+    g_out_kap = kapasitas
+    g_out_n = 0
+    g_wbuf = 0
+    g_wcnt = 0
+
+    jika bit_tulis(1) == salah {
+        lempar 2
+    }
+    jika bit_tulis(1) == salah {
+        lempar 2
+    }
+    jika bit_tulis(0) == salah {
+        lempar 2
+    }
+
+    h: b64 = 0
+    selagi h < 8192 {
+        riskan { gm[1130 + h] = -1 }
+        h = h + 1
+    }
+    pos: b64 = 0
+    selagi pos < n {
+        b0: b64 = 0
+        b1: b64 = 0
+        b2: b64 = 0
+        riskan {
+            b0 = (*(mentah + pos)) sebagai b64
+            b1 = 0
+            b2 = 0
+            jika pos + 1 < n {
+                b1 = (*(mentah + pos + 1)) sebagai b64
+            }
+            jika pos + 2 < n {
+                b2 = (*(mentah + pos + 2)) sebagai b64
+            }
+        }
+        hv: b64 = ((b0 * 9) + (b1 * 3) + b2) & 8191
+
+        best: b64 = 0
+        bestd: b64 = 0
+        cand: b64 = gm[1130 + hv]
+        usaha: b64 = 0
+        selagi cand >= 0 && usaha < 64 {
+            dd: b64 = pos - cand
+            jika dd > 32768 {
+                cand = -1
+            } lainnya {
+
+                ml: b64 = 0
+                selagi ml < 258 && (pos + ml) < n {
+                    xa: b64 = 0
+                    xb: b64 = 0
+                    riskan {
+                        xa = (*(mentah + cand + ml)) sebagai b64
+                        xb = (*(mentah + pos + ml)) sebagai b64
+                    }
+                    jika xa != xb {
+                        hentikan
+                    }
+                    ml = ml + 1
+                }
+                jika ml > best {
+                    best = ml
+                    bestd = dd
+                }
+                cand = gm[9322 + (cand & 32767)]
+                usaha = usaha + 1
+            }
+        }
+        sematkan(hv, pos)
+        jika best >= 3 {
+
+            sy: b64 = kode_panjang(best)
+
+            jika kode_tulis(gm[840 + sy], gm[42100 + sy]) == salah {
+                lempar 2
+            }
+            jika tambah_tulis(best - dasar_panjang(sy), tambah_panjang(sy)) == salah {
+                lempar 2
+            }
+            j: b64 = kode_jarak(bestd)
+            jika kode_tulis(j, 5) == salah {
+                lempar 2
+            }
+            jika tambah_tulis(bestd - dasar_jarak(j), tambah_jarak(j)) == salah {
+                lempar 2
+            }
+
+            q: b64 = 1
+            selagi q < best && (pos + q) < n {
+                c1: b64 = 0
+                c2: b64 = 0
+                c3: b64 = 0
+                riskan {
+                    c1 = (*(mentah + pos + q)) sebagai b64
+                    c2 = 0
+                    c3 = 0
+                    jika pos + q + 1 < n {
+                        c2 = (*(mentah + pos + q + 1)) sebagai b64
+                    }
+                    jika pos + q + 2 < n {
+                        c3 = (*(mentah + pos + q + 2)) sebagai b64
+                    }
+                }
+                sematkan(((c1 * 9) + (c2 * 3) + c3) & 8191, pos + q)
+                q = q + 1
+            }
+            pos = pos + best
+        } lainnya {
+            s2: b64 = b0
+            jika kode_tulis(gm[840 + s2], gm[42100 + s2]) == salah {
+                lempar 2
+            }
+            pos = pos + 1
+        }
+    }
+
+    jika kode_tulis(gm[840 + 256], gm[42100 + 256]) == salah {
+        lempar 2
+    }
+
+    selagi g_wcnt > 0 {
+        jika bit_tulis(0) == salah {
+            lempar 2
+        }
+    }
+    kembalikan g_out_n
+}
+
+
+[[melempar]]
+fs gzip_kembang(mentah: <b8>, n: b64, keluar: <b8>, kapasitas: b64) := b64 {
+    jika kapasitas < 18 {
+        lempar 2
+    }
+    riskan {
+        *(keluar + 0) = 31 sebagai b8
+        *(keluar + 1) = 139 sebagai b8
+        *(keluar + 2) = 8 sebagai b8
+        *(keluar + 3) = 0 sebagai b8
+        *(keluar + 4) = 0 sebagai b8
+        *(keluar + 5) = 0 sebagai b8
+        *(keluar + 6) = 0 sebagai b8
+        *(keluar + 7) = 0 sebagai b8
+        *(keluar + 8) = 2 sebagai b8
+        *(keluar + 9) = 3 sebagai b8
+    }
+    isi: b64 = kembang(mentah, n, keluar + 10, kapasitas - 18)
+    crc: b64 = stdhash::crc32_buf(mentah, n)
+    k: b64 = 0
+    selagi k < 4 {
+        riskan { *(keluar + 10 + isi + k) = ((crc >> (k * 8)) & 255) sebagai b8 }
+        k = k + 1
+    }
+    k = 0
+    selagi k < 4 {
+        riskan { *(keluar + 10 + isi + 4 + k) = ((n >> (k * 8)) & 255) sebagai b8 }
+        k = k + 1
+    }
+    kembalikan 18 + isi
+}
+
+
+[[melempar]]
+fs gzip_kuncup(mampat: <b8>, n: b64, keluar: <b8>, kapasitas: b64) := b64 {
+    jika mampat == nihil sebagai <b8> || keluar == nihil sebagai <b8> || kapasitas <= 0 {
+        lempar 1
+    }
+    siapkan()
+    g_out = keluar
+    g_out_kap = kapasitas
+    g_out_n = 0
+    p: b64 = 0
+    selagi benar {
+        jika p + 18 > n {
+            lempar 1
+        }
+        i1: b64 = 0
+        i2: b64 = 0
+        cm: b64 = 0
+        flg: b64 = 0
+        riskan {
+            i1 = (*(mampat + p)) sebagai b64
+            i2 = (*(mampat + p + 1)) sebagai b64
+            cm = (*(mampat + p + 2)) sebagai b64
+            flg = (*(mampat + p + 3)) sebagai b64
+        }
+        jika i1 != 31 || i2 != 139 || cm != 8 {
+            lempar 1
+        }
+        q: b64 = p + 10
+        jika (flg & 2) != 0 {
+            xl: b64 = 0
+            riskan {
+                xl = (*(mampat + q)) sebagai b64
+                xl = xl | (((*(mampat + q + 1)) sebagai b64) << 8)
+            }
+            q = q + 2 + xl
+        }
+        jika (flg & 8) != 0 {
+            selagi q < n {
+                c: b64 = 0
+                riskan { c = (*(mampat + q)) sebagai b64 }
+                q = q + 1
+                jika c == 0 {
+                    hentikan
+                }
+            }
+        }
+        jika (flg & 16) != 0 {
+            selagi q < n {
+                c2: b64 = 0
+                riskan { c2 = (*(mampat + q)) sebagai b64 }
+                q = q + 1
+                jika c2 == 0 {
+                    hentikan
+                }
+            }
+        }
+        jika (flg & 4) != 0 {
+            q = q + 2
+        }
+
+        mulai_out: b64 = g_out_n
+        g_in = mampat
+        g_in_n = n
+        g_pos = q
+        g_bitbuf = 0
+        g_bitcnt = 0
+        inflate_isi()
+
+        akhir_data: b64 = g_pos - (g_bitcnt >> 3)
+        jika akhir_data + 8 > n {
+            lempar 1
+        }
+        crc_d: b64 = 0
+        is_d: b64 = 0
+        k: b64 = 0
+        selagi k < 4 {
+            cb: b64 = 0
+            ib: b64 = 0
+            riskan {
+                cb = (*(mampat + akhir_data + k)) sebagai b64
+                ib = (*(mampat + akhir_data + 4 + k)) sebagai b64
+            }
+            crc_d = crc_d | (cb << (k * 8))
+            is_d = is_d | (ib << (k * 8))
+            k = k + 1
+        }
+        pj: b64 = g_out_n - mulai_out
+        jika is_d != (pj & 4294967295) {
+            lempar 1
+        }
+        jika stdhash::crc32_buf(g_out + mulai_out, pj) != crc_d {
+            lempar 1
+        }
+        p = akhir_data + 8
+        jika p >= n {
+            hentikan
+        }
+    }
+    kembalikan g_out_n
+}
+
+
+[[melempar]]
+fs zlib_kembang(mentah: <b8>, n: b64, keluar: <b8>, kapasitas: b64) := b64 {
+    jika kapasitas < 14 {
+        lempar 2
+    }
+    riskan {
+        *(keluar + 0) = 120 sebagai b8
+        *(keluar + 1) = 1 sebagai b8
+    }
+    isi: b64 = kembang(mentah, n, keluar + 2, kapasitas - 6)
+    ad: b64 = stdhash::adler32_buf(mentah, n)
+    k: b64 = 0
+    selagi k < 4 {
+        riskan { *(keluar + 2 + isi + k) = ((ad >> (24 - k * 8)) & 255) sebagai b8 }
+        k = k + 1
+    }
+    kembalikan 6 + isi
+}
+
+
+[[melempar]]
+fs zlib_kuncup(mampat: <b8>, n: b64, keluar: <b8>, kapasitas: b64) := b64 {
+    jika mampat == nihil sebagai <b8> || keluar == nihil sebagai <b8> || n < 6 {
+        lempar 1
+    }
+    cmf: b64 = 0
+    riskan { cmf = (*(mampat)) sebagai b64 }
+    jika (cmf & 15) != 8 {
+        lempar 1
+    }
+    siapkan()
+    g_in = mampat
+    g_in_n = n
+    g_pos = 2
+    g_bitbuf = 0
+    g_bitcnt = 0
+    g_out = keluar
+    g_out_kap = kapasitas
+    g_out_n = 0
+    inflate_isi()
+    akhir_data: b64 = g_pos - (g_bitcnt >> 3)
+    jika akhir_data + 4 > n {
+        lempar 1
+    }
+    ad_d: b64 = 0
+    k: b64 = 0
+    selagi k < 4 {
+        cb: b64 = 0
+        riskan { cb = (*(mampat + akhir_data + k)) sebagai b64 }
+        ad_d = (ad_d << 8) | (cb & 255)
+        k = k + 1
+    }
+    jika stdhash::adler32_buf(keluar, g_out_n) != ad_d {
+        lempar 1
+    }
+    kembalikan g_out_n
+}

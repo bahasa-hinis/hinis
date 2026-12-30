@@ -1,0 +1,37 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * uji/bootstrap/hinisir_b5_ra_call.hi — B5 RA, kasus panggilan antar fungsi.
+ * Subset B1: hanya fungsi 0 argumen. utama(): x=40; y=10; r=call buat_50 plus x+y.
+ * utama(): kembalikan (x + y + q) - 100 → 0  dengan q = hasil dua call (live lintas call).
+ */
+fs buat_7() := b64 {
+    kembalikan 7
+}
+
+fs buat_15() := b64 {
+    kembalikan 15
+}
+
+fs utama() := b64 {
+     x: b64 = buat_7()
+     y: b64 = buat_15()
+     z: b64 = buat_7()
+     t: b64 = x + y
+     u: b64 = t + z
+    kembalikan u - 29
+}

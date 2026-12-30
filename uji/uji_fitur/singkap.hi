@@ -1,0 +1,244 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/singkap.hi — cakupan `singkap` / `ketika` (STABIL).
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Meliputi:
+ *   - literal + or-pattern `ketika A || B`
+ *   - `lainnya` catch-all (wajib untuk tip non-enum/gabungan)
+ *   - wildcard `ketika _`
+ *   - rentang `a..b` (eksklusif) dan `a..=b` (inklusif)
+ *   - nested singkap
+ *   - enum lengkap tanpa `lainnya` (exhaustiveness)
+ *   - enum dengan `lainnya` (catch-all, tidak wajib semua varian)
+ *   - gabungan lengkap tanpa `lainnya`
+ *
+ * Negatif: uji/bootstrap/grammar_singkap_*.hi
+ * Acuan tip: uji/x86_64/{enum,gabungan}.hi
+ *
+ * Non-goal: INSTRUKSI_KETIKA mandiri di luar singkap; pattern binding
+ * (`ketika Ok(x)`); labeled break di arm.
+ */
+
+enum Warna {
+    Merah,
+    Hijau,
+    Biru
+}
+
+gabungan Hasil {
+    Ok | b64,
+    Err | b64
+}
+
+fs utama() := b64 {
+    /* --- 1. literal + or-pattern --- */
+     x: b64 = 2
+     r: b64 = 0
+    singkap x {
+        ketika 1 {
+            r = 10
+        }
+        ketika 2 || 3 {
+            r = 20
+        }
+        lainnya {
+            r = 30
+        }
+    }
+    jika r != 20 {
+        stdio::cetak("FAIL or r=%{r}")
+        kembalikan 1
+    }
+
+    /* --- 2. lainnya --- */
+    x = 9
+    singkap x {
+        ketika 1 {
+            r = 1
+        }
+        lainnya {
+            r = 99
+        }
+    }
+    jika r != 99 {
+        stdio::cetak("FAIL lainnya r=%{r}")
+        kembalikan 2
+    }
+
+    /* --- 3. wildcard --- */
+     w: b64 = 0
+    singkap x {
+        ketika _ {
+            w = 7
+        }
+        lainnya {
+            w = 0
+        }
+    }
+    jika w != 7 {
+        stdio::cetak("FAIL wild w=%{w}")
+        kembalikan 3
+    }
+
+    /* --- 4. rentang eksklusif 1..4 → 1,2,3 --- */
+     sum_ex: b64 = 0
+     i: b64 = 0
+    selagi i < 6 {
+         hit: b64 = 0
+        singkap i {
+            ketika 1..4 {
+                hit = 1
+            }
+            lainnya {
+                hit = 0
+            }
+        }
+        sum_ex = sum_ex + hit
+        i = i + 1
+    }
+    /* i=1,2,3 → 3 hits */
+    jika sum_ex != 3 {
+        stdio::cetak("FAIL range_ex=%{sum_ex}")
+        kembalikan 4
+    }
+
+    /* --- 5. rentang inklusif 5..=7 --- */
+     sum_in: b64 = 0
+    i = 4
+    selagi i < 9 {
+         hit2: b64 = 0
+        singkap i {
+            ketika 5..=7 {
+                hit2 = 1
+            }
+            lainnya {
+                hit2 = 0
+            }
+        }
+        sum_in = sum_in + hit2
+        i = i + 1
+    }
+    /* i=5,6,7 → 3 */
+    jika sum_in != 3 {
+        stdio::cetak("FAIL range_in=%{sum_in}")
+        kembalikan 5
+    }
+
+    /* --- 6. nested --- */
+     a: b64 = 1
+     b: b64 = 2
+     nest: b64 = 0
+    singkap a {
+        ketika 1 {
+            singkap b {
+                ketika 2 {
+                    nest = 3
+                }
+                lainnya {
+                    nest = 4
+                }
+            }
+        }
+        lainnya {
+            nest = 5
+        }
+    }
+    jika nest != 3 {
+        stdio::cetak("FAIL nest=%{nest}")
+        kembalikan 6
+    }
+
+    /* --- 7. enum lengkap tanpa lainnya --- */
+     wr: Warna = Hijau
+     cab: b64 = 0
+    singkap wr {
+        ketika Merah {
+            cab = 1
+        }
+        ketika Hijau {
+            cab = 2
+        }
+        ketika Biru {
+            cab = 3
+        }
+    }
+    jika cab != 2 {
+        stdio::cetak("FAIL enum cab=%{cab}")
+        kembalikan 7
+    }
+
+    /* --- 8. enum + lainnya (tidak wajib semua varian) --- */
+    wr = Merah
+    cab = 0
+    singkap wr {
+        ketika Biru {
+            cab = 3
+        }
+        lainnya {
+            cab = 9
+        }
+    }
+    jika cab != 9 {
+        stdio::cetak("FAIL enum_lain=%{cab}")
+        kembalikan 8
+    }
+
+    /* --- 9. gabungan lengkap tanpa lainnya --- */
+     h: Hasil = Hasil { Ok: 42 }
+     hv: b64 = 0
+    singkap h {
+        ketika Ok {
+            hv = h.Ok
+        }
+        ketika Err {
+            hv = 0
+        }
+    }
+    jika hv != 42 {
+        stdio::cetak("FAIL gabungan hv=%{hv}")
+        kembalikan 9
+    }
+
+    /* --- 10. beberapa arm + kembalikan di arm --- */
+     kode: b64 = 404
+     msg: b64 = 0
+    singkap kode {
+        ketika 200 {
+            msg = 1
+        }
+        ketika 404 || 403 {
+            msg = 2
+        }
+        ketika 500 {
+            msg = 3
+        }
+        lainnya {
+            msg = 4
+        }
+    }
+    jika msg != 2 {
+        stdio::cetak("FAIL multi msg=%{msg}")
+        kembalikan 10
+    }
+
+    stdio::cetak("OK_SINGKAP")
+    kembalikan 0
+}

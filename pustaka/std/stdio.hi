@@ -1,0 +1,193 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Operasi I/O standar (cetak, stdout, stderr, stdin, dan keluar proses). */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+
+
+luar fs __internal_hinis_memcpy(dst: <b8>, src: <b8>, n: b64) := <b8>
+
+
+fs cetak(pesan: rangkaian) := {
+
+    jika (pesan sebagai b64) == 0 {
+        osport::__cetak("")
+        kembalikan
+    }
+    osport::__cetak(pesan)
+}
+
+
+fs cetak_tanpa_baris(pesan: rangkaian) := {
+
+    teks_aman: rangkaian = pesan
+    jika (teks_aman sebagai b64) == 0 {
+        teks_aman = "(nihil)"
+    }
+    p8 : <b8> = teks_aman sebagai <b8>
+    count : b64 = 0
+    riskan {
+        selagi *(p8 + count) != (0 sebagai b8) {
+            count = count + 1
+        }
+        osport::__write(1, p8, count)
+    }
+}
+
+
+fs cetakmasalah(pesan: rangkaian) := {
+    osport::__cetakmasalah(pesan)
+}
+
+
+fs baca_baris() := rangkaian {
+    kekal BUF_SIZE: b64 = 1024
+
+    buf: <b8> = stdmemori::arc_alokasi(BUF_SIZE)
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+
+    dibaca: b64 = 0
+    riskan {
+        dibaca = osport::__read(0, buf, BUF_SIZE - 1)
+        jika dibaca <= 0 {
+            stdmemori::arc_bebaskan(buf)
+            kembalikan ""
+        }
+        jika *(buf + dibaca - 1) == (10 sebagai b8) {
+            dibaca = dibaca - 1
+        }
+        jika dibaca > 0 && *(buf + dibaca - 1) == (13 sebagai b8) {
+            dibaca = dibaca - 1
+        }
+        *(buf + dibaca) = 0 sebagai b8
+    }
+
+    res: rangkaian = buf sebagai rangkaian
+
+    kembalikan res
+}
+
+
+fs baca_karakter() := b8 {
+    c: b8 = 0 sebagai b8
+    riskan {
+        osport::__read(0, (&c) sebagai <b8>, 1)
+    }
+
+    kembalikan c
+}
+
+
+fs keluar(pilihan: bensal) := {
+    osport::__exit(pilihan)
+}
+
+
+fs keluar_kode(kode: b64) := {
+    osport::__keluar_kode(kode)
+}
+
+
+fs cetak_f(fd: b64, pesan: rangkaian) := kosong {
+    jika (pesan sebagai b64) == 0 {
+        kembalikan
+    }
+
+    riskan {
+        p: <b8> = pesan sebagai <b8>
+        n: b64 = 0
+        selagi *(p + n) != (0 sebagai b8) {
+            n = n + 1
+        }
+        terkirim: b64 = 0
+        selagi terkirim < n {
+            k: b64 = osport::__write(fd, p + terkirim, n - terkirim)
+            jika k <= 0 {
+                hentikan
+            }
+            terkirim = terkirim + k
+        }
+    }
+}
+
+
+fs baca_baris_panjang() := rangkaian {
+    kekal LANGKAH: b64 = 256
+
+    kap: b64 = LANGKAH
+
+    buf: <b8> = stdmemori::arc_alokasi(kap)
+    jika buf == nihil {
+        kembalikan ""
+    }
+
+    isi: b64 = 0
+    selesai: bensal = salah
+
+    riskan {
+        ulangi {
+
+            jika isi >= kap - 1 {
+                kap_baru: b64 = kap + LANGKAH
+                baru: <b8> = stdmemori::arc_alokasi(kap_baru)
+                jika baru == nihil {
+                    hentikan
+                }
+                riskan {
+                    rtl: <b8> = baru
+                    src_l: <b8> = buf
+                    __internal_hinis_memcpy(rtl, src_l, isi + 1)
+                }
+                stdmemori::arc_bebaskan(buf)
+                buf = baru
+                kap = kap_baru
+            }
+
+            c: b8 = 0 sebagai b8
+            n: b64 = osport::__read(0, (&c), 1)
+            jika n <= 0 {
+                selesai = benar
+                hentikan
+            }
+
+            jika c == (10 sebagai b8) {
+
+                jika isi > 0 {
+                    p_akhir: <b8> = buf + (isi - 1)
+                    jika *(p_akhir) == (13 sebagai b8) {
+                        isi = isi - 1
+                    }
+                }
+                selesai = benar
+                hentikan
+            }
+
+            *(buf + isi) = c
+            isi = isi + 1
+        }
+    }
+
+    riskan {
+        *(buf + isi) = 0 sebagai b8
+    }
+
+    kembalikan buf sebagai rangkaian
+}

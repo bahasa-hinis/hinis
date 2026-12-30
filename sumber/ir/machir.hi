@@ -1,0 +1,1010 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Definisi struktur MachIR (fungsi, blok, operan, register virtual/fisik) dan aksesor lintas modul. */
+
+butuh "../util/util"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+
+kekal UKURAN_MACH_OPERAN: b64 = ukurandari(MachOperan)
+kekal UKURAN_MACH_INST:   b64 = ukurandari(MachInst)
+kekal UKURAN_MACH_BLOK:   b64 = ukurandari(MachBlok)
+kekal UKURAN_MACH_FUNGSI: b64 = ukurandari(MachFungsi)
+kekal UKURAN_MACH_MODUL:  b64 = ukurandari(MachModul)
+
+
+kekal MACH_OP_VREG: b64   = 1
+kekal MACH_OP_PREG: b64   = 2
+kekal MACH_OP_IMM: b64    = 3
+kekal MACH_OP_MEM: b64    = 4
+kekal MACH_OP_LABEL: b64  = 5
+
+
+kekal MACH_INST_MOV: b64        = 1
+kekal MACH_INST_ADD: b64        = 2
+kekal MACH_INST_SUB: b64        = 3
+kekal MACH_INST_IMUL: b64       = 4
+kekal MACH_INST_IDIV: b64       = 5
+kekal MACH_INST_CQO: b64        = 6
+kekal MACH_INST_CMP: b64        = 7
+kekal MACH_INST_SETCC: b64      = 8
+kekal MACH_INST_MOVZX: b64      = 9
+kekal MACH_INST_JMP: b64        = 10
+kekal MACH_INST_JCC: b64        = 11
+kekal MACH_INST_CALL: b64       = 12
+kekal MACH_INST_RET: b64        = 13
+kekal MACH_INST_PUSH: b64       = 14
+kekal MACH_INST_POP: b64        = 15
+kekal MACH_INST_LABEL: b64      = 16
+kekal MACH_INST_MOVABSQ: b64    = 17
+kekal MACH_INST_LEA: b64        = 18
+kekal MACH_INST_AND: b64        = 19
+kekal MACH_INST_OR: b64         = 20
+kekal MACH_INST_XOR: b64        = 21
+kekal MACH_INST_SHL: b64        = 22
+kekal MACH_INST_SHR: b64        = 23
+kekal MACH_INST_SAR: b64        = 37
+kekal MACH_INST_NOT: b64        = 24
+kekal MACH_INST_STORE: b64      = 25
+kekal MACH_INST_ASM_LINCAH: b64 = 26
+kekal MACH_INST_FADD: b64       = 27
+kekal MACH_INST_FSUB: b64       = 28
+kekal MACH_INST_FMUL: b64       = 29
+kekal MACH_INST_FDIV: b64       = 30
+kekal MACH_INST_FCMP: b64       = 31
+kekal MACH_INST_MOVSD: b64      = 32
+kekal MACH_INST_MOVSS: b64      = 33
+kekal MACH_INST_LOAD: b64       = 34
+kekal MACH_INST_LOAD8: b64      = 35
+kekal MACH_INST_STORE8: b64     = 36
+kekal MACH_INST_LOAD16: b64     = 43
+kekal MACH_INST_STORE16: b64    = 44
+kekal MACH_INST_LOAD32: b64     = 45
+kekal MACH_INST_STORE32: b64    = 46
+kekal MACH_INST_SITOF: b64      = 38
+kekal MACH_INST_FTOI: b64       = 39
+kekal MACH_INST_FCVT_F16_TO_F64: b64 = 47
+kekal MACH_INST_FCVT_F64_TO_F16: b64 = 48
+kekal MACH_INST_FCVT_F32_TO_F64: b64 = 49
+kekal MACH_INST_FCVT_F64_TO_F32: b64 = 50
+kekal MACH_INST_FCVT_F128_TO_F64: b64 = 51
+kekal MACH_INST_FCVT_F64_TO_F128: b64 = 52
+kekal MACH_INST_CALL_REG: b64   = 40
+kekal MACH_INST_DIV: b64        = 41
+kekal MACH_INST_SLT: b64        = 42
+
+
+kekal MACH_COND_E: b64  = 1
+kekal MACH_COND_NE: b64 = 2
+kekal MACH_COND_L: b64  = 3
+kekal MACH_COND_LE: b64 = 4
+kekal MACH_COND_G: b64  = 5
+kekal MACH_COND_GE: b64 = 6
+kekal MACH_COND_B: b64  = 7
+kekal MACH_COND_BE: b64 = 8
+kekal MACH_COND_A: b64  = 9
+kekal MACH_COND_AE: b64 = 10
+
+
+struktur MachOperan {
+    jenis:       b64,
+    reg_id:      b64,
+    imm:         b64,
+    disp:        b64,
+    base_reg:    b64,
+    etiket:      rangkaian
+}
+
+
+struktur MachInst {
+    op:          b64,
+    cond:        b64,
+    dst:         <MachOperan>,
+    src:         <MachOperan>,
+    src2:        <MachOperan>,
+    etiket:      rangkaian,
+    nama_fungsi: rangkaian,
+    baris:       b64,
+    fpr_mask:    b64
+}
+
+
+struktur MachBlok {
+    etiket:      rangkaian,
+    inst:        <b8>,
+    jumlah:      b64,
+    kapasitas:   b64
+}
+
+
+struktur MachFungsi {
+    nama:               rangkaian,
+    blok:               <b8>,
+    jumlah_blok:        b64,
+    kapasitas_blok:     b64,
+    ukuran_frame:       b64,
+    vreg_maks:          b64,
+    arg_stack_maks:     b64,
+    baris:              b64,
+    param_nama:         <b8>,
+    param_vreg:         <b8>,
+    jumlah_param:       b64,
+    param_lok:          <b8>,
+    param_tipe:         <b8>,
+    param_pakai_idx:    <b8>,
+    lokal_nama:         <b8>,
+    lokal_vreg:         <b8>,
+    jumlah_lokal:       b64,
+    lokal_lok:          <b8>,
+    lokal_tipe:         <b8>,
+    lokal_tulis_idx:    <b8>,
+    lokal_pakai_idx:    <b8>,
+    callee_bitmap:      b64,
+    asm_callee_bitmap:  b64,
+    addr_of_jumlah:     b64
+}
+
+
+struktur MachModul {
+    nama:               rangkaian,
+    fungsi:             <b8>,
+    jumlah_fungsi:      b64,
+    kapasitas_fungsi:   b64,
+    ada_galat:          b64,
+    global_nama:        <b8>,
+    jumlah_global:      b64,
+    kapasitas_global:   b64,
+    global_hash_idx:   <b8>,
+    global_hash_isi:   <b8>,
+    global_hash_kap:   b64,
+    rodata_nama:        <b8>,
+    rodata_data:        <b8>,
+    rodata_ukuran:      <b8>,
+    jumlah_rodata:      b64,
+    kapasitas_rodata:   b64,
+
+    stat_nama:          <b8>,
+    stat_nilai:         <b8>,
+    jumlah_stat:        b64,
+    kapasitas_stat:     b64,
+    stat_hash_idx:     <b8>,
+    stat_hash_isi:     <b8>,
+    stat_hash_kap:     b64,
+
+    arena_kepala:       <b8>,
+    arena_aktif:        <b8>,
+    arena_pos:          b64,
+    arena_kap:          b64
+}
+
+
+fs machir_operan_vreg(id: b64) := <MachOperan> {
+    op: <MachOperan>
+    jika g_arena_modul != (nihil sebagai <MachModul>) {
+        op = machir_arena_alokasi(g_arena_modul, UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    } lainnya {
+        op = stdmemori::alokasi_nol(UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    }
+    jika op != (nihil sebagai <MachOperan>) {
+        riskan {
+            (*op).jenis    = MACH_OP_VREG
+            (*op).reg_id   = id
+            (*op).imm      = 0
+            (*op).disp     = 0
+            (*op).base_reg = 0
+            (*op).etiket   = ""
+        }
+    }
+
+    kembalikan op
+}
+
+
+fs machir_operan_preg(reg_id: b64) := <MachOperan> {
+    op: <MachOperan>
+    jika g_arena_modul != (nihil sebagai <MachModul>) {
+        op = machir_arena_alokasi(g_arena_modul, UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    } lainnya {
+        op = stdmemori::alokasi_nol(UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    }
+    jika op != (nihil sebagai <MachOperan>) {
+        riskan {
+            (*op).jenis    = MACH_OP_PREG
+            (*op).reg_id   = reg_id
+            (*op).imm      = 0
+            (*op).disp     = 0
+            (*op).base_reg = 0
+            (*op).etiket   = ""
+        }
+    }
+
+    kembalikan op
+}
+
+
+fs machir_operan_preg_arena(m: <MachModul>, reg_id: b64) := <MachOperan> {
+    op: <MachOperan> = machir_arena_alokasi(m, UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    jika op != (nihil sebagai <MachOperan>) {
+        riskan {
+            (*op).jenis    = MACH_OP_PREG
+            (*op).reg_id   = reg_id
+            (*op).imm      = 0
+            (*op).disp     = 0
+            (*op).base_reg = 0
+            (*op).etiket   = ""
+        }
+    }
+
+    kembalikan op
+}
+
+
+fs machir_operan_imm(val: b64) := <MachOperan> {
+    op: <MachOperan>
+    jika g_arena_modul != (nihil sebagai <MachModul>) {
+        op = machir_arena_alokasi(g_arena_modul, UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    } lainnya {
+        op = stdmemori::alokasi_nol(UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    }
+    jika op != (nihil sebagai <MachOperan>) {
+        riskan {
+            (*op).jenis    = MACH_OP_IMM
+            (*op).imm      = val
+            (*op).reg_id   = 0
+            (*op).disp     = 0
+            (*op).base_reg = 0
+            (*op).etiket   = ""
+        }
+    }
+
+    kembalikan op
+}
+
+
+fs machir_operan_mem(base_reg: b64, disp: b64) := <MachOperan> {
+    op: <MachOperan>
+    jika g_arena_modul != (nihil sebagai <MachModul>) {
+        op = machir_arena_alokasi(g_arena_modul, UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    } lainnya {
+        op = stdmemori::alokasi_nol(UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    }
+    jika op != (nihil sebagai <MachOperan>) {
+        riskan {
+            (*op).jenis    = MACH_OP_MEM
+            (*op).disp     = disp
+            (*op).base_reg = base_reg
+            (*op).reg_id   = -1
+            (*op).imm      = 0
+            (*op).etiket   = ""
+        }
+    }
+
+    kembalikan op
+}
+
+
+fs machir_operan_mem_arena(m: <MachModul>, base_reg: b64, disp: b64) := <MachOperan> {
+    op: <MachOperan> = machir_arena_alokasi(m, UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    jika op != (nihil sebagai <MachOperan>) {
+        riskan {
+            (*op).jenis    = MACH_OP_MEM
+            (*op).disp     = disp
+            (*op).base_reg = base_reg
+            (*op).reg_id   = -1
+            (*op).imm      = 0
+            (*op).etiket   = ""
+        }
+    }
+
+    kembalikan op
+}
+
+
+fs machir_operan_label(etiket: rangkaian) := <MachOperan> {
+    op: <MachOperan>
+    jika g_arena_modul != (nihil sebagai <MachModul>) {
+        op = machir_arena_alokasi(g_arena_modul, UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    } lainnya {
+        op = stdmemori::alokasi_nol(UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    }
+    jika op != (nihil sebagai <MachOperan>) {
+        riskan {
+            (*op).jenis    = MACH_OP_LABEL
+            (*op).reg_id   = 0
+            (*op).imm      = 0
+            (*op).disp     = 0
+            (*op).base_reg = 0
+            (*op).etiket   = stdrangkaian::salin_rangkaian(etiket)
+        }
+    }
+
+    kembalikan op
+}
+
+
+fs machir_operan_salin(op_s: <MachOperan>) := <MachOperan> {
+    op_n: <MachOperan>
+    jika g_arena_modul != (nihil sebagai <MachModul>) {
+        op_n = machir_arena_alokasi(g_arena_modul, UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    } lainnya {
+        op_n = stdmemori::alokasi_nol(UKURAN_MACH_OPERAN) sebagai <MachOperan>
+    }
+    jika op_n != (nihil sebagai <MachOperan>) && op_s != (nihil sebagai <MachOperan>) {
+        riskan {
+            stdmemori::salin_memori(op_n sebagai <b8>, op_s sebagai <b8>, UKURAN_MACH_OPERAN)
+        }
+    }
+
+    kembalikan op_n
+}
+
+
+fs machir_modul_baru(nama: rangkaian) := <MachModul> {
+    p: <MachModul> = stdmemori::alokasi_nol(UKURAN_MACH_MODUL) sebagai <MachModul>
+    jika p != (nihil sebagai <MachModul>) {
+        riskan {
+            (*p).nama             = stdrangkaian::salin_rangkaian(nama)
+            (*p).fungsi           = nihil sebagai <b8>
+            (*p).jumlah_fungsi    = 0
+            (*p).kapasitas_fungsi = 0
+            (*p).ada_galat        = 0
+            (*p).global_nama      = nihil sebagai <b8>
+            (*p).jumlah_global    = 0
+            (*p).kapasitas_global = 0
+            (*p).global_hash_idx = nihil sebagai <b8>
+            (*p).global_hash_isi = nihil sebagai <b8>
+            (*p).global_hash_kap = 0
+            (*p).rodata_nama      = nihil sebagai <b8>
+            (*p).rodata_data      = nihil sebagai <b8>
+            (*p).rodata_ukuran    = nihil sebagai <b8>
+            (*p).jumlah_rodata    = 0
+            (*p).kapasitas_rodata = 0
+            (*p).stat_nama        = nihil sebagai <b8>
+            (*p).stat_nilai       = nihil sebagai <b8>
+            (*p).jumlah_stat      = 0
+            (*p).kapasitas_stat   = 0
+            (*p).stat_hash_idx    = nihil sebagai <b8>
+            (*p).stat_hash_isi    = nihil sebagai <b8>
+            (*p).stat_hash_kap    = 0
+            (*p).arena_kepala     = nihil sebagai <b8>
+            (*p).arena_aktif      = nihil sebagai <b8>
+            (*p).arena_pos        = 0
+            (*p).arena_kap        = 0
+        }
+    }
+
+    kembalikan p
+}
+
+
+kekal MACHIR_ARENA_CHUNK: b64 = 65536
+
+
+fs machir_arena_alokasi_chunk(m: <MachModul>, minimal: b64) := kosong {
+    kap: b64 = MACHIR_ARENA_CHUNK
+    jika minimal + 16 > kap {
+        kap = minimal + 16 + 64
+    }
+    c: <b8> = stdmemori::alokasi_nol(kap)
+    jika c == (nihil sebagai <b8>) { kembalikan }
+    riskan {
+        h0: <b64> = c sebagai <b64>
+        (*h0) = (*m).arena_kepala sebagai b64
+        h1: <b64> = (c sebagai b64 + 8) sebagai <b64>
+        (*h1) = kap
+    }
+    (*m).arena_kepala = c
+    (*m).arena_aktif  = c
+    (*m).arena_pos    = 16
+    (*m).arena_kap    = kap
+}
+
+
+fs machir_arena_alokasi(m: <MachModul>, sz: b64) := <b8> {
+    jika m == (nihil sebagai <MachModul>) { kembalikan nihil sebagai <b8> }
+    pos: b64 = (*m).arena_pos
+    kap: b64 = (*m).arena_kap
+    jika (*m).arena_aktif == (nihil sebagai <b8>) || pos + sz > kap {
+        machir_arena_alokasi_chunk(m, sz)
+    }
+    p: <b8> = (((*m).arena_aktif sebagai b64) + (*m).arena_pos) sebagai <b8>
+    (*m).arena_pos = (*m).arena_pos + sz
+
+    kembalikan p
+}
+
+
+fs machir_arena_berisi(m: <MachModul>, p: <b8>) := bensal {
+    jika m == (nihil sebagai <MachModul>) || p == (nihil sebagai <b8>) {
+
+        kembalikan salah
+    }
+    alamat: b64 = p sebagai b64
+    c: <b8> = (*m).arena_kepala
+    selagi c != (nihil sebagai <b8>) {
+        riskan {
+            h1: <b64> = (c sebagai b64 + 8) sebagai <b64>
+            kap: b64 = (*h1)
+            jika alamat >= (c sebagai b64) && alamat < (c sebagai b64) + kap {
+
+                kembalikan benar
+            }
+            h0: <b64> = c sebagai <b64>
+            c = (*h0) sebagai <b8>
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs machir_arena_bebas(m: <MachModul>) := kosong {
+    jika m == (nihil sebagai <MachModul>) { kembalikan }
+    c: <b8> = (*m).arena_kepala
+    selagi c != (nihil sebagai <b8>) {
+        riskan {
+            h0: <b64> = c sebagai <b64>
+            berikutnya: <b8> = (*h0) sebagai <b8>
+            stdmemori::bebaskan(c)
+            c = berikutnya
+        }
+    }
+    (*m).arena_kepala = nihil sebagai <b8>
+    (*m).arena_aktif  = nihil sebagai <b8>
+    (*m).arena_pos    = 0
+    (*m).arena_kap    = 0
+}
+
+
+fs machir_tambah_global(m: <MachModul>, nama: rangkaian) := kosong {
+    jika m == (nihil sebagai <MachModul>) { kembalikan }
+    riskan {
+        jika machir_global_sudah_ada(m, nama) {
+            kembalikan
+        }
+        n_g: b64 = (*m).jumlah_global
+        kap_g: b64 = (*m).kapasitas_global
+        jika n_g >= kap_g {
+            kap_baru: b64 = kap_g * 2
+            jika kap_baru == 0 { kap_baru = 16 }
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*m).global_nama != (nihil sebagai <b8>) && n_g > 0 {
+                stdmemori::salin_memori(arr_baru, (*m).global_nama, n_g * 8)
+            }
+            jika (*m).global_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).global_nama) }
+            (*m).global_nama = arr_baru
+            (*m).kapasitas_global = kap_baru
+        }
+        dest_g: <b64> = util::slot_pada((*m).global_nama, n_g) sebagai <b64>
+        (*dest_g) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+        (*m).jumlah_global = n_g + 1
+        machir_global_catat(m, n_g)
+    }
+}
+
+
+rahasia fs machir_global_hash(nama: rangkaian) := b64 {
+    h: b64 = 5381
+    n: b64 = nama.panjang()
+    i: b64 = 0
+    selagi i < n {
+        h = (h * 33 + (nama[i] sebagai b64)) & 0x7FFFFFFFFFFFFFFF
+        i = i + 1
+    }
+    kembalikan h
+}
+
+
+rahasia fs machir_global_pastikan(m: <MachModul>, perlu: b64) := kosong {
+    kap: b64 = (*m).global_hash_kap
+    jika kap >= perlu && (*m).global_hash_idx != (nihil sebagai <b8>) {
+        kembalikan
+    }
+    baru: b64 = 16
+    selagi baru < perlu {
+        baru = baru * 2
+    }
+    ni: <b8> = stdmemori::alokasi_nol(baru * 8)
+    no: <b8> = stdmemori::alokasi_nol(baru * 8)
+    jika (*m).global_hash_idx != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).global_hash_idx)
+    }
+    jika (*m).global_hash_isi != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).global_hash_isi)
+    }
+    (*m).global_hash_idx = ni
+    (*m).global_hash_isi = no
+    (*m).global_hash_kap = baru
+    j: b64 = 0
+    selagi j < (*m).jumlah_global {
+        sl_j: <b64> = util::slot_pada((*m).global_nama, j) sebagai <b64>
+        nm_j: rangkaian = (*sl_j) sebagai rangkaian
+        hx: b64 = machir_global_hash(nm_j) & (baru - 1)
+        selagi benar {
+            sl_h: <b64> = util::slot_pada(no, hx) sebagai <b64>
+            jika (*sl_h) == 0 {
+                sl_x: <b64> = util::slot_pada(ni, hx) sebagai <b64>
+                (*sl_x) = j
+                (*sl_h) = 1
+                hentikan
+            }
+            hx = (hx + 1) & (baru - 1)
+        }
+        j = j + 1
+    }
+}
+
+
+rahasia fs machir_global_sudah_ada(m: <MachModul>, nama: rangkaian) := bensal {
+    machir_global_pastikan(m, ((*m).jumlah_global + 1) * 2)
+    hx: b64 = machir_global_hash(nama) & ((*m).global_hash_kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).global_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            kembalikan salah
+        }
+        sl_x: <b64> = util::slot_pada((*m).global_hash_idx, hx) sebagai <b64>
+        sl_g: <b64> = util::slot_pada((*m).global_nama, (*sl_x)) sebagai <b64>
+        jika stdrangkaian::erangkaian((*sl_g) sebagai rangkaian, nama) {
+            kembalikan benar
+        }
+        hx = (hx + 1) & ((*m).global_hash_kap - 1)
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs machir_global_catat(m: <MachModul>, idx: b64) := kosong {
+    machir_global_pastikan(m, ((*m).jumlah_global + 1) * 2)
+    sl_g: <b64> = util::slot_pada((*m).global_nama, idx) sebagai <b64>
+    hx: b64 = machir_global_hash((*sl_g) sebagai rangkaian) & ((*m).global_hash_kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).global_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            sl_x: <b64> = util::slot_pada((*m).global_hash_idx, hx) sebagai <b64>
+            (*sl_x) = idx
+            (*sl_h) = 1
+            kembalikan
+        }
+        hx = (hx + 1) & ((*m).global_hash_kap - 1)
+    }
+}
+
+
+rahasia fs machir_stat_pastikan(m: <MachModul>, perlu: b64) := kosong {
+    kap: b64 = (*m).stat_hash_kap
+    jika kap >= perlu && (*m).stat_hash_idx != (nihil sebagai <b8>) {
+        kembalikan
+    }
+    baru: b64 = 16
+    selagi baru < perlu {
+        baru = baru * 2
+    }
+    ni: <b8> = stdmemori::alokasi_nol(baru * 8)
+    no: <b8> = stdmemori::alokasi_nol(baru * 8)
+    jika (*m).stat_hash_idx != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).stat_hash_idx)
+    }
+    jika (*m).stat_hash_isi != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).stat_hash_isi)
+    }
+    (*m).stat_hash_idx = ni
+    (*m).stat_hash_isi = no
+    (*m).stat_hash_kap = baru
+    j: b64 = 0
+    selagi j < (*m).jumlah_stat {
+        sl_j: <b64> = util::slot_pada((*m).stat_nama, j) sebagai <b64>
+        nm_j: rangkaian = (*sl_j) sebagai rangkaian
+        hx: b64 = machir_global_hash(nm_j) & (baru - 1)
+        selagi benar {
+            sl_h: <b64> = util::slot_pada(no, hx) sebagai <b64>
+            jika (*sl_h) == 0 {
+                sl_x: <b64> = util::slot_pada(ni, hx) sebagai <b64>
+                (*sl_x) = j
+                (*sl_h) = 1
+                hentikan
+            }
+            hx = (hx + 1) & (baru - 1)
+        }
+        j = j + 1
+    }
+}
+
+
+rahasia fs machir_stat_sudah_ada(m: <MachModul>, nama: rangkaian) := bensal {
+    machir_stat_pastikan(m, ((*m).jumlah_stat + 1) * 2)
+    hx: b64 = machir_global_hash(nama) & ((*m).stat_hash_kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).stat_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            kembalikan salah
+        }
+        sl_x: <b64> = util::slot_pada((*m).stat_hash_idx, hx) sebagai <b64>
+        sl_t: <b64> = util::slot_pada((*m).stat_nama, (*sl_x)) sebagai <b64>
+        jika stdrangkaian::erangkaian((*sl_t) sebagai rangkaian, nama) {
+            kembalikan benar
+        }
+        hx = (hx + 1) & ((*m).stat_hash_kap - 1)
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs machir_stat_catat(m: <MachModul>, idx: b64) := kosong {
+    machir_stat_pastikan(m, ((*m).jumlah_stat + 1) * 2)
+    sl_g: <b64> = util::slot_pada((*m).stat_nama, idx) sebagai <b64>
+    hx: b64 = machir_global_hash((*sl_g) sebagai rangkaian) & ((*m).stat_hash_kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).stat_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            sl_x: <b64> = util::slot_pada((*m).stat_hash_idx, hx) sebagai <b64>
+            (*sl_x) = idx
+            (*sl_h) = 1
+            kembalikan
+        }
+        hx = (hx + 1) & ((*m).stat_hash_kap - 1)
+    }
+}
+
+
+fs machir_tambah_rodata(m: <MachModul>, nama: rangkaian, data: <b8>, data_len: b64) := kosong {
+    jika m == (nihil sebagai <MachModul>) { kembalikan }
+    riskan {
+        n_r: b64 = (*m).jumlah_rodata
+        kap_r: b64 = (*m).kapasitas_rodata
+        jika n_r >= kap_r {
+            kap_baru: b64 = kap_r * 2
+            jika kap_baru == 0 { kap_baru = 16 }
+            arr_nama: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_data: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_ukur: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*m).rodata_nama != (nihil sebagai <b8>) && n_r > 0 {
+                stdmemori::salin_memori(arr_nama, (*m).rodata_nama, n_r * 8)
+                stdmemori::salin_memori(arr_data, (*m).rodata_data, n_r * 8)
+                stdmemori::salin_memori(arr_ukur, (*m).rodata_ukuran, n_r * 8)
+            }
+            jika (*m).rodata_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_nama) }
+            jika (*m).rodata_data != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_data) }
+            jika (*m).rodata_ukuran != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_ukuran) }
+            (*m).rodata_nama = arr_nama
+            (*m).rodata_data = arr_data
+            (*m).rodata_ukuran = arr_ukur
+            (*m).kapasitas_rodata = kap_baru
+        }
+        dest_n: <b64> = util::slot_pada((*m).rodata_nama, n_r) sebagai <b64>
+        (*dest_n) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+        dest_d: <b64> = util::slot_pada((*m).rodata_data, n_r) sebagai <b64>
+        (*dest_d) = data sebagai b64
+        dest_u: <b64> = util::slot_pada((*m).rodata_ukuran, n_r) sebagai <b64>
+        (*dest_u) = data_len
+        (*m).jumlah_rodata = n_r + 1
+    }
+}
+
+
+fs machir_tambah_stat(m: <MachModul>, nama: rangkaian, nilai: b64) := kosong {
+    jika m == (nihil sebagai <MachModul>) { kembalikan }
+    riskan {
+        n_s: b64 = (*m).jumlah_stat
+        jika machir_stat_sudah_ada(m, nama) {
+            kembalikan
+        }
+        kap_s: b64 = (*m).kapasitas_stat
+        jika n_s >= kap_s {
+            kap_baru: b64 = kap_s * 2
+            jika kap_baru == 0 { kap_baru = 16 }
+            arr_nama: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            arr_nilai: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*m).stat_nama != (nihil sebagai <b8>) && n_s > 0 {
+                stdmemori::salin_memori(arr_nama, (*m).stat_nama, n_s * 8)
+                stdmemori::salin_memori(arr_nilai, (*m).stat_nilai, n_s * 8)
+            }
+            jika (*m).stat_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).stat_nama) }
+            jika (*m).stat_nilai != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).stat_nilai) }
+            (*m).stat_nama = arr_nama
+            (*m).stat_nilai = arr_nilai
+            (*m).kapasitas_stat = kap_baru
+        }
+        dest_n: <b64> = util::slot_pada((*m).stat_nama, n_s) sebagai <b64>
+        (*dest_n) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+        dest_v: <b64> = util::slot_pada((*m).stat_nilai, n_s) sebagai <b64>
+         (*dest_v) = nilai
+        (*m).jumlah_stat = n_s + 1
+        machir_stat_catat(m, n_s)
+    }
+}
+
+
+fs machir_fungsi_baru(m: <MachModul>, nama: rangkaian) := <MachFungsi> {
+    jika m == (nihil sebagai <MachModul>) {
+
+        kembalikan nihil sebagai <MachFungsi>
+    }
+    f: <MachFungsi> = stdmemori::alokasi_nol(UKURAN_MACH_FUNGSI) sebagai <MachFungsi>
+    jika f != (nihil sebagai <MachFungsi>) {
+        riskan {
+            (*f).nama           = stdrangkaian::salin_rangkaian(nama)
+            (*f).blok           = nihil sebagai <b8>
+            (*f).jumlah_blok    = 0
+            (*f).kapasitas_blok = 0
+            (*f).ukuran_frame   = 0
+            (*f).vreg_maks      = 0
+            (*f).arg_stack_maks = 0
+
+            n: b64   = (*m).jumlah_fungsi
+            kap: b64 = (*m).kapasitas_fungsi
+            jika n >= kap {
+                kap_baru: b64 = kap * 2
+                jika kap_baru == 0 { kap_baru = 4 }
+                arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+                jika (*m).fungsi != (nihil sebagai <b8>) && n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*m).fungsi, n * 8)
+                }
+                jika (*m).fungsi != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*m).fungsi)
+                }
+                (*m).fungsi = arr_baru
+                (*m).kapasitas_fungsi = kap_baru
+            }
+            slot_f: <b64> = util::slot_pada((*m).fungsi, (*m).jumlah_fungsi) sebagai <b64>
+            (*slot_f) = f sebagai b64
+            (*m).jumlah_fungsi = (*m).jumlah_fungsi + 1
+        }
+    }
+
+    kembalikan f
+}
+
+
+fs machir_blok_baru(f: <MachFungsi>, etiket: rangkaian) := <MachBlok> {
+    jika f == (nihil sebagai <MachFungsi>) {
+
+        kembalikan nihil sebagai <MachBlok>
+    }
+    b: <MachBlok> = stdmemori::alokasi_nol(UKURAN_MACH_BLOK) sebagai <MachBlok>
+    jika b != (nihil sebagai <MachBlok>) {
+        riskan {
+            (*b).etiket = stdrangkaian::salin_rangkaian(etiket)
+            (*b).inst = nihil sebagai <b8>
+            (*b).jumlah = 0
+            (*b).kapasitas = 0
+
+            n: b64 = (*f).jumlah_blok
+            kap: b64 = (*f).kapasitas_blok
+            jika n >= kap {
+                kap_baru: b64 = kap * 2
+                jika kap_baru == 0 { kap_baru = 4 }
+                arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+                jika (*f).blok != (nihil sebagai <b8>) && n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*f).blok, n * 8)
+                }
+                jika (*f).blok != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).blok)
+                }
+                (*f).blok = arr_baru
+                (*f).kapasitas_blok = kap_baru
+            }
+            slot_b: <b64> = util::slot_pada((*f).blok, (*f).jumlah_blok) sebagai <b64>
+            (*slot_b) = b sebagai b64
+            (*f).jumlah_blok = (*f).jumlah_blok + 1
+        }
+    }
+
+    kembalikan b
+}
+
+
+g_baris_mach: b64
+
+
+fs machir_set_baris_mach(v: b64) := kosong {
+    g_baris_mach = v
+}
+
+
+g_arena_modul: <MachModul>
+
+
+fs machir_inst_baru() := <MachInst> {
+    inst: <MachInst> = stdmemori::alokasi_nol(UKURAN_MACH_INST) sebagai <MachInst>
+    jika inst != (nihil sebagai <MachInst>) {
+        riskan {
+            (*inst).op = 0
+            (*inst).cond = 0
+            (*inst).dst = nihil sebagai <MachOperan>
+            (*inst).src = nihil sebagai <MachOperan>
+            (*inst).etiket = ""
+            (*inst).nama_fungsi = ""
+            (*inst).baris = 0
+        }
+    }
+
+    kembalikan inst
+}
+
+
+fs machir_inst_arena(m: <MachModul>, op: b64, cond: b64, dst: <MachOperan>, src: <MachOperan>, etiket: rangkaian, fn_target: rangkaian) := <MachInst> {
+    inst: <MachInst> = machir_arena_alokasi(m, UKURAN_MACH_INST) sebagai <MachInst>
+    jika inst != (nihil sebagai <MachInst>) {
+        riskan {
+            (*inst).op = op
+            (*inst).cond = cond
+            (*inst).dst = dst
+            (*inst).src = src
+            (*inst).src2 = nihil sebagai <MachOperan>
+            jika etiket.panjang() == 0 {
+                (*inst).etiket = ""
+            } lainnya {
+                (*inst).etiket = stdrangkaian::salin_rangkaian(etiket)
+            }
+            jika fn_target.panjang() == 0 {
+                (*inst).nama_fungsi = ""
+            } lainnya {
+                (*inst).nama_fungsi = stdrangkaian::salin_rangkaian(fn_target)
+            }
+            (*inst).baris = g_baris_mach
+            (*inst).fpr_mask = 0
+        }
+    }
+
+    kembalikan inst
+}
+
+
+fs machir_tambah_inst(b: <MachBlok>, op: b64, cond: b64, dst: <MachOperan>, src: <MachOperan>, etiket: rangkaian, fn_target: rangkaian) := <MachInst> {
+    jika b == (nihil sebagai <MachBlok>) {
+
+        kembalikan nihil sebagai <MachInst>
+    }
+    sz: b64 = util::ukuran_wajib(UKURAN_MACH_INST, "MachInst")
+    inst: <MachInst>
+    jika g_arena_modul != (nihil sebagai <MachModul>) {
+        inst = machir_arena_alokasi(g_arena_modul, sz) sebagai <MachInst>
+    } lainnya {
+        inst = stdmemori::alokasi_nol(sz) sebagai <MachInst>
+    }
+    jika inst != (nihil sebagai <MachInst>) {
+        riskan {
+            (*inst).op = op
+            (*inst).cond = cond
+            (*inst).dst = dst
+            (*inst).src = src
+            (*inst).src2 = nihil sebagai <MachOperan>
+            jika etiket.panjang() > 0 {
+                (*inst).etiket = stdrangkaian::salin_rangkaian(etiket)
+            } lainnya {
+                (*inst).etiket = ""
+            }
+            jika fn_target.panjang() > 0 {
+                (*inst).nama_fungsi = stdrangkaian::salin_rangkaian(fn_target)
+            } lainnya {
+                (*inst).nama_fungsi = ""
+            }
+            (*inst).baris = g_baris_mach
+
+            n: b64 = (*b).jumlah
+            kap: b64 = (*b).kapasitas
+            jika n >= kap {
+                kap_baru: b64 = kap * 2
+                jika kap_baru == 0 { kap_baru = 8 }
+                arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+                jika (*b).inst != (nihil sebagai <b8>) && n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*b).inst, n * 8)
+                }
+                jika (*b).inst != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*b).inst)
+                }
+                (*b).inst = arr_baru
+                (*b).kapasitas = kap_baru
+            }
+            slot_i: <b64> = util::slot_pada((*b).inst, (*b).jumlah) sebagai <b64>
+            (*slot_i) = inst sebagai b64
+            (*b).jumlah = (*b).jumlah + 1
+        }
+    }
+
+    kembalikan inst
+}
+
+
+fs machir_emit_asm_lincah(b: <MachBlok>, tmpl: rangkaian) := <MachInst> {
+    nil_op: <MachOperan> = nihil sebagai <MachOperan>
+
+    kembalikan machir_tambah_inst(b, MACH_INST_ASM_LINCAH, 0, nil_op, nil_op, tmpl, "")
+}
+
+
+fs machir_modul_bebas(m: <MachModul>) := kosong {
+    jika m == (nihil sebagai <MachModul>) {
+
+        kembalikan
+    }
+    riskan {
+        n_fn: b64 = (*m).jumlah_fungsi
+        i: b64 = 0
+        selagi i < n_fn {
+            slot_f: <b64> = util::slot_pada((*m).fungsi, i) sebagai <b64>
+            f_ptr: <b8> = (*slot_f) sebagai <b8>
+            jika f_ptr != (nihil sebagai <b8>) {
+                f: <MachFungsi> = f_ptr sebagai <MachFungsi>
+                n_bl: b64 = (*f).jumlah_blok
+                j: b64 = 0
+                selagi j < n_bl {
+                    slot_b: <b64> = util::slot_pada((*f).blok, j) sebagai <b64>
+                    b_ptr: <b8> = (*slot_b) sebagai <b8>
+                    jika b_ptr != (nihil sebagai <b8>) {
+                        bl: <MachBlok> = b_ptr sebagai <MachBlok>
+                        n_in: b64 = (*bl).jumlah
+                        k: b64 = 0
+                        selagi k < n_in {
+                            slot_in: <b64> = util::slot_pada((*bl).inst, k) sebagai <b64>
+                            in_ptr: <b8> = (*slot_in) sebagai <b8>
+                            jika in_ptr != (nihil sebagai <b8>) {
+                                jika machir_arena_berisi(m, in_ptr) == salah {
+                                    stdmemori::bebaskan(in_ptr)
+                                }
+                            }
+                            k = k + 1
+                        }
+                        jika (*bl).inst != (nihil sebagai <b8>) {
+                            jika machir_arena_berisi(m, (*bl).inst) == salah {
+                                stdmemori::bebaskan((*bl).inst)
+                            }
+                        }
+                        stdmemori::bebaskan(b_ptr)
+                    }
+                    j = j + 1
+                }
+                jika (*f).blok != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*f).blok)
+                }
+                jika (*f).param_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_nama) }
+                jika (*f).param_vreg != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_vreg) }
+                jika (*f).param_lok != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_lok) }
+                jika (*f).param_tipe != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_tipe) }
+                jika (*f).param_pakai_idx != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).param_pakai_idx) }
+                jika (*f).lokal_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).lokal_nama) }
+                jika (*f).lokal_vreg != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).lokal_vreg) }
+                jika (*f).lokal_lok != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).lokal_lok) }
+                jika (*f).lokal_tipe != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).lokal_tipe) }
+                jika (*f).lokal_tulis_idx != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).lokal_tulis_idx) }
+                jika (*f).lokal_pakai_idx != (nihil sebagai <b8>) { stdmemori::bebaskan((*f).lokal_pakai_idx) }
+                stdmemori::bebaskan(f_ptr)
+            }
+            i = i + 1
+        }
+        jika (*m).fungsi != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*m).fungsi)
+        }
+        jika (*m).global_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).global_nama) }
+        jika (*m).global_hash_idx != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).global_hash_idx) }
+        jika (*m).global_hash_isi != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).global_hash_isi) }
+        jika (*m).rodata_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_nama) }
+        jika (*m).rodata_data != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_data) }
+        jika (*m).rodata_ukuran != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).rodata_ukuran) }
+        jika (*m).stat_nama != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).stat_nama) }
+        jika (*m).stat_nilai != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).stat_nilai) }
+        jika (*m).stat_hash_idx != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).stat_hash_idx) }
+        jika (*m).stat_hash_isi != (nihil sebagai <b8>) { stdmemori::bebaskan((*m).stat_hash_isi) }
+        machir_arena_bebas(m)
+        stdmemori::bebaskan(m sebagai <b8>)
+    }
+}

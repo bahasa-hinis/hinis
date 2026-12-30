@@ -1,0 +1,74 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+// Fungsi dengan visibilitas publik
+fs tambah(x: b64) := b64 {
+
+    kembalikan x + 10
+}
+
+
+// Fungsi dengan visibilitas rahasia
+rahasia fs kali(x: b64) := b64 {
+    
+    kembalikan x * 7
+}
+
+
+// variabel mutable global publik (terlihat dan bisa digunakan oleh pengimpor)
+ Global1: rangkaian = "Global1 adalah variabel mutable global bersifat publik"
+
+// variabel mutable global rahasia (hanya internal modul)
+rahasia  Global2: rangkaian = "Global2 adalah variabel mutable global bersifat rahasia"
+
+// variabel immutable global publik
+kekal Gloabl3: rangkaian = "Ini variabel immutable publik"
+
+// variabel immutable global rahasia
+rahasia kekal Global4: rangkaian = "Ini variabel immutable rahasia"
+
+// struktur publik
+struktur Struct1 {
+    nama: rangkaian,
+    usia: b32
+}
+
+// struktur rahasia
+rahasia struktur Struct2 {
+    nama: rangkaian,
+    usia: b32
+}
+
+
+// enum publik
+enum Status1 {
+    Aktif = 0,
+    NonAktif
+}
+
+// enum rahasia
+rahasia enum Status2 {
+    S2_Aktif,
+    S2_NonAktif
+}
+
+// nama alias publik untuk tipe data
+sebutan i64_publik = b64
+
+// nama alias rahasia untuk tipe data
+rahasia sebutan i32_rahasia = b32
+
+// Tambahkan perilaku dan gabungan disini

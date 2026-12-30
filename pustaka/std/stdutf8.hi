@@ -1,0 +1,261 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Validasi, penyandian, dan penguraian titik kode UTF-8. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+fs panjang_cp(cp: b64) := b64 {
+    jika cp < 0x80 {
+        kembalikan 1
+    }
+    jika cp < 0x800 {
+        kembalikan 2
+    }
+    jika cp < 0x10000 {
+        kembalikan 3
+    }
+
+    kembalikan 4
+}
+
+
+fs tulis_cp(dst: <b8>, cp: b64, w: <b64>) := kosong {
+    riskan {
+        jika cp < 0x80 {
+            *(dst + (*w)) = cp sebagai b8
+            *w = (*w) + 1
+        } lain jika cp < 0x800 {
+            *(dst + (*w)) = (0xC0 | (cp >> 6)) sebagai b8
+            *(dst + (*w) + 1) = (0x80 | (cp & 0x3F)) sebagai b8
+            *w = (*w) + 2
+        } lain jika cp < 0x10000 {
+            *(dst + (*w)) = (0xE0 | (cp >> 12)) sebagai b8
+            *(dst + (*w) + 1) = (0x80 | ((cp >> 6) & 0x3F)) sebagai b8
+            *(dst + (*w) + 2) = (0x80 | (cp & 0x3F)) sebagai b8
+            *w = (*w) + 3
+        } lainnya {
+            *(dst + (*w)) = (0xF0 | (cp >> 18)) sebagai b8
+            *(dst + (*w) + 1) = (0x80 | ((cp >> 12) & 0x3F)) sebagai b8
+            *(dst + (*w) + 2) = (0x80 | ((cp >> 6) & 0x3F)) sebagai b8
+            *(dst + (*w) + 3) = (0x80 | (cp & 0x3F)) sebagai b8
+            *w = (*w) + 4
+        }
+    }
+}
+
+
+fs baca_cp(src: <b8>, i: b64, n: b64, cp_keluar: <b64>) := b64 {
+    jika i >= n {
+        kembalikan -1
+    }
+
+    riskan {
+        c0: b64 = (*(src + i)) sebagai b64
+
+
+        jika c0 < 0x80 {
+            jika cp_keluar != nihil {
+                *cp_keluar = c0
+            }
+            kembalikan 1
+        }
+
+
+        len: b64 = 0
+        cp: b64 = 0
+        batas_bawah: b64 = 0
+
+        jika (c0 & 0xE0) == 0xC0 {
+            len = 2
+            cp = c0 & 0x1F
+            batas_bawah = 0x80
+        } lain jika (c0 & 0xF0) == 0xE0 {
+            len = 3
+            cp = c0 & 0x0F
+            batas_bawah = 0x800
+        } lain jika (c0 & 0xF8) == 0xF0 {
+            len = 4
+            cp = c0 & 0x07
+            batas_bawah = 0x10000
+        } lainnya {
+            kembalikan -1
+        }
+
+        jika (i + len) > n {
+            kembalikan -1
+        }
+
+        j: b64 = 1
+        selagi j < len {
+            cj: b64 = (*(src + i + j)) sebagai b64
+            jika (cj & 0xC0) != 0x80 {
+                kembalikan -1
+            }
+            cp = (cp << 6) | (cj & 0x3F)
+            j = j + 1
+        }
+
+
+        jika cp < batas_bawah {
+            kembalikan -1
+        }
+        jika cp >= 0xD800 && cp <= 0xDFFF {
+            kembalikan -1
+        }
+        jika cp > 0x10FFFF {
+            kembalikan -1
+        }
+
+        jika cp_keluar != nihil {
+            *cp_keluar = cp
+        }
+
+        kembalikan len
+    }
+}
+
+
+fs sah(s: rangkaian) := bensal {
+    p: <b8> = s sebagai <b8>
+    n: b64 = s.panjang()
+    i: b64 = 0
+
+    selagi i < n {
+        jika baca_cp(p, i, n, nihil) < 0 {
+            kembalikan salah
+        }
+        riskan {
+            lompatan: b64 = baca_cp(p, i, n, nihil)
+            i = i + lompatan
+        }
+    }
+
+    kembalikan benar
+}
+
+
+fs hitung_glif(s: rangkaian) := b64 {
+    p: <b8> = s sebagai <b8>
+    n: b64 = s.panjang()
+    i: b64 = 0
+    jumlah: b64 = 0
+    cp: b64 = 0
+
+    selagi i < n {
+        riskan {
+            lompatan: b64 = baca_cp(p, i, n, &cp)
+            jika lompatan < 0 {
+                hentikan
+            }
+            i = i + lompatan
+        }
+        jumlah = jumlah + 1
+    }
+
+    kembalikan jumlah
+}
+
+
+fs potong_glif(s: rangkaian, mulai_glif: b64, jumlah_glif: b64) := rangkaian {
+    p: <b8> = s sebagai <b8>
+    n: b64 = s.panjang()
+
+    awal_byte: b64 = 0
+    idx: b64 = 0
+    i: b64 = 0
+
+
+    riskan {
+        selagi i < n && idx < mulai_glif {
+            lompatan: b64 = baca_cp(p, i, n, nihil)
+            jika lompatan < 0 {
+                lompatan = 1
+            }
+            i = i + lompatan
+            idx = idx + 1
+        }
+        awal_byte = i
+
+
+        pjg: b64 = 0
+        diambil: b64 = 0
+        selagi i < n && diambil < jumlah_glif {
+            lompatan2: b64 = baca_cp(p, i, n, nihil)
+            jika lompatan2 < 0 {
+                lompatan2 = 1
+            }
+            i = i + lompatan2
+            pjg = pjg + lompatan2
+            diambil = diambil + 1
+        }
+
+        kembalikan stdrangkaian::salin_subrangkaian(s, awal_byte, pjg)
+    }
+}
+
+
+fs balik_glif(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    jika n <= 0 {
+        kembalikan ""
+    }
+    hasil: rangkaian = ""
+    riskan {
+        src: <b8> = s sebagai <b8>
+
+        off: <b64> = stdmemori::alokasi_nol((n + 1) * 8) sebagai <b64>
+        jika off == nihil sebagai <b64> {
+            kembalikan ""
+        }
+        k: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            *(off + k) = i
+            w: b64 = baca_cp(src, i, n, nihil)
+            jika w < 0 {
+                w = 1
+            }
+            i = i + w
+            k = k + 1
+        }
+
+        dest: <b8> = stdmemori::arc_alokasi(n + 1)
+        d: b64 = 0
+        j: b64 = k - 1
+        selagi j >= 0 {
+            a0: b64 = *(off + j)
+            a1: b64 = n
+            jika j + 1 < k {
+                a1 = *(off + j + 1)
+            }
+            q: b64 = a0
+            selagi q < a1 {
+                *(dest + d) = *(src + q)
+                d = d + 1
+                q = q + 1
+            }
+            j = j - 1
+        }
+        *(dest + d) = 0 sebagai b8
+        stdmemori::bebaskan(off sebagai <b8>)
+        hasil = dest sebagai rangkaian
+    }
+    kembalikan hasil
+}

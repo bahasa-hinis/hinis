@@ -1,0 +1,1173 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pemancar teks assembly x86_64 (sintaks AT&T) dari MachIR. */
+
+butuh "../../../ir/machir"
+butuh "./abi_sysv"
+butuh "../../../util/util"
+butuh "../../../cli/cli"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdpeta"
+butuh "std/stdberkas"
+butuh "std/stdlingkungan"
+butuh "std/stdwaktu"
+
+
+struktur AsmBuf {
+    data:      <b8>,
+    ukuran:    b64,
+    kapasitas: b64
+}
+
+
+g_emit_prof_cache: b64 = 0
+
+
+fs emit_prof_aktif() := bensal {
+    jika g_emit_prof_cache == 0 {
+        v: rangkaian = stdlingkungan::ambil("HINIS_EMIT_PROF")
+        jika stdrangkaian::erangkaian(v, "1") {
+            g_emit_prof_cache = 2
+        } lainnya {
+            g_emit_prof_cache = 1
+        }
+    }
+
+    kembalikan g_emit_prof_cache == 2
+}
+
+
+g_emit_t_dedup: b64     = 0
+g_emit_t_fun: b64       = 0
+g_emit_t_comm: b64      = 0
+g_emit_t_rodata: b64    = 0
+g_emit_n_fn: b64        = 0
+g_emit_n_inst: b64      = 0
+g_emit_n_dedup_cmp: b64 = 0
+
+
+fs asm_buf_baru() := <AsmBuf> {
+    b: <AsmBuf> = stdmemori::alokasi_nol(24) sebagai <AsmBuf>
+    init_cap: b64 = 65536
+    (*b).data = stdmemori::alokasi_nol(init_cap) sebagai <b8>
+    (*b).ukuran = 0
+    (*b).kapasitas = init_cap
+
+    kembalikan b
+}
+
+
+fs asm_buf_reset(b: <AsmBuf>) := kosong {
+    (*b).ukuran = 0
+}
+
+
+fs asm_buf_hancurkan(b: <AsmBuf>) := kosong {
+    jika b != (nihil sebagai <AsmBuf>) {
+        jika (*b).data != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*b).data)
+        }
+        stdmemori::bebaskan(b sebagai <b8>)
+    }
+}
+
+
+fs asm_buf_teks(b: <AsmBuf>, s: rangkaian) := kosong {
+    ns: b64 = s.panjang()
+    jika ns == 0 { kembalikan }
+    jika (*b).ukuran + ns + 1 > (*b).kapasitas {
+        cap: b64 = (*b).kapasitas * 2
+        selagi cap < (*b).ukuran + ns + 1 { cap = cap * 2 }
+        nd: <b8> = stdmemori::alokasi_nol(cap) sebagai <b8>
+        jika (*b).ukuran > 0 {
+            stdmemori::salin_memori(nd, (*b).data, (*b).ukuran)
+        }
+        stdmemori::bebaskan((*b).data)
+        (*b).data = nd
+        (*b).kapasitas = cap
+    }
+    riskan {
+        d_ptr: <b8> = ((*b).data sebagai b64 + (*b).ukuran) sebagai <b8>
+        s_ptr: <b8> = s sebagai <b8>
+        stdmemori::salin_memori(d_ptr, s_ptr, ns)
+    }
+    (*b).ukuran = (*b).ukuran + ns
+}
+
+
+fs asm_buf_hasil(b: <AsmBuf>) := rangkaian {
+    z: <b8> = ((*b).data sebagai b64 + (*b).ukuran) sebagai <b8>
+    (*z) = 0 sebagai b8
+
+    kembalikan (*b).data sebagai rangkaian
+}
+
+
+fs asm_buf_bebas(b: <AsmBuf>) := kosong {
+    stdmemori::bebaskan(b sebagai <b8>)
+}
+
+
+fs asm_buf_b64(b: <AsmBuf>, n: b64) := kosong {
+    s: rangkaian = machir_fmt_b64(n)
+    i: b64 = 0
+    ns: b64 = s.panjang()
+    asm_buf_jamin(b, ns)
+    selagi i < ns {
+        riskan {
+            p: <b8> = ((*b).data sebagai b64 + (*b).ukuran) sebagai <b8>
+            (*p) = s[i] sebagai b8
+        }
+        (*b).ukuran = (*b).ukuran + 1
+        i = i + 1
+    }
+}
+
+
+fs asm_buf_jamin(b: <AsmBuf>, ekstra: b64) := kosong {
+    jika (*b).ukuran + ekstra + 1 > (*b).kapasitas {
+        cap: b64 = (*b).kapasitas * 2
+        selagi cap < (*b).ukuran + ekstra + 1 { cap = cap * 2 }
+        nd: <b8> = stdmemori::alokasi_nol(cap) sebagai <b8>
+        jika (*b).ukuran > 0 {
+            stdmemori::salin_memori(nd, (*b).data, (*b).ukuran)
+        }
+        stdmemori::bebaskan((*b).data)
+        (*b).data = nd
+        (*b).kapasitas = cap
+    }
+}
+
+
+fs machir_fmt_tb64(n: tb64) := rangkaian {
+    jika n == 0 { kembalikan "0" }
+    q: tb64 = n / 10
+    r: tb64 = n % 10
+    digit: rangkaian = "0"
+    jika r == 1 { digit = "1" }
+    jika r == 2 { digit = "2" }
+    jika r == 3 { digit = "3" }
+    jika r == 4 { digit = "4" }
+    jika r == 5 { digit = "5" }
+    jika r == 6 { digit = "6" }
+    jika r == 7 { digit = "7" }
+    jika r == 8 { digit = "8" }
+    jika r == 9 { digit = "9" }
+    jika q == 0 {
+        kembalikan digit
+    }
+
+    kembalikan stdrangkaian::gabung(machir_fmt_tb64(q), digit)
+}
+
+
+fs machir_fmt_b64(n: b64) := rangkaian {
+    jika n == 0 { kembalikan "0" }
+    jika n < 0 {
+        v1: b64 = n + 1
+        mag: tb64 = ((-v1) sebagai tb64) + 1
+        kembalikan stdrangkaian::gabung("-", machir_fmt_tb64(mag))
+    }
+
+    kembalikan machir_fmt_tb64(n sebagai tb64)
+}
+
+
+fs asm_buf_operan(b: <AsmBuf>, op: <machir::MachOperan>) := kosong {
+    jika op == (nihil sebagai <machir::MachOperan>) {
+        kembalikan
+    }
+    j: b64 = (*op).jenis
+    jika j == machir::MACH_OP_PREG {
+        asm_buf_teks(b, "%")
+        asm_buf_teks(b, abi_sysv::abi_sysv_nama_reg((*op).reg_id))
+        kembalikan
+    }
+    jika j == machir::MACH_OP_IMM {
+        asm_buf_teks(b, "$")
+        asm_buf_b64(b, (*op).imm)
+        kembalikan
+    }
+    jika j == machir::MACH_OP_MEM {
+        asm_buf_b64(b, (*op).disp)
+        asm_buf_teks(b, "(%")
+        asm_buf_teks(b, abi_sysv::abi_sysv_nama_reg((*op).base_reg))
+        idx_r: b64 = (*op).reg_id
+        sc: b64 = (*op).imm
+        jika idx_r >= 0 && sc > 0 {
+            asm_buf_teks(b, ", %")
+            asm_buf_teks(b, abi_sysv::abi_sysv_nama_reg(idx_r))
+            asm_buf_teks(b, ", ")
+            asm_buf_b64(b, sc)
+        }
+        asm_buf_teks(b, ")")
+        kembalikan
+    }
+    jika j == machir::MACH_OP_LABEL {
+        asm_buf_teks(b, (*op).etiket)
+        kembalikan
+    }
+}
+
+
+fs machir_op_mem_rbp(op: <machir::MachOperan>) := bensal {
+    jika op == (nihil sebagai <machir::MachOperan>) { kembalikan salah }
+    jika (*op).jenis != machir::MACH_OP_MEM { kembalikan salah }
+    idx_r: b64 = (*op).reg_id
+    sc: b64 = (*op).imm
+    jika idx_r >= 0 && sc > 0 { kembalikan salah }
+
+    kembalikan (*op).base_reg == abi_sysv::REG_RBP
+}
+
+
+fs machir_op_imm(op: <machir::MachOperan>, v: b64) := bensal {
+    jika op == (nihil sebagai <machir::MachOperan>) { kembalikan salah }
+
+    kembalikan (*op).jenis == machir::MACH_OP_IMM && (*op).imm == v
+}
+
+
+fs machir_op_rujuk_r11(op: <machir::MachOperan>) := bensal {
+    jika op == (nihil sebagai <machir::MachOperan>) { kembalikan salah }
+    j: b64 = (*op).jenis
+    jika j == machir::MACH_OP_PREG {
+        kembalikan (*op).reg_id == abi_sysv::REG_R11
+    }
+    jika j == machir::MACH_OP_MEM {
+        kembalikan (*op).base_reg == abi_sysv::REG_R11 || (*op).reg_id == abi_sysv::REG_R11
+    }
+
+    kembalikan salah
+}
+
+
+fs machir_op_sama(a: <machir::MachOperan>, b: <machir::MachOperan>) := bensal {
+    jika a == (nihil sebagai <machir::MachOperan>) || b == (nihil sebagai <machir::MachOperan>) {
+        kembalikan a == b
+    }
+    ja: b64 = (*a).jenis
+    jika ja != (*b).jenis { kembalikan salah }
+    jika ja == machir::MACH_OP_PREG || ja == machir::MACH_OP_IMM {
+        kembalikan (*a).reg_id == (*b).reg_id && (*a).imm == (*b).imm
+    }
+    jika ja == machir::MACH_OP_MEM {
+        kembalikan (*a).reg_id == (*b).reg_id && (*a).imm == (*b).imm &&
+            (*a).disp == (*b).disp && (*a).base_reg == (*b).base_reg
+    }
+    jika ja == machir::MACH_OP_LABEL {
+        kembalikan stdrangkaian::erangkaian((*a).etiket, (*b).etiket)
+    }
+
+    kembalikan salah
+}
+
+
+fs machir_cond_str(cond: b64) := rangkaian {
+    jika cond == machir::MACH_COND_E  { kembalikan "e" }
+    jika cond == machir::MACH_COND_NE { kembalikan "ne" }
+    jika cond == machir::MACH_COND_L  { kembalikan "l" }
+    jika cond == machir::MACH_COND_LE { kembalikan "le" }
+    jika cond == machir::MACH_COND_G  { kembalikan "g" }
+    jika cond == machir::MACH_COND_GE { kembalikan "ge" }
+    jika cond == machir::MACH_COND_B  { kembalikan "b" }
+    jika cond == machir::MACH_COND_BE { kembalikan "be" }
+    jika cond == machir::MACH_COND_A  { kembalikan "a" }
+    jika cond == machir::MACH_COND_AE { kembalikan "ae" }
+    util::panik("machir_emit_asm: cond tidak dikenal")
+
+    kembalikan ""
+}
+
+
+fs machir_mangle_nama(nama: rangkaian) := rangkaian {
+    jika stdrangkaian::indeks_dari(nama, "::") < 0 {
+        kembalikan nama
+    }
+    hasil: rangkaian = nama
+    pos: b64 = 0
+    selagi pos >= 0 {
+        sebelum: rangkaian = stdrangkaian::salin_subrangkaian(hasil, 0, pos)
+        sesudah: rangkaian = ""
+        n_h: b64 = hasil.panjang()
+        jika pos + 2 < n_h {
+            sesudah = stdrangkaian::salin_subrangkaian(hasil, pos + 2, n_h - (pos + 2))
+        }
+        hasil = stdrangkaian::gabung(stdrangkaian::gabung(sebelum, "__"), sesudah)
+        pos = stdrangkaian::indeks_dari(hasil, "::")
+    }
+
+    kembalikan hasil
+}
+
+
+fs machir_sanitasi_asm_lincah(tmpl: rangkaian) := rangkaian {
+    res: rangkaian = tmpl
+    pos_pct: b64 = stdrangkaian::indeks_dari(res, "%%")
+    selagi pos_pct >= 0 {
+        seb: rangkaian = stdrangkaian::salin_subrangkaian(res, 0, pos_pct)
+        ses: rangkaian = ""
+        n_r: b64 = res.panjang()
+        jika pos_pct + 2 < n_r {
+            ses = stdrangkaian::salin_subrangkaian(res, pos_pct + 2, n_r - (pos_pct + 2))
+        }
+        res = stdrangkaian::gabung(stdrangkaian::gabung(seb, "%"), ses)
+        pos_pct = stdrangkaian::indeks_dari(res, "%%")
+    }
+    pos_dol: b64 = stdrangkaian::indeks_dari(res, "$$")
+    selagi pos_dol >= 0 {
+        seb2: rangkaian = stdrangkaian::salin_subrangkaian(res, 0, pos_dol)
+        ses2: rangkaian = ""
+        n_r2: b64 = res.panjang()
+        jika pos_dol + 2 < n_r2 {
+            ses2 = stdrangkaian::salin_subrangkaian(res, pos_dol + 2, n_r2 - (pos_dol + 2))
+        }
+        res = stdrangkaian::gabung(stdrangkaian::gabung(seb2, "$"), ses2)
+        pos_dol = stdrangkaian::indeks_dari(res, "$$")
+    }
+
+    kembalikan res
+}
+
+
+fs machir_emit_asm_fungsi_buf(f: <machir::MachFungsi>, buf: <AsmBuf>) := kosong {
+    jika f == (nihil sebagai <machir::MachFungsi>) || buf == (nihil sebagai <AsmBuf>) {
+        kembalikan
+    }
+    nama_fn: rangkaian = machir_mangle_nama((*f).nama)
+    frame: b64 = abi_sysv::abi_sysv_align_frame((*f).ukuran_frame)
+
+    bm: b64 = (*f).vreg_maks
+    n_simp: b64 = 0
+    r1: b64 = abi_sysv::REG_RBX
+    selagi r1 <= abi_sysv::REG_R15 {
+        di_simpan: b64 = 0
+        mk: b64 = 1
+        bi_k: b64 = 0
+        selagi bi_k < r1 {
+        mk = mk * 2
+        bi_k = bi_k + 1
+    }
+        jika (bm & mk) != 0 { di_simpan = 1 }
+        jika di_simpan != 0 {
+            n_simp = n_simp + 1
+        }
+        r1 = r1 + 1
+    }
+    sisa_simp: b64 = n_simp % 2
+    jika sisa_simp != 0 {
+        frame = frame + 8
+    }
+
+
+    has_call: b64 = 0
+    has_rbp: b64 = 0
+    bi_chk: b64 = 0
+    selagi bi_chk < (*f).jumlah_blok {
+        slot_b_chk: <b64> = util::slot_pada((*f).blok, bi_chk) sebagai <b64>
+        b_ptr_chk: <b8> = (*slot_b_chk) sebagai <b8>
+        jika b_ptr_chk != (nihil sebagai <b8>) {
+            bl_chk: <machir::MachBlok> = b_ptr_chk sebagai <machir::MachBlok>
+            ii_chk: b64 = 0
+            selagi ii_chk < (*bl_chk).jumlah {
+                slot_i_chk: <b64> = util::slot_pada((*bl_chk).inst, ii_chk) sebagai <b64>
+                i_ptr_chk: <b8> = (*slot_i_chk) sebagai <b8>
+                jika i_ptr_chk != (nihil sebagai <b8>) {
+                    inst_chk: <machir::MachInst> = i_ptr_chk sebagai <machir::MachInst>
+                    op_chk: b64 = (*inst_chk).op
+                    jika op_chk == machir::MACH_INST_CALL || op_chk == machir::MACH_INST_CALL_REG {
+                        has_call = 1
+                    }
+                    dst_chk: <machir::MachOperan> = (*inst_chk).dst
+                    src_chk: <machir::MachOperan> = (*inst_chk).src
+                    jika dst_chk != (nihil sebagai <machir::MachOperan>) {
+                        jika (*dst_chk).jenis == machir::MACH_OP_MEM && (*dst_chk).base_reg == abi_sysv::REG_RBP {
+                            has_rbp = 1
+                        }
+                    }
+                    jika src_chk != (nihil sebagai <machir::MachOperan>) {
+                        jika (*src_chk).jenis == machir::MACH_OP_MEM && (*src_chk).base_reg == abi_sysv::REG_RBP {
+                            has_rbp = 1
+                        }
+                    }
+                }
+                ii_chk = ii_chk + 1
+            }
+        }
+        bi_chk = bi_chk + 1
+    }
+    omit_frame: b64 = 0
+    jika frame == 0 && bm == 0 && has_call == 0 && has_rbp == 0 {
+        omit_frame = 1
+    }
+
+    asm_buf_teks(buf, stdrangkaian::gabung("  .weak ", nama_fn))
+    asm_buf_teks(buf, "\n")
+    asm_buf_teks(buf, stdrangkaian::gabung("  .type ", stdrangkaian::gabung(nama_fn, ", @function\n")))
+    asm_buf_teks(buf, stdrangkaian::gabung(nama_fn, ":\n"))
+    jika omit_frame == 0 {
+        asm_buf_teks(buf, "  pushq %rbp\n")
+        asm_buf_teks(buf, "  movq %rsp, %rbp\n")
+        r2: b64 = abi_sysv::REG_RBX
+        selagi r2 <= abi_sysv::REG_R15 {
+            mk2: b64 = 1
+            bi2: b64 = 0
+            selagi bi2 < r2 {
+                mk2 = mk2 * 2
+                bi2 = bi2 + 1
+            }
+            jika (bm & mk2) != 0 {
+                asm_buf_teks(buf, stdrangkaian::gabung("  pushq %", stdrangkaian::gabung(abi_sysv::abi_sysv_nama_reg(r2), "\n")))
+            }
+            r2 = r2 + 1
+        }
+        jika frame > 0 {
+            asm_buf_teks(buf, stdrangkaian::gabung("  subq $", stdrangkaian::gabung(machir_fmt_b64(frame), ", %rsp\n")))
+        }
+    }
+
+    n_bl: b64 = (*f).jumlah_blok
+    arr_bl: <b8> = (*f).blok
+    bi: b64 = 0
+    selagi bi < n_bl {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        jika b_ptr != (nihil sebagai <b8>) {
+            bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+            asm_buf_teks(buf, stdrangkaian::gabung(".", stdrangkaian::gabung(nama_fn, stdrangkaian::gabung("_", stdrangkaian::gabung((*bl).etiket, ":\n")))))
+
+            n_inst: b64 = (*bl).jumlah
+            arr_inst: <b8> = (*bl).inst
+            ii: b64 = 0
+            selagi ii < n_inst {
+                slot_i: <b64> = util::slot_pada(arr_inst, ii) sebagai <b64>
+                i_ptr: <b8> = (*slot_i) sebagai <b8>
+                jika i_ptr != (nihil sebagai <b8>) {
+                    inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+                    op: b64 = (*inst).op
+                    dst_op: <machir::MachOperan> = (*inst).dst
+                    src_op: <machir::MachOperan> = (*inst).src
+
+                    jika op == machir::MACH_INST_MOV || op == machir::MACH_INST_STORE || op == machir::MACH_INST_MOVSD {
+                        jika machir_op_sama(src_op, dst_op) == salah {
+                            jika machir_op_mem_rbp(src_op) && machir_op_mem_rbp(dst_op) {
+                                asm_buf_teks(buf, "  movq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", %r11\n  movq %r11, ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            } lainnya {
+                                asm_buf_teks(buf, "  movq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            }
+                        }
+                    } lain jika op == machir::MACH_INST_ADD {
+                        jika machir_op_imm(src_op, 0) == salah {
+                            jika machir_op_mem_rbp(src_op) && machir_op_mem_rbp(dst_op) {
+                                asm_buf_teks(buf, "  movq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", %r11\n  addq %r11, ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            } lainnya {
+                                asm_buf_teks(buf, "  addq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            }
+                        }
+                    } lain jika op == machir::MACH_INST_SUB {
+                        jika machir_op_imm(src_op, 0) == salah {
+                            jika machir_op_mem_rbp(src_op) && machir_op_mem_rbp(dst_op) {
+                                asm_buf_teks(buf, "  movq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", %r11\n  subq %r11, ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            } lainnya {
+                                asm_buf_teks(buf, "  subq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            }
+                        }
+                    } lain jika op == machir::MACH_INST_IMUL {
+                        s2: <machir::MachOperan> = nihil sebagai <machir::MachOperan>
+                        riskan {
+                            s2 = (*inst).src2
+                        }
+                        s2_imm: bensal = salah
+                        jika s2 != (nihil sebagai <machir::MachOperan>) {
+                            sj2: b64 = 0
+                            riskan {
+                                sj2 = (*s2).jenis
+                            }
+                            jika sj2 == machir::MACH_OP_IMM {
+                                s2_imm = benar
+                            }
+                        }
+                        jika s2_imm {
+                            jika machir_op_mem_rbp(dst_op) {
+                                asm_buf_teks(buf, "  imulq ")
+                                asm_buf_operan(buf, s2)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", %r11\n  movq %r11, ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            } lainnya {
+                                asm_buf_teks(buf, "  imulq ")
+                                asm_buf_operan(buf, s2)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            }
+                        } lain jika machir_op_imm(src_op, 1) == salah {
+                            jika machir_op_mem_rbp(dst_op) {
+                                jika machir_op_rujuk_r11(src_op) {
+                                    asm_buf_teks(buf, "  imulq ")
+                                    asm_buf_operan(buf, dst_op)
+                                    asm_buf_teks(buf, ", %r11\n  movq %r11, ")
+                                } lainnya {
+                                    asm_buf_teks(buf, "  movq ")
+                                    asm_buf_operan(buf, dst_op)
+                                    asm_buf_teks(buf, ", %r11\n  imulq ")
+                                    asm_buf_operan(buf, src_op)
+                                    asm_buf_teks(buf, ", %r11\n  movq %r11, ")
+                                }
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            } lainnya {
+                                asm_buf_teks(buf, "  imulq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            }
+                        }
+                    } lain jika op == machir::MACH_INST_AND {
+                        skip_and: bensal = salah
+                        jika machir_op_imm(src_op, -1) {
+                            skip_and = benar
+                        }
+                        jika (machir_op_imm(src_op, 255) || machir_op_imm(src_op, 1)) && ii > 0 {
+                            prev_slot: <b64> = util::slot_pada(arr_inst, ii - 1) sebagai <b64>
+                            prev_p: <machir::MachInst> = (*prev_slot) sebagai <machir::MachInst>
+                            jika prev_p != (nihil sebagai <machir::MachInst>) {
+                                prev_op: b64 = (*prev_p).op
+                                jika prev_op == machir::MACH_INST_MOVZX || prev_op == machir::MACH_INST_LOAD8 {
+                                    jika machir_op_sama((*prev_p).dst, dst_op) {
+                                        skip_and = benar
+                                    }
+                                }
+                            }
+                        }
+
+                        jika skip_and == salah {
+                            jika machir_op_mem_rbp(src_op) && machir_op_mem_rbp(dst_op) {
+                                asm_buf_teks(buf, "  movq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", %r11\n  andq %r11, ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            } lainnya {
+                                asm_buf_teks(buf, "  andq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            }
+                        }
+                    } lain jika op == machir::MACH_INST_OR {
+                        jika machir_op_imm(src_op, 0) == salah {
+                            jika machir_op_mem_rbp(src_op) && machir_op_mem_rbp(dst_op) {
+                                asm_buf_teks(buf, "  movq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", %r11\n  orq %r11, ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            } lainnya {
+                                asm_buf_teks(buf, "  orq ")
+                                asm_buf_operan(buf, src_op)
+                                asm_buf_teks(buf, ", ")
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            }
+                        }
+                    } lain jika op == machir::MACH_INST_XOR {
+                        jika machir_op_mem_rbp(src_op) && machir_op_mem_rbp(dst_op) {
+                            asm_buf_teks(buf, "  movq ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", %r11\n  xorq %r11, ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        } lainnya {
+                            asm_buf_teks(buf, "  xorq ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        }
+                    } lain jika op == machir::MACH_INST_SHL {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %rcx\n")
+                        asm_buf_teks(buf, "  shlq %cl, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_SHR {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %rcx\n")
+                        asm_buf_teks(buf, "  shrq %cl, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_SAR {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %rcx\n")
+                        asm_buf_teks(buf, "  sarq %cl, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_NOT {
+                        asm_buf_teks(buf, "  notq ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_CQO {
+                        asm_buf_teks(buf, "  cqo\n")
+                    } lain jika op == machir::MACH_INST_IDIV {
+                        asm_buf_teks(buf, "  idivq ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_DIV {
+                        asm_buf_teks(buf, "  divq ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_CMP {
+                        jika machir_op_mem_rbp(src_op) && machir_op_mem_rbp(dst_op) {
+                            asm_buf_teks(buf, "  movq ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", %r11\n  cmpq %r11, ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        } lainnya {
+                            asm_buf_teks(buf, "  cmpq ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        }
+                    } lain jika op == machir::MACH_INST_SETCC {
+                        c_name: rangkaian = machir_cond_str((*inst).cond)
+                        asm_buf_teks(buf, "  set")
+                        asm_buf_teks(buf, c_name)
+                        asm_buf_teks(buf, " %al\n")
+                    } lain jika op == machir::MACH_INST_MOVZX {
+                        asm_buf_teks(buf, "  movzbq %al, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_LOAD8 {
+                        jika dst_op != (nihil sebagai <machir::MachOperan>) && (*dst_op).jenis == machir::MACH_OP_MEM {
+                            asm_buf_teks(buf, "  movzbq ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", %r11\n  movq %r11, ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        } lainnya {
+                            asm_buf_teks(buf, "  movzbq ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        }
+                    } lain jika op == machir::MACH_INST_STORE8 {
+                        asm_buf_teks(buf, "  movb %al, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_LOAD16 {
+                        jika dst_op != (nihil sebagai <machir::MachOperan>) && (*dst_op).jenis == machir::MACH_OP_MEM {
+                            asm_buf_teks(buf, "  movzwq ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", %r11\n  movq %r11, ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        } lainnya {
+                            asm_buf_teks(buf, "  movzwq ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        }
+                    } lain jika op == machir::MACH_INST_STORE16 {
+                        asm_buf_teks(buf, "  movw %ax, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_LOAD32 {
+                        jika dst_op != (nihil sebagai <machir::MachOperan>) && (*dst_op).jenis == machir::MACH_OP_MEM {
+                            asm_buf_teks(buf, "  movl ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", %r11d\n  movq %r11, ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        } lainnya {
+                            asm_buf_teks(buf, "  movl ")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", %r11d\n  movq %r11, ")
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        }
+                    } lain jika op == machir::MACH_INST_STORE32 {
+                        asm_buf_teks(buf, "  movl %eax, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_JMP {
+                        jmp_lbl: rangkaian = (*inst).etiket
+                        asm_buf_teks(buf, "  jmp .")
+                        jika stdrangkaian::indeks_dari(jmp_lbl, "epilog_") >= 0 {
+                            asm_buf_teks(buf, machir_mangle_nama(jmp_lbl))
+                        } lainnya {
+                            asm_buf_teks(buf, nama_fn)
+                            asm_buf_teks(buf, "_")
+                            asm_buf_teks(buf, jmp_lbl)
+                        }
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_JCC {
+                        c_name2: rangkaian = machir_cond_str((*inst).cond)
+                        jcc_lbl: rangkaian = (*inst).etiket
+                        asm_buf_teks(buf, "  j")
+                        asm_buf_teks(buf, c_name2)
+                        asm_buf_teks(buf, " .")
+                        jika stdrangkaian::indeks_dari(jcc_lbl, "epilog_") >= 0 {
+                            asm_buf_teks(buf, machir_mangle_nama(jcc_lbl))
+                        } lainnya {
+                            asm_buf_teks(buf, nama_fn)
+                            asm_buf_teks(buf, "_")
+                            asm_buf_teks(buf, jcc_lbl)
+                        }
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_CALL {
+                        fm_ca: b64 = 0
+                        riskan { fm_ca = (*inst).fpr_mask }
+                        jika ((fm_ca >> 55) & 1) != 0 {
+                            asm_buf_teks(buf, "  movb $")
+                            asm_buf_b64(buf, (fm_ca >> 56) & 127)
+                            asm_buf_teks(buf, ", %al\n")
+                        }
+                        asm_buf_teks(buf, "  call ")
+                        cal_nm: rangkaian = machir_mangle_nama((*inst).nama_fungsi)
+                        cal_pic: b64 = 0
+                        cal_pic = cli::opsi_pic(cli::opsi_slot())
+                        jika cal_pic != 0 && stdrangkaian::mulai_dengan(cal_nm, ".") == salah {
+                            asm_buf_teks(buf, stdrangkaian::gabung(cal_nm, "@PLT"))
+                        } lainnya {
+                            asm_buf_teks(buf, cal_nm)
+                        }
+                        asm_buf_teks(buf, "\n")
+                        jika ((fm_ca >> 63) & 1) != 0 {
+                            asm_buf_teks(buf, "  movq %xmm0, %rax\n")
+                        }
+                    } lain jika op == machir::MACH_INST_MOVABSQ {
+                        asm_buf_teks(buf, "  movabsq ")
+                        asm_buf_operan(buf, src_op)
+                        jika machir_op_mem_rbp(dst_op) {
+                            asm_buf_teks(buf, ", %r11\n  movq %r11, ")
+                        } lainnya {
+                            asm_buf_teks(buf, ", ")
+                        }
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_LEA {
+                        src_j9: b64 = 0
+                        jika src_op != (nihil sebagai <machir::MachOperan>) {
+                            riskan { src_j9 = (*src_op).jenis }
+                        }
+                        jika src_j9 == machir::MACH_OP_LABEL {
+                            lea_nm: rangkaian = machir_mangle_nama((*src_op).etiket)
+                            lea_pic: b64 = 0
+                            lea_pic = cli::opsi_pic(cli::opsi_slot())
+                            jika lea_pic != 0 && stdrangkaian::mulai_dengan(lea_nm, ".") == salah {
+                                asm_buf_teks(buf, "  movq ")
+                                asm_buf_teks(buf, stdrangkaian::gabung(lea_nm, "@GOTPCREL(%rip), %rax\n"))
+                                jika machir_op_mem_rbp(dst_op) {
+                                    asm_buf_teks(buf, "  movq %rax, ")
+                                } lainnya {
+                                    asm_buf_teks(buf, "  movq %rax, ")
+                                }
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            } lainnya {
+                                asm_buf_teks(buf, "  leaq ")
+                                asm_buf_teks(buf, lea_nm)
+                                asm_buf_teks(buf, "(%rip), ")
+                                jika machir_op_mem_rbp(dst_op) {
+                                    asm_buf_teks(buf, "%r11\n  movq %r11, ")
+                                }
+                                asm_buf_operan(buf, dst_op)
+                                asm_buf_teks(buf, "\n")
+                            }
+                        } lainnya {
+                            asm_buf_teks(buf, "  leaq ")
+                            asm_buf_operan(buf, src_op)
+                            jika machir_op_mem_rbp(dst_op) {
+                                asm_buf_teks(buf, ", %r11\n  movq %r11, ")
+                            } lainnya {
+                                asm_buf_teks(buf, ", ")
+                            }
+                            asm_buf_operan(buf, dst_op)
+                            asm_buf_teks(buf, "\n")
+                        }
+                    } lain jika op == machir::MACH_INST_ASM_LINCAH {
+                        tmpl_raw: rangkaian = (*inst).etiket
+                        tmpl_str: rangkaian = machir_sanitasi_asm_lincah(tmpl_raw)
+                        asm_buf_teks(buf, "  ")
+                        asm_buf_teks(buf, tmpl_str)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_FADD || op == machir::MACH_INST_FSUB || op == machir::MACH_INST_FMUL || op == machir::MACH_INST_FDIV {
+                        f_op_name: rangkaian = "addsd"
+                        jika op == machir::MACH_INST_FSUB { f_op_name = "subsd" }
+                        jika op == machir::MACH_INST_FMUL { f_op_name = "mulsd" }
+                        jika op == machir::MACH_INST_FDIV { f_op_name = "divsd" }
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, ", %xmm0\n")
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %xmm1\n")
+                        asm_buf_teks(buf, "  ")
+                        asm_buf_teks(buf, f_op_name)
+                        asm_buf_teks(buf, " %xmm1, %xmm0\n")
+                        asm_buf_teks(buf, "  movq %xmm0, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_FCMP {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, ", %xmm0\n")
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %xmm1\n")
+                        asm_buf_teks(buf, "  ucomisd %xmm1, %xmm0\n")
+                    } lain jika op == machir::MACH_INST_SITOF {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %rax\n")
+                        asm_buf_teks(buf, "  cvtsi2sdq %rax, %xmm0\n")
+                        asm_buf_teks(buf, "  movq %xmm0, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_FTOI {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %xmm0\n")
+                        asm_buf_teks(buf, "  cvttsd2siq %xmm0, %rax\n")
+                        asm_buf_teks(buf, "  movq %rax, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_FCVT_F32_TO_F64 {
+                        asm_buf_teks(buf, "  movd ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %xmm0\n  cvtss2sd %xmm0, %xmm0\n  movq %xmm0, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_FCVT_F64_TO_F32 {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %xmm0\n  cvtsd2ss %xmm0, %xmm0\n  movd %xmm0, ")
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    } lain jika op == machir::MACH_INST_FCVT_F16_TO_F64 {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %rax\n")
+                        asm_buf_teks(buf, "  movzwl %ax, %ecx\n")
+                        asm_buf_teks(buf, "  movl %ecx, %edx\n  shrl $15, %edx\n  andl $1, %edx\n")
+                        asm_buf_teks(buf, "  movl %ecx, %esi\n  shrl $10, %esi\n  andl $0x1F, %esi\n")
+                        asm_buf_teks(buf, "  movl %ecx, %r8d\n  andl $0x3FF, %r8d\n")
+                        asm_buf_teks(buf, "  cmpl $0x1F, %esi\n  je 1f\n")
+                        asm_buf_teks(buf, "  testl %esi, %esi\n  je 6f\n")
+                        asm_buf_teks(buf, "  leal 1008(%esi), %eax\n  shll $20, %eax\n")
+                        asm_buf_teks(buf, "  movl %r8d, %r9d\n  shll $10, %r9d\n  orl %r9d, %eax\n  shlq $32, %rax\n  jmp 7f\n")
+                        asm_buf_teks(buf, "6:\n  xorl %eax, %eax\n  shlq $32, %rax\n")
+                        asm_buf_teks(buf, "7:\n  jmp 2f\n")
+                        asm_buf_teks(buf, "1:\n  movl $0x7FF00000, %eax\n  testl %r8d, %r8d\n  je 5f\n  orl $0x00080000, %eax\n5:\n  shlq $32, %rax\n")
+                        asm_buf_teks(buf, "2:\n  shlq $63, %rdx\n  orq %rdx, %rax\n")
+                    } lain jika op == machir::MACH_INST_FCVT_F64_TO_F16 {
+                        asm_buf_teks(buf, "  movq ")
+                        asm_buf_operan(buf, src_op)
+                        asm_buf_teks(buf, ", %rax\n")
+                        asm_buf_teks(buf, "  movq %rax, %rcx\n  movq %rax, %xmm0\n  cvtsd2ss %xmm0, %xmm0\n  movd %xmm0, %eax\n")
+                        asm_buf_teks(buf, "  movl %eax, %edx\n  shrl $31, %edx\n  andl $1, %edx\n")
+                        asm_buf_teks(buf, "  movl %eax, %esi\n  shrl $23, %esi\n  andl $0xFF, %esi\n")
+                        asm_buf_teks(buf, "  movl %eax, %r8d\n  andl $0x7FFFFF, %r8d\n")
+                        asm_buf_teks(buf, "  cmpl $0xFF, %esi\n  je 1f\n")
+                        asm_buf_teks(buf, "  leal -112(%esi), %ecx\n  cmpl $30, %ecx\n  jg 3f\n  testl %ecx, %ecx\n  jle 4f\n")
+                        asm_buf_teks(buf, "  movl %r8d, %r9d\n  shrl $13, %r9d\n  andl $0x3FF, %r9d\n")
+                        asm_buf_teks(buf, "  shll $10, %ecx\n  orl %r9d, %ecx\n  shll $15, %edx\n  orl %edx, %ecx\n  movl %ecx, %eax\n  jmp 2f\n")
+                        asm_buf_teks(buf, "3:\n  movl $0x7C00, %eax\n  shll $15, %edx\n  orl %edx, %eax\n  jmp 2f\n")
+                        asm_buf_teks(buf, "4:\n  xorl %eax, %eax\n  shll $15, %edx\n  orl %edx, %eax\n  jmp 2f\n")
+                        asm_buf_teks(buf, "1:\n  movl $0x7C00, %eax\n  testl %r8d, %r8d\n  je 5f\n  orl $0x0200, %eax\n5:\n  shll $15, %edx\n  orl %edx, %eax\n")
+                        asm_buf_teks(buf, "2:\n")
+                    } lain jika op == machir::MACH_INST_CALL_REG {
+                        asm_buf_teks(buf, "  call *%rax\n")
+                    } lain jika op == machir::MACH_INST_LOAD {
+                        asm_buf_teks(buf, "  movq ")
+                        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_MEM {
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, ", ")
+                        } lainnya {
+                            asm_buf_teks(buf, "(")
+                            asm_buf_operan(buf, src_op)
+                            asm_buf_teks(buf, "), ")
+                        }
+                        asm_buf_operan(buf, dst_op)
+                        asm_buf_teks(buf, "\n")
+                    }
+                }
+                ii = ii + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    ep_lbl: rangkaian = stdrangkaian::gabung("epilog_", nama_fn)
+    asm_buf_teks(buf, stdrangkaian::gabung(".", stdrangkaian::gabung(ep_lbl, ":\n")))
+    jika omit_frame == 0 {
+        jika frame > 0 {
+            asm_buf_teks(buf, stdrangkaian::gabung("  addq $", stdrangkaian::gabung(machir_fmt_b64(frame), ", %rsp\n")))
+        }
+        r3: b64 = abi_sysv::REG_R15
+        selagi r3 >= abi_sysv::REG_RBX {
+            mk3: b64 = 1
+            bi3: b64 = 0
+            selagi bi3 < r3 {
+                mk3 = mk3 * 2
+                bi3 = bi3 + 1
+            }
+            jika (bm & mk3) != 0 {
+                asm_buf_teks(buf, stdrangkaian::gabung("  popq %", stdrangkaian::gabung(abi_sysv::abi_sysv_nama_reg(r3), "\n")))
+            }
+            jika r3 == abi_sysv::REG_RBX {
+                r3 = 0
+            } lainnya {
+                r3 = r3 - 1
+            }
+        }
+        asm_buf_teks(buf, "  popq %rbp\n")
+    }
+    asm_buf_teks(buf, "  ret\n\n")
+}
+
+
+fs machir_emit_asm_fungsi(f: <machir::MachFungsi>) := rangkaian {
+    jika f == (nihil sebagai <machir::MachFungsi>) {
+        kembalikan ""
+    }
+    buf: <AsmBuf> = asm_buf_baru()
+    machir_emit_asm_fungsi_buf(f, buf)
+    hasil: rangkaian = asm_buf_hasil(buf)
+    asm_buf_bebas(buf)
+
+    kembalikan hasil
+}
+
+
+fs machir_tulis_berkas_asm(
+    mm: <machir::MachModul>,
+    berkas_s: rangkaian
+) := bensal {
+    jika mm == (nihil sebagai <machir::MachModul>) {
+        kembalikan salah
+    }
+    fd: b64 = stdberkas::buka_tulis(berkas_s)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    stdberkas::tulis(fd, "  .text\n  .file \"")
+    stdberkas::tulis(fd, (*mm).nama)
+    stdberkas::tulis(fd, "\"\n\n")
+
+    n_fn: b64 = (*mm).jumlah_fungsi
+    arr_fn: <b8> = (*mm).fungsi
+    dedup_peta: stdpeta::Peta = stdpeta::buat_peta(n_fn * 2 + 8)
+    buf_out: <AsmBuf> = asm_buf_baru()
+    emit_t0: b64 = 0
+    emit_t1: b64 = 0
+    emit_t2: b64 = 0
+    jika emit_prof_aktif() { emit_t0 = stdwaktu::waktu_monotonik_ms() }
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada(arr_fn, fi) sebagai <b64>
+        f_ptr: <b8> = (*slot_f) sebagai <b8>
+        jika f_ptr != (nihil sebagai <b8>) {
+            fn: <machir::MachFungsi> = f_ptr sebagai <machir::MachFungsi>
+            g_emit_n_fn = g_emit_n_fn + 1
+            m_nama: rangkaian = machir_mangle_nama((*fn).nama)
+            g_emit_n_dedup_cmp = g_emit_n_dedup_cmp + 1
+            jika !stdpeta::peta_berisi(&dedup_peta, m_nama) {
+                asm_buf_reset(buf_out)
+                ft0: b64 = 0
+                jika emit_prof_aktif() { ft0 = stdwaktu::waktu_monotonik_ms() }
+                machir_emit_asm_fungsi_buf(fn, buf_out)
+                jika emit_prof_aktif() { g_emit_t_fun = g_emit_t_fun + (stdwaktu::waktu_monotonik_ms() - ft0) }
+                stdberkas::tulis(fd, asm_buf_hasil(buf_out))
+                stdpeta::peta_sisip(&dedup_peta, stdrangkaian::salin_rangkaian(m_nama), 1)
+            }
+        }
+        fi = fi + 1
+    }
+    jika emit_prof_aktif() { emit_t1 = stdwaktu::waktu_monotonik_ms() }
+    n_stat2: b64 = 0
+    riskan { n_stat2 = (*mm).jumlah_stat }
+    jika n_stat2 > 0 {
+
+        asm_buf_reset(buf_out)
+        asm_buf_teks(buf_out, "\n  .data\n  .align 8\n")
+        sti3: b64 = 0
+        selagi sti3 < n_stat2 {
+            riskan {
+                slot_stn2: <b64> = util::slot_pada((*mm).stat_nama, sti3) sebagai <b64>
+                st_nama2: rangkaian = (*slot_stn2) sebagai rangkaian
+                slot_stv2: <b64> = util::slot_pada((*mm).stat_nilai, sti3) sebagai <b64>
+                st_nilai2: b64 = (*slot_stv2)
+                st_mangled2: rangkaian = machir_mangle_nama(st_nama2)
+                asm_buf_teks(buf_out, "  .globl ")
+                asm_buf_teks(buf_out, st_mangled2)
+                asm_buf_teks(buf_out, "\n")
+                asm_buf_teks(buf_out, st_mangled2)
+                asm_buf_teks(buf_out, ":\n  .quad ")
+                asm_buf_b64(buf_out, st_nilai2)
+                asm_buf_teks(buf_out, "\n")
+            }
+            sti3 = sti3 + 1
+        }
+        stdberkas::tulis(fd, asm_buf_hasil(buf_out))
+    }
+    n_glob: b64 = 0
+    riskan { n_glob = (*mm).jumlah_global }
+    n_fn_g2: b64 = 0
+    riskan { n_fn_g2 = (*mm).jumlah_fungsi }
+    cm0: b64 = 0
+    jika emit_prof_aktif() { g_emit_t_dedup = g_emit_t_dedup + (emit_t1 - emit_t0 - g_emit_t_fun) }
+    jika n_glob > 0 {
+        asm_buf_reset(buf_out)
+        asm_buf_teks(buf_out, "\n  .bss\n")
+        jika emit_prof_aktif() { cm0 = stdwaktu::waktu_monotonik_ms() }
+        gi: b64 = 0
+        selagi gi < n_glob {
+            riskan {
+                slot_gl: <b64> = util::slot_pada((*mm).global_nama, gi) sebagai <b64>
+                gl_nama: rangkaian = (*slot_gl) sebagai rangkaian
+                jika stdrangkaian::indeks_dari(gl_nama, "__strlit_") < 0 {
+                    gl_mangled: rangkaian = machir_mangle_nama(gl_nama)
+                    gl_is_fn2: bensal = salah
+                    gk2: b64 = 0
+                    selagi gk2 < n_fn_g2 {
+                        slot_gf2: <b64> = util::slot_pada((*mm).fungsi, gk2) sebagai <b64>
+                        gf2_ptr: <b8> = (*slot_gf2) sebagai <b8>
+                        jika gf2_ptr != (nihil sebagai <b8>) {
+                            gf2: <machir::MachFungsi> = gf2_ptr sebagai <machir::MachFungsi>
+                            gf2_nm: rangkaian = ""
+                            riskan { gf2_nm = (*gf2).nama }
+                            jika stdrangkaian::erangkaian(gf2_nm, gl_mangled) { gl_is_fn2 = benar }
+                        }
+                        gk2 = gk2 + 1
+                    }
+                    gl_is_stat2: bensal = salah
+                    sk3: b64 = 0
+                    selagi sk3 < n_stat2 {
+                        slot_sk3: <b64> = util::slot_pada((*mm).stat_nama, sk3) sebagai <b64>
+                        sk3_nm: rangkaian = (*slot_sk3) sebagai rangkaian
+                        jika stdrangkaian::erangkaian(sk3_nm, gl_nama) { gl_is_stat2 = benar }
+                        sk3 = sk3 + 1
+                    }
+                    jika gl_is_fn2 == salah && gl_is_stat2 == salah {
+                        asm_buf_teks(buf_out, "  .comm ")
+                        asm_buf_teks(buf_out, gl_mangled)
+                        asm_buf_teks(buf_out, ", 8, 8\n")
+                    }
+                }
+            }
+            gi = gi + 1
+        }
+        stdberkas::tulis(fd, asm_buf_hasil(buf_out))
+    }
+    jika emit_prof_aktif() { g_emit_t_comm = g_emit_t_comm + (stdwaktu::waktu_monotonik_ms() - cm0) }
+    n_ro: b64 = 0
+    riskan { n_ro = (*mm).jumlah_rodata }
+    rd0: b64 = 0
+    jika n_ro > 0 {
+        asm_buf_reset(buf_out)
+        asm_buf_teks(buf_out, "\n  .section .rodata\n")
+        jika emit_prof_aktif() { rd0 = stdwaktu::waktu_monotonik_ms() }
+        ri: b64 = 0
+        selagi ri < n_ro {
+            riskan {
+                slot_rn: <b64> = util::slot_pada((*mm).rodata_nama, ri) sebagai <b64>
+                rd_nama: rangkaian = (*slot_rn) sebagai rangkaian
+                slot_rd: <b64> = util::slot_pada((*mm).rodata_data, ri) sebagai <b64>
+                rd_data: <b8> = (*slot_rd) sebagai <b8>
+                slot_ru: <b64> = util::slot_pada((*mm).rodata_ukuran, ri) sebagai <b64>
+                rd_len: b64 = (*slot_ru)
+                m_rd_nama: rangkaian = machir_mangle_nama(rd_nama)
+
+                asm_buf_teks(buf_out, m_rd_nama)
+                asm_buf_teks(buf_out, ":\n  .byte ")
+                bi: b64 = 0
+                selagi bi < rd_len {
+                    val_b: b64 = (*(rd_data + bi)) sebagai b64
+                    jika val_b < 0 { val_b = val_b + 256 }
+                    asm_buf_b64(buf_out, val_b)
+                    asm_buf_teks(buf_out, ", ")
+                    bi = bi + 1
+                }
+                asm_buf_teks(buf_out, "0")
+                tot_pad: b64 = (rd_len + 1 + 7) & ~7
+                npad: b64 = rd_len + 1
+                selagi npad < tot_pad {
+                    asm_buf_teks(buf_out, ", 0")
+                    npad = npad + 1
+                }
+                asm_buf_teks(buf_out, "\n")
+            }
+            ri = ri + 1
+        }
+        stdberkas::tulis(fd, asm_buf_hasil(buf_out))
+    }
+    jika emit_prof_aktif() {
+        g_emit_t_rodata = g_emit_t_rodata + (stdwaktu::waktu_monotonik_ms() - rd0)
+        ps: rangkaian = stdrangkaian::gabung("  [EMIT PROF] fn=", stdrangkaian::gabung(machir_fmt_b64(g_emit_n_fn), ""))
+        ps = stdrangkaian::gabung(ps, stdrangkaian::gabung(" dedup_cmp=", stdrangkaian::gabung(machir_fmt_b64(g_emit_n_dedup_cmp), "")))
+        ps = stdrangkaian::gabung(ps, stdrangkaian::gabung(" t_fun=", stdrangkaian::gabung(machir_fmt_b64(g_emit_t_fun), "ms")))
+        ps = stdrangkaian::gabung(ps, stdrangkaian::gabung(" t_dedup=", stdrangkaian::gabung(machir_fmt_b64(g_emit_t_dedup), "ms")))
+        ps = stdrangkaian::gabung(ps, stdrangkaian::gabung(" t_comm=", stdrangkaian::gabung(machir_fmt_b64(g_emit_t_comm), "ms")))
+        ps = stdrangkaian::gabung(ps, stdrangkaian::gabung(" t_rodata=", stdrangkaian::gabung(machir_fmt_b64(g_emit_t_rodata), "ms\n")))
+        stdio::cetak(ps)
+    }
+    asm_buf_hancurkan(buf_out)
+    stdberkas::tutup(fd)
+
+    kembalikan benar
+}

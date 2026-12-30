@@ -1,0 +1,134 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdmtk"
+butuh "std/stdio"
+
+fs utama() := b64 {
+    stdio::cetak("=== Uji Pustaka Standar stdmtk ===")
+
+    // 1. Konstanta
+     pi: a64 = stdmtk::PI
+     e: a64 = stdmtk::E
+     tau: a64 = stdmtk::TAU
+    stdio::cetak("PI: %{pi}")
+    stdio::cetak("E: %{e}")
+    stdio::cetak("TAU: %{tau}")
+
+    // 2. Dasar
+     val_abs : a64 = stdmtk::abs(-15.5)
+     val_min : a64 = stdmtk::min(10.2, 5.4)
+     val_max : a64 = stdmtk::max(10.2, 5.4)
+     val_clamp : a64 = stdmtk::clamp(12.5, 0.0, 10.0)
+    stdio::cetak("abs(-15.5) = %{val_abs}")
+    stdio::cetak("min(10.2, 5.4) = %{val_min}")
+    stdio::cetak("max(10.2, 5.4) = %{val_max}")
+    stdio::cetak("clamp(12.5, 0..10) = %{val_clamp}")
+
+    // 3. Utilitas & Pembulatan
+     val_floor : a64 = stdmtk::floor(-3.14)
+     val_ceil : a64 = stdmtk::ceil(-3.14)
+     val_trunc : a64 = stdmtk::trunc(-3.14)
+     val_round1 : a64 = stdmtk::round(-3.5)
+     val_round2 : a64 = stdmtk::round(3.5)
+     val_fract : a64 = stdmtk::fract(3.14)
+     rad : a64 = stdmtk::deg2rad(180.0)
+     deg : a64 = stdmtk::rad2deg(stdmtk::pi())
+    stdio::cetak("floor(-3.14) = %{val_floor}")
+    stdio::cetak("ceil(-3.14) = %{val_ceil}")
+    stdio::cetak("trunc(-3.14) = %{val_trunc}")
+    stdio::cetak("round(-3.5) = %{val_round1}")
+    stdio::cetak("round(3.5) = %{val_round2}")
+    stdio::cetak("fract(3.14) = %{val_fract}")
+    stdio::cetak("deg2rad(180.0) = %{rad}")
+    stdio::cetak("rad2deg(PI) = %{deg}")
+
+    // 4. Akar & Pangkat
+     val_sqrt : a64 = stdmtk::sqrt(16.0)
+     val_cbrt : a64 = stdmtk::cbrt(-27.0)
+     val_pow1 : a64 = stdmtk::pow(2.0, 3.0)
+     val_pow2 : a64 = stdmtk::pow(2.0, -2.0)
+     val_pow3 : a64 = stdmtk::pow(9.0, 0.5)
+    stdio::cetak("sqrt(16.0) = %{val_sqrt}")
+    stdio::cetak("cbrt(-27.0) = %{val_cbrt}")
+    stdio::cetak("pow(2.0, 3.0) = %{val_pow1}")
+    stdio::cetak("pow(2.0, -2.0) = %{val_pow2}")
+    stdio::cetak("pow(9.0, 0.5) = %{val_pow3}")
+
+    // 5. Eksponensial & Logaritma
+     val_exp : a64 = stdmtk::exp(1.0)
+     val_ln : a64 = stdmtk::ln(e)
+     val_log10 : a64 = stdmtk::log10(100.0)
+     val_log2 : a64 = stdmtk::log2(8.0)
+    stdio::cetak("exp(1.0) = %{val_exp}")
+    stdio::cetak("ln(E) = %{val_ln}")
+    stdio::cetak("log10(100.0) = %{val_log10}")
+    stdio::cetak("log2(8.0) = %{val_log2}")
+
+    // 6. Trigonometri
+     val_sin : a64 = stdmtk::sin(pi / 6.0)
+     val_cos : a64 = stdmtk::cos(pi / 3.0)
+     val_tan : a64 = stdmtk::tan(pi / 4.0)
+     val_asin : a64 = stdmtk::asin(0.5)
+     val_acos : a64 = stdmtk::acos(0.5)
+     val_atan : a64 = stdmtk::atan(1.0)
+     val_atan2 : a64 = stdmtk::atan2(1.0, 1.0)
+    stdio::cetak("sin(PI/6) = %{val_sin}")
+    stdio::cetak("cos(PI/3) = %{val_cos}")
+    stdio::cetak("tan(PI/4) = %{val_tan}")
+    stdio::cetak("asin(0.5) = %{val_asin}")
+    stdio::cetak("acos(0.5) = %{val_acos}")
+    stdio::cetak("atan(1.0) = %{val_atan}")
+    stdio::cetak("atan2(1.0, 1.0) = %{val_atan2}")
+
+    // 7. Random
+    stdmtk::rand_seed(42.0)
+     r1 : a64 = stdmtk::rand()
+     r2 : a64 = stdmtk::rand()
+     rr : a64 = stdmtk::rand_range(5.0, 10.0)
+    stdio::cetak("rand 1 = %{r1}")
+    stdio::cetak("rand 2 = %{r2}")
+    stdio::cetak("rand_range(5.0, 10.0) = %{rr}")
+
+    // 8. Statistik Dasar
+     data: [a64] = [2.0, 4.0, 4.0, 4.0, 5.0]
+     s_sum : a64 = stdmtk::sum(data, 5)
+     s_mean : a64 = stdmtk::mean(data, 5)
+     s_var : a64 = stdmtk::variance(data, 5)
+     s_std : a64 = stdmtk::stddev(data, 5)
+    stdio::cetak("sum = %{s_sum}")
+    stdio::cetak("mean = %{s_mean}")
+    stdio::cetak("variance = %{s_var}")
+    stdio::cetak("stddev = %{s_std}")
+
+    // 9. Algebra Linear
+     vec_a: [a64] = [1.0, 2.0, 3.0]
+     vec_b: [a64] = [4.0, 5.0, 6.0]
+     val_dot : a64 = stdmtk::dot(vec_a, vec_b, 3)
+     val_len : a64 = stdmtk::length(vec_a, 3)
+    
+     vec_norm: [a64] = [0.0, 0.0, 0.0]
+    stdmtk::normalize(vec_a, vec_norm, 3)
+     norm_len : a64 = stdmtk::length(vec_norm, 3)
+    
+    stdio::cetak("dot([1,2,3], [4,5,6]) = %{val_dot}")
+    stdio::cetak("length([1,2,3]) = %{val_len}")
+    stdio::cetak("normalize([1,2,3]) length = %{norm_len}")
+    stdio::cetak("normalize([1,2,3]) elements printed successfully")
+
+    stdio::cetak("=== Uji Selesai ===")
+    kembalikan 0
+}

@@ -1,0 +1,79 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji lintas-modul: daftar node JSON -> serialisasi; peta berisi penunjuk
+ * rangkaian; format angka via stdrangkaian dipakai bersama stdwaktu. */
+butuh "std/stddaftar"
+butuh "std/stdjson"
+butuh "std/stdpeta"
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+
+fs utama() := b64 {
+    /* bangun JSON dari data waktu */
+     e: b64 = stdwaktu::waktuepoch()
+     obj: <stdjson::Json> = stdjson::json_objek_baru()
+    stdjson::json_sisip(obj, "epoch", stdjson::json_angka(e sebagai a64))
+    stdjson::json_sisip(obj, "iso", stdjson::json_teks(stdwaktu::format_iso_waktu(e, "wib")))
+    stdjson::json_sisip(obj, "hari", stdjson::json_teks(stdwaktu::nama_hari(e, "wib")))
+
+     teks_json: rangkaian = stdjson::json_ke_rangkaian(obj)
+
+    /* parse ulang dan verifikasi */
+     j2: <stdjson::Json> = stdjson::json_parse(teks_json)
+    jika j2 == nihil { kembalikan 1 }
+     m: <stdpeta::Peta> = stdjson::json_ambil_objek(j2)
+     kotak: [b64 :> 1] = [0]
+    stdpeta::peta_ambil(m, "epoch", kotak)
+     node_e: <stdjson::Json> = kotak[0] sebagai <stdjson::Json>
+     e2: b64 = stdjson::json_ambil_angka(node_e) sebagai b64
+    jika e2 != e { kembalikan 2 }
+
+    stdpeta::peta_ambil(m, "hari", kotak)
+    jika stdrangkaian::prangkaian(stdjson::json_ambil_teks(kotak[0] sebagai <stdjson::Json>)) <= 0 {
+        kembalikan 3
+    }
+
+    /* peta string→string via nilai b64 menampung pointer */
+     pm: <stdpeta::Peta> = stdpeta::peta_baru(8)
+     v1: rangkaian = stdrangkaian::salin_rangkaian("nilai-satu")
+    stdpeta::peta_sisip(pm, "satu", v1 sebagai b64)
+     kotak_v: [b64 :> 1] = [0]
+    stdpeta::peta_ambil(pm, "satu", kotak_v)
+    jika !stdrangkaian::erangkaian(kotak_v[0] sebagai rangkaian, "nilai-satu") { kembalikan 4 }
+
+    stdjson::json_lepas(j2)
+    stdjson::json_lepas(obj)
+    stdpeta::peta_bebaskan(pm) // catatan: v1 ikut terlepas lepasan heap umum
+
+    /* daftar angka → JSON larik manual */
+     d: stddaftar::Daftar = stddaftar::buat_daftar(4)
+    stddaftar::daftar_tambah(&d, 10)
+    stddaftar::daftar_tambah(&d, 20)
+     lari: <stdjson::Json> = stdjson::json_larik_baru()
+     i: b64 = 0
+     kel: b64 = 0
+    selagi i < stddaftar::daftar_jumlah(&d) {
+        stddaftar::daftar_ambil(&d, i, &kel)
+        stdjson::json_tambah(lari, stdjson::json_angka(kel sebagai a64))
+        i = i + 1
+    }
+     s_larik: rangkaian = stdjson::json_ke_rangkaian(lari)
+    jika !stdrangkaian::erangkaian(s_larik, "[10,20]") { kembalikan 5 }
+
+    stdjson::json_lepas(lari)
+    kembalikan 0
+}

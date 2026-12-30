@@ -1,0 +1,140 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stddaftar: tambah/tumbuh, sisip/hapus di tengah, balik, pop, bersih,
+ * cari/berisi/urut/tiap + semantik ownership nilai (drop-otomatis,
+ * move `:`, salin-dalam, pinjam `$`). */
+butuh "std/stddaftar"
+
+fs banding_naik(a: b64, b: b64) := b64 {
+    kembalikan a - b
+}
+
+ g_jumlah: b64 = 0
+
+fs kumpul(e: b64) := kosong {
+    g_jumlah = g_jumlah + e
+}
+
+fs utama() := b64 {
+     d: stddaftar::Daftar = stddaftar::buat_daftar(2)
+    jika stddaftar::daftar_kapasitas(&d) == 0 { kembalikan 1 }
+
+    /* tumbuh dari kapasitas kecil */
+     i: b64 = 0
+    selagi i < 10 {
+        jika stddaftar::daftar_tambah(&d, i * i) != (1 sebagai b8) { kembalikan 2 }
+        i = i + 1
+    }
+    jika stddaftar::daftar_jumlah(&d) != 10 { kembalikan 3 }
+    jika stddaftar::daftar_kapasitas(&d) < 10 { kembalikan 4 }
+
+    /* urutan terjaga */
+     kel: b64 = 0
+    i = 0
+    selagi i < 10 {
+        jika stddaftar::daftar_ambil(&d, i, &kel) != (1 sebagai b8) { kembalikan 5 }
+        jika kel != i * i { kembalikan 6 }
+        i = i + 1
+    }
+
+    /* bounds check */
+    jika stddaftar::daftar_ambil(&d, 10, &kel) != (0 sebagai b8) { kembalikan 7 }
+    jika stddaftar::daftar_ambil(&d, 0 - 1, &kel) != (0 sebagai b8) { kembalikan 8 }
+    jika stddaftar::daftar_set(&d, 99, 0) != (0 sebagai b8) { kembalikan 9 }
+
+    /* set nilai */
+    jika stddaftar::daftar_set(&d, 4, 444) != (1 sebagai b8) { kembalikan 10 }
+    stddaftar::daftar_ambil(&d, 4, &kel)
+    jika kel != 444 { kembalikan 11 }
+
+    /* sisip tengah & hapus awal */
+    jika stddaftar::daftar_sisip_di(&d, 3, 999) != (1 sebagai b8) { kembalikan 12 }
+    stddaftar::daftar_ambil(&d, 3, &kel)
+    jika kel != 999 { kembalikan 13 }
+    jika stddaftar::daftar_jumlah(&d) != 11 { kembalikan 14 }
+    jika stddaftar::daftar_hapus_di(&d, 0, &kel) != (1 sebagai b8) { kembalikan 15 }
+    jika kel != 0 { kembalikan 16 } // elemen pertama semula 0
+    jika stddaftar::daftar_jumlah(&d) != 10 { kembalikan 17 }
+
+    /* balik */
+    /* isi saat ini: [1, 4, 999, 9, 16, 25, 36, 49, 64, 81] */
+    stddaftar::daftar_balik(&d)
+    stddaftar::daftar_ambil(&d, 0, &kel)
+    jika kel != 81 { kembalikan 18 }
+    stddaftar::daftar_ambil(&d, 9, &kel)
+    jika kel != 1 { kembalikan 19 }
+
+    /* pop sampai kosong */
+     hitung: b64 = 0
+    selagi stddaftar::daftar_pop(&d, &kel) == (1 sebagai b8) {
+        hitung = hitung + 1
+    }
+    jika hitung != 10 || stddaftar::daftar_jumlah(&d) != 0 { kembalikan 20 }
+
+    /* bersihkan pada daftar isi */
+    stddaftar::daftar_tambah(&d, 7)
+    stddaftar::daftar_bersihkan(&d)
+    jika stddaftar::daftar_jumlah(&d) != 0 { kembalikan 21 }
+
+    /* cari/berisi */
+    stddaftar::daftar_tambah(&d, 30)
+    stddaftar::daftar_tambah(&d, 10)
+    stddaftar::daftar_tambah(&d, 20)
+    stddaftar::daftar_tambah(&d, 10)
+    jika stddaftar::daftar_cari(&d, 20) != 2 { kembalikan 30 }
+    jika stddaftar::daftar_cari(&d, 99) != 0 - 1 { kembalikan 31 }
+    jika stddaftar::daftar_berisi(&d, 10) == salah { kembalikan 32 }
+    jika stddaftar::daftar_berisi(&d, 99) == benar { kembalikan 33 }
+    /* urut menaik stabil */
+    stddaftar::daftar_urut(&d, banding_naik)
+     a0: b64 = 0
+     a1: b64 = 0
+     a2: b64 = 0
+     a3: b64 = 0
+    jika stddaftar::daftar_ambil(&d, 0, &a0) != (1 sebagai b8) { kembalikan 34 }
+    jika stddaftar::daftar_ambil(&d, 1, &a1) != (1 sebagai b8) { kembalikan 35 }
+    jika stddaftar::daftar_ambil(&d, 2, &a2) != (1 sebagai b8) { kembalikan 36 }
+    jika stddaftar::daftar_ambil(&d, 3, &a3) != (1 sebagai b8) { kembalikan 37 }
+    jika a0 != 10 || a1 != 10 || a2 != 20 || a3 != 30 { kembalikan 38 }
+    /* tiap menjumlahkan semua */
+    g_jumlah = 0
+    stddaftar::daftar_tiap(&d, kumpul)
+    jika g_jumlah != 70 { kembalikan 39 }
+
+    /* ownership: salin-dalam independen (Daftar_klon via `=`). */
+     s: stddaftar::Daftar = d
+    stddaftar::daftar_set(&s, 0, 111)
+    stddaftar::daftar_ambil(&d, 0, &kel)
+    jika kel != 10 { kembalikan 40 }
+    stddaftar::daftar_ambil(&s, 0, &kel)
+    jika kel != 111 { kembalikan 41 }
+
+    /* ownership: pinjam `$` + tulis via alias. */
+     pj: stddaftar::Daftar = $d
+    stddaftar::daftar_set(&pj, 1, 222)
+    stddaftar::daftar_ambil(&d, 1, &kel)
+    jika kel != 222 { kembalikan 42 }
+
+    /* ownership: move `:` — target utuh (D14 diuji di negatif_milik). */
+     mv: stddaftar::Daftar = :s
+    jika stddaftar::daftar_jumlah(&mv) != 4 { kembalikan 43 }
+    stddaftar::daftar_ambil(&mv, 0, &kel)
+    jika kel != 111 { kembalikan 44 }
+
+    /* TANPA daftar_lepas — drop otomatis (Ext-Drop via Daftar_lepas). */
+    kembalikan 0
+}

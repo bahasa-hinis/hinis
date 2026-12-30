@@ -1,0 +1,140 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Server Web Konkuren di Hinis
+ *
+ *   1. EPOLL event loop (stdhttp) + HTTP/1.1 keep-alive
+ *   2. Pool aktor (semai) — dispatch FD ke pekerja round-robin
+ *   3. EC — respons cache tahan reuse buffer
+ *
+ * Gate compiler + konkurensi: scripts/bench_webserver.sh
+ *   smoke body (/ping /api /) + wrk tanpa Socket errors
+ */
+butuh "std/stdhttp"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+
+kekal HTML_BODY: rangkaian =
+"""<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Hinis Web Server</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #0d1117;
+            color: #c9d1d9;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0;
+        }
+        .card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 16px;
+            padding: 40px 56px;
+            text-align: center;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.8);
+        }
+        h1 { color: #ff3366; font-size: 2.4rem; margin: 0 0 6px; }
+        h1 span { color: #fff; }
+        .sub { color: #8b949e; margin: 0 0 28px; font-size: 1.1rem; }
+        .badges {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-bottom: 24px;
+        }
+        .badge {
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #fff;
+        }
+        .a1 { background: #1f6feb; }
+        .a2 { background: #238636; }
+        .a3 { background: #b76e00; }
+        .desc {
+            color: #8b949e;
+            max-width: 420px;
+            line-height: 1.6;
+            margin: 0 auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>&#x26A1; Hinis <span>Web Server</span></h1>
+        <p class="sub">Powered by Actor Concurrency + Arena Memory + ARC</p>
+        <div class="badges">
+            <span class="badge a1">&#x1F9F5; semai (Aktor)</span>
+            <span class="badge a2">&#x1FA81; arena (Memory)</span>
+            <span class="badge a3">&#x1F512; amankan (ARC)</span>
+        </div>
+        <p class="desc">Setiap koneksi dilayani konkuren lewat <strong>aktor pekerja</strong> + epoll keep-alive. Memory hot-path di-cache dengan <strong>ARC</strong>.</p>
+    </div>
+</body>
+</html>"""
+
+kekal JSON_BODY: rangkaian =
+    "{\"status\": \"success\", \"message\": \"Halo dari Hinis Web API!\"}"
+
+rahasia  CACHED_ROOT: rangkaian = ""
+rahasia  CACHED_API: rangkaian = ""
+rahasia  CACHED_PING: rangkaian = ""
+rahasia  CACHED_404: rangkaian = ""
+
+fs arg_saring(req_ptr: <b8>, req_len: b64) := rangkaian {
+    jika stdrangkaian::indeks_dari_ptr(req_ptr, req_len, "GET / ") == 0 {
+        kembalikan CACHED_ROOT
+    }
+    jika stdrangkaian::indeks_dari_ptr(req_ptr, req_len, "GET /api ") == 0 {
+        kembalikan CACHED_API
+    }
+    jika stdrangkaian::indeks_dari_ptr(req_ptr, req_len, "GET /ping ") == 0 {
+        kembalikan CACHED_PING
+    }
+
+    kembalikan CACHED_404
+}
+
+fs utama() := b64 {
+    {
+        CACHED_ROOT = stdhttp::bangun_respons(stdrangkaian::salin_rangkaian(HTML_BODY))
+
+         len_json: b64 = stdrangkaian::prangkaian(JSON_BODY)
+        /* Satu interpolasi (termasuk body), bukan concat stdmemori. */
+        CACHED_API =
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %{len_json}\r\nConnection: keep-alive\r\n\r\n%{JSON_BODY}"
+
+        CACHED_PING = stdhttp::bangun_respons(stdrangkaian::salin_rangkaian("pong"))
+
+        CACHED_404 =
+            "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: 26\r\nConnection: keep-alive\r\n\r\n<h1>404 Tidak Ditemukan</h1>"
+    }
+
+    stdio::cetak("Routes: /  /api  /ping")
+    stdhttp::layani(8080 sebagai tb16, arg_saring)
+    
+    kembalikan 0
+}

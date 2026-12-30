@@ -1,0 +1,174 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* kepemilikan_kompleks.hi — suite positif ownership (SPEK_OWNERSHIP_HINIS.md §2).
+ *
+ * Mencakup perilaku yang DIDUKUNG compiler saat ini (semua diverifikasi
+ * hijau per-kasus sebelum digabung):
+ *  1. salin-dalam init (`fana b = a`) — independen, sumber tetap hidup
+ *  2. salin-dalam assign (`x = a`) — blok lama x di-drop, sumber hidup
+ *  3. move init (`fana b = :a`) — transfer nilai ke pemilik baru
+ *  4. move assign (`x = :a`) — blok lama x di-drop dulu
+ *  5. target-move pemilik penuh — bisa disalin lagi (salin-dalam mandiri)
+ *  6. pinjam (`fana d = $c`) + tulis via alias — blok bersama berubah
+ *  7. pinjam ke `kekal` — baca sah (Opsi B: mutability dari penerima)
+ *  8. pinjam-dari-pinjam — tulis merambat sampai ke owner
+ *  9. transfer via `kembalikan` — pemanggil jadi pemilik (2 objek independen)
+ * 10. salin-dalam nested (R34) — field abadi bersarang independen penuh
+ * 11. tekanan 500x buat+salin dalam loop — EC drop tanpa double-free/crash
+ *
+ * Riwayat: kasus move sempat dipecah 3 berkas (batas 1 move/modul akibat
+ * `call @:` palsu); setelah perbaikan emisi move, digabung kembali ke
+ * berkas ini (kasus 3–5 via helper cek_move_*).
+ *
+ * Batasan yang DIKETAHUI (sengaja tidak diuji di sini):
+ *  - `:ekspresi()` (move dari hasil panggil) → galat parser; sumber move
+ *    harus VAR.
+ *  - checker D14 (pakai-setelah-move) hanya untuk tipe abadi (>8B;
+ *    struct ≤8B = inline-value Model C, tak dilacak EC): kasus negatif
+ *    D14/pinjam/kekal ada di uji/negatif_milik/ + uji/error-tests/.
+ *
+ * Konvensi uji_campur: tiap kasus `jika salah { kembalikan KODE }`,
+ * sukses = exit 0 (syarat uji.sh).
+ */
+butuh "std/stdio"
+
+struktur Gudang {
+    isi: b64,
+    jumlah: b64
+}
+
+struktur Luar {
+    gudang: Gudang,
+    tag: b64
+}
+
+fs buat(isi: b64, jumlah: b64) := Gudang {
+     g: Gudang = Gudang { isi: isi, jumlah: jumlah }
+    kembalikan g
+}
+
+/* Kasus 3: move init — transfer nilai ke pemilik baru. */
+fs cek_move_init() := b64 {
+     a: Gudang = Gudang { isi: 11, jumlah: 2 }
+     b: Gudang = :a
+    jika b.isi != 11 { kembalikan 7 }
+    jika b.jumlah != 2 { kembalikan 8 }
+    b.isi = 12
+    jika b.isi != 12 { kembalikan 9 }
+    kembalikan 0
+}
+
+/* Kasus 4: move assign — blok lama target dibebas dulu. */
+fs cek_move_assign() := b64 {
+     a: Gudang = Gudang { isi: 13, jumlah: 3 }
+     x: Gudang = Gudang { isi: 0, jumlah: 0 }
+    x = :a
+    jika x.isi != 13 { kembalikan 10 }
+    jika x.jumlah != 3 { kembalikan 11 }
+    x.jumlah = 4
+    jika x.jumlah != 4 { kembalikan 12 }
+    kembalikan 0
+}
+
+/* Kasus 5: target-move pemilik penuh — disalin lagi, independen. */
+fs cek_move_target_salin() := b64 {
+     a: Gudang = Gudang { isi: 50, jumlah: 7 }
+     b: Gudang = :a
+     c: Gudang = b
+    c.isi = 51
+    jika b.isi != 50 { kembalikan 25 }
+    jika c.isi != 51 { kembalikan 26 }
+    jika c.jumlah != 7 { kembalikan 27 }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    /* 1. Salin-dalam init: b independen, a tetap hidup. */
+     a1: Gudang = Gudang { isi: 7, jumlah: 1 }
+     b1: Gudang = a1
+    b1.isi = 37
+    jika a1.isi != 7 { kembalikan 1 }
+    jika b1.isi != 37 { kembalikan 2 }
+    jika b1.jumlah != 1 { kembalikan 3 }
+
+    /* 2. Salin-dalam assign: x = a1 — a1 tetap pemilik salinannya. */
+     x2: Gudang = Gudang { isi: 0, jumlah: 0 }
+    x2 = a1
+    x2.jumlah = 9
+    jika a1.jumlah != 1 { kembalikan 4 }
+    jika x2.isi != 7 { kembalikan 5 }
+    jika x2.jumlah != 9 { kembalikan 6 }
+
+    /* 3+4+5. Move via helper (multi-move per modul kini sah). */
+     r3: b64 = cek_move_init()
+    jika r3 != 0 { kembalikan 100 + r3 }
+     r4: b64 = cek_move_assign()
+    jika r4 != 0 { kembalikan 200 + r4 }
+     r5: b64 = cek_move_target_salin()
+    jika r5 != 0 { kembalikan 300 + r5 }
+
+    /* 6. Pinjam + tulis via alias: blok bersama berubah. */
+     c6: Gudang = Gudang { isi: 7, jumlah: 1 }
+     d6: Gudang = $c6
+    d6.isi = 10
+    jika c6.isi != 10 { kembalikan 13 }
+    jika d6.isi != 10 { kembalikan 14 }
+    jika c6.jumlah != 1 { kembalikan 15 }
+
+    /* 7. Pinjam ke kekal: baca sah, ikut melihat tulis via alias lain. */
+    kekal e7: Gudang = $c6
+    jika e7.isi != 10 { kembalikan 16 }
+
+    /* 8. Pinjam-dari-pinjam: tulis merambat sampai ke owner c6. */
+     f8: Gudang = $d6
+    f8.isi = 20
+    jika c6.isi != 20 { kembalikan 17 }
+    jika d6.isi != 20 { kembalikan 18 }
+    jika e7.isi != 20 { kembalikan 19 }
+
+    /* 9. Transfer via kembalikan: dua hasil buat() independen. */
+     p9: Gudang = buat(30, 4)
+     q9: Gudang = buat(31, 5)
+    p9.isi = 32
+    jika p9.isi != 32 { kembalikan 20 }
+    jika q9.isi != 31 { kembalikan 21 }
+    jika q9.jumlah != 5 { kembalikan 22 }
+
+    /* 10. Salin-dalam nested: field abadi bersarang independen penuh. */
+     a10: Luar = Luar { gudang: Gudang { isi: 5, jumlah: 6 }, tag: 1 }
+     b10: Luar = a10
+    b10.gudang.isi = 99
+    b10.tag = 2
+    jika a10.gudang.isi != 5 { kembalikan 23 }
+    jika b10.gudang.isi != 99 { kembalikan 24 }
+    jika a10.tag != 1 { kembalikan 28 }
+    jika a10.gudang.jumlah != 6 { kembalikan 29 }
+
+    /* 11. Tekanan 500x buat+salin: EC drop tiap iterasi tanpa crash. */
+     i: b64 = 0
+    selagi i < 500 {
+         t: Gudang = buat(i, i)
+        jika t.isi != i { kembalikan 30 }
+         u: Gudang = t
+        u.isi = i + 1
+        jika t.isi != i { kembalikan 31 }
+        i = i + 1
+    }
+
+    stdio::cetak("kepemilikan-kompleks: ok\n")
+    kembalikan 0
+}

@@ -1,0 +1,99 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/struktur_kedalaman_batas.hi — nest struktur tepat di batas.
+ *
+ * Batas: types::MAKS_KEDALAMAN_STRUKTUR = 4
+ *   (akar = lapis 1; tiap field bertipe struktur = +1)
+ *
+ * Positif: rantai bernama + nested anon sampai lapis 4, lalu akses field
+ * terdalam (cetak + cek nilai). Negatif (lapis 5): grammar_struktur_kedalaman_lebih.hi
+ */
+
+/* --- Rantai bernama: L1 → L2 → L3 → L4 (tepat 4 lapis) --- */
+struktur NestB4 {
+    nilai: b64
+}
+
+struktur NestB3 {
+    lapis: NestB4
+}
+
+struktur NestB2 {
+    lapis: NestB3
+}
+
+struktur NestB1 {
+    lapis: NestB2
+}
+
+/* --- Nested anon: Akar.a.b.c.n (tepat 4 lapis; tip sintetis Induk__field) --- */
+struktur NestAnonAkar {
+    a: struktur {
+        b: struktur {
+            c: struktur {
+                n: b64
+            }
+        }
+    }
+}
+
+fs utama() := b64 {
+    /* 1. Literal rantai bernama + akses field terdalam */
+     bernama: NestB1 = NestB1 {
+        lapis: NestB2 {
+            lapis: NestB3 {
+                lapis: NestB4 { nilai: 42 }
+            }
+        }
+    }
+    stdio::cetak("bernama.lapis.lapis.lapis.nilai = %{bernama.lapis.lapis.lapis.nilai}")
+    jika bernama.lapis.lapis.lapis.nilai != 42 {
+        kembalikan 1
+    }
+
+    /* Mutasi field terdalam lewat rantai */
+    bernama.lapis.lapis.lapis.nilai = 100
+    stdio::cetak("setelah mutasi = %{bernama.lapis.lapis.lapis.nilai}")
+    jika bernama.lapis.lapis.lapis.nilai != 100 {
+        kembalikan 2
+    }
+
+    /* 2. Nested anon + literal tip sintetis + akses o.a.b.c.n */
+     anon: NestAnonAkar = NestAnonAkar {
+        a: NestAnonAkar__a {
+            b: NestAnonAkar__a__b {
+                c: NestAnonAkar__a__b__c { n: 99 }
+            }
+        }
+    }
+    stdio::cetak("anon.a.b.c.n = %{anon.a.b.c.n}")
+    jika anon.a.b.c.n != 99 {
+        kembalikan 3
+    }
+
+    anon.a.b.c.n = 7
+    stdio::cetak("anon setelah mutasi = %{anon.a.b.c.n}")
+    jika anon.a.b.c.n != 7 {
+        kembalikan 4
+    }
+
+    stdio::cetak("struktur_kedalaman_batas: OK (batas 4)")
+    kembalikan 0
+}

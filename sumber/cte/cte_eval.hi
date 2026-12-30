@@ -1,0 +1,673 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Evaluator ekspresi waktu kompilasi untuk kondisi kondisional (@@jika). */
+
+butuh "../ast/ast"
+butuh "../parser/helpers_parser"
+butuh "../cli/cli"
+butuh "../sasaran/sasaran"
+butuh "../util/util"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+
+kekal DIGIT_0: b64 = 48
+
+
+fs digit_karakter_ke_b64(ch: karakter) := b64 {
+    jika ch == '0' { kembalikan 0 }
+    jika ch == '1' { kembalikan 1 }
+    jika ch == '2' { kembalikan 2 }
+    jika ch == '3' { kembalikan 3 }
+    jika ch == '4' { kembalikan 4 }
+    jika ch == '5' { kembalikan 5 }
+    jika ch == '6' { kembalikan 6 }
+    jika ch == '7' { kembalikan 7 }
+    jika ch == '8' { kembalikan 8 }
+    jika ch == '9' { kembalikan 9 }
+
+    kembalikan 0
+}
+
+
+fs teks_ke_b64_positif(s: rangkaian) := b64 {
+
+    kembalikan helpers_parser::parse_integer_teks(s)
+}
+
+
+kekal MAKS_KEDALAMAN_CTE: b64 = 256
+kekal EVAL_TARGET_FIELD_ASING: b64 = -2
+
+
+g_target_field_asing: rangkaian = ""
+
+
+fs target_field_asing_terakhir() := rangkaian {
+
+    kembalikan g_target_field_asing
+}
+
+
+fs eval_kondisi_cte_dalam(e: <b8>, kedalaman: b64) := b64 {
+    jika e == nihil sebagai <b8> {
+
+        kembalikan 0
+    }
+    jika kedalaman > MAKS_KEDALAMAN_CTE {
+
+        kembalikan -1
+    }
+    riskan {
+        ex: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+        j: ast::JenisEkspresi = (*ex).jenis
+
+        jika j == ast::EKSPRESI_INT {
+            v: b64 = teks_ke_b64_positif((*ex).nama)
+            jika v != 0 {
+
+                kembalikan 1
+            }
+
+            jika (*ex).nama.panjang() > 1 {
+                riskan {
+                    jika (*ex).nama[0] == '-' {
+
+                        kembalikan 1
+                    }
+                }
+            }
+
+            kembalikan 0
+        }
+
+        jika j == ast::EKSPRESI_BENSAL {
+            jika stdrangkaian::erangkaian((*ex).nama, "benar") {
+
+                kembalikan 1
+            }
+
+            kembalikan 0
+        }
+
+        jika j == ast::EKSPRESI_TIDAK {
+            v2: b64 = eval_kondisi_cte_dalam((*ex).operan, kedalaman + 1)
+            jika v2 == EVAL_TARGET_FIELD_ASING {
+
+                kembalikan EVAL_TARGET_FIELD_ASING
+            }
+            jika v2 < 0 {
+
+                kembalikan -1
+            }
+            jika v2 == 0 {
+
+                kembalikan 1
+            }
+
+            kembalikan 0
+        }
+
+        jika j == ast::EKSPRESI_LOGIKA_DAN {
+            lv: b64 = eval_kondisi_cte_dalam((*ex).kiri, kedalaman + 1)
+            jika lv == EVAL_TARGET_FIELD_ASING {
+
+                kembalikan EVAL_TARGET_FIELD_ASING
+            }
+            jika lv == 0 {
+
+                kembalikan 0
+            }
+            jika lv < 0 {
+
+                kembalikan -1
+            }
+            rv: b64 = eval_kondisi_cte_dalam((*ex).kanan, kedalaman + 1)
+            jika rv == EVAL_TARGET_FIELD_ASING {
+
+                kembalikan EVAL_TARGET_FIELD_ASING
+            }
+            jika rv < 0 {
+
+                kembalikan -1
+            }
+            jika lv != 0 {
+                jika rv != 0 {
+
+                    kembalikan 1
+                }
+            }
+
+            kembalikan 0
+        }
+
+        jika j == ast::EKSPRESI_LOGIKA_ATAU {
+            lv2: b64 = eval_kondisi_cte_dalam((*ex).kiri, kedalaman + 1)
+            jika lv2 == EVAL_TARGET_FIELD_ASING {
+
+                kembalikan EVAL_TARGET_FIELD_ASING
+            }
+            jika lv2 == 1 {
+
+                kembalikan 1
+            }
+            jika lv2 < 0 {
+
+                kembalikan -1
+            }
+            rv2: b64 = eval_kondisi_cte_dalam((*ex).kanan, kedalaman + 1)
+            jika rv2 == EVAL_TARGET_FIELD_ASING {
+
+                kembalikan EVAL_TARGET_FIELD_ASING
+            }
+            jika rv2 < 0 {
+
+                kembalikan -1
+            }
+            jika rv2 != 0 {
+
+                kembalikan 1
+            }
+
+            kembalikan 0
+        }
+
+        jika j == ast::EKSPRESI_SAMA_PERSIS || j == ast::EKSPRESI_TIDAK_SAMA {
+            fv: b64 = target_field_dari_expr((*ex).kiri)
+            jika fv == EVAL_TARGET_FIELD_ASING {
+
+                kembalikan EVAL_TARGET_FIELD_ASING
+            }
+            cv: b64 = enum_varian_dari_expr((*ex).kanan)
+            jika fv < 0 {
+                fv = literal_int_dari_expr((*ex).kiri)
+                jika cv < 0 {
+                    cv = literal_int_dari_expr((*ex).kanan)
+                }
+            }
+            jika fv < 0 || cv < 0 {
+
+                kembalikan -1
+            }
+            cocok: b64 = 0
+            jika fv == cv {
+                cocok = 1
+            }
+            jika j == ast::EKSPRESI_SAMA_PERSIS {
+
+                kembalikan cocok
+            }
+            jika cocok == 0 {
+
+                kembalikan 1
+            }
+
+            kembalikan 0
+        }
+
+        jika j == ast::EKSPRESI_LEBIH_KECIL {
+            fv3: b64 = target_field_dari_expr((*ex).kiri)
+            jika fv3 == EVAL_TARGET_FIELD_ASING { kembalikan EVAL_TARGET_FIELD_ASING }
+            jika fv3 < 0 { fv3 = literal_int_dari_expr((*ex).kiri) }
+            jika fv3 < 0 { kembalikan -1 }
+            cv3: b64 = literal_int_dari_expr((*ex).kanan)
+            jika cv3 < 0 { kembalikan -1 }
+            jika fv3 < cv3 { kembalikan 1 }
+
+            kembalikan 0
+        }
+        jika j == ast::EKSPRESI_LEBIH_KECIL_SAMA {
+            fv4: b64 = target_field_dari_expr((*ex).kiri)
+            jika fv4 == EVAL_TARGET_FIELD_ASING { kembalikan EVAL_TARGET_FIELD_ASING }
+            jika fv4 < 0 { fv4 = literal_int_dari_expr((*ex).kiri) }
+            jika fv4 < 0 { kembalikan -1 }
+            cv4: b64 = literal_int_dari_expr((*ex).kanan)
+            jika cv4 < 0 { kembalikan -1 }
+            jika fv4 <= cv4 { kembalikan 1 }
+
+            kembalikan 0
+        }
+        jika j == ast::EKSPRESI_LEBIH_BESAR {
+            fv5: b64 = target_field_dari_expr((*ex).kiri)
+            jika fv5 == EVAL_TARGET_FIELD_ASING { kembalikan EVAL_TARGET_FIELD_ASING }
+            jika fv5 < 0 { fv5 = literal_int_dari_expr((*ex).kiri) }
+            jika fv5 < 0 { kembalikan -1 }
+            cv5: b64 = literal_int_dari_expr((*ex).kanan)
+            jika cv5 < 0 { kembalikan -1 }
+            jika fv5 > cv5 { kembalikan 1 }
+
+            kembalikan 0
+        }
+        jika j == ast::EKSPRESI_LEBIH_BESAR_SAMA {
+            fv6: b64 = target_field_dari_expr((*ex).kiri)
+            jika fv6 == EVAL_TARGET_FIELD_ASING { kembalikan EVAL_TARGET_FIELD_ASING }
+            jika fv6 < 0 { fv6 = literal_int_dari_expr((*ex).kiri) }
+            jika fv6 < 0 { kembalikan -1 }
+            cv6: b64 = literal_int_dari_expr((*ex).kanan)
+            jika cv6 < 0 { kembalikan -1 }
+            jika fv6 >= cv6 { kembalikan 1 }
+
+            kembalikan 0
+        }
+    }
+
+    kembalikan -1
+}
+
+
+fs cte_eval_salin_konstan(tujuan: <b64>, sumber: <b64>, n: b64) := kosong {
+    jika tujuan == (nihil sebagai <b64>) || sumber == (nihil sebagai <b64>) || n <= 0 {
+        kembalikan
+    }
+    riskan {
+        stdmemori::salin_memori(tujuan sebagai <b8>, sumber sebagai <b8>, n * 8)
+    }
+}
+
+
+fs cte_eval_salin_argumen(dst: <b8>, src: <b8>, n_arg: b64) := kosong {
+    jika dst == (nihil sebagai <b8>) || src == (nihil sebagai <b8>) || n_arg <= 0 {
+        kembalikan
+    }
+    riskan {
+        stdmemori::salin_memori(dst, src, n_arg * 8)
+    }
+}
+
+fs cte_eval_lipat_susunan(e: <b8>, out_jumlah: <b64>) := <b64> {
+    jika e == (nihil sebagai <b8>) {
+        jika out_jumlah != (nihil sebagai <b64>) { riskan { (*out_jumlah) = 0 } }
+        kembalikan nihil sebagai <b64>
+    }
+    ex: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+    na: b64 = 0
+    p_arg: <b8> = nihil sebagai <b8>
+    riskan {
+        na = (*ex).jumlah_argumen
+        p_arg = (*ex).argumen
+    }
+    jika na <= 0 || p_arg == (nihil sebagai <b8>) {
+        jika out_jumlah != (nihil sebagai <b64>) { riskan { (*out_jumlah) = 0 } }
+        kembalikan nihil sebagai <b64>
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(na * 8)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        jika out_jumlah != (nihil sebagai <b64>) { riskan { (*out_jumlah) = 0 } }
+        kembalikan nihil sebagai <b64>
+    }
+    out_arr: <b64> = buf sebagai <b64>
+    i: b64 = 0
+    selagi i < na {
+        item_e: <b8> = nihil sebagai <b8>
+        riskan {
+            sl: <b64> = util::slot_pada(p_arg, i) sebagai <b64>
+            item_e = (*sl) sebagai <b8>
+        }
+        val: b64 = literal_int_dari_expr(item_e)
+        target_slot: <b64> = (buf sebagai b64 + i * 8) sebagai <b64>
+        riskan { (*target_slot) = val }
+        i = i + 1
+    }
+    jika out_jumlah != (nihil sebagai <b64>) {
+        riskan { (*out_jumlah) = na }
+    }
+    kembalikan out_arr
+}
+
+
+fs eval_kondisi_cte(e: <b8>) := b64 {
+
+    kembalikan eval_kondisi_cte_dalam(e, 0)
+}
+
+
+fs literal_int_dari_expr(e: <b8>) := b64 {
+    jika e == nihil sebagai <b8> {
+
+        kembalikan -1
+    }
+    riskan {
+        ex: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+        j: ast::JenisEkspresi = (*ex).jenis
+        jika j == ast::EKSPRESI_INT {
+            jika (*ex).nama.panjang() > 0 {
+                jika (*ex).nama[0] == '-' {
+                    kembalikan -teks_ke_b64_positif(stdrangkaian::salin_subrangkaian((*ex).nama, 1, (*ex).nama.panjang() - 1))
+                }
+                kembalikan teks_ke_b64_positif((*ex).nama)
+            }
+            kembalikan (*ex).nilai_bilangan
+        }
+        jika j == ast::EKSPRESI_NEGATIF {
+            v_neg: b64 = literal_int_dari_expr((*ex).operan)
+            jika v_neg != -1 { kembalikan -v_neg }
+            kembalikan -1
+        }
+        jika j == ast::EKSPRESI_WADAH {
+            kembalikan literal_int_dari_expr((*ex).operan)
+        }
+        jika j == ast::EKSPRESI_SEBAGAI {
+            kembalikan literal_int_dari_expr((*ex).kiri)
+        }
+        jika j == ast::EKSPRESI_TAMBAH {
+            a1: b64 = literal_int_dari_expr((*ex).kiri)
+            b1: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a1 != -1 && b1 != -1 { kembalikan a1 + b1 }
+        }
+        jika j == ast::EKSPRESI_KURANG {
+            a2: b64 = literal_int_dari_expr((*ex).kiri)
+            b2: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a2 != -1 && b2 != -1 { kembalikan a2 - b2 }
+        }
+        jika j == ast::EKSPRESI_KALI {
+            a3: b64 = literal_int_dari_expr((*ex).kiri)
+            b3: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a3 != -1 && b3 != -1 { kembalikan a3 * b3 }
+        }
+        jika j == ast::EKSPRESI_BAGI {
+            a4: b64 = literal_int_dari_expr((*ex).kiri)
+            b4: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a4 != -1 && b4 > 0 { kembalikan a4 / b4 }
+        }
+        jika j == ast::EKSPRESI_MODULO {
+            a5: b64 = literal_int_dari_expr((*ex).kiri)
+            b5: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a5 != -1 && b5 > 0 { kembalikan a5 % b5 }
+        }
+        jika j == ast::EKSPRESI_GESER_KIRI {
+            a6: b64 = literal_int_dari_expr((*ex).kiri)
+            b6: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a6 != -1 && b6 >= 0 && b6 < 64 { kembalikan a6 << b6 }
+        }
+        jika j == ast::EKSPRESI_GESER_KANAN {
+            a7: b64 = literal_int_dari_expr((*ex).kiri)
+            b7: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a7 != -1 && b7 >= 0 && b7 < 64 { kembalikan a7 >> b7 }
+        }
+        jika j == ast::EKSPRESI_BIT_DAN {
+            a_dan: b64 = literal_int_dari_expr((*ex).kiri)
+            b_dan: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a_dan != -1 && b_dan != -1 { kembalikan a_dan & b_dan }
+        }
+        jika j == ast::EKSPRESI_BIT_ATAU {
+            a_atau: b64 = literal_int_dari_expr((*ex).kiri)
+            b_atau: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a_atau != -1 && b_atau != -1 { kembalikan a_atau | b_atau }
+        }
+        jika j == ast::EKSPRESI_XOR {
+            a_xor: b64 = literal_int_dari_expr((*ex).kiri)
+            b_xor: b64 = literal_int_dari_expr((*ex).kanan)
+            jika a_xor != -1 && b_xor != -1 { kembalikan a_xor ^ b_xor }
+        }
+    }
+
+    kembalikan -1
+}
+
+
+fs enum_varian_dari_expr(e: <b8>) := b64 {
+    jika e == nihil sebagai <b8> {
+
+        kembalikan -1
+    }
+    riskan {
+        ex: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+        jika (*ex).jenis == ast::EKSPRESI_INT {
+
+            kembalikan literal_int_dari_expr(e)
+        }
+        jika (*ex).jenis == ast::EKSPRESI_RANGKAIAN {
+
+            kembalikan enum_nama_ke_i64((*ex).nama)
+        }
+        jika (*ex).jenis != ast::EKSPRESI_VAR {
+
+            kembalikan -1
+        }
+
+        kembalikan enum_nama_ke_i64((*ex).nama)
+    }
+
+    kembalikan -1
+}
+
+
+fs enum_nama_ke_i64(nama: rangkaian) := b64 {
+
+    kembalikan sasaran::target_varian_ke_i64(nama)
+}
+
+
+fs host_arch_stdtarget() := b64 {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+    a: rangkaian = cli::cli_efektif_arch_nama(o)
+    jika stdrangkaian::erangkaian(a, "x86_64") == benar || stdrangkaian::erangkaian(a, "amd64") == benar {
+
+        kembalikan 2
+    }
+    jika stdrangkaian::erangkaian(a, "x86") == benar || stdrangkaian::erangkaian(a, "i686") == benar {
+
+        kembalikan 1
+    }
+    jika stdrangkaian::erangkaian(a, "arm32") == benar || stdrangkaian::erangkaian(a, "arm") == benar {
+
+        kembalikan 3
+    }
+    jika stdrangkaian::erangkaian(a, "aarch64") == benar || stdrangkaian::erangkaian(a, "arm64") == benar {
+
+        kembalikan 4
+    }
+    jika stdrangkaian::erangkaian(a, "riscv64") {
+
+        kembalikan 5
+    }
+    jika stdrangkaian::erangkaian(a, "wasm32") {
+
+        kembalikan 6
+    }
+    @@jika (target.arch == __x86_64__) {
+
+        kembalikan 2
+    } @@lainjika (target.arch == __x86__) {
+
+        kembalikan 1
+    } @@lainjika (target.arch == __arm32__) {
+
+        kembalikan 3
+    } @@lainjika (target.arch == __aarch64__) {
+
+        kembalikan 4
+    } @@lainjika (target.arch == __riscv64__) {
+
+        kembalikan 5
+    } @@lainjika (target.arch == __wasm32__) {
+
+        kembalikan 6
+    } @@lainnya {
+
+        kembalikan 0
+    }
+}
+
+
+fs host_os_stdtarget() := b64 {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+    t: rangkaian = cli::cli_efektif_target_os(o)
+    jika t.panjang() > 0 {
+        jika stdrangkaian::erangkaian(t, "linux") { kembalikan 1 }
+        jika stdrangkaian::erangkaian(t, "windows") { kembalikan 2 }
+        jika stdrangkaian::erangkaian(t, "macos") == benar || stdrangkaian::erangkaian(t, "darwin") == benar {
+
+            kembalikan 3
+        }
+        jika stdrangkaian::erangkaian(t, "freebsd") { kembalikan 4 }
+        jika stdrangkaian::erangkaian(t, "android") { kembalikan 1 }
+        jika stdrangkaian::erangkaian(t, "ios") { kembalikan 3 }
+        jika stdrangkaian::erangkaian(t, "freestanding") == benar || stdrangkaian::erangkaian(t, "baremetal") == benar || stdrangkaian::erangkaian(t, "none") == benar {
+
+            kembalikan 7
+        }
+    }
+    @@jika (target.os == __os_linux__) {
+
+        kembalikan 1
+    } @@lainjika (target.os == __os_windows__) {
+
+        kembalikan 2
+    } @@lainjika (target.os == __os_macos__) {
+
+        kembalikan 3
+    } @@lainjika (target.os == __os_freebsd__) {
+
+        kembalikan 4
+    } @@lainjika (target.os == __os_freestanding__) {
+
+        kembalikan 7
+    } @@lainnya {
+
+        kembalikan 0
+    }
+}
+
+
+fs host_abi_stdtarget() := b64 {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+    a: rangkaian = cli::opsi_abi(o)
+    jika a.panjang() > 0 {
+        jika stdrangkaian::erangkaian(a, "gnu") { kembalikan 1 }
+        jika stdrangkaian::erangkaian(a, "musl") { kembalikan 2 }
+        jika stdrangkaian::erangkaian(a, "msvc") { kembalikan 3 }
+        jika stdrangkaian::erangkaian(a, "android") == benar || stdrangkaian::erangkaian(a, "ios") == benar {
+
+            kembalikan 1
+        }
+    }
+    @@jika (target.abi == __gnu__) {
+
+        kembalikan 1
+    } @@lainjika (target.abi == __musl__) {
+
+        kembalikan 2
+    } @@lainjika (target.abi == __msvc__) {
+
+        kembalikan 3
+    } @@lainnya {
+
+        kembalikan 0
+    }
+}
+
+
+fs host_endian_stdtarget() := b64 {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+    a: rangkaian = cli::cli_efektif_arch_nama(o)
+    jika a.panjang() > 0 {
+
+        kembalikan 1
+    }
+
+    kembalikan 1
+}
+
+
+fs host_pointer_width() := b64 {
+    o: <cli::OpsiPengemudi> = cli::opsi_slot()
+    a: rangkaian = cli::cli_efektif_arch_nama(o)
+    jika stdrangkaian::erangkaian(a, "x86_64") == benar || stdrangkaian::erangkaian(a, "amd64") == benar {
+
+        kembalikan 64
+    }
+    jika stdrangkaian::erangkaian(a, "aarch64") == benar || stdrangkaian::erangkaian(a, "arm64") == benar {
+
+        kembalikan 64
+    }
+    jika stdrangkaian::erangkaian(a, "riscv64") {
+
+        kembalikan 64
+    }
+    jika stdrangkaian::erangkaian(a, "x86") == benar || stdrangkaian::erangkaian(a, "i686") == benar {
+
+        kembalikan 32
+    }
+    jika stdrangkaian::erangkaian(a, "arm") == benar || stdrangkaian::erangkaian(a, "arm32") == benar {
+
+        kembalikan 32
+    }
+    jika stdrangkaian::erangkaian(a, "wasm32") {
+
+        kembalikan 32
+    }
+
+    kembalikan 0
+}
+
+
+fs target_field_dari_expr(e: <b8>) := b64 {
+    jika e == nihil sebagai <b8> {
+
+        kembalikan -1
+    }
+    riskan {
+        ex: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+        jika (*ex).jenis != ast::EKSPRESI_FIELD {
+
+            kembalikan -1
+        }
+        base: <b8> = (*ex).kiri
+        jika base == nihil sebagai <b8> {
+
+            kembalikan -1
+        }
+        bx: <ast::Ekspresi> = base sebagai <ast::Ekspresi>
+        jika (*bx).jenis != ast::EKSPRESI_VAR {
+
+            kembalikan -1
+        }
+        jika !stdrangkaian::erangkaian((*bx).nama, "target") {
+
+            kembalikan -1
+        }
+        jika stdrangkaian::erangkaian((*ex).nama, "os") {
+
+            kembalikan host_os_stdtarget()
+        }
+        jika stdrangkaian::erangkaian((*ex).nama, "arch") {
+
+            kembalikan host_arch_stdtarget()
+        }
+        jika stdrangkaian::erangkaian((*ex).nama, "abi") {
+
+            kembalikan host_abi_stdtarget()
+        }
+        jika stdrangkaian::erangkaian((*ex).nama, "endian") {
+
+            kembalikan host_endian_stdtarget()
+        }
+        jika stdrangkaian::erangkaian((*ex).nama, "pointer_width") {
+
+            kembalikan host_pointer_width()
+        }
+        g_target_field_asing = (*ex).nama
+
+        kembalikan EVAL_TARGET_FIELD_ASING
+    }
+
+    kembalikan -1
+}

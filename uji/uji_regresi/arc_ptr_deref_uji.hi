@@ -1,0 +1,82 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* R51-lesi#1/#2 (laporan LESI_COMPILER_HINIS.txt): ARC pada penugasan lewat
+ * POINTER dereference — *(p) = nilai_heap WAJIB retain (penerima ikut memegang),
+ * dan pembacaan *(p) ke variabel = pinjam yang bloknya tak boleh lepas saat
+ * penerima masih hidup. Laporan asli (12-09-2026) mengklaim kedua jalur bocor;
+ * pada HEAD tidak ter-reproduksi (12 varian) — uji ini MENGENCI perilakunya
+ * sebagai regresi permanen: store-fresh lewat ptr, store-alias (retain),
+ * baca-borrow yang bloknya bertahan setelah sumber di-overwrite (UAF terencana
+ * dengan blok sama-ukuran via free-list LIFO), dan deref-store dua pemegang. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+fs tulis_segar(buf: <rangkaian>) := kosong {
+    riskan {
+        *(buf) = stdrangkaian::gabung("nilai ", "baru yang panjang")
+    }
+}
+
+fs simpan_alias(buf: <rangkaian>, s: rangkaian) := kosong {
+    riskan {
+        *(buf) = s
+    }
+}
+
+fs baca_borrow(buf: <rangkaian>) := rangkaian {
+    riskan {
+        kembalikan *(buf)
+    }
+}
+
+fs utama() := b64 {
+    /* 1. Store nilai segar lewat pointer — penerima memegang blok baru. */
+     x: rangkaian = ""
+    tulis_segar(&x)
+    jika stdrangkaian::prangkaian(x) != 23 { kembalikan 1 }
+    jika !stdrangkaian::mulai_dengan(x, "nilai ") { kembalikan 2 }
+
+    /* 2. Store alias — x memegang blok yang sama dgn p; setelah p di-lepas,
+     *    x harus tetap valid (retain saat store). */
+     p: rangkaian = stdrangkaian::gabung("satu ", "dua tiga")
+    simpan_alias(&x, p)
+    p = ""
+    jika !stdrangkaian::mulai_dengan(x, "satu ") { kembalikan 3 }
+
+    /* 3. Baca-pinjam — sumber diganti 3x blok sama-ukuran (free-list LIFO);
+     *    bila x tak retain blok pinjamannya, x membaca penanda BBBBB/CCCCC/DDDDD. */
+     sumber: rangkaian = stdrangkaian::gabung("AAAA", "AAAA")
+     w: rangkaian = baca_borrow(&sumber)
+    sumber = stdrangkaian::gabung("BBBB", "BBBB")
+    sumber = stdrangkaian::gabung("CCCC", "CCCC")
+    sumber = stdrangkaian::gabung("DDDD", "DDDD")
+    jika !stdrangkaian::mulai_dengan(w, "AAAA") { kembalikan 4 }
+
+    /* 4. Ulang 2000x — tekanan alokasi tanpa korupsi & tanpa crash. */
+     cacat: b64 = 0
+     i: b64 = 0
+    selagi i < 2000 {
+        tulis_segar(&x)
+        jika stdrangkaian::prangkaian(x) != 23 { cacat = cacat + 1 }
+         t: rangkaian = stdrangkaian::gabung("tekan ", "xx")
+        i = i + 1
+    }
+    jika cacat != 0 { kembalikan 5 }
+
+    stdio::cetak("arc-ptr-deref: ok\n")
+    kembalikan 0
+}

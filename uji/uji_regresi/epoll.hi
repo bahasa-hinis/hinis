@@ -1,0 +1,100 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Pengujian epoll
+*/
+
+butuh "../../pustaka/internal/low/osport"
+
+fs epoll_create1(a1: b64) := b64 {
+    kembalikan osport::__epollcreate1(a1)
+}
+
+
+fs epoll_ctl(
+    epfd:       b64,
+    a1:         b64,
+    fd:         b64,
+    ev:         <b8>
+) := b64 {
+  kembalikan osport::__epollctl(epfd, a1, fd, ev)
+}
+
+
+fs epoll_pwait(
+    epfd:      b64,
+    events:    <b8>,
+    maxevents: b64,
+    timeout:   b64
+) := b64 {
+    kembalikan osport::__epollpwait(epfd, events, maxevents, timeout, nihil, 0 sebagai tb64)
+}
+
+
+// ===========================
+// Socket syscalls
+// ===========================
+// socket(AF_INET, SOCK_STREAM, 0)
+fs socket(ty: b64, proto: b64, flags: b64) := b64 {
+    kembalikan osport::__socket(ty, proto, flags)
+}
+
+
+struktur EpollEvent {
+    events: tb32,
+    data:   b64
+}
+
+
+fs utama() := b64 {
+     epfd: b64 = epoll_create1(0)
+    jika epfd < 0 {
+        osport::__cetak("Gagal membuat epoll")
+        kembalikan 1
+    }
+
+     listen_fd: b64 = socket(2, 1, 0) // AF_INET=2, SOCK_STREAM=1
+    jika listen_fd < 0 {
+        osport::__cetak("Gagal membuat socket")
+        kembalikan 1
+    }
+
+     ev: EpollEvent
+    ev.events = 0x001 sebagai tb32 // EPOLLIN
+    ev.data   = listen_fd
+
+     res: b64 = epoll_ctl(epfd, 1, listen_fd, &ev) // EPOLL_CTL_ADD=1
+    jika res < 0 {
+        osport::__cetak("Gagal epoll_ctl")
+        kembalikan 1
+    }
+
+     events: [EpollEvent :> 10]
+    
+    // Kita tidak benar-benar listen/bind, jadi pwait akan timeout
+     n: b64 = epoll_pwait(epfd, &events, 10, 100)
+    
+    jika n == 0 {
+        osport::__cetak("epoll_pwait timeout (sukses)")
+    } lain jika n > 0 {
+        osport::__cetak("epoll_pwait mendapat event")
+    } lainnya {
+        osport::__cetak("epoll_pwait gagal")
+    }
+
+    kembalikan 0
+}

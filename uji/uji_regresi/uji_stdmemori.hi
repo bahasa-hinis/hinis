@@ -1,0 +1,78 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdmemori"
+butuh "std/stdio"
+
+fs utama() := b64 {
+    stdio::cetak("=== Memulai Uji Coba stdmemori.hi ===")
+    
+    // 1. Alokasi awal (5 elemen b64 -> 40 byte)
+     ptr : <b64> = nihil sebagai <b64>
+    riskan {
+        ptr = stdmemori::alokasi_nol(40) sebagai <b64>
+    }
+    jika ptr == nihil {
+        stdio::cetak("Gagal mengalokasikan memori")
+        kembalikan 1
+    }
+    
+    riskan {
+        // Tulis data menggunakan pointer arithmetic
+        *(ptr) = 100
+        *(ptr + 1) = 200
+        *(ptr + 2) = 300
+        *(ptr + 3) = 400
+        *(ptr + 4) = 500
+        
+        // Baca data
+         v0 : b64 = *ptr
+         v2 : b64 = *(ptr + 2)
+         v4 : b64 = *(ptr + 4)
+        stdio::cetak("Data awal - index 0: %{v0}, index 2: %{v2}, index 4: %{v4}")
+    }
+    
+    // 2. Alokasi ulang (10 elemen b64 -> 80 byte)
+     ptr_new: <b64> = nihil sebagai <b64>
+    riskan {
+        ptr_new = stdmemori::alokasi_ulang(ptr sebagai <b8>, 80) sebagai <b64>
+    }
+    jika ptr_new == nihil {
+        stdio::cetak("Gagal merealokasi memori")
+        kembalikan 1
+    }
+    
+    riskan {
+        // Baca data lama dari penunjuk baru untuk memastikan data tersalin
+         old_v0 : b64 = *ptr_new
+         old_v2 : b64 = *(ptr_new + 2)
+         old_v4 : b64 = *(ptr_new + 4)
+        stdio::cetak("Data lama di ptr baru - index 0: %{old_v0}, index 2: %{old_v2}, index 4: %{old_v4}")
+        
+        // Tulis data tambahan
+        *(ptr_new + 5) = 600
+         v5 : b64 = *(ptr_new + 5)
+        stdio::cetak("Data baru - index 5: %{v5}")
+    }
+    
+    // 3. Bebaskan memori
+    riskan {
+        stdmemori::bebaskan(ptr_new sebagai <b8>)
+    }
+    stdio::cetak("=== Uji Coba stdmemori.hi Selesai dan Sukses ===")
+    
+    kembalikan 0
+}

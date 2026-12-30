@@ -1,0 +1,826 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * pustaka/runtime/hinis_formatter.hi
+ * Implementasi formatter murni di Hinis (100% Libc-Free).
+ * Sumber: fs hinis_formatter; simbol tautan __internal_hinis_formatter
+ * (objcopy --redefine-sym; prefix __hinis_ pada fs = apakah_c/declare-only).
+ *
+ * TETAP TERPISAH dari runtime.hi:
+ *   - dibangun tipis (objcopy --keep-global-symbol=__internal_hinis_formatter)
+ *   - jangan butuh std/stdmemori agar .o tidak mengekspor META_SZ/stdmemori__*
+ *     (bentrok dengan lrt0 mmap / Gen2 heap)
+ *
+ * Menangani format interpolasi string Hinis:
+ *   %d, %i, %u, %x, %X, %p, %s, %f, %g, %e, %c, %%
+ *
+ * Heap lewat __internal_hinis_alloc/free:
+ *   - mode source (disertakan): deklarasi `luar fs` di bawah DILEWATI merger —
+ *     pemanggilan di-resolve semantic ke fungsi runtime (satu kompilasi);
+ *   - mode objek (bangun_lrt0.sh -k): deklarasi dipakai — .o meninggalkan
+ *     extern yang dipuaskan runtime.o saat taut akhir.
+ * (resmi/toolchain.sh)
+ */
+
+
+luar fs __internal_hinis_alloc(size: b64) := <b8>
+luar fs __internal_hinis_free(ptr: <b8>) := kosong
+
+
+fs __internal_hinis_fmt_i64_to_str(val: b64, buf: <b8>) := b64 {
+    tmp: <b8> = nihil sebagai <b8>
+    riskan {
+        tmp = __internal_hinis_alloc(64)
+    }
+    n: b64 = 0
+    neg: b64 = 0
+    uval: tb64 = 0 sebagai tb64
+
+    /* C: uval = (u64)(-(val+1)) + 1 — aman untuk INT64_MIN (0 - val overflow). */
+    jika val < 0 {
+        neg = 1
+        v1: b64 = val + 1
+        uval = ((-v1) sebagai tb64) + 1
+    } lainnya {
+        uval = val sebagai tb64
+    }
+
+    jika uval == 0 {
+        riskan {
+            *tmp = '0' sebagai b8
+        }
+        n = 1
+    } lainnya {
+        selagi uval != 0 {
+            rem: tb64 = uval % 10
+            riskan {
+                p: <b8> = (tmp sebagai b64 + n) sebagai <b8>
+                *p = ('0' sebagai b64 + (rem sebagai b64)) sebagai b8
+            }
+            n = n + 1
+            uval = uval / 10
+        }
+    }
+
+    pos: b64 = 0
+    jika neg != 0 {
+        riskan {
+            p0: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+            *p0 = '-' sebagai b8
+        }
+        pos = pos + 1
+    }
+
+    i: b64 = n - 1
+    selagi i >= 0 {
+        riskan {
+            src_p: <b8> = (tmp sebagai b64 + i) sebagai <b8>
+            dst_p: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+            *dst_p = *src_p
+        }
+        pos = pos + 1
+        i = i - 1
+    }
+
+    riskan {
+        pend: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+        *pend = 0 sebagai b8
+    }
+
+    riskan {
+        __internal_hinis_free(tmp)
+    }
+    kembalikan pos
+}
+
+
+fs __internal_hinis_fmt_u64_to_str(val: b64, buf: <b8>) := b64 {
+    tmp: <b8> = nihil sebagai <b8>
+    riskan {
+        tmp = __internal_hinis_alloc(64)
+    }
+    n: b64 = 0
+    uval: tb64 = val sebagai tb64
+
+    jika uval == 0 {
+        riskan {
+            p0: <b8> = buf
+            p1: <b8> = (buf sebagai b64 + 1) sebagai <b8>
+            *p0 = '0' sebagai b8
+            *p1 = 0 sebagai b8
+        }
+        riskan {
+            __internal_hinis_free(tmp)
+        }
+        kembalikan 1
+    }
+
+    selagi uval != 0 {
+        rem: tb64 = uval % 10
+        riskan {
+            p: <b8> = (tmp sebagai b64 + n) sebagai <b8>
+            *p = ('0' sebagai b64 + (rem sebagai b64)) sebagai b8
+        }
+        n = n + 1
+        uval = uval / 10
+    }
+
+    pos: b64 = 0
+    i: b64 = n - 1
+    selagi i >= 0 {
+        riskan {
+            src_p: <b8> = (tmp sebagai b64 + i) sebagai <b8>
+            dst_p: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+            *dst_p = *src_p
+        }
+        pos = pos + 1
+        i = i - 1
+    }
+
+    riskan {
+        pend: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+        *pend = 0 sebagai b8
+    }
+
+    riskan {
+        __internal_hinis_free(tmp)
+    }
+    kembalikan pos
+}
+
+
+fs __internal_hinis_fmt_u64_to_hex_str(val: b64, buf: <b8>, majuskel: bensal) := b64 {
+    tmp: <b8> = nihil sebagai <b8>
+    riskan {
+        tmp = __internal_hinis_alloc(64)
+    }
+    uval: tb64 = val sebagai tb64
+    n: b64 = 0
+
+    jika uval == 0 {
+        riskan {
+            p0: <b8> = buf
+            p1: <b8> = (buf sebagai b64 + 1) sebagai <b8>
+            *p0 = '0' sebagai b8
+            *p1 = 0 sebagai b8
+        }
+        riskan {
+            __internal_hinis_free(tmp)
+        }
+        kembalikan 1
+    }
+
+    base_char: karakter = 'a'
+    jika majuskel == benar {
+        base_char = 'A'
+    }
+
+    selagi uval != 0 {
+        rem: tb64 = uval % 16
+        riskan {
+            p: <b8> = (tmp sebagai b64 + n) sebagai <b8>
+            jika rem < (10 sebagai tb64) {
+                *p = ('0' sebagai b64 + (rem sebagai b64)) sebagai b8
+            } lainnya {
+                *p = ((base_char sebagai b64) + ((rem - (10 sebagai tb64)) sebagai b64)) sebagai b8
+            }
+        }
+        n = n + 1
+        uval = uval / 16
+    }
+
+    pos: b64 = 0
+    i: b64 = n - 1
+    selagi i >= 0 {
+        riskan {
+            src_p: <b8> = (tmp sebagai b64 + i) sebagai <b8>
+            dst_p: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+            *dst_p = *src_p
+        }
+        pos = pos + 1
+        i = i - 1
+    }
+
+    riskan {
+        pend: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+        *pend = 0 sebagai b8
+    }
+
+    riskan {
+        __internal_hinis_free(tmp)
+    }
+    kembalikan pos
+}
+
+
+fs __internal_hinis_fmt_f64_to_str(val_raw: b64, buf: <b8>) := b64 {
+    cur_buf: <b8> = buf
+    v: a64 = 0.0
+    pw: <b64> = (&v) sebagai <b64>
+    riskan {
+        *pw = val_raw
+    }
+    jika v < 0.0 {
+        riskan {
+            *cur_buf = '-' sebagai b8
+        }
+        cur_buf = (cur_buf sebagai b64 + 1) sebagai <b8>
+        v = 0.-v
+    }
+
+    /* NaN check */
+    jika (v == v) == salah {
+        riskan {
+            *cur_buf = 'n' sebagai b8
+            p1: <b8> = (cur_buf sebagai b64 + 1) sebagai <b8>
+            *p1 = 'a' sebagai b8
+            p2: <b8> = (cur_buf sebagai b64 + 2) sebagai <b8>
+            *p2 = 'n' sebagai b8
+            p3: <b8> = (cur_buf sebagai b64 + 3) sebagai <b8>
+            *p3 = 0 sebagai b8
+        }
+        kembalikan 3
+    }
+    /* Nol — lakukan SEBELUM cek Inf: (v*2.0)==v juga benar untuk 0.0/-0.0 */
+    jika v == 0.0 {
+        riskan {
+            *cur_buf = '0' sebagai b8
+            pz: <b8> = (cur_buf sebagai b64 + 1) sebagai <b8>
+            *pz = 0 sebagai b8
+        }
+        kembalikan 1
+    }
+    /* Inf check */
+    jika (v * 2.0) == v {
+        riskan {
+            *cur_buf = 'i' sebagai b8
+            q1: <b8> = (cur_buf sebagai b64 + 1) sebagai <b8>
+            *q1 = 'n' sebagai b8
+            q2: <b8> = (cur_buf sebagai b64 + 2) sebagai <b8>
+            *q2 = 'f' sebagai b8
+            q3: <b8> = (cur_buf sebagai b64 + 3) sebagai <b8>
+            *q3 = 0 sebagai b8
+        }
+        kembalikan 3
+    }
+
+    d: a64 = v
+    E: b64 = 0
+    jika d >= 1.0 {
+        selagi d >= 10.0 {
+            d = d / 10.0
+            E = E + 1
+        }
+    } lainnya {
+        selagi d < 1.0 {
+            d = d * 10.0
+            E = E - 1
+        }
+    }
+
+    /* Mode tetap (%f) */
+    jika E >= -4 {
+        jika E < 6 {
+            ipart: b64 = v sebagai b64
+            frac: a64 = v - (ipart sebagai a64)
+
+            n: b64 = __internal_hinis_fmt_i64_to_str(ipart, cur_buf)
+            cur_buf = (cur_buf sebagai b64 + n) sebagai <b8>
+
+            riskan {
+                *cur_buf = '.' sebagai b8
+            }
+            cur_buf = (cur_buf sebagai b64 + 1) sebagai <b8>
+
+            fi: b64 = 0
+            selagi fi < 6 {
+                frac = frac * 10.0
+                digit: b64 = frac sebagai b64
+                jika digit > 9 {
+                    digit = 9
+                }
+                riskan {
+                    *cur_buf = ('0' sebagai b64 + digit) sebagai b8
+                }
+                cur_buf = (cur_buf sebagai b64 + 1) sebagai <b8>
+                frac = frac - (digit sebagai a64)
+                fi = fi + 1
+            }
+
+            riskan {
+                *cur_buf = 0 sebagai b8
+            }
+
+            /* Trim trailing zeros */
+            end_p: <b8> = (cur_buf sebagai b64 - 1) sebagai <b8>
+            limit_p: <b8> = (cur_buf sebagai b64 - 7) sebagai <b8>
+            selagi (end_p sebagai b64) > (limit_p sebagai b64) {
+                c: b8 = 0 sebagai b8
+                riskan { c = *end_p }
+                jika (c sebagai b64) != '0' {
+                    hentikan
+                }
+                end_p = (end_p sebagai b64 - 1) sebagai <b8>
+            }
+
+            c_end: b8 = 0 sebagai b8
+            riskan { c_end = *end_p }
+            jika (c_end sebagai b64) == '.' {
+                end_p = (end_p sebagai b64 - 1) sebagai <b8>
+            }
+
+            riskan {
+                pnext: <b8> = (end_p sebagai b64 + 1) sebagai <b8>
+                *pnext = 0 sebagai b8
+            }
+
+            kembalikan (end_p sebagai b64 + 1 - (buf sebagai b64))
+        }
+    }
+
+    /* Mode ilmiah (%e) */
+    ipart1: b64 = d sebagai b64
+    frac1: a64 = d - (ipart1 sebagai a64)
+    n1: b64 = __internal_hinis_fmt_i64_to_str(ipart1, cur_buf)
+    cur_buf = (cur_buf sebagai b64 + n1) sebagai <b8>
+
+    mdig: <b8> = nihil sebagai <b8>
+    riskan {
+        mdig = __internal_hinis_alloc(16)
+    }
+    mpos: b64 = 0
+    mfi: b64 = 0
+    selagi mfi < 5 {
+        frac1 = frac1 * 10.0
+        mdigit: b64 = frac1 sebagai b64
+        jika mdigit > 9 {
+            mdigit = 9
+        }
+        riskan {
+            pm: <b8> = (mdig sebagai b64 + mpos) sebagai <b8>
+            *pm = ('0' sebagai b64 + mdigit) sebagai b8
+        }
+        mpos = mpos + 1
+        frac1 = frac1 - (mdigit sebagai a64)
+        mfi = mfi + 1
+    }
+    ml: b64 = mpos
+    selagi ml > 0 {
+        ck0: b8 = 0 sebagai b8
+        riskan {
+            pck: <b8> = (mdig sebagai b64 + ml - 1) sebagai <b8>
+            ck0 = *pck
+        }
+        jika (ck0 sebagai b64) != '0' {
+            hentikan
+        }
+        ml = ml - 1
+    }
+    jika ml > 0 {
+        riskan {
+            *cur_buf = '.' sebagai b8
+        }
+        cur_buf = (cur_buf sebagai b64 + 1) sebagai <b8>
+        mi: b64 = 0
+        selagi mi < ml {
+            riskan {
+                pmi: <b8> = (mdig sebagai b64 + mi) sebagai <b8>
+                pmi2: <b8> = (cur_buf sebagai b64 + mi) sebagai <b8>
+                *pmi2 = *pmi
+            }
+            mi = mi + 1
+        }
+        cur_buf = (cur_buf sebagai b64 + ml) sebagai <b8>
+    }
+    riskan {
+        __internal_hinis_free(mdig)
+    }
+
+    /* 'e±EE' */
+    riskan {
+        *cur_buf = 'e' sebagai b8
+    }
+    cur_buf = (cur_buf sebagai b64 + 1) sebagai <b8>
+    jika E >= 0 {
+        riskan {
+            *cur_buf = '+' sebagai b8
+        }
+    } lainnya {
+        riskan {
+            *cur_buf = '-' sebagai b8
+        }
+    }
+    cur_buf = (cur_buf sebagai b64 + 1) sebagai <b8>
+    ae: b64 = E
+    jika E < 0 {
+        ae = -E
+    }
+    jika ae < 10 {
+        riskan {
+            *cur_buf = '0' sebagai b8
+        }
+        cur_buf = (cur_buf sebagai b64 + 1) sebagai <b8>
+        riskan {
+            *cur_buf = ('0' sebagai b64 + ae) sebagai b8
+        }
+        cur_buf = (cur_buf sebagai b64 + 1) sebagai <b8>
+    } lainnya {
+        ne: b64 = __internal_hinis_fmt_i64_to_str(ae, cur_buf)
+        cur_buf = (cur_buf sebagai b64 + ne) sebagai <b8>
+    }
+    riskan {
+        *cur_buf = 0 sebagai b8
+    }
+
+    kembalikan (cur_buf sebagai b64 - (buf sebagai b64))
+}
+
+
+fs __internal_hinis_fmt_bitcast_i64_ke_a64(v: b64) := a64 {
+    hasil: a64 = 0.0
+    pw: <b64> = (&hasil) sebagai <b64>
+    riskan {
+        *pw = v
+    }
+    kembalikan hasil
+}
+
+
+
+/* R51-fmt: bagi nilai 128-bit (hi,lo) dengan 10 → kuotien (qhi,qlo) + sisa.
+ * Murni b64/tb64 (tanpa div 128-bit): long division per-limb 32-bit.
+ * Limb diambil dengan idiom mask (kebal SAR-vs-SHR); akumulator di tb64
+ * (unsigned, wrap tepat; akumulator < 11·2^32 < 2^64, tanpa overflow). */
+fs __internal_hinis_fmt_w128_div10(lo: b64, hi: b64, qlo: <b64>, qhi: <b64>) := b64 {
+    m32: tb64 = 4294967295 sebagai tb64
+    basis32: tb64 = 4294967296 sebagai tb64
+    lo_t: tb64 = lo sebagai tb64
+    hi_t: tb64 = hi sebagai tb64
+    l0: tb64 = (hi_t >> 32) & m32
+    l1: tb64 = hi_t & m32
+    l2: tb64 = (lo_t >> 32) & m32
+    l3: tb64 = lo_t & m32
+    r: tb64 = 0 sebagai tb64
+    a0: tb64 = (r * basis32) + l0
+    r = a0 % 10
+    d0: tb64 = a0 / 10
+    a1v: tb64 = (r * basis32) + l1
+    r = a1v % 10
+    d1: tb64 = a1v / 10
+    a2v: tb64 = (r * basis32) + l2
+    r = a2v % 10
+    d2: tb64 = a2v / 10
+    a3v: tb64 = (r * basis32) + l3
+    r = a3v % 10
+    d3: tb64 = a3v / 10
+    qhi_v: tb64 = (d0 << 32) + d1
+    qlo_v: tb64 = (d2 << 32) + d3
+    riskan {
+        (*qhi) = qhi_v sebagai b64
+        (*qlo) = qlo_v sebagai b64
+    }
+    kembalikan r sebagai b64
+}
+
+
+/* R51-fmt: (lo,hi) tak-bertanda → desimal. Henti saat dua kata NOL
+ * (jangan `> 0`: perbandingan signed buta bit-63 — jebakan R-3). */
+fs __internal_hinis_fmt_w128_u_to_str(lo: b64, hi: b64, buf: <b8>) := b64 {
+    tmp: <b8> = nihil sebagai <b8>
+    riskan {
+        tmp = __internal_hinis_alloc(64)
+    }
+    n: b64 = 0
+    qlo: b64 = 0
+    qhi: b64 = 0
+    clo: b64 = lo
+    chi: b64 = hi
+    jika clo == 0 && chi == 0 {
+        riskan {
+            p0: <b8> = buf
+            p1: <b8> = (buf sebagai b64 + 1) sebagai <b8>
+            *p0 = '0' sebagai b8
+            *p1 = 0 sebagai b8
+        }
+        riskan {
+            __internal_hinis_free(tmp)
+        }
+        kembalikan 1
+    }
+    selagi benar {
+        jika clo == 0 && chi == 0 { hentikan }
+        rem: b64 = __internal_hinis_fmt_w128_div10(clo, chi, (&qlo) sebagai <b64>, (&qhi) sebagai <b64>)
+        riskan {
+            p: <b8> = (tmp sebagai b64 + n) sebagai <b8>
+            *p = ('0' sebagai b64 + rem) sebagai b8
+        }
+        n = n + 1
+        clo = qlo
+        chi = qhi
+    }
+    pos: b64 = 0
+    i: b64 = n - 1
+    selagi i >= 0 {
+        riskan {
+            src_p: <b8> = (tmp sebagai b64 + i) sebagai <b8>
+            dst_p: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+            *dst_p = *src_p
+        }
+        pos = pos + 1
+        i = i - 1
+    }
+    riskan {
+        pend: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+        *pend = 0 sebagai b8
+    }
+    riskan {
+        __internal_hinis_free(tmp)
+    }
+    kembalikan pos
+}
+
+
+/* R51-fmt: (lo,hi) bertanda → desimal. Negasi two's-complement dua-kata
+ * murni-b64 (tanpa div): pinjam dari hi bila lo tak-nol. */
+fs __internal_hinis_fmt_w128_i_to_str(lo: b64, hi: b64, buf: <b8>) := b64 {
+    jika hi < 0 {
+        mlo: b64 = -lo
+        pinjam: b64 = 0
+        jika lo != 0 { pinjam = 1 }
+        mhi: b64 = (-hi) - pinjam
+        riskan {
+            *buf = '-' sebagai b8
+        }
+        bp: <b8> = (buf sebagai b64 + 1) sebagai <b8>
+        kembalikan 1 + __internal_hinis_fmt_w128_u_to_str(mlo, mhi, bp)
+    }
+    kembalikan __internal_hinis_fmt_w128_u_to_str(lo, hi, buf)
+}
+
+
+fs __internal_hinis_dapatkan_arg(idx: b64, a1: b64, a2: b64, a3: b64, a4: b64, a5: b64, a6: b64, a7: b64, a8: b64) := b64 {
+    jika idx == 1 { kembalikan a1 }
+    jika idx == 2 { kembalikan a2 }
+    jika idx == 3 { kembalikan a3 }
+    jika idx == 4 { kembalikan a4 }
+    jika idx == 5 { kembalikan a5 }
+    jika idx == 6 { kembalikan a6 }
+    jika idx == 7 { kembalikan a7 }
+    jika idx == 8 { kembalikan a8 }
+    kembalikan 0
+}
+
+
+fs __internal_hinis_apakah_karakter_konversi(c: b64) := bensal {
+    jika c == ('d' sebagai b64) { kembalikan benar }
+    jika c == ('i' sebagai b64) { kembalikan benar }
+    jika c == ('u' sebagai b64) { kembalikan benar }
+    jika c == ('x' sebagai b64) { kembalikan benar }
+    jika c == ('X' sebagai b64) { kembalikan benar }
+    jika c == ('s' sebagai b64) { kembalikan benar }
+    jika c == ('f' sebagai b64) { kembalikan benar }
+    jika c == ('g' sebagai b64) { kembalikan benar }
+    jika c == ('e' sebagai b64) { kembalikan benar }
+    jika c == ('c' sebagai b64) { kembalikan benar }
+    jika c == ('p' sebagai b64) { kembalikan benar }
+    jika c == ('w' sebagai b64) { kembalikan benar }
+    jika c == ('W' sebagai b64) { kembalikan benar }
+    kembalikan salah
+}
+
+
+fs __internal_hinis_formatter(buf: <b8>, size: b64, fmt: <b8>, a1: b64, a2: b64, a3: b64, a4: b64, a5: b64, a6: b64, a7: b64, a8: b64) := b32 {
+    jika fmt == nihil {
+        kembalikan 0 sebagai b32
+    }
+
+    pos: b64 = 0
+    p: <b8> = fmt
+    arg_idx: b64 = 1
+    tmp: <b8> = nihil sebagai <b8>
+    riskan {
+        tmp = __internal_hinis_alloc(256)
+    }
+
+    selagi benar {
+        ch: b8 = 0 sebagai b8
+        riskan { ch = *p }
+        jika (ch sebagai b64) == 0 {
+            hentikan
+        }
+
+        jika (ch sebagai b64) != '%' {
+            jika pos + 1 < size {
+                dst: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+                riskan {
+                    *dst = ch
+                }
+            }
+            pos = pos + 1
+            p = (p sebagai b64 + 1) sebagai <b8>
+            lanjutkan
+        }
+
+        p = (p sebagai b64 + 1) sebagai <b8>
+        ch_next: b8 = 0 sebagai b8
+        riskan { ch_next = *p }
+
+        jika (ch_next sebagai b64) == '%' {
+            jika pos + 1 < size {
+                dst: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+                riskan {
+                    *dst = '%' sebagai b8
+                }
+            }
+            pos = pos + 1
+            p = (p sebagai b64 + 1) sebagai <b8>
+            lanjutkan
+        }
+
+        /* Lewati hanya modifier: flag (-+ #0), lebar (digit), presisi (.digit), panjang (l/h). */
+        selagi benar {
+            c_mod: b8 = 0 sebagai b8
+            riskan { c_mod = *p }
+            cm_v: b64 = c_mod sebagai b64
+            jika cm_v == 0 { hentikan }
+            is_mod: bensal = salah
+            jika cm_v == ('-' sebagai b64) || cm_v == ('+' sebagai b64) || cm_v == (' ' sebagai b64) || cm_v == ('#' sebagai b64) || cm_v == ('0' sebagai b64) || cm_v == ('.' sebagai b64) {
+                is_mod = benar
+            }
+            jika cm_v >= ('0' sebagai b64) && cm_v <= ('9' sebagai b64) {
+                is_mod = benar
+            }
+            jika cm_v == ('l' sebagai b64) || cm_v == ('h' sebagai b64) {
+                is_mod = benar
+            }
+            jika is_mod == salah {
+                hentikan
+            }
+            p = (p sebagai b64 + 1) sebagai <b8>
+        }
+
+        conv: b8 = 0 sebagai b8
+        riskan { conv = *p }
+        jika (conv sebagai b64) == 0 {
+            hentikan
+        }
+        p = (p sebagai b64 + 1) sebagai <b8>
+        conv_v: b64 = conv sebagai b64
+
+        /* Konversi tak dikenal → keluarkan "%" + char apa adanya. */
+        jika __internal_hinis_apakah_karakter_konversi(conv_v) == salah {
+            d0: <b8> = (tmp sebagai b64 + 0) sebagai <b8>
+            d1: <b8> = (tmp sebagai b64 + 1) sebagai <b8>
+            d2: <b8> = (tmp sebagai b64 + 2) sebagai <b8>
+            riskan {
+                *d0 = '%' sebagai b8
+                *d1 = conv
+                *d2 = 0 sebagai b8
+            }
+            tlen_u: b64 = 2
+            tu: b64 = 0
+            selagi tu < tlen_u {
+                tc_u: b8 = 0 sebagai b8
+                p_tcu: <b8> = (tmp sebagai b64 + tu) sebagai <b8>
+                riskan { tc_u = *p_tcu }
+                jika pos + 1 < size {
+                    dst_u: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+                    riskan {
+                        *dst_u = tc_u
+                    }
+                }
+                pos = pos + 1
+                tu = tu + 1
+            }
+            lanjutkan
+        }
+
+        val_raw: b64 = __internal_hinis_dapatkan_arg(arg_idx, a1, a2, a3, a4, a5, a6, a7, a8)
+        arg_idx = arg_idx + 1
+
+        tlen: b64 = 0
+
+        jika conv_v == ('d' sebagai b64) || conv_v == ('i' sebagai b64) {
+            tlen = __internal_hinis_fmt_i64_to_str(val_raw, tmp)
+        } lain jika conv_v == ('u' sebagai b64) {
+            tlen = __internal_hinis_fmt_u64_to_str(val_raw, tmp)
+        } lain jika conv_v == ('x' sebagai b64) {
+            tlen = __internal_hinis_fmt_u64_to_hex_str(val_raw, tmp, salah)
+        } lain jika conv_v == ('X' sebagai b64) {
+            tlen = __internal_hinis_fmt_u64_to_hex_str(val_raw, tmp, benar)
+        } lain jika conv_v == ('w' sebagai b64) || conv_v == ('W' sebagai b64) {
+            /* val_raw = slot pertama (lo); ambil slot kedua (hi) saja. */
+            lo_w: b64 = val_raw
+            hi_w: b64 = __internal_hinis_dapatkan_arg(arg_idx, a1, a2, a3, a4, a5, a6, a7, a8)
+            arg_idx = arg_idx + 1
+            jika conv_v == ('w' sebagai b64) {
+                tlen = __internal_hinis_fmt_w128_i_to_str(lo_w, hi_w, tmp)
+            } lainnya {
+                tlen = __internal_hinis_fmt_w128_u_to_str(lo_w, hi_w, tmp)
+            }
+        } lain jika conv_v == ('s' sebagai b64) {
+            str_ptr: <b8> = val_raw sebagai <b8>
+            jika str_ptr == nihil {
+                s0: <b8> = (tmp sebagai b64 + 0) sebagai <b8>
+                s1: <b8> = (tmp sebagai b64 + 1) sebagai <b8>
+                s2: <b8> = (tmp sebagai b64 + 2) sebagai <b8>
+                s3: <b8> = (tmp sebagai b64 + 3) sebagai <b8>
+                s4: <b8> = (tmp sebagai b64 + 4) sebagai <b8>
+                s5: <b8> = (tmp sebagai b64 + 5) sebagai <b8>
+                s6: <b8> = (tmp sebagai b64 + 6) sebagai <b8>
+                riskan {
+                    *s0 = '(' sebagai b8
+                    *s1 = 'n' sebagai b8
+                    *s2 = 'u' sebagai b8
+                    *s3 = 'l' sebagai b8
+                    *s4 = 'l' sebagai b8
+                    *s5 = ')' sebagai b8
+                    *s6 = 0 sebagai b8
+                }
+                tlen = 6
+            } lainnya {
+                slen: b64 = 0
+                selagi benar {
+                    sc: b8 = 0 sebagai b8
+                    p_sc: <b8> = (str_ptr sebagai b64 + slen) sebagai <b8>
+                    riskan { sc = *p_sc }
+                    jika (sc sebagai b64) == 0 { hentikan }
+                    jika pos + 1 < size {
+                        dst: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+                        riskan {
+                            *dst = sc
+                        }
+                    }
+                    pos = pos + 1
+                    slen = slen + 1
+                }
+                tlen = 0
+            }
+        } lain jika conv_v == ('f' sebagai b64) || conv_v == ('g' sebagai b64) || conv_v == ('e' sebagai b64) {
+            tlen = __internal_hinis_fmt_f64_to_str(val_raw, tmp)
+        } lain jika conv_v == ('c' sebagai b64) {
+            p_tmp1: <b8> = (tmp sebagai b64 + 1) sebagai <b8>
+            riskan {
+                *tmp = val_raw sebagai b8
+                *p_tmp1 = 0 sebagai b8
+            }
+            tlen = 1
+        } lain jika conv_v == ('p' sebagai b64) {
+            p_tmp1: <b8> = (tmp sebagai b64 + 1) sebagai <b8>
+            p_tmp2: <b8> = (tmp sebagai b64 + 2) sebagai <b8>
+            riskan {
+                *tmp = '0' sebagai b8
+                *p_tmp1 = 'x' sebagai b8
+            }
+            tlen = 2 + __internal_hinis_fmt_u64_to_hex_str(val_raw, p_tmp2, salah)
+        }
+
+        jika tlen > 0 {
+            ti: b64 = 0
+            selagi ti < tlen {
+                tc: b8 = 0 sebagai b8
+                p_tc: <b8> = (tmp sebagai b64 + ti) sebagai <b8>
+                riskan { tc = *p_tc }
+                jika pos + 1 < size {
+                    dst: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+                    riskan {
+                        *dst = tc
+                    }
+                }
+                pos = pos + 1
+                ti = ti + 1
+            }
+        }
+    }
+
+    riskan {
+        __internal_hinis_free(tmp)
+    }
+
+    jika size > 0 {
+        jika pos < size {
+            dst1: <b8> = (buf sebagai b64 + pos) sebagai <b8>
+            riskan { *dst1 = 0 sebagai b8 }
+        } lainnya {
+            last_off: b64 = size - 1
+            dst2: <b8> = (buf sebagai b64 + last_off) sebagai <b8>
+            riskan { *dst2 = 0 sebagai b8 }
+        }
+    }
+
+    kembalikan pos sebagai b32
+}

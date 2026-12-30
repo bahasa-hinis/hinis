@@ -1,0 +1,134 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * file: hinis_host.hi
+ * Tepi host Clean Break — pengganti src/tepi_gen1/bootstrap_hinis_host_cmd.c.
+ *
+ * C ABI: __internal_hinis_host_* (tanpa env tip). Hanya sis — aman setelah objcopy tipiskan.
+ */
+
+// ATURAN IMPOR §C: impor lokal wajib relatif — naik ke pustaka/internal lalu low (target-aware)
+butuh "../../../low/linux/riscv64/sis.hi"
+
+
+__internal_hinis_g_timer_sec: b64   = 0
+__internal_hinis_g_argv_slot: b64   = 0
+__internal_hinis_g_argv_slot1: b64  = 0
+__internal_hinis_g_argv_slot2: b64  = 0
+__internal_hinis_g_argv_slot3: b64  = 0
+__internal_hinis_g_wait_status: b64 = 0
+
+
+fs __internal_hinis_host_tulis(fd: b64, s: rangkaian) := kosong {
+    /* Panjang kasar: scan sampai NUL via penunjuk b8. */
+    p: <b8> = s sebagai <b8>
+    n: b64 = 0
+    riskan {
+        selagi (*p) != (0 sebagai b8) {
+            n = n + 1
+            p = (p sebagai b64 + 1) sebagai <b8>
+        }
+    }
+    jika n > 0 {
+        sis::__write(fd, s sebagai <b8>, n)
+    }
+}
+
+
+fs __internal_hinis_host_mulai_timer() := kosong {
+    __internal_hinis_g_timer_sec = sis::__epochtime()
+}
+
+
+fs __internal_hinis_host_cetak_selesai() := kosong {
+    __internal_hinis_host_tulis(1, "Berhasil: Kompilasi selesai.\n")
+}
+
+
+/* AT_FDCWD = -100 — uji keberadaan berkas tanpa libc. */
+fs __internal_hinis_host_ada_jalur(jalur: rangkaian) := bensal {
+    at_cwd: b64 = -100
+    fd: b64 = sis::__openat(at_cwd, jalur sebagai b64, 0, 0)
+    jika fd >= 0 {
+        sis::__close(fd)
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+
+/*
+ * Resolver LLD di tepi (sis-only): kandidat absolut ≥20.
+ * Driver penuh (HINIS_LLD / bundle / PATH) di hinis_link::hinis_resolve_lld.
+ */
+fs __internal_hinis_host_resolve_lld() := rangkaian {
+    jika __internal_hinis_host_ada_jalur("/usr/bin/ld.lld-22") {
+        kembalikan "/usr/bin/ld.lld-22"
+    }
+    jika __internal_hinis_host_ada_jalur("/usr/bin/ld.lld-21") {
+        kembalikan "/usr/bin/ld.lld-21"
+    }
+    jika __internal_hinis_host_ada_jalur("/usr/bin/ld.lld-20") {
+        kembalikan "/usr/bin/ld.lld-20"
+    }
+    jika __internal_hinis_host_ada_jalur("/usr/lib/llvm-22/bin/ld.lld") {
+        kembalikan "/usr/lib/llvm-22/bin/ld.lld"
+    }
+    jika __internal_hinis_host_ada_jalur("/usr/lib/llvm-21/bin/ld.lld") {
+        kembalikan "/usr/lib/llvm-21/bin/ld.lld"
+    }
+    jika __internal_hinis_host_ada_jalur("/usr/lib/llvm-20/bin/ld.lld") {
+        kembalikan "/usr/lib/llvm-20/bin/ld.lld"
+    }
+    jika __internal_hinis_host_ada_jalur("/opt/llvm-22.1.0/bin/ld.lld") {
+        kembalikan "/opt/llvm-22.1.0/bin/ld.lld"
+    }
+    kembalikan ""
+}
+
+
+/*
+ * system(3) via fork + execve("/bin/sh","-c",cmd) + wait4 — tanpa libc.
+ */
+fs __internal_hinis_host_system(cmd: rangkaian) := b32 {
+    p0: <b8> = cmd sebagai <b8>
+    riskan {
+        jika (*p0) == (0 sebagai b8) {
+            kembalikan 1 sebagai b32
+        }
+    }
+    pid: b64 = sis::__fork()
+    jika pid == 0 {
+        sh: rangkaian = "/bin/sh"
+        arg_c: rangkaian = "-c"
+        __internal_hinis_g_argv_slot = sh sebagai b64
+        __internal_hinis_g_argv_slot1 = arg_c sebagai b64
+        __internal_hinis_g_argv_slot2 = cmd sebagai b64
+        __internal_hinis_g_argv_slot3 = 0
+        sis::__execve_ptr(sh, (&__internal_hinis_g_argv_slot) sebagai <b8>, 0 sebagai <b8>)
+        sis::__exit(benar)
+    }
+    __internal_hinis_g_wait_status = 0
+    sis::__wait4(pid, (&__internal_hinis_g_wait_status) sebagai <b8>, 0, 0 sebagai <b8>)
+    status: b64 = __internal_hinis_g_wait_status
+    jika (status & 127) != 0 {
+        kembalikan 1 sebagai b32
+    }
+    kode: b64 = (status >> 8) & 255
+    
+    kembalikan kode sebagai b32
+}

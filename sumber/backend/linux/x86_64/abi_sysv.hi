@@ -1,0 +1,218 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konvensi pemanggilan System V AMD64 untuk Linux x86_64. */
+
+butuh "../../../util/util"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+
+kekal REG_RAX: b64 = 0
+kekal REG_RCX: b64 = 1
+kekal REG_RDX: b64 = 2
+kekal REG_RBX: b64 = 3
+kekal REG_RSP: b64 = 4
+kekal REG_RBP: b64 = 5
+kekal REG_RSI: b64 = 6
+kekal REG_RDI: b64 = 7
+kekal REG_R8:  b64 = 8
+kekal REG_R9:  b64 = 9
+kekal REG_R10: b64 = 10
+kekal REG_R11: b64 = 11
+kekal REG_R12: b64 = 12
+kekal REG_R13: b64 = 13
+kekal REG_R14: b64 = 14
+kekal REG_R15: b64 = 15
+
+kekal N_PREG: b64 = 16
+
+
+kekal SYSV_N_ARG_REG:  b64 = 6
+kekal SYSV_ARG_REG_0:  b64 = REG_RDI
+kekal SYSV_ARG_REG_1:  b64 = REG_RSI
+kekal SYSV_ARG_REG_2:  b64 = REG_RDX
+kekal SYSV_ARG_REG_3:  b64 = REG_RCX
+kekal SYSV_ARG_REG_4:  b64 = REG_R8
+kekal SYSV_ARG_REG_5:  b64 = REG_R9
+
+
+kekal SYSV_RETURN_REG: b64  = REG_RAX
+kekal SYSV_SCRATCH_REG: b64 = REG_R11
+
+kekal REG_XMM0_BASE: b64 = 144
+kekal REG_XMM0: b64 = 144
+kekal REG_XMM7: b64 = 151
+kekal REG_XMM8: b64 = 152
+kekal REG_XMM15: b64 = 159
+kekal SYSV_FRAME_REG:  b64  = REG_RBP
+kekal SYSV_STACK_REG:  b64  = REG_RSP
+
+
+kekal SYSV_N_CALLEE_SAVED: b64 = 6
+kekal SYSV_CALLEE_0: b64       = REG_RBX
+kekal SYSV_CALLEE_1: b64       = REG_RBP
+kekal SYSV_CALLEE_2: b64       = REG_R12
+kekal SYSV_CALLEE_3: b64       = REG_R13
+kekal SYSV_CALLEE_4: b64       = REG_R14
+kekal SYSV_CALLEE_5: b64       = REG_R15
+
+
+kekal SYSV_STACK_ALIGN: b64 = 16
+
+
+kekal SYSV_POINTER_SIZE: b64 = 8
+kekal SYSV_SLOT_SIZE: b64    = 8
+
+
+kekal SYSV_FRAME_BASE_OFFSET: b64 = 8
+
+
+kekal SYSV_MIN_FRAME_SIZE: b64 = 16
+
+
+kekal SYSV_STACK_ARG_BASE_OFFSET: b64 = 16
+
+
+kekal X86_IMM8_MIN: b64 = -128
+kekal X86_IMM8_MAX: b64 = 127
+
+
+kekal X86_IMM32_MIN: b64 = -2147483648
+kekal X86_IMM32_MAX: b64 = 2147483647
+
+
+kekal ELF64_EHSIZE: b64 = 64
+
+
+kekal ELF64_SYM_ONDISK: b64 = 24
+
+
+kekal ELF64_RELA_ONDISK: b64 = 24
+
+
+kekal ELF64_SHENTSIZE: b64 = 64
+
+
+kekal PLT32_ADDEND: b64 = -4
+
+
+kekal ELF_BUF_INIT_CAP: b64 = 4096
+
+
+fs abi_sysv_arg_reg(idx: b64) := b64 {
+    jika idx == 0 { kembalikan SYSV_ARG_REG_0 }
+    jika idx == 1 { kembalikan SYSV_ARG_REG_1 }
+    jika idx == 2 { kembalikan SYSV_ARG_REG_2 }
+    jika idx == 3 { kembalikan SYSV_ARG_REG_3 }
+    jika idx == 4 { kembalikan SYSV_ARG_REG_4 }
+    jika idx == 5 { kembalikan SYSV_ARG_REG_5 }
+
+    kembalikan 0
+}
+
+
+fs abi_sysv_is_stack_arg(idx: b64) := bensal {
+
+    kembalikan idx >= SYSV_N_ARG_REG
+}
+
+
+fs abi_sysv_stack_arg_offset(idx: b64) := b64 {
+    jika idx < SYSV_N_ARG_REG {
+        util::panik("abi_sysv: stack_arg_offset dipanggil untuk register argument (idx < 6)")
+        kembalikan 0
+    }
+
+    kembalikan SYSV_STACK_ARG_BASE_OFFSET + (idx - SYSV_N_ARG_REG) * SYSV_SLOT_SIZE
+}
+
+
+fs abi_sysv_nama_reg(reg_id: b64) := rangkaian {
+    jika reg_id == REG_RAX { kembalikan "rax" }
+    jika reg_id == REG_RCX { kembalikan "rcx" }
+    jika reg_id == REG_RDX { kembalikan "rdx" }
+    jika reg_id == REG_RBX { kembalikan "rbx" }
+    jika reg_id == REG_RSP { kembalikan "rsp" }
+    jika reg_id == REG_RBP { kembalikan "rbp" }
+    jika reg_id == REG_RSI { kembalikan "rsi" }
+    jika reg_id == REG_RDI { kembalikan "rdi" }
+    jika reg_id == REG_R8  { kembalikan "r8" }
+    jika reg_id == REG_R9  { kembalikan "r9" }
+    jika reg_id == REG_R10 { kembalikan "r10" }
+    jika reg_id == REG_R11 { kembalikan "r11" }
+    jika reg_id == REG_R12 { kembalikan "r12" }
+    jika reg_id == REG_R13 { kembalikan "r13" }
+    jika reg_id == REG_R14 { kembalikan "r14" }
+    jika reg_id == REG_R15 { kembalikan "r15" }
+    jika reg_id >= REG_XMM0 && reg_id <= REG_XMM15 { kembalikan stdrangkaian::gabung("xmm", util::fmt_b64(reg_id - REG_XMM0)) }
+    util::panik("abi_sysv: reg_id tidak valid — korupsi MachIR")
+
+    kembalikan ""
+}
+
+
+fs abi_sysv_dwarf_reg(reg_id: b64) := b64 {
+    jika reg_id == REG_RAX { kembalikan 0 }
+    jika reg_id == REG_RCX { kembalikan 2 }
+    jika reg_id == REG_RDX { kembalikan 1 }
+    jika reg_id == REG_RBX { kembalikan 3 }
+    jika reg_id == REG_RSP { kembalikan 7 }
+    jika reg_id == REG_RBP { kembalikan 6 }
+    jika reg_id == REG_RSI { kembalikan 4 }
+    jika reg_id == REG_RDI { kembalikan 5 }
+    jika reg_id == REG_R8  { kembalikan 8 }
+    jika reg_id == REG_R9  { kembalikan 9 }
+    jika reg_id == REG_R10 { kembalikan 10 }
+    jika reg_id == REG_R11 { kembalikan 11 }
+    jika reg_id == REG_R12 { kembalikan 12 }
+    jika reg_id == REG_R13 { kembalikan 13 }
+    jika reg_id == REG_R14 { kembalikan 14 }
+    jika reg_id == REG_R15 { kembalikan 15 }
+
+    kembalikan 0
+}
+
+
+fs abi_sysv_callee_saved_reg(idx: b64) := b64 {
+    jika idx == 0 { kembalikan SYSV_CALLEE_0 }
+    jika idx == 1 { kembalikan SYSV_CALLEE_1 }
+    jika idx == 2 { kembalikan SYSV_CALLEE_2 }
+    jika idx == 3 { kembalikan SYSV_CALLEE_3 }
+    jika idx == 4 { kembalikan SYSV_CALLEE_4 }
+    jika idx == 5 { kembalikan SYSV_CALLEE_5 }
+    util::panik("abi_sysv: idx callee-saved di luar range")
+
+    kembalikan 0
+}
+
+
+fs abi_sysv_vreg_offset(vreg_id: b64) := b64 {
+
+    kembalikan -(vreg_id * SYSV_SLOT_SIZE + SYSV_FRAME_BASE_OFFSET)
+}
+
+
+fs abi_sysv_align_frame(frame_sz: b64) := b64 {
+    f: b64 = frame_sz
+    jika f < SYSV_MIN_FRAME_SIZE { f = SYSV_MIN_FRAME_SIZE }
+    jika (f % SYSV_STACK_ALIGN) != 0 {
+        f = f + (SYSV_STACK_ALIGN - (f % SYSV_STACK_ALIGN))
+    }
+
+    kembalikan f
+}

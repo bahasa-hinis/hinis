@@ -1,0 +1,315 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas penyandian/penguraian format teks umum (mis. URL/escape). */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdperpus"
+butuh "std/stdformat"
+
+
+fs heksa_enkod(biner: <b8>, n: b64) := rangkaian {
+    jika biner == nihil && n > 0 {
+        kembalikan ""
+    }
+
+    kekal DIGITAS: rangkaian = "0123456789abcdef"
+    riskan {
+
+        dst: <b8> = stdmemori::arc_alokasi(n * 2 + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        i: b64 = 0
+        selagi i < n {
+            c: b64 = (*(biner + i)) sebagai b64
+            dst[i * 2] = (DIGITAS[(c >> 4) & 15]) sebagai b8
+            dst[i * 2 + 1] = (DIGITAS[c & 15]) sebagai b8
+            i = i + 1
+        }
+        dst[n * 2] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs heksa_dari_rangkaian(teks: rangkaian) := rangkaian {
+    kembalikan heksa_enkod(teks sebagai <b8>, teks.panjang())
+}
+
+
+fs heksa_ke_pembangun(pb: <stdformat::Pembangun>, biner: <b8>, n: b64) := bensal {
+    jika pb == (nihil sebagai <stdformat::Pembangun>) || biner == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan benar
+    }
+    jika stdformat::pembangun_pastikan_kapasitas(pb, stdformat::pembangun_panjang(pb) + n * 2) == salah {
+        kembalikan salah
+    }
+    kekal DIGITAS: rangkaian = "0123456789abcdef"
+    riskan {
+        buf: <b8> = (*pb).buf
+        pj: b64 = (*pb).panjang
+        i: b64 = 0
+        selagi i < n {
+            c: b64 = (*(biner + i)) sebagai b64
+            buf[pj] = (DIGITAS[(c >> 4) & 15]) sebagai b8
+            pj = pj + 1
+            buf[pj] = (DIGITAS[c & 15]) sebagai b8
+            pj = pj + 1
+            i = i + 1
+        }
+        buf[pj] = 0 sebagai b8
+        (*pb).panjang = pj
+    }
+    kembalikan benar
+}
+
+
+fs heksa_dekod(teks: rangkaian, n_keluar: <b64>) := <b8> {
+    jika n_keluar != nihil {
+        *n_keluar = 0
+    }
+    n: b64 = teks.panjang()
+    jika n == 0 || (n % 2) != 0 {
+        kembalikan nihil sebagai <b8>
+    }
+
+    riskan {
+        dst: <b8> = stdmemori::alokasi_nol(n / 2 + 1)
+        jika dst == nihil {
+            kembalikan nihil sebagai <b8>
+        }
+        i: b64 = 0
+        selagi i < n {
+            hi: b64 = stdperpus::digit_nilai(teks[i])
+            lo: b64 = stdperpus::digit_nilai(teks[i + 1])
+            jika hi < 0 || hi > 15 || lo < 0 || lo > 15 {
+                stdmemori::bebaskan(dst)
+                kembalikan nihil sebagai <b8>
+            }
+            dst[i / 2] = ((hi << 4) | lo) sebagai b8
+            i = i + 2
+        }
+        jika n_keluar != nihil {
+            *n_keluar = n / 2
+        }
+        kembalikan dst
+    }
+}
+
+
+rahasia fs _b64_karakter(v: b64) := karakter {
+    kekal ABJAD: rangkaian = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    kembalikan ABJAD[v]
+}
+
+
+rahasia fs _b64_nilai(k: karakter) := b64 {
+    jika k >= 'A' && k <= 'Z' {
+        kembalikan (k sebagai b64) - 65
+    }
+    jika k >= 'a' && k <= 'z' {
+        kembalikan (k sebagai b64) - 71
+    }
+    jika k >= '0' && k <= '9' {
+        kembalikan (k sebagai b64) + 4
+    }
+    jika k == '+' {
+        kembalikan 62
+    }
+    jika k == '/' {
+        kembalikan 63
+    }
+
+    kembalikan -1
+}
+
+
+fs basis64_enkod(biner: <b8>, n: b64) := rangkaian {
+    jika biner == nihil && n > 0 {
+        kembalikan ""
+    }
+
+    kel_n: b64 = ((n + 2) / 3) * 4
+
+    riskan {
+
+        dst: <b8> = stdmemori::arc_alokasi(kel_n + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        i: b64 = 0
+        w: b64 = 0
+        selagi i + 2 < n {
+            c1: b64 = (*(biner + i)) sebagai b64
+            c2: b64 = (*(biner + i + 1)) sebagai b64
+            c3: b64 = (*(biner + i + 2)) sebagai b64
+            trip: b64 = (c1 << 16) | (c2 << 8) | c3
+            dst[w] = _b64_karakter((trip >> 18) & 63) sebagai b8
+            dst[w + 1] = _b64_karakter((trip >> 12) & 63) sebagai b8
+            dst[w + 2] = _b64_karakter((trip >> 6) & 63) sebagai b8
+            dst[w + 3] = _b64_karakter(trip & 63) sebagai b8
+            i = i + 3
+            w = w + 4
+        }
+
+        sisa: b64 = n - i
+        jika sisa == 1 {
+            c1: b64 = (*(biner + i)) sebagai b64
+            dst[w] = _b64_karakter((c1 >> 2) & 63) sebagai b8
+            dst[w + 1] = _b64_karakter((c1 & 3) << 4) sebagai b8
+            dst[w + 2] = '=' sebagai b8
+            dst[w + 3] = '=' sebagai b8
+        } lain jika sisa == 2 {
+            c1: b64 = (*(biner + i)) sebagai b64
+            c2: b64 = (*(biner + i + 1)) sebagai b64
+            duo: b64 = (c1 << 8) | c2
+            dst[w] = _b64_karakter((duo >> 10) & 63) sebagai b8
+            dst[w + 1] = _b64_karakter((duo >> 4) & 63) sebagai b8
+            dst[w + 2] = _b64_karakter((duo & 15) << 2) sebagai b8
+            dst[w + 3] = '=' sebagai b8
+        }
+        dst[kel_n] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs basis64_dari_rangkaian(teks: rangkaian) := rangkaian {
+    kembalikan basis64_enkod(teks sebagai <b8>, teks.panjang())
+}
+
+
+fs basis64_ke_pembangun(pb: <stdformat::Pembangun>, biner: <b8>, n: b64) := bensal {
+    jika pb == (nihil sebagai <stdformat::Pembangun>) || biner == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan benar
+    }
+    kel_n: b64 = ((n + 2) / 3) * 4
+    jika stdformat::pembangun_pastikan_kapasitas(pb, stdformat::pembangun_panjang(pb) + kel_n) == salah {
+        kembalikan salah
+    }
+    riskan {
+        buf: <b8> = (*pb).buf
+        w: b64 = (*pb).panjang
+        i: b64 = 0
+        selagi i + 2 < n {
+            c1: b64 = (*(biner + i)) sebagai b64
+            c2: b64 = (*(biner + i + 1)) sebagai b64
+            c3: b64 = (*(biner + i + 2)) sebagai b64
+            trip: b64 = (c1 << 16) | (c2 << 8) | c3
+            buf[w] = _b64_karakter((trip >> 18) & 63) sebagai b8
+            buf[w + 1] = _b64_karakter((trip >> 12) & 63) sebagai b8
+            buf[w + 2] = _b64_karakter((trip >> 6) & 63) sebagai b8
+            buf[w + 3] = _b64_karakter(trip & 63) sebagai b8
+            i = i + 3
+            w = w + 4
+        }
+        sisa: b64 = n - i
+        jika sisa == 1 {
+            c1: b64 = (*(biner + i)) sebagai b64
+            buf[w] = _b64_karakter((c1 >> 2) & 63) sebagai b8
+            buf[w + 1] = _b64_karakter((c1 & 3) << 4) sebagai b8
+            buf[w + 2] = '=' sebagai b8
+            buf[w + 3] = '=' sebagai b8
+            w = w + 4
+        } lain jika sisa == 2 {
+            c1: b64 = (*(biner + i)) sebagai b64
+            c2: b64 = (*(biner + i + 1)) sebagai b64
+            duo: b64 = (c1 << 8) | c2
+            buf[w] = _b64_karakter((duo >> 10) & 63) sebagai b8
+            buf[w + 1] = _b64_karakter((duo >> 4) & 63) sebagai b8
+            buf[w + 2] = _b64_karakter((duo & 15) << 2) sebagai b8
+            buf[w + 3] = '=' sebagai b8
+            w = w + 4
+        }
+        buf[w] = 0 sebagai b8
+        (*pb).panjang = w
+    }
+    kembalikan benar
+}
+
+
+fs basis64_dekod(teks: rangkaian, n_keluar: <b64>) := <b8> {
+    jika n_keluar != nihil {
+        *n_keluar = 0
+    }
+    n: b64 = teks.panjang()
+    jika n == 0 || (n % 4) != 0 {
+        kembalikan nihil sebagai <b8>
+    }
+
+    pad: b64 = 0
+    jika teks[n - 1] == '=' {
+        pad = 1
+        jika teks[n - 2] == '=' {
+            pad = 2
+        }
+    }
+
+    riskan {
+        dst: <b8> = stdmemori::alokasi_nol(((n / 4) * 3) + 1)
+        jika dst == nihil {
+            kembalikan nihil sebagai <b8>
+        }
+        i: b64 = 0
+        w: b64 = 0
+        selagi i < n {
+            blok: [b64 :> 4]
+            j: b64 = 0
+            selagi j < 4 {
+                k: karakter = teks[i + j]
+                jika k == '=' {
+
+                    jika i + j < n - 2 || j < 2 {
+                        stdmemori::bebaskan(dst)
+                        kembalikan nihil sebagai <b8>
+                    }
+                    blok[j] = 0
+                } lainnya {
+                    v: b64 = _b64_nilai(k)
+                    jika v < 0 {
+                        stdmemori::bebaskan(dst)
+                        kembalikan nihil sebagai <b8>
+                    }
+                    blok[j] = v
+                }
+                j = j + 1
+            }
+            trip: b64 = (blok[0] << 18) | (blok[1] << 12) | (blok[2] << 6) | blok[3]
+            *(dst + w) = ((trip >> 16) & 255) sebagai b8
+            w = w + 1
+
+
+            terakhir: bensal = (i + 4) >= n
+            jika !terakhir || pad < 2 {
+                *(dst + w) = ((trip >> 8) & 255) sebagai b8
+                w = w + 1
+            }
+            jika !terakhir || pad < 1 {
+                *(dst + w) = (trip & 255) sebagai b8
+                w = w + 1
+            }
+            i = i + 4
+        }
+        jika n_keluar != nihil {
+            *n_keluar = w
+        }
+        kembalikan dst
+    }
+}

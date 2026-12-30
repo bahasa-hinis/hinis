@@ -1,0 +1,89 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * Residual: susunan besar tanpa inisialisasi + sebutan alias.
+ * Cakupan tip susunan[T :> N] inti: uji/x86_64/susunan.hi
+ */
+
+struktur Bertanda {
+    a: b8,
+    b: b16,
+    c: b32,
+    d: b64,
+    e: b128,
+    f: bmatra
+}
+
+struktur TAkBertanda {
+    a: tb8,
+    b: tb16,
+    c: tb32,
+    d: tb64,
+    e: tb128,
+    f: tbmatra
+}
+
+struktur Apung {
+    a: a16,
+    b: a32,
+    c: a64,
+    d: a128
+}
+
+struktur Lainnya {
+    a: bensal,
+    b: karakter,
+    c: rangkaian
+}
+
+// Apakah gen1 sudah bisa menangani "sebutan" untuk alias tipe?
+sebutan AktorRef = <kosong>
+
+fs utama() := b64 {
+     arr: [b8 :> 8]
+    arr[0] = 10
+    stdio::cetak("%{arr[0]}") // 10
+
+     arr2: [b32 :> 8]
+    arr2[1] = 100
+    stdio::cetak("%{arr2[1]}") // 100
+
+     events: [Bertanda :> 512]
+
+     events2: [TAkBertanda :> 512]
+
+     events3: [Apung :> 512]
+
+     events4: [Lainnya :> 512]
+
+     tes: Lainnya
+    tes.a = salah
+    tes.b = 'J'
+    tes.c = "Halo"
+
+    //stdio::cetak(tes.c) // Halo
+
+    //IR: %pekerja_pool = alloca [8 x i8], align 1
+     pekerja_pool: [AktorRef :> 8]
+
+    // IR: %pekerja_pool2 = alloca [8 x ptr], align 8
+     pekerja_pool2: [<b8> :> 8]
+
+    kembalikan 0
+}

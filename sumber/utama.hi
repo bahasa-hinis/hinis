@@ -1,0 +1,597 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Titik masuk utama kompilator Hinis: membaca opsi CLI, mengatur cache, dan menjalankan alur kompilasi. */
+
+
+butuh "./cli/hinis_pipeline"
+butuh "./util/util"
+butuh "./frontend/hinis_front"
+butuh "./backend/hinis_back"
+butuh "./taut/hinis_link"
+butuh "./modul/modul_loader"
+butuh "./cli/cli"
+butuh "./diag/diag"
+butuh "./ast/types_kind"
+butuh "./ast/ast"
+butuh "./cache/cache"
+butuh "./cache/ast_bin_buf"
+butuh "./cache/semk2"
+butuh "./cache/codegenk"
+butuh "./cache/hirk"
+butuh "std/stdio"
+butuh "std/stdkunci"
+butuh "std/stdwaktu"
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdlingkungan"
+butuh "std/stdargumen"
+butuh "std/stddaftar"
+butuh "./ir/hinisir_lower"
+butuh "./parser/parse_stmt"
+
+
+kekal PERINTAH_BANTUAN: b64           = 1
+kekal PERINTAH_VERSI: b64             = 2
+kekal MAKS_PANJANG_SUMBER_BERKAS: b64 = 67108864
+
+
+fs utama() := b64 {
+    o: <cli::OpsiPengemudi> = cli::cli_parse_ke()
+    d: b64 = hinis_dispatch_perintah(o)
+    jika d != 2 {
+        stdio::keluar(salah)
+    }
+    berkas_masuk: rangkaian = cli::opsi_berkas_masukan(o)
+    berkas_keluar: rangkaian = cli::opsi_berkas_keluaran(o)
+
+    kembalikan kompilasi_berkas(o, berkas_masuk, berkas_keluar)
+}
+
+
+fs nama_berkas_dari_jalur(jalur: rangkaian) := rangkaian {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+
+        kembalikan ""
+    }
+    i: b64 = n
+    mulai: b64 = 0
+    selagi i > 0 {
+        i = i - 1
+        riskan {
+            jika jalur[i] == '/' {
+                mulai = i + 1
+                i = 0
+            }
+        }
+    }
+
+    kembalikan stdrangkaian::salin_subrangkaian(jalur, mulai, n - mulai)
+}
+
+
+fs hinis_akar_pustaka() := rangkaian {
+
+    kembalikan hinis_link::hinis_root_efektif()
+}
+
+
+fs hinis_validasi_berkas_ada(berkas_masukan: rangkaian, verbose: b64) := b64 {
+    ada: b64 = 0
+    riskan {
+        ada = stdberkas::adaberkas(berkas_masukan)
+    }
+    jika ada == 0 {
+        diag::diag_fatal(berkas_masukan, "", "berkas masukan tidak ditemukan")
+
+        kembalikan 1
+    }
+
+    kembalikan 0
+}
+
+
+fs cache_tautan_jalur(cd: rangkaian, kunci: rangkaian) := rangkaian {
+    p: rangkaian = cache::cache_obj_path(cd, kunci)
+
+    kembalikan stdrangkaian::gabung(p, ".tautan")
+}
+
+
+fs cache_tautan_simpan(cd: rangkaian, kunci: rangkaian, blib: b64, flags: rangkaian) := bensal {
+    teks: rangkaian = stdrangkaian::b64_ke_rangkaian(blib, 10)
+    teks = stdrangkaian::gabung(teks, "|")
+    teks = stdrangkaian::gabung(teks, flags)
+    wr: b64 = stdberkas::tulisberkas(cache_tautan_jalur(cd, kunci), teks)
+
+    kembalikan wr >= 0
+}
+
+
+fs cache_tautan_muat(cd: rangkaian, kunci: rangkaian, keluar_butuh: <b64>, keluar_flags: <rangkaian>) := bensal {
+    isi: rangkaian = stdberkas::bacaberkas(cache_tautan_jalur(cd, kunci))
+    n: b64 = isi.panjang()
+    jika n < 2 {
+        kembalikan salah
+    }
+    c0: karakter = isi[0]
+    c1: karakter = isi[1]
+    jika c1 != '|' {
+        kembalikan salah
+    }
+    vb: b64 = 0
+    jika c0 == '1' {
+        vb = 1
+    } lainnya {
+        jika c0 != '0' {
+            kembalikan salah
+        }
+    }
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(isi, 2, n - 2)
+    riskan {
+        (*keluar_butuh) = vb
+        (*keluar_flags) = sisa
+    }
+
+    kembalikan benar
+}
+
+
+fs kompilasi_berkas(
+    o:               <cli::OpsiPengemudi>,
+    berkas_masukan:  rangkaian,
+    berkas_keluaran: rangkaian
+) := b64 {
+    riskan {
+        hinis_link::__internal_hinis_host_mulai_timer()
+        util::kompilasi_catat_mulai()
+        jika cli::opsi_verbose(o) != 0 {
+            util::atur_rinci(1)
+        }
+    }
+
+    akar_pustaka_awal: rangkaian = hinis_akar_pustaka()
+    modul_loader::module_loader_set_akar(akar_pustaka_awal)
+    ast_bin_buf::ast_bin_atur_stdlib(stdberkas::gabung_jalur(akar_pustaka_awal, "pustaka/.bin"))
+
+    jalur_cari: rangkaian = cli::cli_jalur_pencarian()
+    jika jalur_cari.panjang() > 0 {
+        sisa_cari: rangkaian = jalur_cari
+        berjalan_c: bensal = benar
+
+        selagi berjalan_c {
+            panjang_sisa: b64 = sisa_cari.panjang()
+            jika panjang_sisa == 0 {
+                berjalan_c = salah
+            } lainnya {
+                titik_c: b64 = stdrangkaian::indeks_dari(sisa_cari, ":")
+                segmen_c: rangkaian = ""
+                jika titik_c < 0 {
+                    segmen_c = sisa_cari
+                    sisa_cari = ""
+                } lainnya {
+                    segmen_c = stdrangkaian::potong(sisa_cari, 0, titik_c)
+                    sisa_baru_c: rangkaian = stdrangkaian::sisa_dari(sisa_cari, "%{segmen_c}:")
+                    sisa_cari = sisa_baru_c
+                }
+
+                jika segmen_c.panjang() > 0 {
+                    rc_inc: b64 = modul_loader::module_loader_add_include_path(segmen_c)
+                    jika rc_inc != 0 {
+                        stdio::cetakmasalah("hinis: peringatan: daftar -I penuh (maks 32 direktori)")
+                    }
+                }
+            }
+        }
+    }
+    sesi_diag: <diag::SesiDiag> = diag::diag_sesi_baru_heap()
+    diag::diag_pasang(sesi_diag)
+	riskan {
+	    modul_loader::module_loader_set_target(
+	        hinis_link::hinis_os_efektif(),
+	        cli::cli_efektif_arch_nama(o))
+	}
+	modul_loader::module_loader_set_untrusted(cli::opsi_sumber_tak_dipercaya(o))
+    modul_loader::module_loader_reset_anggaran_closure()
+    modul_loader::module_resolve_bersih_memo()
+    hinis_front::merge_pastikan_bersih_memo()
+    hinisir_lower::hinisir_lower_set_tampilkan_escape(cli::opsi_tampilkan_escape(o))
+    hinisir_lower::hinisir_lower_set_profil_rt(cli::opsi_profil_rt(o))
+    verbose: b64 = cli::opsi_verbose(o)
+    hanya_sintaks: b64 = cli::opsi_hanya_sintaks(o)
+    mode: b64 = cli::opsi_mode_keluaran(o)
+    jalankan: b64 = cli::opsi_jalankan(o)
+    diag::diag_mulai(cli::opsi_batas_galat(o))
+
+
+    jika hinis_pipeline::hinis_validasi_nama_masukan(berkas_masukan) != 0 {
+        stdio::keluar(benar)
+    }
+    jika hinis_validasi_berkas_ada(berkas_masukan, verbose) != 0 {
+        stdio::keluar(benar)
+    }
+
+    sumber: rangkaian = stdberkas::bacaberkas(berkas_masukan)
+    jika sumber.panjang() == 0 {
+        diag::diag_fatal(berkas_masukan, "", "gagal membaca berkas masukan atau berkas kosong")
+        diag::diag_cetak()
+        stdio::keluar(benar)
+    }
+    jika modul_loader::module_loader_tambah_byte_sumber(berkas_masukan, sumber.panjang()) == salah {
+        diag::diag_cetak()
+        stdio::keluar(benar)
+    }
+    jika sumber.panjang() > parse_stmt::MAKS_PANJANG_SUMBER_BERKAS {
+        diag::diag_fatal(berkas_masukan, "", "berkas sumber melebihi batas 2097152 bita")
+        diag::diag_cetak()
+        stdio::keluar(benar)
+    }
+    cache_kunci_aktif: rangkaian = ""
+    cache_dir_aktif: rangkaian = ""
+    cache_meta_kompiler: rangkaian = ""
+    cache_meta_triple: rangkaian = ""
+    cache_meta_opt: rangkaian = ""
+    cache_meta_akar: rangkaian = ""
+    riskan {
+        cd0: rangkaian = cli::opsi_cache_dir(o)
+        jika cd0.panjang() == 0 {
+            cd0 = stdlingkungan::ambil("HINIS_CACHE_DIR")
+        }
+        tanpa0: rangkaian = stdlingkungan::ambil("HINIS_TANPA_CACHE")
+        jika cd0.panjang() == 0 && tanpa0.panjang() == 0 {
+            home0: rangkaian = stdlingkungan::ambil("HOME")
+            jika home0.panjang() > 0 {
+                cd0 = stdberkas::gabung_jalur(home0, ".cache/hinis")
+            }
+        }
+        lanjut_cache: bensal = benar
+        jika cd0.panjang() == 0 {
+            lanjut_cache = salah
+        }
+        jika tanpa0.panjang() > 0 {
+            lanjut_cache = salah
+        }
+        jika mode != cli::MODE_OBJ_HINIS && mode != cli::MODE_EXE_HINIS {
+            lanjut_cache = salah
+        }
+        jika cli::opsi_audit_riskan(o) != 0 {
+            lanjut_cache = salah
+        }
+        jika lanjut_cache {
+            jalur_kunci: rangkaian = stdrangkaian::gabung(cd0, "/kunci")
+            ast_bin_buf::ast_pastikan_induk(jalur_kunci)
+            fd_kunci: b64 = stdberkas::buka_tulis(jalur_kunci)
+            jika fd_kunci < 0 {
+                lanjut_cache = salah
+            } lainnya {
+                rk: b64 = stdkunci::kunci(fd_kunci, stdkunci::KUNCI_TULIS + stdkunci::KUNCI_COBA)
+                jika rk == -11 {
+                    riskan {
+                        stdberkas::tutup(fd_kunci)
+                    }
+                    lanjut_cache = salah
+                }
+            }
+        }
+        jika lanjut_cache {
+            triple0: rangkaian = stdrangkaian::gabung(hinis_link::hinis_os_efektif(), "|")
+            triple0 = stdrangkaian::gabung(triple0, cli::cli_efektif_arch_nama(o))
+            opt0: rangkaian = stdrangkaian::b64_ke_rangkaian(cli::opsi_tingkat_opt(o), 10)
+            opt0 = stdrangkaian::gabung(opt0, "|")
+            opt0 = stdrangkaian::gabung(opt0, stdrangkaian::b64_ke_rangkaian(mode, 10))
+            opt0 = stdrangkaian::gabung(opt0, "|")
+            opt0 = stdrangkaian::gabung(opt0, stdrangkaian::b64_ke_rangkaian(cli::opsi_pic(o), 10))
+            opt0 = stdrangkaian::gabung(opt0, "|")
+            opt0 = stdrangkaian::gabung(opt0, stdrangkaian::b64_ke_rangkaian(cli::opsi_runtime_source(o), 10))
+            jika mode == cli::MODE_EXE_HINIS {
+                opt0 = stdrangkaian::gabung(opt0, "|")
+                opt0 = stdrangkaian::gabung(opt0, stdrangkaian::b64_ke_rangkaian(cli::opsi_tautan_statis(o), 10))
+                opt0 = stdrangkaian::gabung(opt0, "|")
+                opt0 = stdrangkaian::gabung(opt0, cli::opsi_link_flags_c(o))
+                opt0 = stdrangkaian::gabung(opt0, "|")
+                opt0 = stdrangkaian::gabung(opt0, stdrangkaian::b64_ke_rangkaian(cli::opsi_butuh_libc(o), 10))
+            }
+            akar0: rangkaian = hinis_akar_pustaka()
+            biner0: rangkaian = stdargumen::argumen(0)
+            khex: rangkaian = cache::cache_identitas_kompiler(cd0, biner0)
+            jika khex.panjang() > 0 {
+                kunci0: rangkaian = cache::cache_kunci(khex, triple0, opt0, akar0, berkas_masukan)
+                jika cache::cache_manifest_muat(cd0, kunci0, khex, triple0, opt0, berkas_masukan, akar0) {
+                    jika cache::cache_manifest_verifikasi() {
+                        jalur_hit: rangkaian = hinis_pipeline::hinis_jalur_berkas_keluaran(berkas_keluaran, mode)
+                        jika cache::cache_obj_dari_store(cd0, kunci0, jalur_hit) {
+                            stdio::cetak("HINIS_CACHE_HIT %{kunci0}\n")
+                            jika mode == cli::MODE_OBJ_HINIS {
+                                stdio::keluar(salah)
+                            }
+                            jika cli::opsi_hanya_sintaks(o) == salah {
+                                hb_b: b64 = 0
+                                hb_f: rangkaian = ""
+                                jika cache_tautan_muat(cd0, kunci0, (&hb_b) sebagai <b64>, (&hb_f) sebagai <rangkaian>) {
+                                    cli::opsi_set_butuh_libc(o, hb_b)
+                                    cli::opsi_set_link_flags_c(o, hb_f)
+                                    hinis_link::hinis_tambahan_set(cli::opsi_berkas_asm(o))
+                                    kl_h: b64 = hinis_link::hinis_link_executable_mode(jalur_hit, berkas_keluaran, cli::opsi_tautan_statis(o))
+                                    jika kl_h == 0 {
+                                        jika cli::opsi_simpan_temps(o) == 0 {
+                                            _hh: b64 = stdberkas::hapusberkas(jalur_hit)
+                                        }
+                                        jika cli::opsi_jalankan(o) != 0 {
+                                            kr_h: b64 = hinis_link::hinis_jalankan_berkas(berkas_keluaran)
+                                            jika kr_h != 0 {
+                                                stdio::keluar(benar)
+                                            }
+                                        }
+                                        riskan {
+                                            util::cetak_berhasil()
+                                        }
+                                        stdio::keluar(salah)
+                                    }
+                                }
+                            } lainnya {
+                                stdio::keluar(salah)
+                            }
+                        }
+                    }
+                }
+
+                stdio::cetak("HINIS_CACHE_MISS %{kunci0}\n")
+                cache_kunci_aktif = kunci0
+                cache_dir_aktif = cd0
+                cache_meta_kompiler = khex
+                cache_meta_triple = triple0
+                cache_meta_opt = opt0
+                cache_meta_akar = akar0
+                jika stdlingkungan::ambil("HINIS_NOCACHE_ASTBIN").panjang() == 0 {
+                    ast_bin_buf::ast_bin_atur(cd0, khex, triple0)
+                }
+                jika stdlingkungan::ambil("HINIS_NOCACHE_SEMK2").panjang() == 0 {
+                    semk2::semk2_atur(cd0, khex, triple0)
+                }
+                codegenk::cg_atur(cd0, khex, triple0)
+                jika stdlingkungan::ambil("HINIS_NOCACHE_CG").panjang() > 0 {
+                    codegenk::cg_atur("", khex, triple0)
+                }
+                cg_boleh: bensal = benar
+                jika cli::opsi_tingkat_opt(o) != 0 {
+                    cg_boleh = salah
+                }
+                jika stdrangkaian::erangkaian(triple0, "linux|x86_64") == salah {
+                    cg_boleh = salah
+                }
+                jika cli::opsi_pic(o) != 0 {
+                    cg_boleh = salah
+                }
+                jika mode != cli::MODE_OBJ_HINIS && mode != cli::MODE_EXE_HINIS {
+                    cg_boleh = salah
+                }
+                codegenk::cg_otorisasi(cg_boleh)
+                jika cg_boleh {
+                    codegenk::cg_muat()
+                }
+                hirk::hir_atur(cd0, khex, triple0)
+                hirk::hir_otorisasi(cg_boleh)
+            }
+        }
+    }
+    nama: rangkaian = nama_berkas_dari_jalur(berkas_masukan)
+    dbg_f0: b64 = stdwaktu::waktu_monotonik_ms()
+    prog: <b8> = hinis_front::tahap_parse_program(
+        nama,
+        sumber,
+        berkas_masukan,
+        verbose
+    )
+    dbg_f1: b64 = stdwaktu::waktu_monotonik_ms()
+    dbg_df: b64 = dbg_f1 - dbg_f0
+    util::cetak_rinci("TIMER front(parse+semantic): %{dbg_df} ms")
+
+    jika prog == (nihil sebagai <b8>) {
+        jika diag::diag_fatal_ada() == salah {
+            jika diag::diag_ada_galat() {
+                diag::diag_cetak()
+            }
+        }
+        stdio::cetak("utama.hi: prog == (nihil sebagai penunjuk<b8>) program akan keluar")
+
+        stdio::keluar(benar)
+    }
+
+    jika diag::diag_ada_galat() {
+        jika diag::diag_fatal_ada() == salah {
+            diag::diag_cetak()
+        }
+        hinis_front::program_bebaskan_ast(prog)
+        stdio::cetak("utama.hi: diag::diag_ada_galat() program akan keluar")
+
+        stdio::keluar(benar)
+    }
+
+    jika cli::opsi_audit_riskan(o) != 0 {
+        hinis_front::front_cetak_audit_riskan(prog, berkas_masukan)
+    }
+
+    jika hanya_sintaks != 0 {
+        hinis_front::program_bebaskan_ast(prog)
+        riskan {
+            util::cetak_berhasil()
+        }
+
+        kembalikan 0
+    }
+
+    jalur_berkas: rangkaian = hinis_pipeline::hinis_jalur_berkas_keluaran(berkas_keluaran, mode)
+    tingkat_opt: b64 = cli::opsi_tingkat_opt(o)
+
+    riskan {
+        pflag: <ast::Program> = prog sebagai <ast::Program>
+        jika (*pflag).butuh_libc {
+            cli::opsi_set_butuh_libc(o, 1)
+        }
+        jika (*pflag).link_flags_c.panjang() > 0 {
+            cur_f: rangkaian = cli::opsi_link_flags_c(o)
+            jika cur_f.panjang() == 0 {
+                cli::opsi_set_link_flags_c(o, (*pflag).link_flags_c)
+            } lainnya {
+                cli::opsi_set_link_flags_c(o, stdrangkaian::gabung(stdrangkaian::gabung(cur_f, " "), (*pflag).link_flags_c))
+            }
+        }
+    }
+    simpan_temps: b64 = cli::opsi_simpan_temps(o)
+    jika mode == 4 {
+        jika cli::opsi_runtime_source(o) == 0 {
+            stdio::cetak("hinis: --emit=so memerlukan mode source (default) — runtime digabung PIC; hapus --runtime-object\n")
+            stdio::keluar(benar)
+        }
+        cli::opsi_set_pic(o, 1)
+    }
+    dbg_b0: b64 = stdwaktu::waktu_monotonik_ms()
+    kc: b64 = hinis_back::tahap_codegen_from_program_paths(
+        prog,
+        jalur_berkas,
+        verbose,
+        tingkat_opt,
+        mode,
+        simpan_temps
+    )
+    dbg_b1: b64 = stdwaktu::waktu_monotonik_ms()
+    dbg_db: b64 = dbg_b1 - dbg_b0
+    util::cetak_rinci("TIMER back(codegen+emit): %{dbg_db} ms")
+
+    hinis_front::program_bebaskan_ast(prog)
+    jika kc != 0 {
+        n_diag: b64 = diag::diag_jumlah()
+        jika n_diag == 0 {
+            stdio::cetak("utama.hi: KESALAHAN SILENT — codegen gagal tanpa diagnostik (ada_galat=benar, diag_jumlah=0)")
+        }
+        jika diag::diag_ada_galat() {
+            diag::diag_cetak()
+        }
+        stdio::cetak("utama.hi: kc != 0 program akan keluar")
+
+        stdio::keluar(benar)
+    }
+
+    codegenk::cg_simpan_akhir()
+    hirk::hir_simpan_akhir()
+
+    jika cache_dir_aktif.panjang() > 0 {
+        _sc: bensal = cache_tautan_simpan(cache_dir_aktif, cache_kunci_aktif, cli::opsi_butuh_libc(o), cli::opsi_link_flags_c(o))
+    }
+
+    simpan_cache: bensal = benar
+    jika cache_dir_aktif.panjang() == 0 {
+        simpan_cache = salah
+    }
+    jika mode != cli::MODE_OBJ_HINIS && mode != cli::MODE_EXE_HINIS {
+        simpan_cache = salah
+    }
+    jika simpan_cache {
+        n_cl: b64 = hinis_front::front_daftar_berkas_closure(nihil sebagai <rangkaian>, 0)
+        jika n_cl > 0 {
+            lebar: b64 = n_cl + 1
+            d_buf: stddaftar::Daftar = stddaftar::buat_daftar(lebar)
+            jika d_buf.kapasitas >= lebar {
+                dp0: <rangkaian> = d_buf.item sebagai <rangkaian>
+                hitung: b64 = hinis_front::front_daftar_berkas_closure(dp0, lebar)
+                jika hitung > 0 {
+                    ada_entry: bensal = salah
+                    k: b64 = 0
+                    selagi k < hitung {
+                        jika stdrangkaian::erangkaian(dp0[k], berkas_masukan) {
+                            ada_entry = benar
+                        }
+                        k = k + 1
+                    }
+                    terisi: b64 = hitung
+                    jika ada_entry == salah {
+                        dp0[hitung] = stdrangkaian::salin_rangkaian(berkas_masukan)
+                        terisi = hitung + 1
+                    }
+                    jika cache::cache_manifest_simpan(cache_meta_kompiler, cache_meta_triple, cache_meta_opt, berkas_masukan, cache_meta_akar, dp0, terisi) {
+                        cache::cache_obj_ke_store(cache_dir_aktif, cache_kunci_aktif, jalur_berkas)
+                    }
+                }
+            }
+        }
+    }
+
+    jika mode == 11 {
+        tautan_statis: b64 = cli::opsi_tautan_statis(o)
+        hinis_link::hinis_tambahan_set(cli::opsi_berkas_asm(o))
+        kl: b64 = hinis_link::hinis_link_executable_mode(jalur_berkas, berkas_keluaran, tautan_statis)
+        jika kl != 0 {
+            stdio::keluar(benar)
+        }
+        jika simpan_temps == 0 {
+            _h: b64 = stdberkas::hapusberkas(jalur_berkas)
+        }
+        jika jalankan != 0 {
+            kr: b64 = hinis_link::hinis_jalankan_berkas(berkas_keluaran)
+            jika kr != 0 {
+                stdio::keluar(benar)
+            }
+        }
+    }
+
+    jika mode == 4 {
+        kl: b64 = hinis_link::hinis_link_shared(jalur_berkas, berkas_keluaran)
+        jika kl != 0 {
+            stdio::keluar(benar)
+        }
+        jika simpan_temps == 0 {
+            _hs: b64 = stdberkas::hapusberkas(jalur_berkas)
+        }
+    }
+
+    jika mode == 6 {
+        kl: b64 = hinis_link::hinis_link_archive(jalur_berkas, berkas_keluaran)
+        jika kl != 0 {
+            stdio::keluar(benar)
+        }
+        jika simpan_temps == 0 {
+            _ha: b64 = stdberkas::hapusberkas(jalur_berkas)
+        }
+    }
+
+    riskan {
+        util::cetak_berhasil()
+    }
+
+    stdio::keluar(salah)
+
+    kembalikan 0
+}
+
+
+fs hinis_dispatch_perintah(o: <cli::OpsiPengemudi>) := b64 {
+    p: b64 = cli::opsi_perintah(o)
+    jika p == PERINTAH_BANTUAN {
+        cli::cli_cetak_bantuan()
+        stdio::keluar(salah)
+    }
+    jika p == PERINTAH_VERSI {
+        cli::cli_cetak_versi()
+        stdio::keluar(salah)
+    }
+
+    jika cli::opsi_ada_galat_parse(o) != 0 {
+        stdio::keluar(benar)
+    }
+
+    kembalikan 2
+}

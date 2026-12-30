@@ -1,0 +1,3620 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Tanggal pembuatan awal tidak diketahui. */
+/* Pembuat lupa menuliskannya. */
+/* Komentar ini ditulis pada: */
+/* Indonesia, Ahad, 08-03-2026 00.44 WIB */
+
+/* Bagian dari program Hinis */
+
+/* (c) 2025-2026 Heru Fancyson */
+
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+
+/*
+ * Binding Hinis ke LLVM
+*/
+butuh "llvm-c/Core.h"
+butuh "llvm-c/Error.h"
+butuh "llvm-c/Target.h"
+butuh "llvm-c/TargetMachine.h"
+butuh "llvm-c/ExecutionEngine.h"
+butuh "llvm-c/Analysis.h"
+butuh "llvm-c/Transforms/PassBuilder.h"
+
+
+enum LLVMLinkage {
+
+    LLVMExternalLinkage,    /**< Externally visible function */
+    LLVMAvailableExternallyLinkage,
+    LLVMLinkOnceAnyLinkage, /**< Keep one copy of function when linking (inline)*/
+    LLVMLinkOnceODRLinkage, /**< Same, but only replaced by something equivalent. */
+    LLVMLinkOnceODRAutoHideLinkage, /**< Obsolete */
+    LLVMWeakAnyLinkage,     /**< Keep one copy of function when linking (weak) */
+    LLVMWeakODRLinkage,     /**< Same, but only replaced by something equivalent. */
+    LLVMAppendingLinkage,   /**< Special purpose, only applies to global arrays */
+    LLVMInternalLinkage,    /**< Rename collisions when linking (static functions) */
+    LLVMPrivateLinkage,     /**< Like Internal, but omit from symbol table */
+    LLVMDLLImportLinkage,   /**< Obsolete */
+    LLVMDLLExportLinkage,   /**< Obsolete */
+    LLVMExternalWeakLinkage,/**< ExternalWeak linkage description */
+    LLVMGhostLinkage,       /**< Obsolete */
+    LLVMCommonLinkage,      /**< Tentative definitions */
+    LLVMLinkerPrivateLinkage, /**< Like Private, but linker removes. */
+    LLVMLinkerPrivateWeakLinkage /**< Like LinkerPrivate, but is weak. */
+
+}
+
+
+enum LLVMVisibility {
+
+    LLVMDefaultVisibility,  /**< The GV is visible */
+    LLVMHiddenVisibility,   /**< The GV is hidden */
+    LLVMProtectedVisibility /**< The GV is protected */
+
+}
+
+
+enum LLVMUnnamedAddr {
+
+    LLVMNoUnnamedAddr,    /**< Address of the GV is significant. */
+    LLVMLocalUnnamedAddr, /**< Address of the GV is locally insignificant. */
+    LLVMGlobalUnnamedAddr /**< Address of the GV is globally insignificant. */
+
+}
+
+
+enum LLVMDLLStorageClass {
+
+    LLVMDefaultStorageClass     = 0,
+    LLVMDLLImportStorageClass   = 1, /**< Function to be imported from DLL. */
+    LLVMDLLExportStorageClass   = 2  /**< Function to be accessible from DLL. */
+
+}
+
+
+enum LLVMInlineAsmDialect {
+
+    LLVMInlineAsmDialectATT,
+    LLVMInlineAsmDialectIntel
+
+}
+
+
+enum LLVMCodeGenOptLevel {
+
+    LLVMCodeGenLevelNone,
+    LLVMCodeGenLevelLess,
+    LLVMCodeGenLevelDefault,
+    LLVMCodeGenLevelAggressive
+
+}
+
+
+enum LLVMRelocMode {
+
+    LLVMRelocDefault,
+    LLVMRelocStatic,
+    LLVMRelocPIC,
+    LLVMRelocDynamicNoPic,
+    LLVMRelocROPI,
+    LLVMRelocRWPI,
+    LLVMRelocROPI_RWPI
+
+}
+
+
+enum LLVMCodeModel {
+
+    LLVMCodeModelDefault,
+    LLVMCodeModelJITDefault,
+    LLVMCodeModelTiny,
+    LLVMCodeModelSmall,
+    LLVMCodeModelKernel,
+    LLVMCodeModelMedium,
+    LLVMCodeModelLarge
+
+}
+
+
+enum LLVMVerifierFailureAction {
+
+    LLVMAbortProcessAction, /* verifier will print( to stderr and abort() */
+    LLVMPrintMessageAction, /* verifier will print( to stderr and return 1 */
+    LLVMReturnStatusAction  /* verifier will just return 1 */
+
+}
+
+
+enum LLVMCodeGenFileType {
+
+    LLVMAssemblyFile,
+    LLVMObjectFile
+
+}
+
+
+enum LLVMTypeKind {
+
+    LLVMVoidTypeKind              = 0, /**< type with no size */
+    LLVMHalfTypeKind              = 1, /**< 16 bit floating point type */
+    LLVMFloatTypeKind             = 2, /**< 32 bit floating point type */
+    LLVMDoubleTypeKind            = 3, /**< 64 bit floating point type */
+    LLVMX86_FP80TypeKind          = 4, /**< 80 bit floating point type (X87) */
+    LLVMFP128TypeKind             = 5, /**< 128 bit floating point type (112-bit mantissa)*/
+    LLVMPPC_FP128TypeKind         = 6, /**< 128 bit floating point type (two 64-bits) */
+    LLVMLabelTypeKind             = 7, /**< Labels */
+    LLVMIntegerTypeKind           = 8, /**< Arbitrary bit width integers */
+    LLVMFunctionTypeKind          = 9, /**< Functions */
+    LLVMStructTypeKind            = 10, /**< Structures */
+    LLVMArrayTypeKind             = 11, /**< Arrays */
+    LLVMPointerTypeKind           = 12, /**< Pointers */
+    LLVMVectorTypeKind            = 13, /**< Fixed width SIMD vector type */
+    LLVMMetadataTypeKind          = 14, /**< Metadata */
+    LLVMTokenTypeKind             = 16, /**< Tokens */
+    LLVMScalableVectorTypeKind    = 17, /**< Scalable SIMD vector type */
+    LLVMBFloatTypeKind            = 18, /**< 16 bit brain floating point type */
+    LLVMX86_AMXTypeKind           = 19, /**< X86 AMX */
+    LLVMTargetExtTypeKind         = 20  /**< Target extension type */
+
+}
+
+
+enum LLVMIntPredicate {
+
+    LLVMIntEQ = 32, /**< equal */
+    LLVMIntNE,      /**< not equal */
+    LLVMIntUGT,     /**< unsigned greater than */
+    LLVMIntUGE,     /**< unsigned greater or equal */
+    LLVMIntULT,     /**< unsigned less than */
+    LLVMIntULE,     /**< unsigned less or equal */
+    LLVMIntSGT,     /**< signed greater than */
+    LLVMIntSGE,     /**< signed greater or equal */
+    LLVMIntSLT,     /**< signed less than */
+    LLVMIntSLE      /**< signed less or equal */
+
+}
+
+
+enum LLVMRealPredicate {
+
+    LLVMRealPredicateFalse, /**< Always false (always folded) */
+    LLVMRealOEQ,            /**< True if ordered and equal */
+    LLVMRealOGT,            /**< True if ordered and greater than */
+    LLVMRealOGE,            /**< True if ordered and greater than or equal */
+    LLVMRealOLT,            /**< True if ordered and less than */
+    LLVMRealOLE,            /**< True if ordered and less than or equal */
+    LLVMRealONE,            /**< True if ordered and operands are unequal */
+    LLVMRealORD,            /**< True if ordered (no nans) */
+    LLVMRealUNO,            /**< True if unordered: isnan(X) | isnan(Y) */
+    LLVMRealUEQ,            /**< True if unordered or equal */
+    LLVMRealUGT,            /**< True if unordered or greater than */
+    LLVMRealUGE,            /**< True if unordered, greater than, or equal */
+    LLVMRealULT,            /**< True if unordered or less than */
+    LLVMRealULE,            /**< True if unordered, less than, or equal */
+    LLVMRealUNE,            /**< True if unordered or not equal */
+    LLVMRealPredicateTrue   /**< Always true (always folded) */
+
+}
+
+
+// Tipe opaque untuk struktur LLVM
+tipedata    LLVMModuleRef
+tipedata    LLVMContextRef
+tipedata    LLVMTypeRef
+tipedata    LLVMDIBuilderRef
+tipedata    LLVMBuilderRef
+tipedata    LLVMBasicBlockRef
+tipedata    LLVMValueRef
+tipedata    LLVMPassManagerRef
+tipedata    LLVMTargetMachineRef
+tipedata    LLVMTargetRef
+tipedata    LLVMPassBuilderOptionsRef
+tipedata    LLVMErrorRef
+tipedata    LLVMTargetDataRef
+tipedata    LLVMAttributeRef
+
+
+/**
+ * Remove a function from its containing module and deletes it.
+ *
+ * @see Function::eraseFromParent()
+ */
+rahasia luar fs Core::LLVMDeleteFunction(Fn: LLVMValueRef) := kosong
+
+fs __delete_function(Fn: LLVMValueRef) := {
+
+    riskan {
+        Core::LLVMDeleteFunction(Fn)
+    }
+}
+
+
+/**
+ * Replace all uses of values with other values.
+ *
+ * @see Value::replaceAllUsesWith()
+ */
+rahasia luar fs Core::LLVMReplaceAllUsesWith(
+    OldVal: LLVMValueRef,
+    NewVal: LLVMValueRef
+) := kosong
+
+fs __replace_all_uses_with(OldVal: LLVMValueRef, NewVal: LLVMValueRef) := {
+    riskan {
+        Core::LLVMReplaceAllUsesWith(OldVal, NewVal)
+    }
+}
+
+
+/**
+ * Create an opaque pointer type in a context.
+ *
+ * @see PointerType::get()
+ */
+rahasia luar fs Core::LLVMPointerTypeInContext(
+
+    C: LLVMContextRef,
+    AddressSpace: tb32
+
+) := LLVMTypeRef
+
+fs __pointer_type_in_context(C: LLVMContextRef, AddressSpace: tb32) := LLVMTypeRef {
+
+    riskan {
+        kembalikan Core::LLVMPointerTypeInContext(C, AddressSpace)
+    }
+}
+
+
+/**
+ * Obtain a constant that is a constant pointer pointing to NULL for a
+ * specified type.
+ */
+rahasia luar fs Core::LLVMConstPointerNull(Ty: LLVMTypeRef) := LLVMValueRef
+
+fs __const_pointer_null(Ty: LLVMTypeRef) := LLVMValueRef {
+
+    riskan {
+        kembalikan Core::LLVMConstPointerNull(Ty)
+    }
+}
+
+
+/**
+ * Create a pointer type that points to a defined type.
+ *
+ * The created type will exist in the context that its pointee type
+ * exists in.
+ *
+ * @see PointerType::get()
+ */
+rahasia luar fs Core::LLVMPointerType(
+
+    ElementType: LLVMTypeRef,
+    AddressSpace: tb32
+
+) := LLVMTypeRef
+
+fs __pointer_type(ElementType: LLVMTypeRef, AddressSpace: tb32) := LLVMTypeRef {
+
+    riskan {
+        kembalikan Core::LLVMPointerType(ElementType, AddressSpace)
+    }
+}
+
+
+/**
+ * Create a void type in a context.
+ */
+rahasia luar fs Core::LLVMVoidTypeInContext(c: LLVMContextRef) := LLVMTypeRef
+
+fs __void_type_in_contex(c: LLVMContextRef) := LLVMTypeRef {
+
+    riskan {
+        kembalikan Core::LLVMVoidTypeInContext(c)
+    }
+}
+
+
+/**
+ * @defgroup LLVMCCoreTypeInt Integer Types
+ *
+ * Functions in this section operate on integer types.
+ *
+ * @{
+ */
+
+
+/**
+ * Obtain an integer type from a context with specified bit width.
+ */
+rahasia luar fs Core::LLVMInt1TypeInContext(c: LLVMContextRef) := LLVMTypeRef // 1-bit
+
+fs __int1_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMInt1TypeInContext(c)
+    }
+}
+
+
+rahasia luar fs Core::LLVMInt8TypeInContext(c: LLVMContextRef) := LLVMTypeRef // 8-bit
+
+fs __int8_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMInt8TypeInContext(c)
+    }
+}
+
+
+rahasia luar fs Core::LLVMInt16TypeInContext(c: LLVMContextRef) := LLVMTypeRef // 16-bit
+
+fs __int16_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMInt16TypeInContext(c)
+    }
+}
+
+
+rahasia luar fs Core::LLVMInt32TypeInContext(c: LLVMContextRef) := LLVMTypeRef // 32-bit
+
+fs __int32_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMInt32TypeInContext(c)
+    }
+}
+
+
+rahasia luar fs Core::LLVMInt64TypeInContext(c: LLVMContextRef) := LLVMTypeRef // 64-bit
+
+fs __int64_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+
+    riskan {
+        kembalikan Core::LLVMInt64TypeInContext(c)
+    }
+}
+
+
+rahasia luar fs Core::LLVMInt128TypeInContext(c: LLVMContextRef) := LLVMTypeRef // 128-bit
+
+fs __int128_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMInt128TypeInContext(c)
+    }
+}
+
+/**
+ * @}
+ */
+
+
+/**
+ * @defgroup LLVMCCoreTypeFloat Floating Point Types
+ *
+ * @{
+ */
+
+/**
+ * Obtain a 16-bit floating point type from a context.
+ */
+rahasia luar fs Core::LLVMHalfTypeInContext(c: LLVMContextRef) := LLVMTypeRef // 16-bit
+
+fs __half_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMHalfTypeInContext(c)
+    }
+}
+
+
+/**
+ * Obtain a 32-bit floating point type from a context.
+ */
+rahasia luar fs Core::LLVMFloatTypeInContext(c: LLVMContextRef) := LLVMTypeRef // 32-bit
+
+fs __float_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMFloatTypeInContext(c)
+    }
+}
+
+
+/**
+ * Obtain a 64-bit floating point type from a context.
+ */
+rahasia luar fs Core::LLVMDoubleTypeInContext(c: LLVMContextRef ) := LLVMTypeRef // 64-bit
+
+fs __double_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMDoubleTypeInContext(c)
+    }
+}
+
+
+/**
+ * Obtain a 128-bit floating point type (112-bit mantissa) from a
+ * context.
+ */
+rahasia luar fs Core::LLVMFP128TypeInContext(c: LLVMContextRef) := LLVMTypeRef // 128-bit
+
+fs __fp128_type_in_context(c: LLVMContextRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMFP128TypeInContext(c)
+    }
+}
+
+/**
+ * @}
+ */
+
+
+/**
+ * Obtain a function type consisting of a specified signature.
+ *
+ * The function is defined as a tuple of a return Type, a list of
+ * parameter types, and whether the function is variadic.
+ */
+rahasia luar fs Core::LLVMFunctionType(
+
+    ReturnType:   LLVMTypeRef,
+    ParamTypes:   <LLVMTypeRef>,
+    ParamCount:   tb32,
+    IsVarArg:     bensal
+
+) := LLVMTypeRef
+
+fs __function_type(
+    ReturnType:   LLVMTypeRef,
+    ParamTypes:   <LLVMTypeRef>,
+    ParamCount:   tb32,
+    IsVarArg:     bensal
+) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMFunctionType(
+            ReturnType,
+            ParamTypes,
+            ParamCount,
+            IsVarArg
+        )
+    }
+}
+
+
+/**
+ * Add a function to a module under a specified name.
+ *
+ * @see Function::Create()
+ */
+rahasia luar fs Core::LLVMAddFunction(
+
+    module:       LLVMModuleRef,
+    Name:         rangkaian,
+    FunctionTy:   LLVMTypeRef
+
+) := LLVMValueRef
+
+fs __add_function(
+    module:       LLVMModuleRef,
+    Name:         rangkaian,
+    FunctionTy:   LLVMTypeRef
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMAddFunction(module, Name, FunctionTy)
+    }
+}
+
+
+/**
+ * Obtain a Function value from a Module by its name.
+ *
+ * The returned value corresponds to a Function value.
+ *
+ * @see Module::getFunction()
+ */
+rahasia luar fs Core::LLVMGetNamedFunction(
+
+    module:   LLVMModuleRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __get_named_function(
+    module:   LLVMModuleRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMGetNamedFunction(module, Name)
+    }
+}
+
+
+/**
+ * @defgroup LLVMCCoreValueConstantGlobals Global Values
+ *
+ * This group contains functions that operate on global values. Functions in
+ * this group relate to functions in the GlobalValue class tree.
+ *
+ * @see GlobalValue
+ *
+ * @{
+ */
+
+rahasia luar fs Core::LLVMGetGlobalParent(Global: LLVMValueRef) := LLVMModuleRef
+
+fs __get_global_parent(Global: LLVMValueRef) := LLVMModuleRef {
+  
+    riskan {
+        kembalikan Core::LLVMGetGlobalParent(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMIsDeclaration(Global: LLVMValueRef) := bensal
+
+fs __is_declration(Global: LLVMValueRef) := bensal {
+    
+    riskan {
+        kembalikan Core::LLVMIsDeclaration(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetLinkage(Global: LLVMValueRef) := LLVMLinkage
+
+fs __get_linkage(Global: LLVMValueRef) := LLVMLinkage {
+  
+    riskan {
+        kembalikan Core::LLVMGetLinkage(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMSetLinkage(
+
+    Global:   LLVMValueRef,
+    Linkage:  LLVMLinkage
+
+) := kosong
+
+fs __set_linkage(
+    Global:   LLVMValueRef,
+    Linkage:  LLVMLinkage
+) := {
+    
+    riskan {
+        Core::LLVMSetLinkage(Global, Linkage)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetSection(Global: LLVMValueRef) := rangkaian
+
+fs __get_section(Global: LLVMValueRef) := rangkaian {
+    
+    riskan {
+        kembalikan Core::LLVMGetSection(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMSetSection(
+
+    Global:     LLVMValueRef,
+    Section:    kekal rangkaian
+
+) := kosong
+
+fs __set_section(
+    Global:     LLVMValueRef,
+    Section:    kekal rangkaian
+) := {
+    
+    riskan {
+        Core::LLVMSetSection(Global, Section)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetVisibility(Global: LLVMValueRef) := LLVMVisibility
+
+fs __get_visibility(Global: LLVMValueRef) := LLVMVisibility {
+    
+    riskan {
+        kembalikan Core::LLVMGetVisibility(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMSetVisibility(
+
+    Global:   LLVMValueRef,
+    Viz:      LLVMVisibility
+
+) := kosong
+
+fs __set_visibility(
+    Global:   LLVMValueRef,
+    Viz:      LLVMVisibility
+) := {
+  
+    riskan {
+        Core::LLVMSetVisibility(Global, Viz)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetDLLStorageClass(Global: LLVMValueRef) := LLVMDLLStorageClass
+
+fs __get_dll_storage_class(Global: LLVMValueRef) := LLVMDLLStorageClass {
+  
+    riskan {
+        kembalikan Core::LLVMGetDLLStorageClass(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMSetDLLStorageClass(
+
+    Global:   LLVMValueRef,
+    Class:    LLVMDLLStorageClass
+
+) := kosong
+
+fs __set_dll_storage_class(
+    Global:   LLVMValueRef,
+    Class:    LLVMDLLStorageClass
+) := {
+    
+    riskan {
+        Core::LLVMSetDLLStorageClass(Global, Class)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetUnnamedAddress(Global: LLVMValueRef) := LLVMUnnamedAddr
+
+fs __get_unnamed_address(Global: LLVMValueRef) := LLVMUnnamedAddr {
+  
+    riskan {
+        kembalikan Core::LLVMGetUnnamedAddress(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMSetUnnamedAddress(
+
+    Global:         LLVMValueRef,
+    UnnamedAddr:    LLVMUnnamedAddr
+
+) := kosong
+
+fs __set_unnamed_address(
+    Global:         LLVMValueRef,
+    UnnamedAddr:    LLVMUnnamedAddr
+) := {
+    
+    riskan {
+        Core::LLVMSetUnnamedAddress(Global, UnnamedAddr)
+    }
+}
+
+
+rahasia luar fs Core::LLVMPrintTypeToString(val: LLVMTypeRef) := rangkaian
+
+fs __print_type_to_string(val: LLVMTypeRef) := rangkaian {
+    
+    riskan {
+        kembalikan Core::LLVMPrintTypeToString(val)
+    }
+}
+
+
+// STRUCT
+rahasia luar fs Core::LLVMStructCreateNamed(
+
+    ctx:    LLVMContextRef,
+    Name:   rangkaian
+
+) := LLVMTypeRef
+
+fs __struct_create_named(
+    ctx:    LLVMContextRef,
+    Name:   rangkaian
+) := LLVMTypeRef {
+  
+    riskan {
+        kembalikan Core::LLVMStructCreateNamed(ctx, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMStructSetBody(
+
+    StructTy:       LLVMTypeRef,
+    ElementTypes:   LLVMTypeRef,
+    ElementCount:   tb32,
+    Packed:         bensal
+
+) := kosong
+
+fs __struct_set_body(
+    StructTy:       LLVMTypeRef,
+    ElementTypes:   LLVMTypeRef,
+    ElementCount:   tb32,
+    Packed:         bensal
+) := {
+  
+    riskan {
+        Core::LLVMStructSetBody(StructTy, ElementTypes, ElementCount, Packed)
+    }
+}
+
+
+rahasia luar fs Core::LLVMPositionBuilderAtEnd(
+
+    Builder:    LLVMBuilderRef,
+    Block:      LLVMBasicBlockRef
+
+) := kosong
+
+fs __position_builder_at_end(
+    Builder:    LLVMBuilderRef,
+    Block:      LLVMBasicBlockRef
+) := {
+    
+    riskan {
+        Core::LLVMPositionBuilderAtEnd(Builder, Block)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetInsertBlock(Builder: LLVMBuilderRef) := LLVMBasicBlockRef
+
+fs __get_insert_block(Builder: LLVMBuilderRef) := LLVMBasicBlockRef {
+    
+    riskan {
+        kembalikan Core::LLVMGetInsertBlock(Builder)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetEntryBasicBlock(Fn: LLVMValueRef) := LLVMBasicBlockRef
+
+fs __get_entry_basic_block(Fn: LLVMValueRef) := LLVMBasicBlockRef {
+    riskan {
+        kembalikan Core::LLVMGetEntryBasicBlock(Fn)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetFirstInstruction(BB: LLVMBasicBlockRef) := LLVMValueRef
+
+fs __get_first_instruction(BB: LLVMBasicBlockRef) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMGetFirstInstruction(BB)
+    }
+}
+
+
+rahasia luar fs Core::LLVMPositionBuilderBefore(
+    Builder: LLVMBuilderRef,
+    Inst:    LLVMValueRef
+) := kosong
+
+fs __position_builder_before(Builder: LLVMBuilderRef, Inst: LLVMValueRef) := kosong {
+    riskan {
+        Core::LLVMPositionBuilderBefore(Builder, Inst)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildLoad2(
+
+    Builder:      LLVMBuilderRef,
+    Ty:           LLVMTypeRef,
+    PointerVal:   LLVMValueRef,
+    Name:         rangkaian
+
+) := LLVMValueRef
+
+fs __build_load2(
+    Builder:      LLVMBuilderRef,
+    Ty:           LLVMTypeRef,
+    PointerVal:   LLVMValueRef,
+    Name:         rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildLoad2(Builder, Ty, PointerVal, Name)
+    }
+}
+
+
+/**
+ * Obtain the type of a value.
+ *
+ * @see Value::getType()
+ */
+rahasia luar fs Core::LLVMTypeOf(Val: LLVMValueRef) := LLVMTypeRef
+
+fs __type_of(Val: LLVMValueRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMTypeOf(Val)
+    }
+}
+
+
+/* BE-44: tipe fungsi dari deklarasi/definisi global (untuk call tip b32/luar). */
+rahasia luar fs Core::LLVMGlobalGetValueType(Global: LLVMValueRef) := LLVMTypeRef
+
+fs __global_get_value_type(Global: LLVMValueRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMGlobalGetValueType(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetInlineAsm(
+
+    Ty:                 LLVMTypeRef,
+    AsmString:          rangkaian,
+    AsmStringSize:      bmatra,
+    Constraints:        rangkaian,
+    ConstraintsSize:    bmatra,
+    HasSideEffects:     bensal,
+    IsAlignStack:       bensal,
+    Dialect:            LLVMInlineAsmDialect,
+    CanThrow:           bensal
+
+) := LLVMValueRef
+
+fs __get_inline_asm(
+    Ty:                 LLVMTypeRef,
+    AsmString:          rangkaian,
+    AsmStringSize:      bmatra,
+    Constraints:        rangkaian,
+    ConstraintsSize:    bmatra,
+    HasSideEffects:     bensal,
+    IsAlignStack:       bensal,
+    Dialect:            LLVMInlineAsmDialect,
+    CanThrow:           bensal
+) := LLVMValueRef {
+  
+    riskan {
+        kembalikan Core::LLVMGetInlineAsm(
+            Ty,
+            AsmString,
+            AsmStringSize,
+            Constraints,
+            ConstraintsSize,
+            HasSideEffects,
+            IsAlignStack,
+            Dialect,
+            CanThrow
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildCall2(
+
+    B:          LLVMBuilderRef,
+    Ty:         LLVMTypeRef,
+    Fn:         LLVMValueRef,
+    Args:       <LLVMValueRef>,
+    NumArgs:    tb32,
+    Name:       rangkaian
+
+) := LLVMValueRef
+
+fs __build_call2(
+    B:          LLVMBuilderRef,
+    Ty:         LLVMTypeRef,
+    Fn:         LLVMValueRef,
+    Args:       <LLVMValueRef>,
+    NumArgs:    tb32,
+    Name:       rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildCall2(
+            B,
+            Ty,
+            Fn,
+            Args,
+            NumArgs,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildBitCast(
+
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_bit_cast(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildBitCast(B, Val, DestTy, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildPointerCast(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef
+
+fs __build_pointer_cast(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    riskan {
+        
+        kembalikan Core::LLVMBuildPointerCast(B, Val, DestTy, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetElementType(Ty: LLVMTypeRef) := LLVMTypeRef
+
+fs __get_element_type(Ty: LLVMTypeRef) := LLVMTypeRef {
+    riskan {
+        kembalikan Core::LLVMGetElementType(Ty)
+    }
+    kembalikan nihil sebagai LLVMTypeRef
+}
+
+
+rahasia luar fs Core::LLVMStructGetTypeAtIndex(
+    StructTy: LLVMTypeRef,
+    i: tb32
+) := LLVMTypeRef
+
+fs __struct_get_type_at_index(
+    StructTy: LLVMTypeRef,
+    i: tb32
+) := LLVMTypeRef {
+    riskan {
+        kembalikan Core::LLVMStructGetTypeAtIndex(StructTy, i)
+    }
+    kembalikan nihil sebagai LLVMTypeRef
+}
+
+
+// STRUCTUR
+rahasia luar fs Core::LLVMStructTypeInContext(
+
+    C:              LLVMContextRef,
+    ElementTypes:   LLVMTypeRef,
+    ElementCount:   tb32,
+    Packed:         bensal
+
+) := LLVMTypeRef
+
+fs __struct_type_in_context(
+    C:              LLVMContextRef,
+    ElementTypes:   LLVMTypeRef,
+    ElementCount:   tb32,
+    Packed:         bensal
+) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMStructTypeInContext(
+            C,
+            ElementTypes,
+            ElementCount,
+            Packed
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMPrintValueToString(Val: LLVMValueRef) := rangkaian
+
+fs __print_value_to_string(Val: LLVMValueRef) := rangkaian {
+    
+    riskan {
+        kembalikan Core::LLVMPrintValueToString(Val)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstInt(
+
+    IntTy:        LLVMTypeRef,
+    N:            tb64,
+    SignExtend:   bensal
+
+) := LLVMValueRef
+
+fs __const_int(
+    IntTy:        LLVMTypeRef,
+    N:            tb64,
+    SignExtend:   bensal
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMConstInt(IntTy, N, SignExtend)
+    }
+}
+
+
+/* Literal integer lebar (i128/u128) dari teks desimal/hex — tanpa trunc i64. */
+rahasia luar fs Core::LLVMConstIntOfString(
+    IntTy: LLVMTypeRef,
+    Text: rangkaian,
+    Radix: tb8
+) := LLVMValueRef
+
+fs __const_int_of_string(
+    IntTy: LLVMTypeRef,
+    Text: rangkaian,
+    Radix: tb8
+) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMConstIntOfString(IntTy, Text, Radix)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstNeg(ConstantVal: LLVMValueRef) := LLVMValueRef
+
+fs __const_neg(ConstantVal: LLVMValueRef) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMConstNeg(ConstantVal)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstIntOfArbitraryPrecision(
+
+    IntTy: LLVMTypeRef,
+    NumWords: tb32,
+    Words: <tb64>
+
+) := LLVMValueRef
+
+fs __const_int_of_arbitrary_precision(
+    IntTy: LLVMTypeRef,
+    NumWords: tb32,
+    Words: <tb64>
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMConstIntOfArbitraryPrecision(IntTy, NumWords, Words)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetTypeKind(Ty: LLVMTypeRef) := LLVMTypeKind
+
+fs __get_type_kind(Ty: LLVMTypeRef) := LLVMTypeKind {
+    
+    riskan {
+        kembalikan Core::LLVMGetTypeKind(Ty)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetIntTypeWidth(IntegerTy: LLVMTypeRef) := tb32
+
+fs __get_int_type_width(IntegerTy: LLVMTypeRef) := tb32 {
+    riskan {
+        kembalikan Core::LLVMGetIntTypeWidth(IntegerTy)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildNeg(
+
+    B:      LLVMBuilderRef,
+    V:      LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_neg(
+    B:      LLVMBuilderRef,
+    V:      LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildNeg(B, V, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildFNeg(
+
+    B:      LLVMBuilderRef,
+    V:      LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_f_neg(
+
+    B:      LLVMBuilderRef,
+    V:      LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildFNeg(B, V, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstReal(
+
+    RealTy:   LLVMTypeRef,
+    N:        a64
+
+) := LLVMValueRef
+
+fs __const_real(
+    RealTy:   LLVMTypeRef,
+    N:        a64
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMConstReal(RealTy, N)
+    }
+}
+
+rahasia luar fs Core::LLVMConstRealOfString(
+    RealTy:   LLVMTypeRef,
+    Text:     rangkaian
+) := LLVMValueRef
+
+fs __const_real_of_string(
+    RealTy:   LLVMTypeRef,
+    Text:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMConstRealOfString(RealTy, Text)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildGlobalStringPtr(
+
+    B:      LLVMBuilderRef,
+    Str:    rangkaian,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_global_string_ptr(
+    B:      LLVMBuilderRef,
+    Str:    rangkaian,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildGlobalStringPtr(B, Str, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetParamTypes(
+
+    FunctionTy:   LLVMTypeRef,
+    Dest:         <LLVMTypeRef>
+
+) := kosong
+
+rahasia luar fs Core::LLVMCountParamTypes(
+
+    FunctionTy:   LLVMTypeRef
+
+) := tb32
+
+fs __count_param_types(
+
+    FunctionTy:   LLVMTypeRef
+
+) := tb32 {
+    riskan {
+        kembalikan Core::LLVMCountParamTypes(FunctionTy)
+    }
+}
+
+fs __get_param_types(
+
+    FunctionTy:   LLVMTypeRef,
+    Dest:         <LLVMTypeRef>
+
+) := {
+    
+    riskan {
+        Core::LLVMGetParamTypes(FunctionTy, Dest)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetParam(
+
+    Fn:       LLVMValueRef,
+    Index:    tb32
+
+) := LLVMValueRef
+
+fs __get_param(
+    Fn:       LLVMValueRef,
+    Index:    tb32
+) := LLVMValueRef {
+  
+    riskan {
+        kembalikan Core::LLVMGetParam(Fn, Index)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildSIToFP(
+
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_si_to_fp(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildSIToFP(
+            B,
+            Val,
+            DestTy,
+            Name
+        )
+    }
+}
+  
+
+rahasia luar fs Core::LLVMBuildFPToSI(
+
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_fp_to_si(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildFPToSI(
+            B,
+            Val,
+            DestTy,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildFAdd(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_f_add(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildFAdd(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildFSub(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_f_sub(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildFSub(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildFMul(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_f_mul(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildFMul(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildFDiv(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_f_div(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildFDiv(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildAdd(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_add(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildAdd(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildSub(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_sub(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+  
+    riskan {
+        kembalikan Core::LLVMBuildSub(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildMul(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_mul(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+  
+    riskan {
+        kembalikan Core::LLVMBuildMul(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildSDiv(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_s_div(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildSDiv(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildUDiv(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_u_div(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMBuildUDiv(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildSRem(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_s_rem(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildSRem(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildURem(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_u_rem(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMBuildURem(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildAnd(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_and(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildAnd(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildOr(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_or(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildOr(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildXor(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_xor(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildXor(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildShl(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_shl(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildShl(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildAShr(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_a_shr(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildAShr(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+ 
+
+rahasia luar fs Core::LLVMBuildStore(
+
+    B:      LLVMBuilderRef,
+    Val:    LLVMValueRef,
+    Ptr:    LLVMValueRef
+
+) := LLVMValueRef
+
+fs __build_store(
+    B:      LLVMBuilderRef,
+    Val:    LLVMValueRef,
+    Ptr:    LLVMValueRef
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildStore(B, Val, Ptr)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetBasicBlockParent(BB: LLVMBasicBlockRef) := LLVMValueRef
+
+fs __get_basic_block_parent(BB: LLVMBasicBlockRef) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMGetBasicBlockParent(BB)
+    }
+}
+
+
+rahasia luar fs Core::LLVMAppendBasicBlockInContext(
+
+    C:      LLVMContextRef,
+    Fn:     LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMBasicBlockRef
+
+fs __append_basic_block_in_context(
+    C:      LLVMContextRef,
+    Fn:     LLVMValueRef,
+    Name:   rangkaian
+) := LLVMBasicBlockRef {
+    
+    riskan {
+        kembalikan Core::LLVMAppendBasicBlockInContext(C, Fn, Name)
+    }
+}
+
+
+/* Comparisons */
+rahasia luar fs Core::LLVMBuildICmp(
+
+    B:      LLVMBuilderRef,
+    Op:     LLVMIntPredicate,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs _langit_build_i_cmp(
+    B:      LLVMBuilderRef,
+    Op:     LLVMIntPredicate,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildICmp(B, Op, LHS, RHS, Name)
+    }
+}
+
+fs __build_i_cmp(
+    B:      LLVMBuilderRef,
+    Op:     LLVMIntPredicate,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    kembalikan _langit_build_i_cmp(B, Op, LHS, RHS, Name)
+}
+
+
+rahasia luar fs Core::LLVMBuildBr(
+
+    B:      LLVMBuilderRef,
+    Dest:   LLVMBasicBlockRef
+
+) := LLVMValueRef
+
+fs __build_br(
+    B:      LLVMBuilderRef,
+    Dest:   LLVMBasicBlockRef
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildBr(B, Dest)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildCondBr(
+
+    B:      LLVMBuilderRef,
+    If:     LLVMValueRef,
+    Then:   LLVMBasicBlockRef,
+    Else:   LLVMBasicBlockRef
+
+) := LLVMValueRef
+
+fs __build_cond_br(
+    B:      LLVMBuilderRef,
+    If:     LLVMValueRef,
+    Then:   LLVMBasicBlockRef,
+    Else:   LLVMBasicBlockRef
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildCondBr(B, If, Then, Else)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstNull(Ty: LLVMTypeRef) := LLVMValueRef /* all zeroes */
+
+fs __const_null(Ty: LLVMTypeRef) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMConstNull(Ty)
+    }
+}
+
+
+rahasia luar fs Core::LLVMIsNull(Val: LLVMValueRef) := tb32
+
+fs __is_null(Val: LLVMValueRef) := bensal {
+    riskan {
+        jika Val == (nihil sebagai LLVMValueRef) {
+            kembalikan benar
+        }
+        jika Core::LLVMIsNull(Val) != (0 sebagai tb32) {
+            kembalikan benar
+        }
+        kembalikan salah
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildAlloca(
+
+    B:      LLVMBuilderRef,
+    Ty:     LLVMTypeRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_alloca(
+    B:      LLVMBuilderRef,
+    Ty:     LLVMTypeRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildAlloca(B, Ty, Name)
+    }
+}
+
+
+/* Miscellaneous instructions */
+rahasia luar fs Core::LLVMBuildPhi(
+
+    B:      LLVMBuilderRef,
+    Ty:     LLVMTypeRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_phi(
+    B:      LLVMBuilderRef,
+    Ty:     LLVMTypeRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildPhi(B, Ty, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMAddIncoming(
+
+    PhiNode:          LLVMValueRef,
+    IncomingValues:   <LLVMValueRef> ,
+    IncomingBlocks:   <LLVMBasicBlockRef>,
+    Count:            tb32
+
+) := kosong
+
+fs __add_incoming(
+    PhiNode:          LLVMValueRef,
+    IncomingValues:   <LLVMValueRef> ,
+    IncomingBlocks:   <LLVMBasicBlockRef>,
+    Count:            tb32
+) := {
+    
+    riskan {
+        Core::LLVMAddIncoming(PhiNode, IncomingValues, IncomingBlocks, Count)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildFCmp(
+
+    B:      LLVMBuilderRef,
+    Op:     LLVMRealPredicate,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_f_cmp(
+    B:      LLVMBuilderRef,
+    Op:     LLVMRealPredicate,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildFCmp(B, Op, LHS, RHS, Name)
+    }
+}
+
+
+/**
+ * Obtain the global context instance.
+ */
+rahasia luar fs Core::LLVMGetGlobalContext() := LLVMContextRef
+
+fs __get_global_context() := LLVMContextRef {
+    
+    riskan {
+        kembalikan Core::LLVMGetGlobalContext()
+    }
+}
+
+
+/** Create a new LLVM context (owned — pair with LLVMContextDispose). */
+rahasia luar fs Core::LLVMContextCreate() := LLVMContextRef
+
+fs __context_create() := LLVMContextRef {
+    riskan {
+        kembalikan Core::LLVMContextCreate()
+    }
+}
+
+
+rahasia luar fs Core::LLVMContextDispose(ctx: LLVMContextRef) := kosong
+
+fs __context_dispose(ctx: LLVMContextRef) := {
+    riskan {
+        Core::LLVMContextDispose(ctx)
+    }
+}
+
+
+rahasia luar fs Core::LLVMModuleCreateWithNameInContext(
+
+    name:   rangkaian,
+    ctx:    LLVMContextRef
+
+) := LLVMModuleRef
+
+fs __module_create_with_name_in_context(
+    name:   rangkaian,
+    ctx:    LLVMContextRef
+) := LLVMModuleRef {
+    
+    riskan {
+        kembalikan Core::LLVMModuleCreateWithNameInContext(name, ctx)
+    }
+}
+
+
+rahasia luar fs Core::LLVMCreateBuilderInContext(ctx: LLVMContextRef) := LLVMBuilderRef
+
+fs __create_builder_in_context(ctx: LLVMContextRef) := LLVMBuilderRef {
+    
+    riskan {
+        kembalikan Core::LLVMCreateBuilderInContext(ctx)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildNot(
+
+    B:      LLVMBuilderRef,
+    V:      LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_not(
+    B:      LLVMBuilderRef,
+    V:      LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildNot(B, V, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildGEP2(
+
+    B:            LLVMBuilderRef,
+    Ty:           LLVMTypeRef,
+    Pointer:      LLVMValueRef,
+    Indices:      <LLVMValueRef>,
+    NumIndices:   tb32,
+    Name:         rangkaian
+
+) := LLVMValueRef
+
+fs __build_gep2(
+    B:            LLVMBuilderRef,
+    Ty:           LLVMTypeRef,
+    Pointer:      LLVMValueRef,
+    Indices:      <LLVMValueRef>,
+    NumIndices:   tb32,
+    Name:         rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildGEP2(
+            B,
+            Ty,
+            Pointer,
+            Indices,
+            NumIndices,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMSetValueName2(
+
+    Val:        LLVMValueRef, 
+    Name:       rangkaian,
+    NameLen:    bmatra
+
+) := kosong
+
+fs __set_value_name2(
+    Val:        LLVMValueRef, 
+    Name:       rangkaian,
+    NameLen:    bmatra
+) := {
+    
+    riskan {
+        Core::LLVMSetValueName2(Val, Name, NameLen)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstArray(
+
+    ElementTy:      LLVMTypeRef,
+    ConstantVals:   <LLVMValueRef>,
+    Length:         tb32
+
+) := LLVMValueRef
+
+fs __const_array(
+    ElementTy:      LLVMTypeRef,
+    ConstantVals:   <LLVMValueRef>,
+    Length:         tb32
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMConstArray(ElementTy, ConstantVals, Length)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstStructInContext(
+
+    C:              LLVMContextRef,
+    ConstantVals:   <LLVMValueRef>,
+    Count:          tb32,
+    Packed:         bensal
+
+) := LLVMValueRef
+
+fs __const_struct_in_context(
+    C:              LLVMContextRef,
+    ConstantVals:   <LLVMValueRef>,
+    Count:          tb32,
+    Packed:         bensal
+) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMConstStructInContext(C, ConstantVals, Count, Packed)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstBitCast(ConstantVal: LLVMValueRef, ToType: LLVMTypeRef) := LLVMValueRef
+
+fs __const_bit_cast(ConstantVal: LLVMValueRef, ToType: LLVMTypeRef) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMConstBitCast(ConstantVal, ToType)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetUndef(Ty: LLVMTypeRef) := LLVMValueRef
+
+fs __get_undef(Ty: LLVMTypeRef) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMGetUndef(Ty)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildInsertValue(
+
+    B:      LLVMBuilderRef,
+    AggVal: LLVMValueRef,
+    EltVal: LLVMValueRef,
+    EltIdx: tb32,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_insert_value(
+    B:      LLVMBuilderRef,
+    AggVal: LLVMValueRef,
+    EltVal: LLVMValueRef,
+    EltIdx: tb32,
+    Name:   rangkaian
+) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMBuildInsertValue(B, AggVal, EltVal, EltIdx, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildExtractValue(
+
+    B:      LLVMBuilderRef,
+    AggVal: LLVMValueRef,
+    EltIdx: tb32,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_extract_value(
+    B:      LLVMBuilderRef,
+    AggVal: LLVMValueRef,
+    EltIdx: tb32,
+    Name:   rangkaian
+) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMBuildExtractValue(B, AggVal, EltIdx, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstInBoundsGEP2(
+
+    Ty:                 LLVMTypeRef,
+    ConstantVal:        LLVMValueRef,
+    ConstantIndices:    <LLVMValueRef>,
+    NumIndices:         tb32
+
+) := LLVMValueRef
+
+fs __const_inbounds_gep2(
+    Ty:                 LLVMTypeRef,
+    ConstantVal:        LLVMValueRef,
+    ConstantIndices:    <LLVMValueRef>,
+    NumIndices:         tb32
+) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMConstInBoundsGEP2(Ty, ConstantVal, ConstantIndices, NumIndices)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetInitializer(Global: LLVMValueRef) := LLVMValueRef
+
+fs __get_initializer(Global: LLVMValueRef) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMGetInitializer(Global)
+    }
+}
+
+
+rahasia luar fs Core::LLVMSetAlignment(V: LLVMValueRef, Bytes: tb32) := kosong
+
+fs __set_alignment(V: LLVMValueRef, Bytes: tb32) := {
+    
+    riskan {
+        Core::LLVMSetAlignment(V, Bytes)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetTypeContext(Ty: LLVMTypeRef) := LLVMContextRef
+
+fs __get_type_context(Ty: LLVMTypeRef) := LLVMContextRef {
+    riskan {
+        kembalikan Core::LLVMGetTypeContext(Ty)
+    }
+}
+
+rahasia luar fs Core::LLVMStructType(
+
+    ElementTypes:   <LLVMTypeRef>,
+    ElementCount:   tb32,
+    Packed:         bensal
+
+) := LLVMTypeRef
+
+/* Modul Gen2 = LLVMContextCreate() privat. LLVMStructType (tanpa context)
+ * memakai global context → "Function context does not match Module context"
+ * dan VerifierPass smash. Ambil context dari elemen[0]. */
+fs __struct_type(
+    ElementTypes:   <LLVMTypeRef>,
+    ElementCount:   tb32,
+    Packed:         bensal
+) := LLVMTypeRef {
+    
+    riskan {
+        jika ElementCount > (0 sebagai tb32) && ElementTypes != (nihil sebagai <LLVMTypeRef>) {
+             t0: LLVMTypeRef = (*ElementTypes)
+             C: LLVMContextRef = Core::LLVMGetTypeContext(t0)
+            /* Paritas FFI __struct_type_in_context: ElementTypes sebagai nilai ptr. */
+            kembalikan Core::LLVMStructTypeInContext(
+                C,
+                ElementTypes sebagai LLVMTypeRef,
+                ElementCount,
+                Packed
+            )
+        }
+        kembalikan Core::LLVMStructType(ElementTypes, ElementCount, Packed)
+    }
+}
+
+
+rahasia luar fs Core::LLVMArrayType(
+
+    ElementType:    LLVMTypeRef,
+    ElementCount:   tb32
+
+) := LLVMTypeRef
+
+fs __array_type(
+    ElementType:    LLVMTypeRef,
+    ElementCount:   tb32
+) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMArrayType(ElementType, ElementCount)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetArrayLength(ArrayTy: LLVMTypeRef) := tb32
+
+fs __get_array_length(ArrayTy: LLVMTypeRef) := b64 {
+    riskan {
+        kembalikan Core::LLVMGetArrayLength(ArrayTy) sebagai b64
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildStructGEP2(
+
+    B:          LLVMBuilderRef,
+    Ty:         LLVMTypeRef,
+    Pointer:    LLVMValueRef,
+    Idx:        tb32,
+    Name:       rangkaian
+
+) := LLVMValueRef
+
+fs __build_struct_gep2(
+    B:          LLVMBuilderRef,
+    Ty:         LLVMTypeRef,
+    Pointer:    LLVMValueRef,
+    Idx:        tb32,
+    Name:       rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildStructGEP2(
+            B,
+            Ty,
+            Pointer,
+            Idx,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMConstIntGetZExtValue(ConstantVal: LLVMValueRef) := tb64
+
+fs __const_int_get_z_ext_value(ConstantVal: LLVMValueRef) := tb64 {
+    
+    riskan {
+        kembalikan Core::LLVMConstIntGetZExtValue(ConstantVal)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetNamedGlobal(
+
+    M:      LLVMModuleRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __get_named_global(
+    M:      LLVMModuleRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMGetNamedGlobal(M, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMAddGlobal(
+
+    M:      LLVMModuleRef,
+    Ty:     LLVMTypeRef,
+    Name:   kekal rangkaian
+
+) := LLVMValueRef
+
+fs __add_global(
+    M:      LLVMModuleRef,
+    Ty:     LLVMTypeRef,
+    Name:   kekal rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMAddGlobal(M, Ty, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildFPExt(
+
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_fp_ext(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildFPExt(B, Val, DestTy, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildFPTrunc(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef
+
+fs __build_fp_trunc(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    riskan {
+        kembalikan Core::LLVMBuildFPTrunc(B, Val, DestTy, Name)
+    }
+}
+
+
+/* Terminators */
+rahasia luar fs Core::LLVMBuildRet(
+
+    B:    LLVMBuilderRef,
+    V:    LLVMValueRef
+
+) := LLVMValueRef
+
+fs __build_ret(
+    B:    LLVMBuilderRef,
+    V:    LLVMValueRef
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildRet(B, V)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildRetVoid(B: LLVMBuilderRef) := LLVMValueRef
+
+fs __build_ret_void(B: LLVMBuilderRef) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildRetVoid(B)
+    }
+}
+
+
+/* Casts */
+rahasia luar fs Core::LLVMBuildTrunc(
+
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_trunc(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildTrunc(B, Val, DestTy, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildZExt(
+
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_zext(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildZExt(B, Val, DestTy, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildSExt(
+
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_sext(
+    B:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildSExt(B, Val, DestTy, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildLShr(
+
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_l_shr(
+    B:      LLVMBuilderRef,
+    LHS:    LLVMValueRef,
+    RHS:    LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildLShr(
+            B,
+            LHS,
+            RHS,
+            Name
+        )
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildSelect(
+
+    B:      LLVMBuilderRef,
+    If:     LLVMValueRef,
+    Then:   LLVMValueRef,
+    Else:   LLVMValueRef,
+    Name:   rangkaian
+
+) := LLVMValueRef
+
+fs __build_select(
+    B:      LLVMBuilderRef,
+    If:     LLVMValueRef,
+    Then:   LLVMValueRef,
+    Else:   LLVMValueRef,
+    Name:   rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildSelect(
+            B,
+            If,
+            Then,
+            Else,
+            Name
+        )
+    }
+}
+
+
+/**
+ * Set the personality function attached to the function.
+ *
+ * @see Function::setPersonalityFn()
+ */
+rahasia luar fs Core::LLVMSetPersonalityFn(
+
+    Fn:               LLVMValueRef,
+    PersonalityFn:    LLVMValueRef
+
+) := kosong
+
+fs __set_personality_fn(
+    Fn:               LLVMValueRef,
+    PersonalityFn:    LLVMValueRef
+) := {
+    
+    riskan {
+        Core::LLVMSetPersonalityFn(Fn, PersonalityFn)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildLandingPad(
+
+    B:            LLVMBuilderRef,
+    Ty:           LLVMTypeRef,
+    PersFn:       LLVMValueRef,
+    NumClauses:   tb32,
+    Name:         rangkaian
+
+) := LLVMValueRef
+
+fs __build_landing_pad(
+    B:            LLVMBuilderRef,
+    Ty:           LLVMTypeRef,
+    PersFn:       LLVMValueRef,
+    NumClauses:   tb32,
+    Name:         rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildLandingPad(B, Ty, PersFn, NumClauses, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetBasicBlockTerminator(BB: LLVMBasicBlockRef) := LLVMValueRef
+
+fs __get_basic_block_terminator(BB: LLVMBasicBlockRef) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMGetBasicBlockTerminator(BB)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildSwitch(
+
+    Builder:    LLVMBuilderRef,
+    V:          LLVMValueRef,
+    Else:       LLVMBasicBlockRef,
+    NumCases:   tb32
+
+) := LLVMValueRef
+
+fs __build_switch(
+    Builder:    LLVMBuilderRef,
+    V:          LLVMValueRef,
+    Else:       LLVMBasicBlockRef,
+    NumCases:   tb32
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildSwitch(Builder, V, Else, NumCases)
+    }
+}
+
+
+/* Add a case to the switch instruction */
+rahasia luar fs Core::LLVMAddCase(
+
+    Switch:   LLVMValueRef,
+    OnVal:    LLVMValueRef,
+    Dest:     LLVMBasicBlockRef
+
+) := kosong
+
+fs __add_case(
+    Switch:   LLVMValueRef,
+    OnVal:    LLVMValueRef,
+    Dest:     LLVMBasicBlockRef
+) := {
+    
+    riskan {
+        Core::LLVMAddCase(Switch, OnVal, Dest)
+    }
+}
+  
+
+rahasia luar fs Core::LLVMBuildUnreachable(Builder: LLVMBuilderRef) := LLVMValueRef
+
+fs __build_unreachable(Builder: LLVMBuilderRef) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildUnreachable(Builder)
+    }
+}
+
+
+/**
+ * Obtain the Type this function Type returns.
+ */
+rahasia luar fs Core::LLVMGetReturnType(FunctionTy: LLVMTypeRef) := LLVMTypeRef
+
+fs __get_return_type(FunctionTy: LLVMTypeRef) := LLVMTypeRef {
+    
+    riskan {
+        kembalikan Core::LLVMGetReturnType(FunctionTy)
+    }
+}
+
+
+rahasia luar fs Core::LLVMGetModuleContext(module: LLVMModuleRef) := LLVMContextRef
+
+fs __get_module_context(module:LLVMModuleRef) := LLVMContextRef {
+    
+    riskan {
+        kembalikan Core::LLVMGetModuleContext(module)
+    }
+}
+
+
+// === 6. EMIT OBJEK / ASM / LLVM IR ===
+/**
+ * Print a representation of a module to a file. The ErrorMessage needs to be
+ * disposed with LLVMDisposeMessage. Returns 0 on success, 1 otherwise.
+ *
+ * @see Module::stdio::cetak("%{}")
+ */
+rahasia luar fs Core::LLVMPrintModuleToFile(
+
+    module:     LLVMModuleRef,
+    filename:   rangkaian,
+    error:      <rangkaian>
+
+) := bensal
+
+fs __print_module_to_file(
+    module:     LLVMModuleRef,
+    filename:   rangkaian,
+    error:      <rangkaian>
+) := bensal {
+    
+    riskan {
+        kembalikan Core::LLVMPrintModuleToFile(module, filename, error)
+    }
+}
+
+
+// DEBUG
+/**
+ * Return a string representation of the module. Use
+ * LLVMDisposeMessage to free the string.
+ *
+ * @see Module::stdio::cetak("%{}")
+ */
+rahasia luar fs Core::LLVMPrintModuleToString(module: LLVMModuleRef) := rangkaian
+
+fs __print_module_to_string(module: LLVMModuleRef) := rangkaian {
+    
+    riskan {
+        kembalikan Core::LLVMPrintModuleToString(module)
+    }
+}
+
+
+// DISPOSE
+rahasia luar fs Core::LLVMDisposeMessage(message: rangkaian) := kosong
+
+fs __dispose_message(message: rangkaian) := {
+    
+    riskan {
+        Core::LLVMDisposeMessage(message)
+    }
+}
+
+
+rahasia luar fs Core::LLVMDisposeModule(module: LLVMModuleRef) := kosong
+
+fs __dispose_module(module: LLVMModuleRef) := {
+    
+    riskan {
+        Core::LLVMDisposeModule(module)
+    }
+}
+
+
+rahasia luar fs Core::LLVMDisposeBuilder(builder: LLVMBuilderRef) := kosong
+
+fs __dispose_builder(builder: LLVMBuilderRef) := {
+    
+    riskan {
+        Core::LLVMDisposeBuilder(builder)
+    }
+}
+
+
+/* Verifies that a module is valid, taking the specified action if not.
+   OutMessage must be disposed with LLVMDisposeMessage.
+   Action: b32 (bukan enum-ptr) — FFI Gen2 melower enum sebagai ptr null
+   sehingga LLVMAbortProcessAction (0) selalu terpanggil → abort/stack-smash.
+   Nilai: 0=AbortProcess, 1=PrintMessage, 2=ReturnStatus (llvm-c/Analysis.h).
+   Return: b32 (LLVMBool/int) — jangan i64/bensal mentah: bit tinggi rax bisa
+   sampah → false-positive "invalid". */
+rahasia luar fs Core::LLVMVerifyModule(
+
+    M:            LLVMModuleRef, 
+    Action:       b32,
+    OutMessage:   <rangkaian>
+
+) := b32
+
+fs __verify_module(
+    M:            LLVMModuleRef, 
+    Action:       b32,
+    OutMessage:   <rangkaian>
+) := bensal {
+    
+    riskan {
+         r: b32 = Core::LLVMVerifyModule(M, Action, OutMessage)
+        /* 0 = valid, non-zero = invalid */
+        kembalikan r != (0 sebagai b32)
+    }
+}
+
+
+/* Casts */
+rahasia luar fs Core::LLVMBuildPtrToInt(
+
+    b:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef,
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_ptr_to_int(
+    b:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef, 
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildPtrToInt(b, Val, DestTy, Name)
+    }
+}
+
+
+rahasia luar fs Core::LLVMBuildIntToPtr(
+
+    b:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef, 
+    Name:     rangkaian
+
+) := LLVMValueRef
+
+fs __build_int_to_ptr(
+    b:        LLVMBuilderRef,
+    Val:      LLVMValueRef,
+    DestTy:   LLVMTypeRef, 
+    Name:     rangkaian
+) := LLVMValueRef {
+    
+    riskan {
+        kembalikan Core::LLVMBuildIntToPtr(b, Val, DestTy, Name)
+    }
+}
+
+
+/**
+ * Set the target triple for a module.
+ *
+ * @see Module::setTargetTriple()
+ */
+rahasia luar fs Core::LLVMSetTarget(
+
+    M:        LLVMModuleRef,
+    Triple:   kekal rangkaian
+
+) := kosong
+
+fs __set_target(M: LLVMModuleRef, Triple: kekal rangkaian) := {
+    
+    riskan {
+        Core::LLVMSetTarget(M, Triple)
+    }
+}
+
+
+/**
+ * Create a string attribute.
+ */
+rahasia luar fs Core::LLVMCreateStringAttribute(
+
+    C:          LLVMContextRef,
+    K:          kekal rangkaian,
+    KLength:    tb32,
+    V:          kekal rangkaian,
+    VLength:    tb32
+
+) := LLVMAttributeRef
+
+fs __create_string_attribute(
+    C:          LLVMContextRef,
+    K:          kekal rangkaian,
+    KLength:    tb32,
+    V:          kekal rangkaian,
+    VLength:    tb32
+) := LLVMAttributeRef {
+    
+    riskan {
+        kembalikan Core::LLVMCreateStringAttribute(C, K, KLength, V, VLength)
+    }
+}
+
+
+/**
+ * Add an attribute to a function.
+ *
+ * @see Function::addAttribute()
+ */
+rahasia luar fs Core::LLVMAddAttributeAtIndex(
+
+    F:      LLVMValueRef,
+    Idx:    b32, /* LLVMAttributeIndex */
+    A:      LLVMAttributeRef
+
+) := kosong
+
+fs __add_attribute_at_index(
+    F:      LLVMValueRef,
+    Idx:    b32, /* LLVMAttributeIndex */
+    A:      LLVMAttributeRef
+) := {
+    
+    riskan {
+        Core::LLVMAddAttributeAtIndex(F, Idx, A)
+    }
+}
+
+
+/**
+ * Create a ConstantDataSequential and initialize it with a string.
+ *
+ * @see ConstantDataArray::getString()
+ */
+rahasia luar fs Core::LLVMConstStringInContext2(
+
+    C:                  LLVMContextRef,
+    Str:                kekal rangkaian,
+    Length:             bmatra,
+    DontNullTerminate:  b32 // LLVMBool
+
+) := LLVMValueRef
+
+fs __const_string_in_context2(
+    C:                  LLVMContextRef,
+    Str:                kekal rangkaian,
+    Length:             bmatra,
+    DontNullTerminate:  bensal
+) := LLVMValueRef {
+
+    riskan {
+        kembalikan Core::LLVMConstStringInContext2(C, Str, Length, DontNullTerminate sebagai b32)
+    }
+}
+
+
+/**
+ * Create a ConstantDataSequential with string content in the global context.
+ *
+ * This is the same as LLVMConstStringInContext except it operates on the
+ * global context.
+ *
+ * @see LLVMConstStringInContext()
+ * @see ConstantDataArray::getString()
+ */
+rahasia luar fs Core::LLVMConstString(
+
+    Str:                kekal rangkaian,
+    Length:             tb32,
+    DontNullTerminate:  b32 // LLVMBool
+
+) := LLVMValueRef
+
+fs __const_string(
+    Str:                kekal rangkaian,
+    Length:             tb32,
+    DontNullTerminate:  bensal
+) := LLVMValueRef {
+
+    riskan {
+        kembalikan Core::LLVMConstString(Str, Length, DontNullTerminate sebagai b32)
+    }
+}
+
+
+/**
+ * @defgroup LLVMCoreValueConstantGlobalVariable Global Variables
+ *
+ * This group contains functions that operate on global variable values.
+ *
+ * @see GlobalVariable
+ *
+ * @{
+ */
+rahasia luar fs Core::LLVMSetInitializer(
+
+    GlobalVar:      LLVMValueRef,
+    ConstantVal:    LLVMValueRef
+
+) := kosong
+
+fs __set_initializer(GlobalVar: LLVMValueRef, ConstantVal: LLVMValueRef) := {
+    
+    riskan {
+        Core::LLVMSetInitializer(GlobalVar, ConstantVal)
+    }
+}
+
+
+rahasia luar fs Core::LLVMSetGlobalConstant(
+
+    GlobalVar:      LLVMValueRef,
+    IsConstant:     b32 // LLVMBool
+
+) := kosong
+
+fs __set_global_constant(GlobalVar: LLVMValueRef, IsConstant: bensal) := {
+
+    riskan {
+        Core::LLVMSetGlobalConstant(GlobalVar, IsConstant sebagai b32)
+    }
+}
+
+
+/**
+ * Obtain the target triple for a module.
+ *
+ * @see Module::getTargetTriple()
+ */
+rahasia luar fs Core::LLVMGetTarget(M: LLVMModuleRef) := rangkaian
+
+fs __get_target(M: LLVMModuleRef) := rangkaian {
+    
+    riskan {
+        kembalikan Core::LLVMGetTarget(M)
+    }
+}
+
+
+/*
+unsigned LLVMGetAttributeCountAtIndex(LLVMValueRef F, LLVMAttributeIndex Idx);
+void LLVMGetAttributesAtIndex(LLVMValueRef F, LLVMAttributeIndex Idx,
+                              LLVMAttributeRef *Attrs);
+LLVMAttributeRef LLVMGetEnumAttributeAtIndex(LLVMValueRef F,
+                                             LLVMAttributeIndex Idx,
+                                             unsigned KindID);
+LLVMAttributeRef LLVMGetStringAttributeAtIndex(LLVMValueRef F,
+                                               LLVMAttributeIndex Idx,
+                                               const char *K, unsigned KLen);
+void LLVMRemoveEnumAttributeAtIndex(LLVMValueRef F, LLVMAttributeIndex Idx,
+                                    unsigned KindID);
+void LLVMRemoveStringAttributeAtIndex(LLVMValueRef F, LLVMAttributeIndex Idx,
+                                      const char *K, unsigned KLen);
+*/
+
+
+/**
+ * Attribute index are either LLVMAttributeReturnIndex,
+ * LLVMAttributeFunctionIndex or a parameter number from 1 to N.
+ */
+ /*
+enum {
+  LLVMAttributeReturnIndex = 0U,
+  // ISO C restricts enumerator values to range of 'int'
+  // (4294967295 is too large)
+  // LLVMAttributeFunctionIndex = ~0U,
+  LLVMAttributeFunctionIndex = -1,
+};
+
+typedef unsigned LLVMAttributeIndex;
+*/
+
+
+/**
+ * Create a new set of options for a PassBuilder
+ *
+ * Ownership of the returned instance is given to the client, and they are
+ * responsible for it. The client should call LLVMDisposePassBuilderOptions
+ * to free the pass builder options.
+ */
+rahasia luar fs PassBuilder::LLVMCreatePassBuilderOptions() := LLVMPassBuilderOptionsRef
+
+fs __create_pass_builder_options() := LLVMPassBuilderOptionsRef {
+    
+    riskan {
+        kembalikan PassBuilder::LLVMCreatePassBuilderOptions()
+    }
+}
+
+
+rahasia luar fs PassBuilder::LLVMPassBuilderOptionsSetLoopUnrolling(
+
+    Options:          LLVMPassBuilderOptionsRef,
+    LoopUnrolling:    b32
+
+) := kosong
+
+fs __pass_builder_options_set_loop_unrolling(
+    Options:          LLVMPassBuilderOptionsRef,
+    LoopUnrolling:    bensal
+) := {
+
+    riskan {
+        PassBuilder::LLVMPassBuilderOptionsSetLoopUnrolling(Options, LoopUnrolling sebagai b32)
+    }
+}
+
+
+/**
+ * Toggle adding the VerifierPass for the PassBuilder, ensuring all functions
+ * inside the module is valid.
+ */
+rahasia luar fs PassBuilder::LLVMPassBuilderOptionsSetVerifyEach(
+
+    Options:      LLVMPassBuilderOptionsRef,
+    VerifyEach:   b32
+
+) := kosong
+
+fs __pass_builder_options_set_verify_each(
+    Options:      LLVMPassBuilderOptionsRef,
+    VerifyEach:   bensal
+) := {
+
+    riskan {
+        PassBuilder::LLVMPassBuilderOptionsSetVerifyEach(Options, VerifyEach sebagai b32)
+    }
+}
+
+rahasia luar fs PassBuilder::LLVMPassBuilderOptionsSetLoopInterleaving(Options: LLVMPassBuilderOptionsRef, LoopInterleaving: b32) := kosong
+rahasia luar fs PassBuilder::LLVMPassBuilderOptionsSetLoopVectorization(Options: LLVMPassBuilderOptionsRef, LoopVectorization: b32) := kosong
+rahasia luar fs PassBuilder::LLVMPassBuilderOptionsSetSLPVectorization(Options: LLVMPassBuilderOptionsRef, SLPVectorization: b32) := kosong
+rahasia luar fs PassBuilder::LLVMPassBuilderOptionsSetMergeFunctions(Options: LLVMPassBuilderOptionsRef, MergeFunctions: b32) := kosong
+
+fs __pass_builder_options_set_loop_interleaving(Options: LLVMPassBuilderOptionsRef, LoopInterleaving: bensal) := {
+    riskan { PassBuilder::LLVMPassBuilderOptionsSetLoopInterleaving(Options, LoopInterleaving sebagai b32) }
+}
+fs __pass_builder_options_set_loop_vectorization(Options: LLVMPassBuilderOptionsRef, LoopVectorization: bensal) := {
+    riskan { PassBuilder::LLVMPassBuilderOptionsSetLoopVectorization(Options, LoopVectorization sebagai b32) }
+}
+fs __pass_builder_options_set_slp_vectorization(Options: LLVMPassBuilderOptionsRef, SLPVectorization: bensal) := {
+    riskan { PassBuilder::LLVMPassBuilderOptionsSetSLPVectorization(Options, SLPVectorization sebagai b32) }
+}
+fs __pass_builder_options_set_merge_functions(Options: LLVMPassBuilderOptionsRef, MergeFunctions: bensal) := {
+    riskan { PassBuilder::LLVMPassBuilderOptionsSetMergeFunctions(Options, MergeFunctions sebagai b32) }
+}
+
+//kekal passes: rangkaian = "default<O3>,mem2reg,instcombine,gvn,simplifycfg,dse,loop-unroll,loop-vectorize";
+
+
+rahasia luar fs PassBuilder::LLVMRunPasses(
+
+    module:     LLVMModuleRef,
+    Passes:     rangkaian,
+    tm:         LLVMTargetMachineRef,
+    Options:    LLVMPassBuilderOptionsRef
+
+) := LLVMErrorRef
+
+fs __run_passes(
+    module:     LLVMModuleRef,
+    Passes:     rangkaian,
+    tm:         LLVMTargetMachineRef,
+    Options:    LLVMPassBuilderOptionsRef
+) := LLVMErrorRef {
+    
+    riskan {
+        kembalikan PassBuilder::LLVMRunPasses(module, Passes, tm, Options)
+    }
+}
+
+
+/*
+fs LLVMErrorSuccess() := b64 {
+    kembalikan 0
+}
+*/
+//konst LLVMErrorSuccess_ = 0
+
+
+rahasia luar fs PassBuilder::LLVMGetErrorMessage(Err: LLVMErrorRef) := rangkaian
+
+fs __get_error_message(Err: LLVMErrorRef) := rangkaian {
+    
+    riskan {
+        kembalikan PassBuilder::LLVMGetErrorMessage(Err)
+    }
+}
+
+
+/**
+ * Dispose of a heap-allocated PassBuilderOptions instance
+ */
+rahasia luar fs PassBuilder::LLVMDisposePassBuilderOptions(Options: LLVMPassBuilderOptionsRef) := kosong
+
+fs __dispose_pass_builder_options(Options: LLVMPassBuilderOptionsRef) := {
+    
+    riskan {
+        PassBuilder::LLVMDisposePassBuilderOptions(Options)
+    }
+}
+
+
+/** Computes the ABI size of a type in bytes for a target.
+    See the method DataLayout::getTypeAllocSize. */
+rahasia luar fs Target::LLVMABISizeOfType(
+
+    TD:   LLVMTargetDataRef,
+    Ty:   LLVMTypeRef
+
+) := tb64
+
+fs __abi_size_of_type(
+    TD:   LLVMTargetDataRef,
+    Ty:   LLVMTypeRef
+) := tb64 {
+    
+    riskan {
+        kembalikan Target::LLVMABISizeOfType(TD, Ty)
+    }
+}
+
+
+/**
+ * Obtain the data layout for a module.
+ *
+ * @see Module::getDataLayout()
+ */
+rahasia luar fs Target::LLVMGetModuleDataLayout(M: LLVMModuleRef) := LLVMTargetDataRef
+
+fs __get_module_data_layout(M: LLVMModuleRef) := LLVMTargetDataRef {
+    
+    riskan {
+        kembalikan Target::LLVMGetModuleDataLayout(M)
+    }
+}
+
+
+/**
+ * Set the data layout for a module.
+ *
+ * @see Module::setDataLayout()
+ */
+rahasia luar fs Target::LLVMSetModuleDataLayout(
+
+    M:    LLVMModuleRef,
+    DL:   LLVMTargetDataRef
+
+) := kosong
+
+fs __set_module_data_layout(M: LLVMModuleRef, DL: LLVMTargetDataRef) := {
+    
+    riskan {
+        Target::LLVMSetModuleDataLayout(M, DL)
+    }
+}
+
+
+/** Deallocates a TargetData.
+    See the destructor DataLayout::~DataLayout. */
+rahasia luar fs Target::LLVMDisposeTargetData(TD: LLVMTargetDataRef) := kosong
+
+fs __dispose_target_data(TD: LLVMTargetDataRef) := {
+    
+    riskan {
+        Target::LLVMDisposeTargetData(TD)
+    }
+}
+
+
+rahasia luar fs TargetMachine::LLVMGetDefaultTargetTriple() := rangkaian
+
+fs __get_deafult_target_triple() := rangkaian {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMGetDefaultTargetTriple()
+    }
+}
+
+
+rahasia luar fs TargetMachine::LLVMGetHostCPUName() := rangkaian
+
+fs __get_host_cpu_name() := rangkaian {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMGetHostCPUName()
+    }
+}
+
+
+rahasia luar fs TargetMachine::LLVMGetFirstTarget() := LLVMTargetRef
+
+fs __get_first_target() := LLVMTargetRef {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMGetFirstTarget()
+    }
+}
+
+
+/** Get the host CPU's features as a string. The result needs to be disposed
+  with LLVMDisposeMessage. */
+rahasia luar fs TargetMachine::LLVMGetHostCPUFeatures() := rangkaian
+
+fs __get_host_cpu_features() := rangkaian {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMGetHostCPUFeatures()
+    }
+}
+
+
+/*===-- Target ------------------------------------------------------------===*/
+/** Finds the target corresponding to the given name and stores it in \p T.
+  Returns 0 on success. */
+rahasia luar fs TargetMachine::LLVMGetTargetFromName(Name: rangkaian) := LLVMTargetRef
+
+fs __get_target_from_name(Name: rangkaian) := LLVMTargetRef {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMGetTargetFromName(Name)
+    }
+}
+
+
+/** Finds the target corresponding to the given triple and stores it in \p T.
+  Returns 0 on success. Optionally returns any error in ErrorMessage.
+  Use LLVMDisposeMessage to dispose the message. */
+// ErrorMessage: penunjuk<rangkaian> -> susunan[rangkaian]
+rahasia luar fs TargetMachine::LLVMGetTargetFromTriple(
+
+    Triple:         rangkaian,
+    T:              <LLVMTargetRef>,
+    ErrorMessage:   <rangkaian>
+
+) := bensal
+
+fs __get_target_from_triple(
+    Triple:         rangkaian,
+    T:              <LLVMTargetRef>,
+    ErrorMessage:   <rangkaian>
+) := bensal {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMGetTargetFromTriple(Triple, T, ErrorMessage)
+    }
+}
+
+
+rahasia luar fs TargetMachine::LLVMTargetMachineEmitToFile(
+
+    machine:    LLVMTargetMachineRef,
+    module:     LLVMModuleRef,
+    filename:   rangkaian,
+    codegen:    LLVMCodeGenFileType,    // LLVMCodeGenFileType: 0=Assembly, 1=Object
+    error:      <rangkaian>
+
+) := bensal
+
+fs __target_machine_emit_to_file(
+    machine:    LLVMTargetMachineRef,
+    module:     LLVMModuleRef,
+    filename:   rangkaian,
+    codegen:    LLVMCodeGenFileType,    // LLVMCodeGenFileType: 0=Assembly, 1=Object
+    error:      <rangkaian>
+) := bensal {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMTargetMachineEmitToFile(machine, module, filename, codegen, error)
+    }
+}
+
+
+/** Dispose the LLVMTargetMachineRef instance generated by
+  LLVMCreateTargetMachine. */
+rahasia luar fs TargetMachine::LLVMDisposeTargetMachine(tm: LLVMTargetMachineRef) := kosong
+
+fs __dispose_target_machine(tm: LLVMTargetMachineRef) := {
+    
+    riskan {
+        TargetMachine::LLVMDisposeTargetMachine(tm)
+    }
+}
+
+
+/** Creates a new TargetMachine. See Target::createTargetMachine */
+rahasia luar fs TargetMachine::LLVMCreateTargetMachine(
+
+    T:            LLVMTargetRef,
+    Triple:       rangkaian,
+    CPU:          rangkaian,
+    Features:     rangkaian,
+    level:        LLVMCodeGenOptLevel,
+    Reloc:        LLVMRelocMode,
+    CodeModel:    LLVMCodeModel
+
+) := LLVMTargetMachineRef
+
+fs __create_target_machine(
+    T:            LLVMTargetRef,
+    Triple:       rangkaian,
+    CPU:          rangkaian,
+    Features:     rangkaian,
+    level:        LLVMCodeGenOptLevel,
+    Reloc:        LLVMRelocMode,
+    CodeModel:    LLVMCodeModel
+) := LLVMTargetMachineRef {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMCreateTargetMachine(
+            T, Triple, CPU, Features, level, Reloc, CodeModel
+        )
+    }
+}
+
+
+/** Returns the description  of a target. See Target::getDescription */
+rahasia luar fs TargetMachine::LLVMGetTargetDescription(T: LLVMTargetRef) := rangkaian
+
+fs __get_target_description(T:LLVMTargetRef) := rangkaian {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMGetTargetDescription(T)
+    }
+}
+
+
+//rahasia luar fs LLVMInitializeAllTargets() kosong; // Tidak ada
+//rahasia luar fs LLVMInitializeAllTargetInfos() kosong; // Tidak ada
+//rahasia luar fs LLVMInitializeAllTargetMCs() kosong; // Tidak ada
+//rahasia luar fs LLVMInitializeAllAsmPrinters() kosong; // Tidak ada
+//rahasia luar fs LLVMInitializeAllAsmParsers() kosong; // Tidak ada
+//rahasia luar fs LLVMInitializeNativeTarget() kosong; // Tidak ada
+//rahasia luar fs LLVMInitializeNativeAsmPrinter() kosong; // Tidak ada
+
+
+/** Normalize a target triple. The result needs to be disposed with
+  LLVMDisposeMessage. */
+rahasia luar fs TargetMachine::LLVMNormalizeTargetTriple(triple: rangkaian) := rangkaian
+
+fs __normalize_target_triple(triple: rangkaian) := rangkaian {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMNormalizeTargetTriple(triple)
+    }
+}
+
+
+/** Create a DataLayout based on the targetMachine. */
+rahasia luar fs TargetMachine::LLVMCreateTargetDataLayout(T: LLVMTargetMachineRef) := LLVMTargetDataRef
+
+fs __create_target_data_layout(T: LLVMTargetMachineRef) := LLVMTargetDataRef {
+    
+    riskan {
+        kembalikan TargetMachine::LLVMCreateTargetDataLayout(T)
+    }
+}
+
+
+/**
+ * Dispose of the given error message.
+ */
+rahasia luar fs Error::LLVMDisposeErrorMessage(ErrMsg: rangkaian) := kosong
+
+fs __dispose_error_message(ErrMsg: rangkaian) := {
+    
+    riskan {
+        Error::LLVMDisposeErrorMessage(ErrMsg)
+    }
+}
+
+
+// Dapatkan fungsi cetak
+/* BE-61: pecah nested call / cast tip agar RAST Path B aman (hindari korupsi load). */
+fs __get_cetak_function(mod: LLVMModuleRef, ctx: LLVMContextRef) := LLVMValueRef {
+    riskan {
+         i8t: LLVMTypeRef = __int8_type_in_context(ctx)
+         nol: tb32 = 0
+         i8_ptr: LLVMTypeRef = __pointer_type(i8t, nol)
+         i64t: LLVMTypeRef = __int64_type_in_context(ctx)
+         nparam: tb32 = 1
+         cetak_type: LLVMTypeRef = __function_type(i64t, &i8_ptr, nparam, salah)
+         cetak_func: LLVMValueRef = __add_function(mod, "cetak", cetak_type)
+        __set_linkage(cetak_func, LLVMExternalLinkage)
+        kembalikan cetak_func
+    }
+}
+
+
+// Fungsi dari berkas: pustaka/llvm/llvm_target.c
+
+// INGAT! Deklarasi ini tidak membuat:
+// func->is_c = 1
+// Karena, ini bisa dari file objek bahasa apa saja, maupun dari Hinis sendiri.
+// Yang jelas-jelas fungsi dari library C adalah yang memiliki namespace library C itu sendiri.
+// Jadi, func->is_c harus tetap 0
+rahasia luar fs TargetMachine::__init_llvm_get_target(
+
+    t:      rangkaian,
+    tar:    LLVMTargetRef,
+    e:      <rangkaian>
+
+) := LLVMTargetRef
+
+fs __init_llvm_get_target2(
+    t:      rangkaian,
+    tar:    LLVMTargetRef,
+    e:      <rangkaian>
+) := LLVMTargetRef {
+
+    riskan {
+        kembalikan TargetMachine::__init_llvm_get_target(t, tar, e)
+    }
+}
+
+rahasia luar fs TargetMachine::LLVMInitializeX86TargetInfo() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeX86Target() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeX86TargetMC() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeX86AsmPrinter() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeX86AsmParser() := kosong
+
+rahasia luar fs TargetMachine::LLVMInitializeAArch64TargetInfo() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeAArch64Target() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeAArch64TargetMC() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeAArch64AsmPrinter() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeAArch64AsmParser() := kosong
+
+rahasia luar fs TargetMachine::LLVMInitializeRISCVTargetInfo() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeRISCVTarget() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeRISCVTargetMC() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeRISCVAsmPrinter() := kosong
+rahasia luar fs TargetMachine::LLVMInitializeRISCVAsmParser() := kosong
+
+fs __initialize_native_target() := bensal {
+    riskan {
+        TargetMachine::LLVMInitializeX86TargetInfo()
+        TargetMachine::LLVMInitializeX86Target()
+        TargetMachine::LLVMInitializeX86TargetMC()
+        TargetMachine::LLVMInitializeX86AsmPrinter()
+        TargetMachine::LLVMInitializeX86AsmParser()
+
+        TargetMachine::LLVMInitializeAArch64TargetInfo()
+        TargetMachine::LLVMInitializeAArch64Target()
+        TargetMachine::LLVMInitializeAArch64TargetMC()
+        TargetMachine::LLVMInitializeAArch64AsmPrinter()
+        TargetMachine::LLVMInitializeAArch64AsmParser()
+
+        TargetMachine::LLVMInitializeRISCVTargetInfo()
+        TargetMachine::LLVMInitializeRISCVTarget()
+        TargetMachine::LLVMInitializeRISCVTargetMC()
+        TargetMachine::LLVMInitializeRISCVAsmPrinter()
+        TargetMachine::LLVMInitializeRISCVAsmParser()
+    }
+    kembalikan salah
+}

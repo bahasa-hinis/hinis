@@ -1,0 +1,104 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Uji konversi (cast) antar tipe numerik.
+ * Konvensi: terus memeriksa semua tahap; kembalikan 0 = lulus,
+ *           kembalikan !=0 = kode tahap pertama yang gagal.
+ *
+ * CATATAN ANALISIS STABILITAS (backend Gen3):
+ *  DITEMUKAN BUG: cast ke tipe integer sempit (b8/b16/b32/tb8/tb16/tb32)
+ *  adalah NO-OP (identity). Nilai 64-bit penuh dipertahankan tanpa
+ *  pemotongan lebar-tipe, tanpa wrap, dan tanpa sign-extension:
+ *    255  -> b8  -> b64 = 255  (harus -1)          [K1 gagal]
+ *    256  -> b8  -> b64 = 256  (harus 0)           [K3 gagal]
+ *    -129 -> b8  -> b64 = -129 (harus 127)         [K5 gagal]
+ *    70000-> b16 -> b64 = 70000 (harus 4464)       [K6/K7 gagal]
+ *    -1   -> tb32-> b64 = -1   (harus 4294967295)  [K9 gagal]
+ *  Disasm: cast b8 hanyalah mov reg-reg, tanpa and/movzx/movsx.
+ *  Tipe yang benar-benar 64-bit (b64/tb64/bmatra/b128) LULUS semua.
+ *  Uji memakai harapan matematis; kegagalan = bug identity di atas.
+ */
+
+fs utama() := b64 {
+     gagal_pertama: b64 = 0
+
+    /* ── b8: 255 harus jadi -1 (sign-extend) ── */
+     a: b64 = 255
+     b: b8 = a sebagai b8
+     c: b64 = b sebagai b64
+    jika c != (0 - 1) { jika gagal_pertama == 0 { gagal_pertama = 1 } }
+
+    /* ── tb8: 255 harus tetap 255 ── */
+     d: tb8 = a sebagai tb8
+     e: b64 = d sebagai b64
+    jika e != 255 { jika gagal_pertama == 0 { gagal_pertama = 2 } }
+
+    /* ── b8: 256 harus wrap ke 0 ── */
+     a256: b64 = 256
+     b256: b8 = a256 sebagai b8
+     c256: b64 = b256 sebagai b64
+    jika c256 != 0 { jika gagal_pertama == 0 { gagal_pertama = 3 } }
+
+    /* ── tb8: 256 harus wrap ke 0 ── */
+     d256: tb8 = a256 sebagai tb8
+     e256: b64 = d256 sebagai b64
+    jika e256 != 0 { jika gagal_pertama == 0 { gagal_pertama = 4 } }
+
+    /* ── b8: -129 harus wrap ke 127 ── */
+     a129: b64 = 0 - 129
+     b129: b8 = a129 sebagai b8
+     c129: b64 = b129 sebagai b64
+    jika c129 != 127 { jika gagal_pertama == 0 { gagal_pertama = 5 } }
+
+    /* ── b16: 70000 harus terpotong ke 4464 ── */
+     a700: b64 = 70000
+     h: b16 = a700 sebagai b16
+     i: b64 = h sebagai b64
+    jika i != 4464 { jika gagal_pertama == 0 { gagal_pertama = 6 } }
+
+    /* ── tb16: 70000 harus terpotong ke 4464 ── */
+     l: tb16 = a700 sebagai tb16
+     m: b64 = l sebagai b64
+    jika m != 4464 { jika gagal_pertama == 0 { gagal_pertama = 7 } }
+
+    /* ── b32: 70000 muat, harus tetap 70000 ── */
+     j: b32 = a700 sebagai b32
+     k: b64 = j sebagai b64
+    jika k != 70000 { jika gagal_pertama == 0 { gagal_pertama = 8 } }
+
+    /* ── tb32: 4294967295 = -1 sebagai tb32 ── */
+     u: b64 = 0 - 1
+     v: tb32 = u sebagai tb32
+     w: b64 = v sebagai b64
+    jika w != 4294967295 { jika gagal_pertama == 0 { gagal_pertama = 9 } }
+
+    /* ── b64/b128/bmatra: tanpa pemotongan ── */
+     o: b128 = a700 sebagai b128
+     p: b64 = o sebagai b64
+    jika p != 70000 { jika gagal_pertama == 0 { gagal_pertama = 10 } }
+
+     q: bmatra = a700 sebagai bmatra
+     r: b64 = q sebagai b64
+    jika r != 70000 { jika gagal_pertama == 0 { gagal_pertama = 11 } }
+
+    /* ── tb64: -1 harus jadi 18446744073709551615 ── */
+     s: tb64 = u sebagai tb64
+     t: b64 = s sebagai b64
+    jika t != (0 - 1) { jika gagal_pertama == 0 { gagal_pertama = 12 } }
+
+    kembalikan gagal_pertama
+}

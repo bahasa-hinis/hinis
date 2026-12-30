@@ -1,0 +1,39 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdterm: konsistensi ukuran tty/cadangan + fd tak sah. */
+butuh "std/stdio"
+butuh "std/stdterm"
+
+fs utama() := b64 {
+     g: b64 = 0
+    jika stdterm::lebar(9999) != 0 {
+        g = g + 1
+    }
+    jika stdterm::adalah_tty(9999) != salah {
+        g = g + 2
+    }
+    jika stdterm::adalah_tty(1) {
+        jika stdterm::lebar(1) < 1 || stdterm::tinggi(1) < 1 {
+            g = g + 3
+        }
+    } lainnya {
+        jika stdterm::lebar_stdout(80) != 80 || stdterm::lebar_stdout(42) != 42 {
+            g = g + 4
+        }
+    }
+    kembalikan g
+}

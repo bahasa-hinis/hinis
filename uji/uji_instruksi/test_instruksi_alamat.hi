@@ -1,0 +1,139 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdmemori"
+
+ g_val: b64 = 100
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+fs utama() := b64 {
+    /* 1. &var lokal → deref baca/tulis */
+     x: b64 = 5
+     px: <b64> = &x
+    riskan {
+        jika *px != 5 { kembalikan 1 }
+        *px = 6
+    }
+    jika x != 6 { kembalikan 2 }
+
+    /* 2. &global */
+     pg: <b64> = &g_val
+    riskan {
+        jika *pg != 100 { kembalikan 3 }
+        *pg = 200
+    }
+    jika g_val != 200 { kembalikan 4 }
+
+    /* 3. &struct.field */
+     t: Titik = Titik { x: 1, y: 2 }
+     ptx: <b64> = &t.x
+    riskan {
+        jika *ptx != 1 { kembalikan 5 }
+        *ptx = 11
+    }
+    jika t.x != 11 { kembalikan 6 }
+     pty: <b64> = &t.y
+    riskan {
+        jika *pty != 2 { kembalikan 7 }
+        *pty = 22
+    }
+    jika t.y != 22 { kembalikan 8 }
+
+    /* 4. &arr[konst] → deref baca/tulis */
+     arr: [b64 :> 4] = [10, 20, 30, 40]
+     pa1: <b64> = &arr[1]
+    riskan {
+        jika *pa1 != 20 { kembalikan 9 }
+        *pa1 = 99
+    }
+    jika arr[1] != 99 { kembalikan 10 }
+
+    /* 5. &arr[dyn] */
+     i5: b64 = 2
+     pa2: <b64> = &arr[i5]
+    riskan {
+        jika *pa2 != 30 { kembalikan 11 }
+    }
+
+    /* 6. &(*q) (identitas deref) */
+     q: <b64> = &x
+     rq: <b64> = nihil
+    riskan {
+        rq = &(*q)
+    }
+    jika rq != q { kembalikan 12 }
+
+    /* 7. *p pada heap buffer */
+     buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(32)
+    }
+     pb: <b64> = buf sebagai <b64>
+    riskan {
+        *pb = 777
+        jika *pb != 777 { kembalikan 13 }
+    }
+
+    /* 8. &mat[i][j] konstanta 2D */
+     mat: [[b64 :> 2] :> 2] = [[1, 2], [3, 4]]
+     pm: <b64> = &mat[1][1]
+    riskan {
+        jika *pm != 4 { kembalikan 14 }
+        *pm = 44
+    }
+    jika mat[1][1] != 44 { kembalikan 15 }
+
+    /* 9. &mat[i][j] dinamis 2D */
+     i9: b64 = 0
+     j9: b64 = 1
+     pd9: <b64> = &mat[i9][j9]
+    riskan {
+        jika *pd9 != 2 { kembalikan 16 }
+        *pd9 = 22
+    }
+    jika mat[0][1] != 22 { kembalikan 17 }
+
+    /* 10. &vol[i][j][k] konstanta 3D */
+     vol: [[[b64 :> 2] :> 2] :> 2] = [
+        [[1, 2], [3, 4]],
+        [[5, 6], [7, 8]]
+    ]
+     pv: <b64> = &vol[1][0][1]
+    riskan {
+        jika *pv != 6 { kembalikan 18 }
+        *pv = 66
+    }
+    jika vol[1][0][1] != 66 { kembalikan 19 }
+
+    /* 11. &vol[i][j][k] dinamis 3D */
+     vi9: b64 = 1
+     vj9: b64 = 1
+     vk9: b64 = 0
+     pv9: <b64> = &vol[vi9][vj9][vk9]
+    riskan {
+        jika *pv9 != 7 { kembalikan 20 }
+        *pv9 = 77
+    }
+    jika vol[1][1][0] != 77 { kembalikan 21 }
+
+    stdio::cetak("OK_ALAMAT\n")
+    kembalikan 0
+}

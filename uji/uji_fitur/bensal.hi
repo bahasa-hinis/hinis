@@ -1,0 +1,169 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/bensal.hi — cakupan lengkap tipe bensal (bool):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Meliputi:
+ *   - literal benar / salah
+ *   - parameter / kembalian fungsi (termasuk ret dari ekspresi banding)
+ *   - field struktur + susunan[bensal :> N]
+ *   - kondisi jika / lain
+ *   - logika && / ||
+ *   - banding == / !=
+ *
+ * Lebur dari: uji/bensal.hi, uji/tipe/bensal.hi,
+ *             pola ret dari uji/bootstrap/cg/ret_bensal.hi.
+ * Jangan pakai nama variabel true/false (hindari bentrok gaya C).
+ * Catatan Gen2: argumen literal susunan[bensal…] langsung ke panggilan
+ *   (mis. f([benar,benar,benar])) masih segfault — pakai lokal dulu.
+ */
+
+struktur Bendera {
+    a: bensal,
+    b: bensal,
+    n: b64
+}
+
+fs terima_bensal(v: bensal) := kosong {
+     lokal: bensal = v
+}
+
+fs ambil_benar() := bensal { kembalikan benar }
+fs ambil_salah() := bensal { kembalikan salah }
+
+fs benar_atau_salah(a: b64) := bensal {
+    jika a < 10 {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+fs banding_sama() := bensal {
+    kembalikan 1 == 1
+}
+
+fs banding_beda() := bensal {
+    kembalikan 1 == 2
+}
+
+fs dan_tiga(s: [bensal :> 3]) := bensal {
+    jika s[0] == salah { kembalikan salah }
+    jika s[1] == salah { kembalikan salah }
+    jika s[2] == salah { kembalikan salah }
+    kembalikan benar
+}
+
+fs buat_tiga_bensal() := [bensal :> 3] {
+    kembalikan [benar, salah, benar]
+}
+
+fs utama() := b64 {
+    /* --- Literal / lokal / kekal --- */
+    kekal ya: bensal = benar
+     tidak: bensal = salah
+
+    jika ya != benar { kembalikan 1 }
+    jika tidak != salah { kembalikan 2 }
+    jika ya == salah { kembalikan 3 }
+    jika tidak == benar { kembalikan 4 }
+
+    /* --- Parameter / kembalian --- */
+    terima_bensal(benar)
+    terima_bensal(salah)
+     r1: bensal = ambil_benar()
+     r0: bensal = ambil_salah()
+    jika r1 != benar { kembalikan 10 }
+    jika r0 != salah { kembalikan 11 }
+
+    jika benar_atau_salah(5) == salah { kembalikan 12 }
+    jika benar_atau_salah(20) == benar { kembalikan 13 }
+
+    /* Ret dari ekspresi banding (ret_bensal) */
+    jika banding_sama() == salah { kembalikan 14 }
+    jika banding_beda() == benar { kembalikan 15 }
+    jika banding_sama() {
+        /* ok */
+    } lainnya {
+        kembalikan 16
+    }
+    jika banding_beda() {
+        kembalikan 17
+    }
+
+    /* --- Logika && / || --- */
+    jika (benar && benar) == salah { kembalikan 20 }
+    jika (benar && salah) == benar { kembalikan 21 }
+    jika (salah && benar) == benar { kembalikan 22 }
+    jika (salah || benar) == salah { kembalikan 23 }
+    jika (salah || salah) == benar { kembalikan 24 }
+    jika (ya && tidak) == benar { kembalikan 25 }
+    jika (ya || tidak) == salah { kembalikan 26 }
+
+    /* Banding antar bensal */
+    jika (ya == tidak) == benar { kembalikan 30 }
+    jika (ya != tidak) == salah { kembalikan 31 }
+
+    /* --- Susunan --- */
+     arr: [bensal :> 3] = [benar, salah, benar]
+    jika arr[0] != benar { kembalikan 40 }
+    jika arr[1] != salah { kembalikan 41 }
+    jika arr[2] != benar { kembalikan 42 }
+    jika dan_tiga(arr) == benar { kembalikan 43 }
+     penuh: [bensal :> 3] = [benar, benar, benar]
+    jika dan_tiga(penuh) == salah { kembalikan 44 }
+
+     buat: [bensal :> 3] = buat_tiga_bensal()
+    jika buat[1] != salah { kembalikan 45 }
+
+    /* --- Field struktur --- */
+     b: Bendera = Bendera{ a: benar, b: salah, n: 1 }
+    jika b.a != benar { kembalikan 50 }
+    jika b.b != salah { kembalikan 51 }
+    jika b.n != 1 { kembalikan 52 }
+
+     paket: [Bendera :> 2] = [
+        Bendera{ a: benar, b: benar, n: 0 },
+        Bendera{ a: salah, b: benar, n: 2 }
+    ]
+    jika paket[0].a != benar { kembalikan 53 }
+    jika paket[1].a != salah { kembalikan 54 }
+    jika paket[1].n != 2 { kembalikan 55 }
+
+    /* --- Kondisi if langsung pada literal / fungsi (dari bensal.hi) --- */
+    jika benar {
+        /* ok */
+    } lainnya {
+        kembalikan 60
+    }
+    jika salah {
+        kembalikan 61
+    }
+    jika benar_atau_salah(5) {
+        /* ok */
+    } lainnya {
+        kembalikan 62
+    }
+    jika benar_atau_salah(100) {
+        kembalikan 63
+    }
+
+    stdio::cetak("bensal: ok")
+    kembalikan 0
+}

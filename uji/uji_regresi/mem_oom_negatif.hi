@@ -1,0 +1,158 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Regresi negatif OOM deterministik: tanpa injeksi allocator, garis patahan
+ * adalah MEM_MAKS (~1TB) — ukuran raksasa SELALU gagal via penjaga
+ * alokator, bukan tekanan memori sistem (tidak flaky).
+ * Alokasi gagal wajib kembali nihil/tolak halus, tanpa crash/dangle;
+ * alokasi normal sesudahnya tetap jalan. */
+butuh "std/stdio"
+butuh "std/stdpeta"
+butuh "std/stddaftar"
+butuh "std/stdjson"
+butuh "std/stdkonfig"
+butuh "std/stdopsi"
+butuh "std/stdzip"
+butuh "std/stdunicode"
+butuh "std/stdreguler"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* 1. Peta raksasa wajib nihil (kap*8 > MEM_MAKS ~1TB). */
+     p_besar: <stdpeta::Peta> = stdpeta::peta_baru(200000000000)
+    riskan {
+        jika p_besar != (nihil sebagai <stdpeta::Peta>) {
+            stdio::cetak("gagal: peta raksasa tidak nihil\n")
+            kembalikan 1
+        }
+    }
+    /* Peta normal tetap jalan sesudah OOM. */
+     p: <stdpeta::Peta> = stdpeta::peta_baru(8)
+    riskan {
+        jika p == (nihil sebagai <stdpeta::Peta>) {
+            stdio::cetak("gagal: peta normal nihil\n")
+            kembalikan 2
+        }
+        jika stdpeta::peta_sisip(p, "k", 42) != (1 sebagai b8) {
+            stdio::cetak("gagal: sisip peta normal\n")
+            kembalikan 3
+        }
+    }
+
+    /* 2. Daftar raksasa wajib nihil. */
+     d_besar: <stddaftar::Daftar> = stddaftar::daftar_baru(200000000000)
+    riskan {
+        jika d_besar != (nihil sebagai <stddaftar::Daftar>) {
+            stdio::cetak("gagal: daftar raksasa tidak nihil\n")
+            kembalikan 4
+        }
+    }
+
+    /* 3. JSON buruk wajib nihil/tolak halus, konstruktor normal ok. */
+     j_buruk: <stdjson::Json> = stdjson::json_parse("{tidak-valid")
+    riskan {
+        jika j_buruk != (nihil sebagai <stdjson::Json>) {
+            stdjson::json_lepas(j_buruk)
+        }
+    }
+     jl: <stdjson::Json> = stdjson::json_larik_baru()
+    riskan {
+        jika jl == (nihil sebagai <stdjson::Json>) {
+            stdio::cetak("gagal: larik normal nihil\n")
+            kembalikan 5
+        }
+        stdjson::json_lepas(jl)
+    }
+     jo: <stdjson::Json> = stdjson::json_objek_baru()
+    riskan {
+        jika jo == (nihil sebagai <stdjson::Json>) {
+            stdio::cetak("gagal: objek normal nihil\n")
+            kembalikan 6
+        }
+        stdjson::json_lepas(jo)
+    }
+
+    /* 4. Konfig normal + tumbuh ringan tetap jalan. */
+     k: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    riskan {
+        jika k == (nihil sebagai <stdkonfig::Konfig>) {
+            stdio::cetak("gagal: konfig normal nihil\n")
+            kembalikan 7
+        }
+    }
+    stdkonfig::konfig_taruh(k, "a", "1")
+    stdkonfig::konfig_taruh(k, "b", "2")
+    riskan {
+        jika stdkonfig::konfig_jumlah(k) != 2 {
+            stdio::cetak("gagal: jumlah konfig\n")
+            kembalikan 8
+        }
+    }
+    stdkonfig::konfig_lepas(k)
+
+    /* 5. Opsi tumbuh 8->16->32 via 20 definisi (latih salin-bukan-realloc). */
+    stdopsi::opsi_bersih_def()
+     i: b64 = 0
+    selagi i < 20 {
+        stdopsi::opsi_tambah("opsi-dummy", 120 sebagai karakter, salah, "ket")
+        i = i + 1
+    }
+
+    /* 6. Zip tulis raksasa wajib nihil; zip normal tetap jalan. */
+     w_besar: <stdzip::ZipTulis> = stdzip::zip_tulis_baru(200000000000)
+    riskan {
+        jika w_besar != (nihil sebagai <stdzip::ZipTulis>) {
+            stdio::cetak("gagal: zip raksasa tidak nihil\n")
+            kembalikan 9
+        }
+    }
+     w: <stdzip::ZipTulis> = stdzip::zip_tulis_baru(4)
+    riskan {
+        jika w == (nihil sebagai <stdzip::ZipTulis>) {
+            stdio::cetak("gagal: zip normal nihil\n")
+            kembalikan 10
+        }
+    }
+    riskan {
+        jika stdzip::zip_tulis_tambah(w, "a.txt", "hi" sebagai <b8>, 2, 0, 0, 0) != 0 {
+            stdio::cetak("gagal: zip tambah normal\n")
+            kembalikan 11
+        }
+    }
+    stdzip::zip_tulis_lepas(w)
+
+    /* 7. Unicode + regex jalur normal tetap jalan sesudah OOM. */
+     nfc: rangkaian = stdunicode::norm_nfc("héllo")
+    riskan {
+        jika stdrangkaian::prangkaian(nfc) == 0 {
+            stdio::cetak("gagal: nfc kosong\n")
+            kembalikan 12
+        }
+    }
+    riskan {
+        jika !stdreguler::reg_cocok_penuh("a.c", "abc") {
+            stdio::cetak("gagal: regex normal\n")
+            kembalikan 13
+        }
+        jika stdreguler::reg_cocok_penuh("a.c", "ax") {
+            stdio::cetak("gagal: regex negatif\n")
+            kembalikan 14
+        }
+    }
+
+    stdio::cetak("mem-oom-negatif: ok\n")
+    kembalikan 0
+}

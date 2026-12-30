@@ -1,0 +1,387 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembuatan dan pembacaan arsip berkas berformat tar. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdformat"
+butuh "std/stdrangkaian"
+
+kekal BLOK: b64 = 512
+
+
+rahasia fs baca_oktal(buf: <b8>, idx: b64, max_digit: b64) := b64 {
+    nilai: b64 = 0
+    k: b64 = 0
+    selagi k < max_digit {
+        c: b64 = 0
+        riskan { c = (*(buf + idx + k)) sebagai b64 }
+        jika c < '0' || c > '7' {
+            hentikan
+        }
+        nilai = nilai * 8 + (c - ('0' sebagai b64))
+        k = k + 1
+    }
+    kembalikan nilai
+}
+
+rahasia fs tulis_oktal(buf: <b8>, idx: b64, len_field: b64, nilai: b64) := kosong {
+
+    angka: rangkaian = stdrangkaian::b64_ke_rangkaian(nilai, 8)
+    pa: <b8> = angka sebagai <b8>
+    la: b64 = angka.panjang()
+    jika la > len_field - 2 {
+        la = len_field - 2
+    }
+    pad: b64 = len_field - 2 - la
+    i: b64 = 0
+    selagi i < len_field - 2 {
+        c: b64 = '0' sebagai b64
+        jika i >= pad {
+            riskan { c = (*(pa + (i - pad))) sebagai b64 }
+        }
+        riskan { *(buf + idx + i) = c sebagai b8 }
+        i = i + 1
+    }
+    riskan {
+        *(buf + idx + len_field - 2) = 0 sebagai b8
+        *(buf + idx + len_field - 1) = ' ' sebagai b8
+    }
+}
+
+
+rahasia fs header_sah(buf: <b8>, base: b64) := bensal {
+
+    all_zero: bensal = benar
+    i: b64 = 0
+    selagi i < BLOK {
+        c: b64 = 0
+        riskan { c = (*(buf + base + i)) sebagai b64 }
+        jika c != 0 {
+            all_zero = salah
+            hentikan
+        }
+        i = i + 1
+    }
+    jika all_zero {
+        kembalikan salah
+    }
+
+    simpan: b64 = 0
+    riskan { simpan = baca_oktal(buf, base + 148, 8) }
+    hit: b64 = 0
+    i = 0
+    selagi i < BLOK {
+        cc: b64 = 0
+        riskan { cc = (*(buf + base + i)) sebagai b64 }
+        jika i >= 148 && i < 156 {
+            cc = ' ' sebagai b64
+        }
+        hit = hit + cc
+        i = i + 1
+    }
+    jika (hit & 4294967295) != (simpan & 4294967295) {
+        kembalikan salah
+    }
+
+    ok: bensal = benar
+    i = 0
+    selagi i < 5 {
+        m: b64 = 0
+        riskan { m = (*(buf + base + 257 + i)) sebagai b64 }
+        e: b64 = 'u' sebagai b64
+        jika i == 1 {
+            e = 's' sebagai b64
+        } lain jika i == 2 {
+            e = 't' sebagai b64
+        } lain jika i == 3 {
+            e = 'a' sebagai b64
+        } lain jika i == 4 {
+            e = 'r' sebagai b64
+        }
+        jika m != e {
+            ok = salah
+            hentikan
+        }
+        i = i + 1
+    }
+    kembalikan ok
+}
+
+rahasia fs loncat(buf: <b8>, base: b64) := b64 {
+
+    tipe: b64 = 0
+    ukuran: b64 = 0
+    riskan {
+        tipe = (*(buf + base + 156)) sebagai b64
+        ukuran = baca_oktal(buf, base + 124, 11)
+    }
+    maju: b64 = BLOK
+    jika tipe == 48 || tipe == 53 {
+        dibul: b64 = ((ukuran + BLOK - 1) / BLOK) * BLOK
+        jika tipe == 53 {
+            dibul = 0
+        }
+        maju = BLOK + dibul
+    }
+    kembalikan maju
+}
+
+
+fs valid(arsip: <b8>, n: b64) := bensal {
+    jika arsip == nihil sebagai <b8> || n < BLOK * 2 {
+        kembalikan salah
+    }
+    base: b64 = 0
+    selagi base + BLOK <= n {
+        kosong_blok: bensal = benar
+        i: b64 = 0
+        selagi i < BLOK {
+            c: b64 = 0
+            riskan { c = (*(arsip + base + i)) sebagai b64 }
+            jika c != 0 {
+                kosong_blok = salah
+                hentikan
+            }
+            i = i + 1
+        }
+        jika kosong_blok {
+            kembalikan benar
+        }
+        jika header_sah(arsip, base) == salah {
+            kembalikan salah
+        }
+        base = base + loncat(arsip, base)
+    }
+    kembalikan benar
+}
+
+fs jumlah(arsip: <b8>, n: b64) := b64 {
+    jika arsip == nihil sebagai <b8> {
+        kembalikan 0
+    }
+    hits: b64 = 0
+    base: b64 = 0
+    selagi base + BLOK <= n {
+        jika header_sah(arsip, base) == salah {
+            hentikan
+        }
+        hits = hits + 1
+        base = base + loncat(arsip, base)
+    }
+    kembalikan hits
+}
+
+
+fs nama_ke(arsip: <b8>, n: b64, indeks: b64, tuju: <rangkaian>) := bensal {
+    jika arsip == nihil sebagai <b8> || tuju == nihil sebagai <rangkaian> {
+        kembalikan salah
+    }
+    base: b64 = 0
+    li: b64 = 0
+    selagi base + BLOK <= n {
+        jika header_sah(arsip, base) == salah {
+            kembalikan salah
+        }
+        jika li == indeks {
+            len_nama: b64 = 0
+            selagi len_nama < 100 {
+                c: b64 = 0
+                riskan { c = (*(arsip + base + len_nama)) sebagai b64 }
+                jika c == 0 {
+                    hentikan
+                }
+                len_nama = len_nama + 1
+            }
+            len_pre: b64 = 0
+            selagi len_pre < 155 {
+                cp: b64 = 0
+                riskan { cp = (*(arsip + base + 345 + len_pre)) sebagai b64 }
+                jika cp == 0 {
+                    hentikan
+                }
+                len_pre = len_pre + 1
+            }
+            b: stdformat::Pembangun = stdformat::buat_pembangun(len_pre + len_nama + 2)
+            pb: <stdformat::Pembangun> = (&b) sebagai <stdformat::Pembangun>
+            jika len_pre > 0 {
+                stdformat::pembangun_tambah_buffer(pb, arsip + base + 345, len_pre)
+                stdformat::pembangun_tambah_b8(pb, 47 sebagai b8)
+            }
+            jika len_nama > 0 {
+                stdformat::pembangun_tambah_buffer(pb, arsip + base, len_nama)
+            }
+            *tuju = stdformat::pembangun_ke_rangkaian(pb)
+            stdformat::Pembangun_lepas(pb)
+            kembalikan benar
+        }
+        li = li + 1
+        base = base + loncat(arsip, base)
+    }
+    kembalikan salah
+}
+
+
+fs baca_ke(arsip: <b8>, n: b64, indeks: b64, keluar_isi: <b8>, kapasitas: b64) := b64 {
+    jika arsip == nihil sebagai <b8> || keluar_isi == nihil sebagai <b8> {
+        kembalikan -1
+    }
+    base: b64 = 0
+    li: b64 = 0
+    selagi base + BLOK <= n {
+        jika header_sah(arsip, base) == salah {
+            kembalikan -1
+        }
+        jika li == indeks {
+            ukuran: b64 = baca_oktal(arsip, base + 124, 11)
+            tipe: b64 = (*(arsip + base + 156)) sebagai b64
+            jika tipe != 48 {
+                kembalikan -1
+            }
+            jika ukuran > kapasitas {
+                kembalikan -2
+            }
+            data: b64 = base + BLOK
+            jika ukuran > 0 {
+                riskan {
+                    stdmemori::salin_memori(keluar_isi, arsip + data, ukuran)
+                }
+            }
+            kembalikan ukuran
+        }
+        li = li + 1
+        base = base + loncat(arsip, base)
+    }
+    kembalikan -1
+}
+
+
+fs butuh_ruang(nama: [rangkaian :> 64], isi: [rangkaian :> 64], jumlah_en: b64) := b64 {
+    total: b64 = jumlah_en * BLOK
+    i: b64 = 0
+    selagi i < jumlah_en {
+        s: rangkaian = isi[i sebagai tbmatra]
+        ls: b64 = s.panjang()
+        total = total + ((ls + BLOK - 1) / BLOK) * BLOK
+        i = i + 1
+    }
+    kembalikan total + BLOK * 2
+}
+
+
+fs bangun(arsip_keluar: <b8>, kapasitas: b64, nama: [rangkaian :> 64], isi: [rangkaian :> 64], jumlah_en: b64) := b64 {
+    jika arsip_keluar == nihil sebagai <b8> {
+        kembalikan -1
+    }
+    perlu: b64 = butuh_ruang(nama, isi, jumlah_en)
+    jika perlu > kapasitas {
+        kembalikan -1
+    }
+
+    riskan {
+        stdmemori::isi_memori(arsip_keluar, 0 sebagai b8, perlu)
+    }
+    base: b64 = 0
+    i: b64 = 0
+    selagi i < jumlah_en {
+        nm: rangkaian = nama[i sebagai tbmatra]
+        is: rangkaian = isi[i sebagai tbmatra]
+        ln: b64 = nm.panjang()
+        li: b64 = is.panjang()
+        jika ln == 0 || ln > 255 {
+            kembalikan -2
+        }
+
+        jika ln <= 100 {
+            salin_str_ke(arsip_keluar, base + 0, nm, ln)
+        } lainnya {
+
+            cut: b64 = cari_batas_pisah(nm, ln)
+            pl: b64 = cut
+            sl: b64 = ln - cut - 1
+            jika pl > 155 || sl > 100 || cut == -1 {
+                kembalikan -2
+            }
+            salin_str_ke(arsip_keluar, base + 345, nm, pl)
+            salin_str_ke(arsip_keluar, base + 0, potongan_kanannya(nm, cut), sl)
+        }
+        tulis_oktal(arsip_keluar, base + 100, 8, 420)
+        tulis_oktal(arsip_keluar, base + 108, 8, 0)
+        tulis_oktal(arsip_keluar, base + 116, 8, 0)
+        tulis_oktal(arsip_keluar, base + 124, 12, li)
+        tulis_oktal(arsip_keluar, base + 136, 12, 0)
+        riskan { *(arsip_keluar + base + 156) = '0' sebagai b8 }
+        salin_str_ke(arsip_keluar, base + 257, "ustar", 5)
+        riskan {
+            *(arsip_keluar + base + 263) = '0' sebagai b8
+            *(arsip_keluar + base + 264) = '0' sebagai b8
+        }
+
+        hit: b64 = 0
+        k: b64 = 0
+        selagi k < BLOK {
+            c: b64 = 0
+            riskan { c = (*(arsip_keluar + base + k)) sebagai b64 }
+            jika k >= 148 && k < 156 {
+                c = ' ' sebagai b64
+            }
+            hit = hit + c
+            k = k + 1
+        }
+        tulis_oktal(arsip_keluar, base + 148, 8, hit)
+
+        jika li > 0 {
+            salin_str_ke(arsip_keluar, base + BLOK, is, li)
+        }
+        dibul: b64 = ((li + BLOK - 1) / BLOK) * BLOK
+        base = base + BLOK + dibul
+        i = i + 1
+    }
+    kembalikan perlu
+}
+
+rahasia fs salin_str_ke(buf: <b8>, idx: b64, s: rangkaian, n: b64) := kosong {
+    jika n <= 0 {
+        kembalikan
+    }
+    riskan {
+        stdmemori::salin_memori(buf + idx, s sebagai <b8>, n)
+    }
+}
+
+rahasia fs cari_batas_pisah(s: rangkaian, n: b64) := b64 {
+
+    hasil: b64 = -1
+    i: b64 = n - 1
+    selagi i > 0 {
+        c: karakter = s[i]
+        jika c == '/' {
+            sisa: b64 = n - i - 1
+            jika sisa <= 100 && i <= 155 {
+                hasil = i
+                hentikan
+            }
+        }
+        i = i - 1
+    }
+    kembalikan hasil
+}
+
+rahasia fs potongan_kanannya(s: rangkaian, dari: b64) := rangkaian {
+    n: b64 = s.panjang()
+    kembalikan stdrangkaian::salin_subrangkaian(s, dari + 1, n - dari - 1)
+}

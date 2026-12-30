@@ -1,0 +1,204 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji komprehensif tipe vektor - mencakup semua operasi stdvektor
+ * pada vektor[4 <: b32], termasuk siaran, ambil/tetapkan, muat/simpan,
+ * tambah/kurang/kali, alias, dan tepi.
+ */
+butuh "std/stdio"
+butuh "std/stdmemori"
+butuh "std/stdvektor"
+
+/* Isi blok 16B dengan 4 b32 little-endian. */
+rahasia fs isi4(p: <b8>, a: b64, b: b64, c: b64, d: b64) := kosong {
+    riskan {
+         i: b64 = 0
+         vals: [b64 :> 4] = [a, b, c, d]
+        selagi i < 4 {
+             v: b64 = vals[i]
+            *(p + i * 4) = (v & 255) sebagai b8
+            *(p + i * 4 + 1) = ((v >> 8) & 255) sebagai b8
+            *(p + i * 4 + 2) = ((v >> 16) & 255) sebagai b8
+            *(p + i * 4 + 3) = ((v >> 24) & 255) sebagai b8
+            i = i + 1
+        }
+    }
+}
+
+rahasia fs cek(v: <vektor[4 <: b32]>, i: b64, harap: b64) := b64 {
+     a: b64 = (stdvektor::ambil(v, i)) sebagai b64
+    jika a != harap {
+        stdio::cetak("GAGAL lajur %{i}: %{a} != %{harap}\n")
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     g: b64 = 0
+
+    /* Siaran dari nilai konstan */
+     vS: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::siaran(42 sebagai b32, vS)
+    g = g + cek(vS, 0, 42)
+    g = g + cek(vS, 1, 42)
+    g = g + cek(vS, 2, 42)
+    g = g + cek(vS, 3, 42)
+    stdvektor::bebaskan(vS)
+
+    /* Tetapkan + ambil */
+     vT: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::tetapkan(vT, 0, 1 sebagai b32)
+    stdvektor::tetapkan(vT, 1, 2 sebagai b32)
+    stdvektor::tetapkan(vT, 2, 3 sebagai b32)
+    stdvektor::tetapkan(vT, 3, 4 sebagai b32)
+    g = g + cek(vT, 0, 1)
+    g = g + cek(vT, 1, 2)
+    g = g + cek(vT, 2, 3)
+    g = g + cek(vT, 3, 4)
+
+    /* Muat dari sumber mentah */
+     raw: <b8> = nihil sebagai <b8>
+    riskan { raw = stdmemori::alokasi_nol(16) sebagai <b8> }
+    isi4(raw, 10, 20, 30, 40)
+     vL: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::muat_b8(raw, vL)
+    g = g + cek(vL, 0, 10)
+    g = g + cek(vL, 1, 20)
+    g = g + cek(vL, 2, 30)
+    g = g + cek(vL, 3, 40)
+
+    /* Operasi tambah/kurang/kali */
+     vA: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::tambah(vT, vL, vA)
+    g = g + cek(vA, 0, 11)
+    g = g + cek(vA, 1, 22)
+    g = g + cek(vA, 2, 33)
+    g = g + cek(vA, 3, 44)
+
+     vB: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::kurang(vL, vT, vB)
+    g = g + cek(vB, 0, 9)
+    g = g + cek(vB, 1, 18)
+    g = g + cek(vB, 2, 27)
+    g = g + cek(vB, 3, 36)
+
+     vK: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::kali(vT, vL, vK)
+    g = g + cek(vK, 0, 10)
+    g = g + cek(vK, 1, 40)
+    g = g + cek(vK, 2, 90)
+    g = g + cek(vK, 3, 160)
+
+    /* Alias: dst == a */
+     vC: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::tambah(vT, vL, vC)  /* vC = vT + vL */
+    stdvektor::tambah(vT, vL, vT)  /* vT = [11,22,33,44] */
+    g = g + cek(vT, 0, 11)
+    g = g + cek(vT, 1, 22)
+    g = g + cek(vT, 2, 33)
+    g = g + cek(vT, 3, 44)
+
+    /* Alias: dst == b */
+    stdvektor::kurang(vL, vT, vL)  /* vL = [10,20,30,40] - [11,22,33,44] = [-1,-2,-3,-4] */
+    g = g + cek(vL, 0, 0 - 1)
+    g = g + cek(vL, 1, 0 - 2)
+    g = g + cek(vL, 2, 0 - 3)
+    g = g + cek(vL, 3, 0 - 4)
+
+    /* Alias: dst == a dan b keduanya */
+    stdvektor::tambah(vT, vT, vT)  /* vT = 2 * vT = [22,44,66,88] */
+    g = g + cek(vT, 0, 22)
+    g = g + cek(vT, 1, 44)
+    g = g + cek(vT, 2, 66)
+    g = g + cek(vT, 3, 88)
+
+    /* Simpan ke buffer mentah */
+     buf: <b8> = nihil sebagai <b8>
+    riskan { buf = stdmemori::alokasi_nol(16) sebagai <b8> }
+    stdvektor::simpan_b8(vT, buf)
+     m0: b64 = 0
+     m1: b64 = 0
+     m2: b64 = 0
+     m3: b64 = 0
+    riskan {
+        m0 = (((*(buf + 0)) sebagai b64) & 255) | ((((*(buf + 1)) sebagai b64) & 255) << 8)
+        m1 = (((*(buf + 4)) sebagai b64) & 255) | ((((*(buf + 5)) sebagai b64) & 255) << 8)
+        m2 = (((*(buf + 8)) sebagai b64) & 255) | ((((*(buf + 9)) sebagai b64) & 255) << 8)
+        m3 = (((*(buf + 12)) sebagai b64) & 255) | ((((*(buf + 13)) sebagai b64) & 255) << 8)
+    }
+    jika m0 != 22 { stdio::cetak("GAGAL simpan byte0: %{m0} != 22\n")
+        g = g + 1 }
+    jika m1 != 44 { stdio::cetak("GAGAL simpan byte4: %{m1} != 44\n")
+        g = g + 1 }
+    jika m2 != 66 { stdio::cetak("GAGAL simpan byte8: %{m2} != 66\n")
+        g = g + 1 }
+    jika m3 != 88 { stdio::cetak("GAGAL simpan byte12: %{m3} != 88\n")
+        g = g + 1 }
+
+    /* Uji batas lanjur via index */
+     idx: b64 = 0
+    selagi idx < 4 {
+        g = g + cek(vT, idx, (idx + 1) * 22)
+        idx = idx + 1
+    }
+
+    /* Multi tipe vektor: alokasi,siaran,ambil,bebaskan */
+     h: <vektor[16 <: b8]> = stdvektor::alokasi_b8()
+    stdvektor::siaran_b8(3 sebagai b8, h)
+    jika (stdvektor::ambil_b8(h, 0) sebagai b64) != 3 {
+        stdio::cetak("GAGAL b8 lajur0\n")
+        g = g + 1
+    }
+    stdvektor::bebaskan_b8(h)
+
+     h16: <vektor[8 <: b16]> = stdvektor::alokasi_b16()
+    stdvektor::siaran_b16(7 sebagai b16, h16)
+    jika (stdvektor::ambil_b16(h16, 1) sebagai b64) != 7 {
+        stdio::cetak("GAGAL b16 lajur1\n")
+        g = g + 1
+    }
+    stdvektor::bebaskan_b16(h16)
+
+     h64: <vektor[2 <: b64]> = stdvektor::alokasi_b64()
+    stdvektor::siaran_b64(11, h64)
+    jika (stdvektor::ambil_b64(h64, 0) sebagai b64) != 11 {
+        stdio::cetak("GAGAL b64 lajur0\n")
+        g = g + 1
+    }
+    stdvektor::bebaskan_b64(h64)
+
+     ha32: <vektor[4 <: a32]> = stdvektor::alokasi_a32()
+    stdvektor::siaran_a32(2.5, ha32)
+    jika (stdvektor::ambil_a32(ha32, 0) sebagai a32) != 2.5 {
+        stdio::cetak("GAGAL a32 lajur0\n")
+        g = g + 1
+    }
+    stdvektor::bebaskan_a32(ha32)
+
+    /* Bebaskan */
+    stdvektor::bebaskan(vT)
+    stdvektor::bebaskan(vL)
+    stdvektor::bebaskan(vA)
+    stdvektor::bebaskan(vB)
+    stdvektor::bebaskan(vK)
+    stdvektor::bebaskan(vC)
+    riskan { stdmemori::bebaskan(raw sebagai <b8>) }
+    riskan { stdmemori::bebaskan(buf sebagai <b8>) }
+
+    stdio::cetak("vektor komprehensif: ok, galat=%{g}\n")
+    kembalikan g
+}

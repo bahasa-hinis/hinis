@@ -1,0 +1,162 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Tipe Irisan<T> (slice) sebagai jendela pinjaman atas array tanpa kepemilikan memori. */
+
+
+butuh "std/stdlarik"
+
+luar fs __internal_hinis_panic(msg: rangkaian) := kosong
+
+
+struktur Irisan<T> {
+    data:    <T>,
+    panjang: b64
+}
+
+
+rahasia fs irisan_panik_batas() := kosong {
+    riskan {
+        __internal_hinis_panic("indeks Irisan di luar batas")
+    }
+}
+
+
+rahasia fs irisan_panik_potong() := kosong {
+    riskan {
+        __internal_hinis_panic("rentang potong Irisan di luar batas")
+    }
+}
+
+
+fs buat_irisan<T>(ptr: <T>, panjang: b64) := Irisan<T> {
+    jika ptr == (nihil sebagai <T>) || panjang <= 0 {
+        kembalikan Irisan<T> {
+            data: nihil sebagai <T>,
+            panjang: 0
+        }
+    }
+    kembalikan Irisan<T> {
+        data: ptr,
+        panjang: panjang
+    }
+}
+
+
+fs irisan_dari_larik<T>(d: stdlarik::Larik<T>) := Irisan<T> {
+    ptr: <T> = stdlarik::larik_data_ptr<T>(d)
+    pjg: b64 = stdlarik::larik_panjang<T>(d)
+    kembalikan stdirisan::buat_irisan<T>(ptr, pjg)
+}
+
+
+fs irisan_dari_larik_rentang<T>(d: stdlarik::Larik<T>, awal: b64, akhir: b64) := Irisan<T> {
+    pjg_larik: b64 = stdlarik::larik_panjang<T>(d)
+    jika awal < 0 || akhir < awal || akhir > pjg_larik {
+        irisan_panik_potong()
+    }
+    pjg: b64 = akhir - awal
+    ptr_dasar: <T> = stdlarik::larik_data_ptr<T>(d)
+    jika pjg <= 0 || ptr_dasar == (nihil sebagai <T>) {
+        kembalikan Irisan<T> {
+            data: nihil sebagai <T>,
+            panjang: 0
+        }
+    }
+    ptr_awal: <T> = nihil sebagai <T>
+    riskan {
+        ptr_awal = &ptr_dasar[awal]
+    }
+    kembalikan Irisan<T> {
+        data: ptr_awal,
+        panjang: pjg
+    }
+}
+
+
+fs irisan_panjang<T>(s: Irisan<T>) := b64 {
+    kembalikan s.panjang
+}
+
+
+fs irisan_kosong<T>(s: Irisan<T>) := bensal {
+    kembalikan s.panjang <= 0
+}
+
+
+fs irisan_ambil<T>(s: Irisan<T>, idx: b64) := T {
+    jika idx < 0 || idx >= s.panjang || s.data == (nihil sebagai <T>) {
+        irisan_panik_batas()
+    }
+    riskan {
+        v: T = s.data[idx]
+        kembalikan v
+    }
+}
+
+
+fs irisan_set<T>(s: Irisan<T>, idx: b64, nilai: T) := kosong {
+    jika idx < 0 || idx >= s.panjang || s.data == (nihil sebagai <T>) {
+        irisan_panik_batas()
+    }
+    riskan {
+        s.data[idx] = nilai
+    }
+}
+
+
+fs irisan_ambil_atau<T>(s: Irisan<T>, idx: b64, bawaan: T) := T {
+    jika idx < 0 || idx >= s.panjang || s.data == (nihil sebagai <T>) {
+        kembalikan bawaan
+    }
+    riskan {
+        v: T = s.data[idx]
+        kembalikan v
+    }
+}
+
+
+fs irisan_coba_set<T>(s: Irisan<T>, idx: b64, nilai: T) := bensal {
+    jika idx < 0 || idx >= s.panjang || s.data == (nihil sebagai <T>) {
+        kembalikan salah
+    }
+    riskan {
+        s.data[idx] = nilai
+    }
+    kembalikan benar
+}
+
+
+fs irisan_potong<T>(s: Irisan<T>, awal: b64, akhir: b64) := Irisan<T> {
+    jika awal < 0 || akhir < awal || akhir > s.panjang {
+        irisan_panik_potong()
+    }
+    pjg: b64 = akhir - awal
+    jika pjg <= 0 || s.data == (nihil sebagai <T>) {
+        kembalikan Irisan<T> {
+            data: nihil sebagai <T>,
+            panjang: 0
+        }
+    }
+    ptr_awal: <T> = nihil sebagai <T>
+    riskan {
+        ptr_awal = &s.data[awal]
+    }
+    kembalikan Irisan<T> {
+        data: ptr_awal,
+        panjang: pjg
+    }
+}

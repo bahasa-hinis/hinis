@@ -1,0 +1,94 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stddayaguna: lingkar byte — tulis/baca wrap, potong, intip, buang. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stddayaguna"
+
+
+fs utama() := b64 {
+     g: b64 = 0
+    /* — stddayaguna — */
+     rb: <stddayaguna::Lingkar> = stddayaguna::baru(8)
+    jika rb == nihil sebagai <stddayaguna::Lingkar> {
+        stdio::cetak("GAGAL baru\n")
+        kembalikan 1
+    }
+    jika stddayaguna::ruang(rb) != 8 || stddayaguna::hampa(rb) == salah {
+        g = g + 1
+    }
+    /* tulis 5, baca 3 */
+    jika stddayaguna::tulis_teks(rb, "abcde") != 5 {
+        g = g + 2
+    }
+    jika stddayaguna::isi(rb) != 5 {
+        g = g + 3
+    }
+     out: [b8 :> 16]
+     po: <b8> = (&out) sebagai <b8>
+    jika stddayaguna::baca_ke(rb, po, 3) != 3 {
+        g = g + 4
+    }
+    riskan { *(po + 3) = 0 sebagai b8 }
+     s1: rangkaian = po sebagai rangkaian
+    jika !stdrangkaian::erangkaian(s1, "abc") {
+        stdio::cetak("GAGAL baca [%{s1}]\n")
+        g = g + 5
+    }
+    /* wrap: tulis 6 lagi (ruang=6: muat pas), baca 8 utuh */
+    jika stddayaguna::tulis_teks(rb, "fghijk") != 6 {
+        g = g + 6
+    }
+    jika stddayaguna::penuh(rb) == salah {
+        g = g + 7
+    }
+    jika stddayaguna::baca_ke(rb, po, 8) != 8 {
+        g = g + 8
+    }
+    riskan { *(po + 8) = 0 sebagai b8 }
+     s2: rangkaian = po sebagai rangkaian
+    jika !stdrangkaian::erangkaian(s2, "defghijk") {
+        stdio::cetak("GAGAL wrap [%{s2}]\n")
+        g = g + 9
+    }
+    /* potong tulis saat penuh + intip + buang */
+    jika stddayaguna::tulis_teks(rb, "1234567890") != 8 {
+        g = g + 10
+    }
+    jika stddayaguna::intip(rb, po, 2) != 2 {
+        g = g + 11
+    }
+    jika stddayaguna::isi(rb) != 8 {
+        g = g + 12
+    }
+    jika stddayaguna::buang(rb, 6) != 6 || stddayaguna::isi(rb) != 2 {
+        g = g + 13
+    }
+    stddayaguna::hampakan(rb)
+    jika stddayaguna::hampa(rb) == salah {
+        g = g + 14
+    }
+    /* kapasitas 0 → nihil; lepas nihil aman */
+    jika stddayaguna::baru(0) != nihil sebagai <stddayaguna::Lingkar> {
+        g = g + 15
+    }
+    stddayaguna::bebaskan(nihil sebagai <stddayaguna::Lingkar>)
+    stddayaguna::bebaskan(rb)
+
+    stdio::cetak("dayaguna: %{g} gagal\n")
+    kembalikan g
+}

@@ -1,0 +1,60 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "./m1"
+butuh "std/stdmemori"
+
+struktur Induk {
+    d: m1::Dalam,
+    batas: b64
+}
+
+fs pabrik() := Induk {
+     tmp_entri: <b8> = nihil sebagai <b8>
+    riskan {
+        tmp_entri = stdmemori::alokasi_nol(64)
+    }
+     s: Induk = Induk {
+        d: m1::Dalam { entri: tmp_entri, jumlah: 0 },
+        batas: 42
+    }
+    kembalikan s
+}
+
+fs pasang(s: <Induk>) := kosong {
+    riskan {
+        g_raw = s sebagai b64
+    }
+}
+
+ g_raw: b64 = 0
+
+fs slot() := <Induk> {
+    kembalikan g_raw sebagai <Induk>
+}
+
+fs utama2() := b64 {
+     s: <Induk> = slot()
+     d: <m1::Dalam> = nihil sebagai <m1::Dalam>
+    riskan {
+        d = &(*s).d
+    }
+    m1::tulis_d(d, 7)
+    riskan {
+         j: b64 = (*d).jumlah
+        kembalikan j + (*s).batas
+    }
+}

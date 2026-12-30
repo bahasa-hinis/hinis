@@ -1,0 +1,195 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+/*
+ * uji/x86_64/fungsi.hi — cakupan tip fungsi (`fs` / kinds FUNGSI):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Kontrak (DIAG_GRAMMAR §4):
+ *   - `fs nama(param: tipe, …) := TipeRet { … }`
+ *   - param bertipe wajib; `kekal` param opsional (tolak mutasi)
+ *   - tubuh `{…}` wajib untuk fs lokal; panggilan antar-fungsi (termasuk
+ *     pemanggilan sebelum definisi dalam modul yang sama)
+ *
+ * Status tip: STABIL (types::FUNGSI) — residual tip: —
+ * Meliputi:
+ *   - 0 / 1 / 2 / 3 / 6 parameter; ret skalar / bensal / rangkaian / struktur
+ *   - panggilan bersarang, ekspresi argumen, early return
+ *   - `kekal` pada parameter; penunjuk param (tulis lewat *)
+ *   - rekursi langsung + saling-panggil (mutual)
+ *   - call-before-define (tubuh ada di modul yang sama)
+ *
+ * Non-goal (bukan residual tip):
+ *   - forward decl `fs nama(…) := T` tanpa tubuh (grammar wajib `{`)
+ *   - function pointer / nilai tip `fungsi` first-class
+ *   - overloading nama / default arg
+ *   - nested `fs` lokal di dalam tubuh
+ * Metode struktur/perilaku → uji/x86_64/{struktur,perilaku}.hi
+ * FFI `luar fs` → resmi/l6_ffi_c.sh · ADR_FFI_LUAR_FS
+ * Ret `kosong` → uji/x86_64/kosong.hi
+ *
+ * Smoke grammar: uji/bootstrap/grammar_fs_*.hi · grammar_param_*.hi
+ * Neg: uji/bootstrap/fungsi_{kekal_param,arity,duplikat}.hi
+ */
+
+/* --- 1. Arity dasar --- */
+fs no_params() := b64 {
+    kembalikan 7
+}
+
+fs satu(a: b64) := b64 {
+    kembalikan a + 1
+}
+
+fs dua(a: b64, b: b64) := b64 {
+    kembalikan a + b
+}
+
+fs tiga(a: b64, b: b64, c: b64) := b64 {
+    kembalikan a + b + c
+}
+
+fs six(a: b64, b: b64, c: b64, d: b64, e: b64, f: b64) := b64 {
+    kembalikan a + b + c + d + e + f
+}
+
+/* --- 2. Bersarang --- */
+fs kali_dua(a: b64) := b64 {
+    kembalikan a * 2
+}
+
+fs jumlah_kali(a: b64, b: b64) := b64 {
+    kembalikan kali_dua(a) + kali_dua(b)
+}
+
+/* --- 3. kekal param + tip majemuk --- */
+fs dengan_kekal(kekal a: b64) := b64 {
+    kembalikan a
+}
+
+fs echo(s: rangkaian) := rangkaian {
+    kembalikan s
+}
+
+fs isi_ptr(p: <b64>, v: b64) := kosong {
+    riskan {
+        *p = v
+    }
+}
+
+struktur PasanganFn {
+    a: b64,
+    b: b64
+}
+
+fs buat_pasangan(x: b64, y: b64) := PasanganFn {
+    kembalikan PasanganFn { a: x, b: y }
+}
+
+fs jumlah_pasangan(p: PasanganFn) := b64 {
+    kembalikan p.a + p.b
+}
+
+fs ret_bensal(x: b64) := bensal {
+    jika x > 0 {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+fs early_return(n: b64) := b64 {
+    jika n == 0 {
+        kembalikan 100
+    }
+    jika n == 1 {
+        kembalikan 101
+    }
+    kembalikan n
+}
+
+/* --- 4. Rekursi / mutual --- */
+fs faktorial(n: b64) := b64 {
+    jika n <= 1 {
+        kembalikan 1
+    }
+    kembalikan n * faktorial(n - 1)
+}
+
+fs genap(n: b64) := bensal {
+    jika n == 0 {
+        kembalikan benar
+    }
+    kembalikan ganjil(n - 1)
+}
+
+fs ganjil(n: b64) := bensal {
+    jika n == 0 {
+        kembalikan salah
+    }
+    kembalikan genap(n - 1)
+}
+
+fs utama() := b64 {
+    /* --- 1. Arity --- */
+    jika no_params() != 7 { kembalikan 10 }
+    jika satu(41) != 42 { kembalikan 11 }
+    jika dua(10, 32) != 42 { kembalikan 12 }
+    jika tiga(1, 2, 3) != 6 { kembalikan 13 }
+    jika six(1, 2, 3, 4, 5, 6) != 21 { kembalikan 14 }
+
+    /* --- 2. Panggilan bersarang / ekspresi arg --- */
+    jika jumlah_kali(3, 4) != 14 { kembalikan 20 }
+    jika dua(satu(10), tiga(1, 1, 1)) != 14 { kembalikan 21 }
+
+    /* --- 3. kekal / rangkaian / penunjuk / struktur --- */
+    jika dengan_kekal(9) != 9 { kembalikan 30 }
+     er: rangkaian = echo("hi")
+    jika stdrangkaian::prangkaian(er) != 2 { kembalikan 31 }
+     xv: b64 = 0
+    isi_ptr(&xv, 42)
+    jika xv != 42 { kembalikan 32 }
+     pf: PasanganFn = buat_pasangan(10, 32)
+    jika jumlah_pasangan(pf) != 42 { kembalikan 33 }
+    jika ret_bensal(1) == salah { kembalikan 34 }
+    jika ret_bensal(0) == benar { kembalikan 35 }
+
+    /* --- 4. Early return --- */
+    jika early_return(0) != 100 { kembalikan 40 }
+    jika early_return(1) != 101 { kembalikan 41 }
+    jika early_return(9) != 9 { kembalikan 42 }
+
+    /* --- 5. Rekursi --- */
+    jika faktorial(5) != 120 { kembalikan 50 }
+    jika faktorial(1) != 1 { kembalikan 51 }
+    jika genap(4) == salah { kembalikan 52 }
+    jika ganjil(4) == benar { kembalikan 53 }
+    jika genap(5) == benar { kembalikan 54 }
+    jika ganjil(5) == salah { kembalikan 55 }
+
+    /* --- 6. Call-before-define (tubuh di bawah) --- */
+    jika nanti(3) != 4 { kembalikan 60 }
+
+    stdio::cetak("fungsi: ok")
+    kembalikan 0
+}
+
+/* Definisi setelah pemanggilan di utama — multi-pass kumpul fs. */
+fs nanti(x: b64) := b64 {
+    kembalikan x + 1
+}

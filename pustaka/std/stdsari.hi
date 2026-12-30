@@ -1,0 +1,191 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas ringkasan/digest data dan pemeriksaan integritas. */
+
+
+butuh "std/stdrangkaian"
+
+
+fs urai_baris(
+    baris:         rangkaian,
+    medan_keluar:  [rangkaian :> 64],
+    kapasitas:     b64,
+    jumlah_keluar: <b64>
+) := b64 {
+    n: b64 = baris.panjang()
+    jml: b64 = 0
+    i: b64 = 0
+    *(jumlah_keluar) = 0
+
+    jika n == 0 {
+        kembalikan 0
+    }
+
+    selagi benar {
+
+        f: rangkaian = ""
+        jika i < n {
+            c0: karakter = baris[i]
+            jika c0 == '"' {
+                i = i + 1
+                ketutup: bensal = salah
+                selagi i < n {
+                    c: karakter = baris[i]
+                    jika c == '"' {
+                        buka_lagi: bensal = salah
+                        jika (i + 1) < n {
+                            c2: karakter = baris[i + 1]
+                            jika c2 == '"' {
+                                f = stdrangkaian::gabung(f, "\"")
+                                i = i + 2
+                                buka_lagi = benar
+                            }
+                        }
+                        jika !buka_lagi {
+                            i = i + 1
+                            ketutup = benar
+                            hentikan
+                        }
+                    } lainnya {
+                        f = stdrangkaian::gabung(f, "%{c}")
+                        i = i + 1
+                    }
+                }
+                jika ketutup == salah {
+                    kembalikan -1
+                }
+            } lainnya {
+                selagi i < n {
+                    cd: karakter = baris[i]
+                    jika cd == ',' {
+                        hentikan
+                    }
+                    f = stdrangkaian::gabung(f, "%{cd}")
+                    i = i + 1
+                }
+            }
+        }
+
+        jika jml >= kapasitas {
+            kembalikan -2
+        }
+        medan_keluar[jml sebagai tbmatra] = f
+        jml = jml + 1
+
+        jika i < n {
+            cs: karakter = baris[i]
+            jika cs != ',' {
+                kembalikan -1
+            }
+            i = i + 1
+
+        } lainnya {
+            hentikan
+        }
+    }
+
+    *(jumlah_keluar) = jml
+    kembalikan 0
+}
+
+
+fs baris_berikutnya(teks: rangkaian, mulai: b64, keluar: <rangkaian>, habis: <b64>) := b64 {
+    n: b64 = teks.panjang()
+    *(habis) = 0
+    jika mulai >= n {
+        *(habis) = 1
+        *keluar = ""
+        kembalikan mulai
+    }
+    i: b64 = mulai
+    dlm_kutip: bensal = salah
+    selagi i < n {
+        c: karakter = teks[i]
+        jika c == '"' {
+            dlm_kutip = !dlm_kutip
+        }
+        cc: karakter = teks[i]
+        jika cc == '\n' && !dlm_kutip {
+            hentikan
+        }
+        i = i + 1
+    }
+    pj: b64 = i - mulai
+    isi: rangkaian = stdrangkaian::salin_subrangkaian(teks, mulai, pj)
+    jika pj > 0 {
+        ck: karakter = isi[pj - 1]
+        jika ck == '\r' {
+            isi = stdrangkaian::potong(isi, 0, pj - 1)
+        }
+    }
+    *keluar = isi
+    jika i >= n {
+        *(habis) = 1
+        kembalikan n
+    }
+    kembalikan i + 1
+}
+
+
+fs kutip_medan(s: rangkaian) := rangkaian {
+    perlu: bensal = salah
+    jika stdrangkaian::berisi(s, ",") || stdrangkaian::berisi(s, "\"") ||
+       stdrangkaian::berisi(s, "\n") || stdrangkaian::berisi(s, "\r") {
+        perlu = benar
+    }
+    pj: b64 = s.panjang()
+    jika pj > 0 {
+        a: karakter = s[0]
+        b: karakter = s[pj - 1]
+        jika a == ' ' || b == ' ' {
+            perlu = benar
+        }
+    }
+    jika perlu == salah {
+        kembalikan s
+    }
+    lolos: rangkaian = stdrangkaian::ganti_semua(s, "\"", "\"\"")
+    kembalikan stdrangkaian::gabung(stdrangkaian::gabung("\"", lolos), "\"")
+}
+
+
+fs indeks_kolom(kepala: [rangkaian :> 64], jumlah: b64, nama: rangkaian) := b64 {
+    i: b64 = 0
+    selagi i < jumlah {
+        mi: rangkaian = kepala[i sebagai tbmatra]
+        jika stdrangkaian::erangkaian(mi, nama) {
+            kembalikan i
+        }
+        i = i + 1
+    }
+    kembalikan -1
+}
+
+
+fs bangun_baris(medan: [rangkaian :> 64], jumlah: b64) := rangkaian {
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < jumlah {
+        jika i > 0 {
+            hasil = stdrangkaian::gabung(hasil, ",")
+        }
+        mi: rangkaian = medan[i sebagai tbmatra]
+        hasil = stdrangkaian::gabung(hasil, kutip_medan(mi))
+        i = i + 1
+    }
+    kembalikan stdrangkaian::gabung(hasil, "\r\n")
+}

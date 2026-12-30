@@ -1,0 +1,281 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengelolaan sesi diagnostik dan pelaporan kesalahan/peringatan terstruktur. */
+
+butuh "../util/util"
+butuh "std/stdio"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+kekal DIAG_BATAS_DEFAULT: b64    = 20
+kekal UKURAN_SESI_DIAG_BYTE: b64 = ukurandari(SesiDiag)
+
+
+fs hinisir_dbg_u64(v: b64) := rangkaian {
+    kembalikan util::fmt_b64(v)
+}
+
+
+struktur SesiDiag {
+    daftar:     <util::DaftarKesalahan>,
+    max_cetak:  b64,
+    fatal:      bensal,
+    aktif:      bensal
+}
+
+
+rahasia g_diag_sesi: <b8> = nihil sebagai <b8>
+
+
+rahasia kekal UKURAN_SESI_DIAG: b64 = ukurandari(SesiDiag)
+
+
+fs diag_pasang(s: <SesiDiag>) := kosong {
+    g_diag_sesi = s sebagai <b8>
+}
+
+
+fs diag_lepas() := <SesiDiag> {
+    p: <SesiDiag> = g_diag_sesi sebagai <SesiDiag>
+    g_diag_sesi = nihil sebagai <b8>
+
+    kembalikan p
+}
+
+
+fs diag_sesi_baru() := SesiDiag {
+    sesi: SesiDiag = SesiDiag {
+        daftar: util::daftar_kesalahan_baru_heap(),
+        max_cetak: DIAG_BATAS_DEFAULT,
+        fatal: salah,
+        aktif: salah
+    }
+
+    kembalikan sesi
+}
+
+
+fs diag_sesi_baru_heap() := <SesiDiag> {
+    s: <SesiDiag> = stdmemori::alokasi_nol(UKURAN_SESI_DIAG) sebagai <SesiDiag>
+    riskan {
+        (*s).daftar = util::daftar_kesalahan_baru_heap()
+        (*s).max_cetak = DIAG_BATAS_DEFAULT
+        (*s).fatal = salah
+        (*s).aktif = salah
+    }
+
+    kembalikan s
+}
+
+
+fs diag_slot() := <SesiDiag> {
+    kembalikan g_diag_sesi sebagai <SesiDiag>
+}
+
+
+fs diag_mulai(max_cetak: b64) := kosong {
+    s: <SesiDiag> = diag_slot()
+    jika s == (nihil sebagai <SesiDiag>) {
+
+        kembalikan
+    }
+    riskan {
+        jika (*s).aktif {
+            util::daftar_kesalahan_hancurkan_heap((*s).daftar)
+            (*s).daftar = util::daftar_kesalahan_baru_heap()
+        }
+        jika max_cetak == 0 {
+            (*s).max_cetak = DIAG_BATAS_DEFAULT
+        } lainnya {
+            (*s).max_cetak = max_cetak
+        }
+        (*s).fatal = salah
+        (*s).aktif = benar
+    }
+}
+
+
+fs diag_reset() := kosong {
+    diag_mulai(DIAG_BATAS_DEFAULT)
+}
+
+
+fs diag_lapor(
+    jenis:  util::JenisKesalahan,
+    berkas: rangkaian,
+    sumber: rangkaian,
+    baris:  b64,
+    kolom:  b64,
+    pesan:  rangkaian
+) := kosong {
+    s: <SesiDiag> = diag_slot()
+    riskan {
+        jika (*s).aktif == salah {
+            (*s).aktif = benar
+            jika (*s).max_cetak == 0 {
+                (*s).max_cetak = DIAG_BATAS_DEFAULT
+            }
+        }
+        util::daftar_kesalahan_tambah((*s).daftar, jenis, berkas, sumber, baris, kolom, pesan)
+    }
+}
+
+
+fs diag_lapor_parser(berkas: rangkaian, sumber: rangkaian, baris: b64, kolom: b64, pesan: rangkaian) := kosong {
+    diag_lapor(util::KESALAHAN_PARSER, berkas, sumber, baris, kolom, pesan)
+}
+
+
+fs diag_lapor_semantik(berkas: rangkaian, sumber: rangkaian, baris: b64, kolom: b64, pesan: rangkaian) := kosong {
+    diag_lapor(util::KESALAHAN_SEMANTIK, berkas, sumber, baris, kolom, pesan)
+}
+
+
+fs diag_fatal(berkas: rangkaian, sumber: rangkaian, pesan: rangkaian) := kosong {
+    s: <SesiDiag> = diag_slot()
+    riskan {
+        (*s).fatal = benar
+        (*s).aktif = benar
+        jika (*s).max_cetak == 0 {
+            (*s).max_cetak = DIAG_BATAS_DEFAULT
+        }
+    }
+    diag_lapor(util::KESALAHAN_FATAL, berkas, sumber, 0, 0, pesan)
+    esc_f: karakter = 27 sebagai karakter
+    merah_f: rangkaian = stdrangkaian::gabung("%{esc_f}", "[1;31m")
+    reset_f: rangkaian = stdrangkaian::gabung("%{esc_f}", "[0m")
+    baris: rangkaian = "%{merah_f}KESALAHAN%{reset_f}"
+    nama_f: rangkaian = util::kesalahan_basename_berkas(berkas)
+    jika nama_f != "" {
+        baris = stdrangkaian::gabung(baris, " ┌─ ")
+        baris = stdrangkaian::gabung(baris, nama_f)
+    }
+    baris = stdrangkaian::gabung(baris, " ╰─→ ")
+    baris = stdrangkaian::gabung(baris, pesan)
+    stdio::cetakmasalah(baris)
+}
+
+
+fs diag_ada_galat() := bensal {
+    s: <SesiDiag> = diag_slot()
+    n: b64 = 0
+    fat: bensal = salah
+    riskan {
+        n = util::daftar_kesalahan_jumlah((*s).daftar)
+        fat = (*s).fatal
+    }
+    jika fat {
+
+        kembalikan benar
+    }
+    jika n > 0 {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs diag_fatal_ada() := bensal {
+    s: <SesiDiag> = diag_slot()
+    fat: bensal = salah
+    riskan {
+        fat = (*s).fatal
+    }
+
+    kembalikan fat
+}
+
+
+fs diag_jumlah() := b64 {
+    s: <SesiDiag> = diag_slot()
+    n: b64 = 0
+    riskan {
+        n = util::daftar_kesalahan_jumlah((*s).daftar)
+    }
+
+    kembalikan n
+}
+
+
+fs diag_max_cetak() := b64 {
+    s: <SesiDiag> = diag_slot()
+    m: b64 = DIAG_BATAS_DEFAULT
+    riskan {
+        m = (*s).max_cetak
+    }
+    jika m == 0 {
+
+        kembalikan DIAG_BATAS_DEFAULT
+    }
+
+    kembalikan m
+}
+
+
+fs diag_penuh() := bensal {
+    jika diag_jumlah() >= diag_max_cetak() {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs diag_cetak() := kosong {
+    s: <SesiDiag> = diag_slot()
+    max_n: b64 = DIAG_BATAS_DEFAULT
+    riskan {
+        max_n = (*s).max_cetak
+        util::daftar_kesalahan_cetak_batas((*s).daftar, max_n)
+    }
+    n: b64 = diag_jumlah()
+    jika n > 0 {
+        ditampilkan: b64 = n
+        jika ditampilkan > max_n {
+            ditampilkan = max_n
+        }
+        esc: karakter = 27 sebagai karakter
+        merah: rangkaian = stdrangkaian::gabung("%{esc}", "[1;31m")
+        oranye: rangkaian = stdrangkaian::gabung("%{esc}", "[1;33m")
+        reset: rangkaian = stdrangkaian::gabung("%{esc}", "[0m")
+        jika ditampilkan < n {
+            stdio::cetakmasalah("%{merah}Kesalahan:%{reset} %{oranye}Kompilasi gagal — %{ditampilkan} dari %{n} kesalahan ditampilkan%{reset}")
+        } lainnya {
+            stdio::cetakmasalah("%{merah}Kesalahan:%{reset} %{oranye}Kompilasi gagal dengan %{n} kesalahan ditemukan%{reset}")
+        }
+    }
+}
+
+
+fs diag_gabung_daftar(d: <util::DaftarKesalahan>) := kosong {
+    n: b64 = 0
+    riskan {
+        n = (*d).jumlah
+    }
+    i: b64 = 0
+    selagi i < n {
+        riskan {
+            slot: <util::Kesalahan> = ((*d).entri sebagai b64 + i * util::UKURAN_SLOT_KESALAHAN) sebagai <util::Kesalahan>
+            diag_lapor((*slot).jenis, (*slot).berkas, (*slot).sumber, (*slot).baris, (*slot).kolom, (*slot).pesan)
+        }
+        i = i + 1
+    }
+}

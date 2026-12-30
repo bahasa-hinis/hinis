@@ -1,0 +1,559 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pemetaan nama tipe ke JenisTipeData serta predikat klasifikasi tipe. */
+
+butuh "./types"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+butuh "../util/util"
+
+
+kekal TKT_MASK: b64 = 255
+kekal TKT_KAP: b64 = 256
+g_tkt_kunci: [rangkaian :> 256]
+g_tkt_nilai: [b64 :> 256]
+g_tkt_isi: [b64 :> 256]
+g_tkt_hit: b64 = 0
+g_tkt_miss: b64 = 0
+
+
+rahasia fs tkt_hash(s: rangkaian) := b64 {
+    h: b64 = -3750763034362895579
+    i: b64 = 0
+    n: b64 = s.panjang()
+    selagi i < n {
+        c: b64 = (s[i] sebagai b64) & 255
+        h = (h ^ c) * 1099511628211
+        i = i + 1
+    }
+
+    kembalikan h
+}
+
+
+fs tkt_stat_cetak() := kosong {
+    util::cetak_rinci("TIMER teks_ke_tipe memo: hit=%{g_tkt_hit} miss=%{g_tkt_miss}\n")
+}
+
+
+fs tipe_ke_teks(jenis: types::JenisTipeData) := rangkaian {
+    jika jenis == types::TIDAK_DIKETAHUI { kembalikan "tipe tidak dikenal" }
+    jika jenis == types::B8 { kembalikan "b8" }
+    jika jenis == types::B16 { kembalikan "b16" }
+    jika jenis == types::B32 { kembalikan "b32" }
+    jika jenis == types::B64 { kembalikan "b64" }
+    jika jenis == types::B128 { kembalikan "b128" }
+    jika jenis == types::BMATRA { kembalikan "bmatra" }
+    jika jenis == types::TB8 { kembalikan "tb8" }
+    jika jenis == types::TB16 { kembalikan "tb16" }
+    jika jenis == types::TB32 { kembalikan "tb32" }
+    jika jenis == types::TB64 { kembalikan "tb64" }
+    jika jenis == types::TB128 { kembalikan "tb128" }
+    jika jenis == types::TBMATRA { kembalikan "tbmatra" }
+    jika jenis == types::A16 { kembalikan "a16" }
+    jika jenis == types::A32 { kembalikan "a32" }
+    jika jenis == types::A64 { kembalikan "a64" }
+    jika jenis == types::A128 { kembalikan "a128" }
+    jika jenis == types::RANGKAIAN { kembalikan "rangkaian" }
+    jika jenis == types::KARAKTER { kembalikan "karakter" }
+    jika jenis == types::BENSAL { kembalikan "bensal" }
+    jika jenis == types::SUSUNAN { kembalikan "susunan" }
+    jika jenis == types::IRISANSUS { kembalikan "irisan" }
+    jika jenis == types::PENUNJUK { kembalikan "penunjuk" }
+    jika jenis == types::NIHIL { kembalikan "nihil" }
+    jika jenis == types::STRUKTUR { kembalikan "struktur" }
+    jika jenis == types::ENUM { kembalikan "enum" }
+    jika jenis == types::GABUNGAN { kembalikan "gabungan" }
+    jika jenis == types::TUPEL { kembalikan "tupel" }
+    jika jenis == types::PASANGAN { kembalikan "pasangan" }
+    jika jenis == types::BURAM { kembalikan "buram" }
+    jika jenis == types::FUNGSI { kembalikan "fs" }
+    jika jenis == types::KOSONG { kembalikan "kosong" }
+    jika jenis == types::VEKTOR { kembalikan "vektor[4 <: b32]" }
+
+    kembalikan "tipe tidak dikenal"
+}
+
+
+fs teks_ke_tipe(str: rangkaian) := types::JenisTipeData {
+    jika str.panjang() == 0 {
+        kembalikan types::TIDAK_DIKETAHUI
+    }
+    slot_m: b64 = tkt_hash(str) & TKT_MASK
+    jika g_tkt_isi[slot_m] != 0 {
+        jika stdrangkaian::erangkaian(g_tkt_kunci[slot_m], str) {
+            g_tkt_hit = g_tkt_hit + 1
+            kembalikan g_tkt_nilai[slot_m] sebagai types::JenisTipeData
+        }
+    }
+    g_tkt_miss = g_tkt_miss + 1
+    hasil: types::JenisTipeData = teks_ke_tipe_dalam(str)
+    g_tkt_kunci[slot_m] = stdrangkaian::salin_rangkaian(str)
+    g_tkt_nilai[slot_m] = hasil sebagai b64
+    g_tkt_isi[slot_m] = 1
+
+    kembalikan hasil
+}
+
+
+rahasia fs teks_ke_tipe_dalam(str: rangkaian) := types::JenisTipeData {
+    jika str.panjang() == 0 { kembalikan types::TIDAK_DIKETAHUI }
+    jika stdrangkaian::erangkaian(str, "b8") { kembalikan types::B8 }
+    jika stdrangkaian::erangkaian(str, "b16") { kembalikan types::B16 }
+    jika stdrangkaian::erangkaian(str, "b32") { kembalikan types::B32 }
+    jika stdrangkaian::erangkaian(str, "b64") { kembalikan types::B64 }
+    jika stdrangkaian::erangkaian(str, "b128") { kembalikan types::B128 }
+    jika stdrangkaian::erangkaian(str, "bmatra") { kembalikan types::BMATRA }
+    jika stdrangkaian::erangkaian(str, "tb8") { kembalikan types::TB8 }
+    jika stdrangkaian::erangkaian(str, "tb16") { kembalikan types::TB16 }
+    jika stdrangkaian::erangkaian(str, "tb32") { kembalikan types::TB32 }
+    jika stdrangkaian::erangkaian(str, "tb64") { kembalikan types::TB64 }
+    jika stdrangkaian::erangkaian(str, "tb128") { kembalikan types::TB128 }
+    jika stdrangkaian::erangkaian(str, "tbmatra") { kembalikan types::TBMATRA }
+    jika stdrangkaian::erangkaian(str, "a16") { kembalikan types::A16 }
+    jika stdrangkaian::erangkaian(str, "a32") { kembalikan types::A32 }
+    jika stdrangkaian::erangkaian(str, "a64") { kembalikan types::A64 }
+    jika stdrangkaian::erangkaian(str, "a128") { kembalikan types::A128 }
+    jika stdrangkaian::erangkaian(str, "rangkaian") { kembalikan types::RANGKAIAN }
+    jika stdrangkaian::erangkaian(str, "karakter") { kembalikan types::KARAKTER }
+    jika stdrangkaian::erangkaian(str, "bensal") { kembalikan types::BENSAL }
+    jika stdrangkaian::erangkaian(str, "susunan") { kembalikan types::SUSUNAN }
+    jika stdrangkaian::mulai_dengan(str, "susunan_") { kembalikan types::SUSUNAN }
+    jika stdrangkaian::mulai_dengan(str, "vektor_") { kembalikan types::VEKTOR }
+    jika stdrangkaian::erangkaian(str, "irisan") { kembalikan types::IRISANSUS }
+    jika stdrangkaian::mulai_dengan(str, "irisan_") { kembalikan types::IRISANSUS }
+    jika stdrangkaian::indeks_dari(str, "penunjuk") == 0 { kembalikan types::PENUNJUK }
+    jika stdrangkaian::erangkaian(str, "nihil") { kembalikan types::NIHIL }
+    jika stdrangkaian::erangkaian(str, "struktur") { kembalikan types::STRUKTUR }
+    jika stdrangkaian::erangkaian(str, "enum") { kembalikan types::ENUM }
+    jika stdrangkaian::erangkaian(str, "gabungan") { kembalikan types::GABUNGAN }
+    jika stdrangkaian::erangkaian(str, "tupel") { kembalikan types::TUPEL }
+    jika stdrangkaian::erangkaian(str, "pasangan") { kembalikan types::PASANGAN }
+    jika stdrangkaian::mulai_dengan(str, "pasangan_") { kembalikan types::PASANGAN }
+    jika stdrangkaian::erangkaian(str, "tipedata") { kembalikan types::BURAM }
+    jika stdrangkaian::erangkaian(str, "buram") { kembalikan types::BURAM }
+    jika stdrangkaian::erangkaian(str, "fs") { kembalikan types::FUNGSI }
+    jika stdrangkaian::mulai_dengan(str, "fs(") { kembalikan types::FUNGSI }
+    jika stdrangkaian::erangkaian(str, "kosong") { kembalikan types::KOSONG }
+
+    kembalikan types::TIDAK_DIKETAHUI
+}
+
+
+fs apakah_primitif(jenis: types::JenisTipeData) := bensal {
+    jika jenis == types::RANGKAIAN { kembalikan salah }
+    jika jenis == types::B8 { kembalikan benar }
+    jika jenis == types::B16 { kembalikan benar }
+    jika jenis == types::B32 { kembalikan benar }
+    jika jenis == types::B64 { kembalikan benar }
+    jika jenis == types::B128 { kembalikan benar }
+    jika jenis == types::BMATRA { kembalikan benar }
+    jika jenis == types::TB8 { kembalikan benar }
+    jika jenis == types::TB16 { kembalikan benar }
+    jika jenis == types::TB32 { kembalikan benar }
+    jika jenis == types::TB64 { kembalikan benar }
+    jika jenis == types::TB128 { kembalikan benar }
+    jika jenis == types::TBMATRA { kembalikan benar }
+    jika jenis == types::A16 { kembalikan benar }
+    jika jenis == types::A32 { kembalikan benar }
+    jika jenis == types::A64 { kembalikan benar }
+    jika jenis == types::A128 { kembalikan benar }
+    jika jenis == types::KARAKTER { kembalikan benar }
+    jika jenis == types::BENSAL { kembalikan benar }
+    jika jenis == types::KOSONG { kembalikan benar }
+    jika jenis == types::GABUNGAN { kembalikan salah }
+    jika jenis == types::ENUM { kembalikan benar }
+    jika jenis == types::BURAM { kembalikan benar }
+    jika jenis == types::STRUKTUR { kembalikan salah }
+    jika jenis == types::TUPEL { kembalikan salah }
+    jika jenis == types::SUSUNAN { kembalikan salah }
+    jika jenis == types::VEKTOR { kembalikan salah }
+    jika jenis == types::IRISANSUS { kembalikan salah }
+    jika jenis == types::PASANGAN { kembalikan salah }
+    jika jenis == types::PENUNJUK { kembalikan benar }
+    jika jenis == types::FUNGSI { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs adalah_nama_susunan(nama: rangkaian) := bensal {
+    jika nama.panjang() == 0 { kembalikan salah }
+    jika stdrangkaian::erangkaian(nama, "susunan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nama, "susunan_nested") { kembalikan benar }
+    jika stdrangkaian::mulai_dengan(nama, "susunan_") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs _parse_desimal(teks: rangkaian) := b64 {
+    n: b64 = teks.panjang()
+    v: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        c: karakter = teks[i]
+        jika c < '0' || c > '9' {
+            hentikan
+        }
+        v = v * 10 + ((c sebagai b64) - ('0' sebagai b64))
+        i = i + 1
+    }
+
+    kembalikan v
+}
+
+
+fs susunan_ukuran_dari_nama(nama: rangkaian) := b64 {
+    jika stdrangkaian::mulai_dengan(nama, "susunan_") == salah {
+
+        kembalikan 0
+    }
+    jika stdrangkaian::erangkaian(nama, "susunan_nested") {
+
+        kembalikan 0
+    }
+    prefix: b64 = 8
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(
+        nama,
+        prefix,
+        nama.panjang() - prefix
+    )
+    jika sisa.panjang() == 0 {
+
+        kembalikan 0
+    }
+    idx_u: b64 = stdrangkaian::indeks_dari(sisa, "_")
+    s_n: rangkaian = sisa
+    jika idx_u != -1 {
+        s_n = stdrangkaian::salin_subrangkaian(sisa, 0, idx_u)
+    }
+
+    kembalikan _parse_desimal(s_n)
+}
+
+
+fs susunan_nama_elemen_dari_nama(nama: rangkaian) := rangkaian {
+    jika stdrangkaian::mulai_dengan(nama, "susunan_") == salah {
+
+        kembalikan ""
+    }
+    jika stdrangkaian::erangkaian(nama, "susunan_nested") {
+
+        kembalikan ""
+    }
+    prefix: b64 = 8
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(
+        nama,
+        prefix,
+        nama.panjang() - prefix
+    )
+    idx_u: b64 = stdrangkaian::indeks_dari(sisa, "_")
+    jika idx_u == -1 {
+        kembalikan sisa
+    }
+
+    kembalikan stdrangkaian::salin_subrangkaian(
+        sisa,
+        idx_u + 1,
+        sisa.panjang() - (idx_u + 1)
+    )
+}
+
+
+fs susunan_tipe_elemen_dari_nama(nama: rangkaian) := types::JenisTipeData {
+    jika stdrangkaian::erangkaian(nama, "susunan_nested") {
+
+        kembalikan types::SUSUNAN
+    }
+    se: rangkaian = susunan_nama_elemen_dari_nama(nama)
+    jika se.panjang() == 0 {
+
+        kembalikan types::B64
+    }
+    jika adalah_nama_susunan(se) {
+
+        kembalikan types::SUSUNAN
+    }
+    jika stdrangkaian::mulai_dengan(se, "tupel(") {
+
+        kembalikan types::TUPEL
+    }
+    td: types::JenisTipeData = teks_ke_tipe(se)
+    jika td != types::TIDAK_DIKETAHUI {
+
+        kembalikan td
+    }
+
+    kembalikan types::STRUKTUR
+}
+
+
+fs adalah_nama_irisan(nama: rangkaian) := bensal {
+    jika nama.panjang() == 0 {
+
+        kembalikan salah
+    }
+    jika stdrangkaian::erangkaian(nama, "irisan") {
+
+        kembalikan benar
+    }
+    jika stdrangkaian::mulai_dengan(nama, "irisan_") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs adalah_nama_rangkaian(nama: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::erangkaian(nama, "rangkaian")
+}
+
+
+fs irisan_nama_elemen_dari_nama(nama: rangkaian) := rangkaian {
+    jika stdrangkaian::mulai_dengan(nama, "irisan_") == salah {
+
+        kembalikan ""
+    }
+    prefix: b64 = 7
+
+    kembalikan stdrangkaian::salin_subrangkaian(
+        nama,
+        prefix,
+        nama.panjang() - prefix
+    )
+}
+
+
+fs irisan_tipe_elemen_dari_nama(nama: rangkaian) := types::JenisTipeData {
+    se: rangkaian = irisan_nama_elemen_dari_nama(nama)
+    jika se.panjang() == 0 {
+
+        kembalikan types::B64
+    }
+    td: types::JenisTipeData = teks_ke_tipe(se)
+    jika td != types::TIDAK_DIKETAHUI {
+
+        kembalikan td
+    }
+    jika stdrangkaian::mulai_dengan(se, "penunjuk") {
+
+        kembalikan types::PENUNJUK
+    }
+
+    kembalikan types::STRUKTUR
+}
+
+
+fs adalah_nama_pasangan(nama: rangkaian) := bensal {
+    jika nama.panjang() == 0 {
+
+        kembalikan salah
+    }
+    jika stdrangkaian::mulai_dengan(nama, "pasangan") {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs pasangan_nama_nilai_dari_nama(nama: rangkaian) := rangkaian {
+    jika stdrangkaian::mulai_dengan(nama, "pasangan_") == salah {
+
+        kembalikan ""
+    }
+    prefix: b64 = 9
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(
+        nama,
+        prefix,
+        nama.panjang() - prefix
+    )
+    jika sisa.panjang() == 0 {
+
+        kembalikan ""
+    }
+    c0: karakter = sisa[0]
+    jika c0 >= '0' && c0 <= '9' {
+        idx_u: b64 = stdrangkaian::indeks_dari(sisa, "_")
+        jika idx_u != -1 {
+
+            kembalikan stdrangkaian::salin_subrangkaian(
+                sisa,
+                idx_u + 1,
+                sisa.panjang() - (idx_u + 1)
+            )
+        }
+    }
+
+    kembalikan sisa
+}
+
+
+fs pasangan_ukuran_dari_nama(nama: rangkaian) := b64 {
+    jika stdrangkaian::mulai_dengan(nama, "pasangan_") == salah {
+
+        kembalikan 0
+    }
+    prefix: b64 = 9
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(
+        nama,
+        prefix,
+        nama.panjang() - prefix
+    )
+    jika sisa.panjang() == 0 {
+
+        kembalikan 0
+    }
+    c0: karakter = sisa[0]
+    jika c0 < '0' || c0 > '9' {
+
+        kembalikan 0
+    }
+    idx_u: b64 = stdrangkaian::indeks_dari(sisa, "_")
+    s_n: rangkaian = sisa
+    jika idx_u != -1 {
+        s_n = stdrangkaian::salin_subrangkaian(sisa, 0, idx_u)
+    }
+
+    kembalikan _parse_desimal(s_n)
+}
+
+
+fs pasangan_tipe_nilai_dari_nama(nama: rangkaian) := types::JenisTipeData {
+    se: rangkaian = pasangan_nama_nilai_dari_nama(nama)
+    jika se.panjang() == 0 {
+
+        kembalikan types::B64
+    }
+    td: types::JenisTipeData = teks_ke_tipe(se)
+    jika td != types::TIDAK_DIKETAHUI {
+
+        kembalikan td
+    }
+    jika stdrangkaian::mulai_dengan(se, "penunjuk") {
+
+        kembalikan types::PENUNJUK
+    }
+
+    kembalikan types::STRUKTUR
+}
+
+
+fs pasangan_kunci_indeks(blob: rangkaian, kunci: rangkaian) := b64 {
+    n: b64 = blob.panjang()
+    jika n == 0 {
+
+        kembalikan 999999
+    }
+    i: b64 = 0
+    mulai: b64 = 0
+    slot: b64 = 0
+    selagi i <= n {
+        potong: bensal = salah
+        jika i == n {
+            potong = benar
+        } lain jika blob[i] == '\n' {
+            potong = benar
+        }
+        jika potong {
+            len: b64 = i - mulai
+            jika len == kunci.panjang() {
+                pot: rangkaian = stdrangkaian::salin_subrangkaian(blob, mulai, len)
+                jika stdrangkaian::erangkaian(pot, kunci) {
+
+                    kembalikan slot
+                }
+            }
+            slot = slot + 1
+            mulai = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan 999999
+}
+
+
+fs pasangan_tambah_kunci(blob: rangkaian, kunci: rangkaian) := rangkaian {
+    jika blob.panjang() == 0 {
+
+        kembalikan stdrangkaian::salin_rangkaian(kunci)
+    }
+    s: rangkaian = stdrangkaian::gabung(blob, "\n")
+
+    kembalikan stdrangkaian::gabung(s, kunci)
+}
+
+
+fs pasangan_kunci_pada(blob: rangkaian, slot: b64) := rangkaian {
+    n: b64 = blob.panjang()
+    jika n == 0 {
+
+        kembalikan ""
+    }
+    i: b64 = 0
+    mulai: b64 = 0
+    cur: b64 = 0
+    selagi i <= n {
+        potong: bensal = salah
+        jika i == n {
+            potong = benar
+        } lain jika blob[i] == '\n' {
+            potong = benar
+        }
+        jika potong {
+            jika cur == slot {
+                len: b64 = i - mulai
+                jika len == 0 {
+
+                    kembalikan ""
+                }
+
+                kembalikan stdrangkaian::salin_subrangkaian(blob, mulai, len)
+            }
+            cur = cur + 1
+            mulai = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs pasangan_jumlah_kunci(blob: rangkaian) := b64 {
+    n: b64 = blob.panjang()
+    jika n == 0 {
+
+        kembalikan 0
+    }
+    i: b64 = 0
+    jml: b64 = 1
+    selagi i < n {
+        jika blob[i] == '\n' {
+            jml = jml + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan jml
+}

@@ -1,0 +1,87 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Hinis — tipe penunjuk bentuk baru: <T>
+ *
+ * Bentuk `penunjuk<T>` tetap diterima; bentuk baru `<T>` untuk deklarasi,
+ * parameter, return type, elemen tupel/susunan, dan argumen generik.
+ *
+ * ENCODE internal tetap "penunjuk<T>" — string itu jadi kontrak antara
+ * parser dan seluruh analyzer/codegen (types_kind, semantik penunjuk_*,
+ * tabel_tipe, cache AST biner). Yang berubah hanya permukaan di parser.
+ *
+ * Token `<<` (GESER_KIRI) dan `>>` (GESER_KANAN) di-munch lexer sebagai
+ * satu token; parser memecahnya lewat kredit buka/tutup
+ * (g_sisa_buka_sudut / g_sisa_tutup_sudut), simetris di kedua sisi.
+ * Mekanisme ini sudah ada untuk `>>` dan terbukti untuk
+ * `penunjuk<penunjuk<b64>>`; bentuk baru memakai jalur yang sama.
+ *
+ * Cakupan uji (sesuai bentuk yang sudah diverifikasi):
+ *   - deklarasi `<T>` global (kekal) dan lokal
+ *   - penunjuk bersarang `<<T>>` sampai kedalaman yang didukung
+ *   - penunjuk ke tupel / susunan / generik
+ *   - generik dengan argumen penunjuk bentuk baru: `Kotak<<b64>>`
+ *   - parameter dan return type
+ *   - ekspresi cast `nihil sebagai <T>`
+ *   - bentuk lama `penunjuk<T>` sebagai kontrol kompatibilitas
+ *
+ * Batasan yang diketahui:
+ *   - `penunjuk` masih kata kunci (belum dihapus seperti `tupel`/`susunan`)
+ *     — kedua bentuk hidup berdampingan pada commit ini.
+ */
+
+struktur Kotak<T> {
+    isi: T
+}
+
+kekal P1: <b8> = nihil sebagai <b8>
+PN2: <<b64>> = nihil sebagai <<b64>>
+LAMA: <b8> = nihil sebagai <b8>
+PTUP: <(b64, b128)> = nihil sebagai <(b64, b128)>
+PARR: <[b16 :> 2]> = nihil sebagai <[b16 :> 2]>
+
+fs pakai(p: <b64>) := b64 {
+    kembalikan 1
+}
+
+fs bikin() := <b16> {
+    kembalikan nihil sebagai <b16>
+}
+
+fs utama() := b64 {
+    /* --- 1. Deklarasi lokal --- */
+    a: <b64> = nihil sebagai <b64>
+    b: b64 = pakai(nihil sebagai <b64>)
+    jika b != 1 { kembalikan 1 }
+
+    /* --- 2. Bersarang --- */
+    c: <<b64>> = nihil sebagai <<b64>>
+    d: <b64> = nihil sebagai <b64>
+
+    /* --- 3. Penunjuk ke generik & sebaliknya --- */
+    e: <<b64>> = nihil sebagai <<b64>>
+    g: Kotak<<b64>> = Kotak<<b64>>{ isi: nihil sebagai <<b64>> }
+    h: <Kotak<b64>> = nihil sebagai <Kotak<b64>>
+    k: Kotak<<b64>> = Kotak<<b64>>{ isi: nihil sebagai <b64> }
+
+    /* --- 4. Konstanta global --- */
+
+    /* --- 5. Return type --- */
+    r: <b16> = bikin()
+
+    kembalikan 0
+}

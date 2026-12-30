@@ -1,0 +1,150 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Mesin templat teks sederhana berbasis substitusi penanda. */
+
+
+butuh "std/stdrangkaian"
+
+
+fs templat_ganti(contoh: rangkaian, nilai: fs(rangkaian) -> rangkaian) := rangkaian {
+    n: b64 = contoh.panjang()
+    src: <b8> = contoh sebagai <b8>
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < n {
+        b0: b8 = *(src + i)
+        b1: b8 = 0 sebagai b8
+        jika i + 1 < n {
+            b1 = *((src sebagai b64 + i + 1) sebagai <b8>)
+        }
+        jika (b0 == (123 sebagai b8)) && (b1 == (123 sebagai b8)) {
+            j: b64 = i + 2
+            selagi j + 1 < n {
+                c0: b8 = *((src sebagai b64 + j) sebagai <b8>)
+                c1: b8 = *((src sebagai b64 + j + 1) sebagai <b8>)
+                jika (c0 == (125 sebagai b8)) && (c1 == (125 sebagai b8)) {
+                    hentikan
+                }
+                j = j + 1
+            }
+            jika j + 1 >= n {
+                hasil = stdrangkaian::gabung(hasil, stdrangkaian::potong(contoh, i, n - i))
+                i = n
+            } lainnya {
+                nama: rangkaian = stdrangkaian::potong(contoh, i + 2, j - i - 2)
+
+                g: rangkaian = nilai(nama) sebagai rangkaian
+                jika g.panjang() == 0 {
+                    g = stdrangkaian::potong(contoh, i, j + 2 - i)
+                }
+                hasil = stdrangkaian::gabung(hasil, g)
+                i = j + 2
+            }
+        } lainnya {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::potong(contoh, i, 1))
+            i = i + 1
+        }
+    }
+    kembalikan hasil
+}
+
+
+fs templat_lolos(teks: rangkaian) := rangkaian {
+    n: b64 = teks.panjang()
+    src: <b8> = teks sebagai <b8>
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < n {
+        c: b8 = *(src + i)
+        jika c == (92 sebagai b8) {
+            hasil = stdrangkaian::gabung(hasil, "\\\\")
+        } lain jika c == (34 sebagai b8) {
+            hasil = stdrangkaian::gabung(hasil, "\\")
+            hasil = stdrangkaian::gabung(hasil, "\"")
+        } lain jika c == (10 sebagai b8) {
+            hasil = stdrangkaian::gabung(hasil, "\\n")
+        } lain jika c == (13 sebagai b8) {
+            hasil = stdrangkaian::gabung(hasil, "\\r")
+        } lain jika c == (9 sebagai b8) {
+            hasil = stdrangkaian::gabung(hasil, "\\t")
+        } lainnya {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::potong(teks, i, 1))
+        }
+        i = i + 1
+    }
+
+    kembalikan hasil
+}
+
+
+fs templat_ganti_peta(
+    contoh: rangkaian,
+    kunci: [rangkaian :> 64],
+    nilai: [rangkaian :> 64],
+    jumlah: b64
+) := rangkaian {
+    n: b64 = contoh.panjang()
+    src: <b8> = contoh sebagai <b8>
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < n {
+        b0: b8 = *(src + i)
+        b1: b8 = 0 sebagai b8
+        jika i + 1 < n { b1 = *((src sebagai b64 + i + 1) sebagai <b8>) }
+        jika (b0 == (123 sebagai b8)) && (b1 == (123 sebagai b8)) {
+            j: b64 = i + 2
+            tutup: b64 = -1
+            selagi j + 1 < n {
+                c0: b8 = *((src sebagai b64 + j) sebagai <b8>)
+                c1: b8 = *((src sebagai b64 + j + 1) sebagai <b8>)
+                jika (c0 == (125 sebagai b8)) && (c1 == (125 sebagai b8)) {
+                    tutup = j
+                    hentikan
+                }
+                j = j + 1
+            }
+            jika tutup < 0 {
+                hasil = stdrangkaian::gabung(hasil, stdrangkaian::potong(contoh, i, n - i))
+                i = n
+            } lainnya {
+                nama: rangkaian = stdrangkaian::potong(contoh, i + 2, tutup - i - 2)
+                v: rangkaian = ""
+                ketemu: bensal = salah
+                k: b64 = 0
+                selagi k < jumlah {
+                    jika kunci[k] == nama {
+                        v = nilai[k]
+                        ketemu = benar
+                        hentikan
+                    }
+                    k = k + 1
+                }
+                jika ketemu {
+                    hasil = stdrangkaian::gabung(hasil, v)
+                } lainnya {
+                    hasil = stdrangkaian::gabung(hasil, stdrangkaian::potong(contoh, i, tutup + 2 - i))
+                }
+                i = tutup + 2
+            }
+        } lainnya {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::potong(contoh, i, 1))
+            i = i + 1
+        }
+    }
+
+    kembalikan hasil
+}

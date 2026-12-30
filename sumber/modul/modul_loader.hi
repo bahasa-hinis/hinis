@@ -1,0 +1,3459 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Resolusi jalur modul (butuh), pemuatan rekursif, skim ekspor cepat sadar-@@jika, dan dukungan header C. */
+
+butuh "../ast/token"
+butuh "../ast/ast"
+butuh "../ast/types"
+butuh "../simbol/simbol"
+butuh "../simbol/simbol_arena"
+butuh "../util/util"
+butuh "./modul_loader_kind"
+butuh "./modul_cache"
+butuh "../diag/diag"
+butuh "std/stdmemori"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+
+
+kekal KAPASITAS_REGISTRI_AWAL: b64 = 16
+kekal KAPASITAS_IMPOR_AWAL: b64    = 8
+kekal KAPASITAS_EXPORT_AWAL: b64   = 16
+kekal KAPASITAS_INCLUDE: b64       = 32
+kekal KAPASITAS_C_NS_AWAL: b64     = 4
+kekal KAPASITAS_NS_ALIAS_AWAL: b64 = 4
+kekal UKURAN_MODUL_BYTE: b64       = ukurandari(ModulEntri)
+
+
+kekal IMPOR_OK: b64                     = 0
+kekal IMPOR_TIDAK_DITEMUKAN: b64        = 1
+kekal IMPOR_SIKLUS: b64                 = 2
+kekal IMPOR_SUMBER_TERLALU_PANJANG: b64 = 3
+kekal IMPOR_NAMESPACE_BENTROK: b64      = 4
+kekal KAP_CEK_NS_BENTROK: b64           = 64
+
+
+kekal NAMA_MODUL_ENTRI: rangkaian = "__entri__"
+
+
+kekal MAKS_PANJANG_SUMBER_BERKAS: b64     = 67108864
+
+kekal MAKS_MODUL_PER_PROGRAM: b64         = 4096
+kekal MAKS_TOTAL_BYTE_SUMBER_CLOSURE: b64 = 268435456
+
+
+g_include_jumlah: b64     = 0
+g_include_arr_raw: b64    = 0
+g_akar: rangkaian         = "."
+g_rumah: rangkaian        = ""
+g_target_os: rangkaian    = ""
+g_target_arch: rangkaian  = ""
+g_untrusted_source: b64   = 0
+g_byte_closure_total: b64 = 0
+kekal KAP_MEMO_RESOLVE: b64 = 2048
+g_resmemo_kunci: <b8> = nihil sebagai <b8>
+g_resmemo_nilai: <b8> = nihil sebagai <b8>
+g_resmemo_n: b64 = 0
+g_resmemo_hit: b64 = 0
+g_resmemo_miss: b64 = 0
+
+
+fs module_loader_reset_anggaran_closure() := kosong {
+    g_byte_closure_total = 0
+}
+
+
+fs module_resolve_bersih_memo() := kosong {
+    g_resmemo_n = 0
+    g_resmemo_hit = 0
+    g_resmemo_miss = 0
+}
+
+
+fs module_resolve_stat_memo() := kosong {
+    util::cetak_rinci("TIMER resolve memo: hit=%{g_resmemo_hit} miss=%{g_resmemo_miss}\n")
+}
+
+
+fs module_loader_tambah_byte_sumber(jalur: rangkaian, n: b64) := bensal {
+    jika n == 0 {
+
+        kembalikan benar
+    }
+    baru: b64 = g_byte_closure_total + n
+    jika baru > MAKS_TOTAL_BYTE_SUMBER_CLOSURE {
+        diag::diag_fatal(jalur, "", "total byte sumber closure melebihi batas 16777216")
+
+        kembalikan salah
+    }
+    g_byte_closure_total = baru
+
+    kembalikan benar
+}
+
+
+fs module_loader_set_untrusted(v: b64) := kosong {
+    g_untrusted_source = v
+}
+
+
+fs module_loader_untrusted() := b64 {
+
+    kembalikan g_untrusted_source
+}
+
+
+enum JenisModul {
+    MODUL_STDLIB,
+    MODUL_PUBLIK,
+    MODUL_LOKAL,
+    MODUL_C
+}
+
+
+struktur ModulEntri {
+    nama:               rangkaian,
+    jalur_berkas:       rangkaian,
+    jenis:              JenisModul,
+
+    tabel_global:       <b8>,
+    program_raw:        <b8>,
+
+    impor:              <b8>,
+    jumlah_impor:       b64,
+    kapasitas_impor:    b64,
+
+    ekspor_nama:        <b8>,
+    jumlah_ekspor:      b64,
+    kapasitas_ekspor:   b64,
+    ekspor_hash_idx:    <b8>,
+    ekspor_hash_isi:    <b8>,
+    ekspor_hash_kap:    b64,
+
+    sumber:             rangkaian,
+    sudah_dimuat:       bensal,
+    sedang_memuat:      bensal,
+    jumlah_fungsi:      b64,
+    jumlah_deklarasi:   b64,
+    ada_galat_parse:    bensal,
+    kode_galat_impor:   b64,
+    c_ns_nama:          <b8>,
+    jumlah_c_ns:        b64,
+    kapasitas_c_ns:     b64,
+    ns_alias_kunci:     <b8>,
+    ns_alias_tujuan:    <b8>,
+    jumlah_ns_alias:    b64,
+    kapasitas_ns_alias: b64
+}
+
+
+struktur RegistriModul {
+    entri:      <b8>,
+    jumlah:     b64,
+    kapasitas:  b64
+}
+
+
+fs berakhiran_re(path: rangkaian) := bensal {
+    n: b64 = path.panjang()
+    jika n < 3 {
+
+        kembalikan salah
+    }
+    jika path[n - 3] == '.' && path[n - 2] == 'h' && path[n - 1] == 'i' {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs berakhiran_h(path: rangkaian) := bensal {
+    n: b64 = path.panjang()
+    jika n < 2 {
+
+        kembalikan salah
+    }
+    jika path[n - 2] == '.' && path[n - 1] == 'h' {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs mulai_dengan(s: rangkaian, pre: rangkaian) := bensal {
+    ns: b64 = s.panjang()
+    np: b64 = pre.panjang()
+    jika np > ns {
+
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < np {
+        jika s[i] != pre[i] {
+
+            kembalikan salah
+        }
+        i = i + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs apakah_impor_header_c(import_path: rangkaian) := bensal {
+    jika berakhiran_h(import_path) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs module_derive_namespace(import_path: rangkaian) := rangkaian {
+    n: b64 = import_path.panjang()
+    mulai: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        jika import_path[i] == '/' {
+            mulai = i + 1
+        }
+        i = i + 1
+    }
+
+    akhir: b64 = n
+    jika berakhiran_re(import_path) {
+        akhir = n - 3
+    } lainnya {
+        jika n >= 2 && import_path[n - 2] == '.' && import_path[n - 1] == 'h' {
+            akhir = n - 2
+        }
+    }
+
+    jika akhir <= mulai {
+
+        kembalikan import_path
+    }
+    len: b64 = akhir - mulai
+
+    kembalikan stdrangkaian::salin_subrangkaian(import_path, mulai, len)
+}
+
+
+fs direktori_dari_jalur(jalur: rangkaian) := rangkaian {
+    n: b64 = jalur.panjang()
+    i: b64 = n
+    selagi i > 0 {
+        i = i - 1
+        jika jalur[i] == '/' {
+            jika i == 0 {
+
+                kembalikan "/"
+            }
+
+            kembalikan stdrangkaian::salin_subrangkaian(jalur, 0, i)
+        }
+    }
+
+    kembalikan "."
+}
+
+
+fs tambah_ekstensi_re(path: rangkaian) := rangkaian {
+    jika berakhiran_re(path) {
+
+        kembalikan stdrangkaian::salin_rangkaian(path)
+    }
+    jika berakhiran_h(path) {
+
+        kembalikan stdrangkaian::salin_rangkaian(path)
+    }
+
+    kembalikan stdrangkaian::gabung(path, ".hi")
+}
+
+
+fs module_include_pastikan() := kosong {
+    jika g_include_arr_raw == 0 {
+        g_include_arr_raw = stdmemori::alokasi_nol(KAPASITAS_INCLUDE * 8) sebagai b64
+        g_include_jumlah = 0
+    }
+}
+
+
+fs module_loader_reset_include_paths() := kosong {
+    module_include_pastikan()
+    g_include_jumlah = 0
+}
+
+
+fs module_loader_add_include_path(jalur: rangkaian) := b64 {
+    jika jalur.panjang() == 0 {
+
+        kembalikan 1
+    }
+    module_include_pastikan()
+    jika g_include_jumlah >= KAPASITAS_INCLUDE {
+
+        kembalikan 1
+    }
+    riskan {
+        slot: <b64> = util::slot_pada(g_include_arr_raw sebagai <b8>, g_include_jumlah) sebagai <b64>
+        (*slot) = stdrangkaian::salin_rangkaian(jalur) sebagai b64
+        g_include_jumlah = g_include_jumlah + 1
+    }
+
+    kembalikan 0
+}
+
+
+fs module_loader_set_akar(jalur: rangkaian) := kosong {
+    jika jalur.panjang() == 0 {
+        g_akar = "."
+    } lainnya {
+        g_akar = stdrangkaian::salin_rangkaian(jalur)
+    }
+}
+
+
+fs module_loader_set_target(os: rangkaian, arch: rangkaian) := kosong {
+    g_target_os = stdrangkaian::salin_rangkaian(os)
+    g_target_arch = stdrangkaian::salin_rangkaian(arch)
+}
+
+
+fs module_loader_set_rumah(jalur: rangkaian) := kosong {
+    g_rumah = stdrangkaian::salin_rangkaian(jalur)
+}
+
+
+fs module_coba_dua_jalur(base: rangkaian, nama: rangkaian) := rangkaian {
+    coba1: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(base, "/pustaka/"), nama)
+    jika stdberkas::adaberkas(coba1) != 0 {
+
+        kembalikan stdrangkaian::salin_rangkaian(coba1)
+    }
+    nama_pub: rangkaian = nama
+    jika berakhiran_re(nama_pub) {
+        nama_pub = stdrangkaian::salin_subrangkaian(nama_pub, 0, nama_pub.panjang() - 3)
+    }
+    coba_pub: rangkaian = module_resolve_publik_versi(base, nama_pub)
+    jika coba_pub.panjang() > 0 {
+
+        kembalikan coba_pub
+    }
+    coba2: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(base, "/"), nama)
+    jika stdberkas::adaberkas(coba2) != 0 {
+
+        kembalikan stdrangkaian::salin_rangkaian(coba2)
+    }
+
+    kembalikan ""
+}
+
+
+fs module_versi_ke_nilai(teks: rangkaian) := b64 {
+    n: b64 = teks.panjang()
+    seg: b64 = 0
+    nilai: b64 = 0
+    bag: b64 = 0
+    ada_angka: bensal = salah
+    i: b64 = 0
+    selagi i < n {
+        c: karakter = teks[i] sebagai karakter
+        jika c >= '0' && c <= '9' {
+            ada_angka = benar
+            bag = bag * 10 + ((c sebagai b64) - ('0' sebagai b64))
+        } lain jika c == '.' {
+            jika !ada_angka { kembalikan -1 }
+            jika seg >= 2 { kembalikan -1 }
+            nilai = nilai * 1000000 + bag
+            bag = 0
+            ada_angka = salah
+            seg = seg + 1
+        } lainnya {
+
+            kembalikan -1
+        }
+        i = i + 1
+    }
+    jika !ada_angka { kembalikan -1 }
+    jika seg != 2 { kembalikan -1 }
+    nilai = nilai * 1000000 + bag
+
+    kembalikan nilai
+}
+
+
+fs module_resolve_publik_versi(akar: rangkaian, nama: rangkaian) := rangkaian {
+    dir_pub: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(akar, "/pustaka/publik/"), "")
+    pref: rangkaian = stdrangkaian::gabung(nama, "-")
+    kap: b64 = 128
+    arr_nama: <b8> = stdmemori::alokasi_nol(kap * 8)
+    arr_jenis: <b8> = stdmemori::alokasi_nol(kap * 8)
+    jml: b64 = 0
+    total: b64 = 0
+    ada_dir: bensal = benar
+    coba {
+        riskan {
+            total = stdberkas::daftar_folder_tipe(
+                dir_pub,
+                arr_nama sebagai <rangkaian>,
+                arr_jenis sebagai <b64>,
+                kap, &jml)
+        }
+    } tangkap e {
+        ada_dir = salah
+    }
+    jika !ada_dir {
+        stdmemori::bebaskan(arr_nama)
+        stdmemori::bebaskan(arr_jenis)
+
+        kembalikan ""
+    }
+    terbaik: rangkaian = ""
+    terbaik_n: b64 = -1
+    i: b64 = 0
+    selagi i < jml {
+        entri: rangkaian = ""
+        jenis: b64 = 0
+        riskan {
+            entri = (arr_nama sebagai <rangkaian>)[i]
+            jenis = (arr_jenis sebagai <b64>)[i]
+        }
+        jika jenis == 2 && stdrangkaian::mulai_dengan(entri, pref) {
+            len_pref: b64 = pref.panjang()
+            v_s: rangkaian = stdrangkaian::salin_subrangkaian(entri, len_pref, entri.panjang() - len_pref)
+            vn: b64 = module_versi_ke_nilai(v_s)
+            jika vn >= 0 && vn > terbaik_n {
+                cand: rangkaian = stdrangkaian::gabung(
+                    stdrangkaian::gabung(dir_pub, entri),
+                    stdrangkaian::gabung("/sumber/", stdrangkaian::gabung(nama, ".hi")))
+                jika stdberkas::adaberkas(cand) != 0 {
+                    jika terbaik.panjang() > 0 {
+                        stdmemori::arc_bebaskan(terbaik sebagai <b8>)
+                    }
+                    terbaik = stdrangkaian::salin_rangkaian(cand)
+                    terbaik_n = vn
+                }
+            }
+        }
+
+        jika entri.panjang() > 0 {
+            stdmemori::arc_bebaskan(entri sebagai <b8>)
+        }
+        i = i + 1
+    }
+    stdmemori::bebaskan(arr_nama)
+    stdmemori::bebaskan(arr_jenis)
+
+    kembalikan terbaik
+}
+
+
+fs module_coba_resolusi_include(imp: rangkaian) := rangkaian {
+    module_include_pastikan()
+    i: b64 = 0
+    nama: rangkaian = imp
+    jika berakhiran_re(imp) {
+        nama = imp
+    } lainnya {
+        nama = stdrangkaian::gabung(imp, ".hi")
+    }
+    base: rangkaian = ""
+    selagi i < g_include_jumlah {
+        base = ""
+        riskan {
+            slot: <b64> = util::slot_pada(g_include_arr_raw sebagai <b8>, i) sebagai <b64>
+            base = (*slot) sebagai rangkaian
+        }
+        hasil: rangkaian = module_coba_dua_jalur(base, nama)
+        jika hasil.panjang() > 0 {
+
+            kembalikan hasil
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs module_jalur_stdlib_rumah(imp: rangkaian) := rangkaian {
+    jika g_rumah.panjang() == 0 {
+
+        kembalikan ""
+    }
+    nama: rangkaian = imp
+    jika berakhiran_re(imp) {
+        nama = imp
+    } lainnya {
+        nama = stdrangkaian::gabung(imp, ".hi")
+    }
+
+    kembalikan stdrangkaian::gabung(stdrangkaian::gabung(g_rumah, "/.hinis/pustaka/"), nama)
+}
+
+
+fs module_jalur_eksternal(imp: rangkaian) := rangkaian {
+    jika g_rumah.panjang() == 0 {
+
+        kembalikan ""
+    }
+    nama: rangkaian = imp
+    jika berakhiran_re(imp) {
+        nama = imp
+    } lainnya {
+        nama = stdrangkaian::gabung(imp, ".hi")
+    }
+
+    kembalikan stdrangkaian::gabung(stdrangkaian::gabung(g_rumah, "/.hinis/lib/external/"), nama)
+}
+
+
+fs module_pastikan_ext_re(jalur: rangkaian) := rangkaian {
+    jika berakhiran_re(jalur) {
+
+        kembalikan stdrangkaian::salin_rangkaian(jalur)
+    }
+    jika berakhiran_h(jalur) {
+
+        kembalikan stdrangkaian::salin_rangkaian(jalur)
+    }
+
+    kembalikan stdrangkaian::gabung(jalur, ".hi")
+}
+
+
+fs module_jalur_sama(a: rangkaian, b: rangkaian) := bensal {
+    pa: rangkaian = a
+
+    jika stdrangkaian::mulai_dengan(pa, "./") {
+        pa = stdrangkaian::salin_subrangkaian(pa, 2, pa.panjang() - 2)
+    }
+    pb: rangkaian = b
+    jika stdrangkaian::mulai_dengan(pb, "./") {
+        pb = stdrangkaian::salin_subrangkaian(pb, 2, pb.panjang() - 2)
+    }
+
+    kembalikan stdrangkaian::erangkaian(pa, pb)
+}
+
+
+fs module_resolve_titik(import_path: rangkaian, berkas_saat_ini: rangkaian) := rangkaian {
+    d0: rangkaian = direktori_dari_jalur(berkas_saat_ini)
+    rest: rangkaian = stdrangkaian::salin_subrangkaian(import_path, 2, import_path.panjang() - 2)
+    jalur: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(d0, "/"), rest)
+
+    kembalikan module_pastikan_ext_re(jalur)
+}
+
+
+fs module_dapatkan_parent(berkas: rangkaian) := rangkaian {
+    d1: rangkaian = direktori_dari_jalur(berkas)
+
+    kembalikan direktori_dari_jalur(d1)
+}
+
+
+fs module_gabung_parent_rest(parent: rangkaian, rest: rangkaian) := rangkaian {
+    p_slash: rangkaian = stdrangkaian::gabung(parent, "/")
+    jalur: rangkaian = stdrangkaian::gabung(p_slash, rest)
+
+    kembalikan module_pastikan_ext_re(jalur)
+}
+
+
+fs module_resolve_titik_titik(import_path: rangkaian, berkas_saat_ini: rangkaian) := rangkaian {
+    cur_dir: rangkaian = direktori_dari_jalur(berkas_saat_ini)
+    s: rangkaian = import_path
+    selagi mulai_dengan(s, "../") {
+        cur_dir = direktori_dari_jalur(cur_dir)
+        s = stdrangkaian::salin_subrangkaian(s, 3, s.panjang() - 3)
+    }
+    jalur: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(cur_dir, "/"), s)
+
+    kembalikan module_pastikan_ext_re(jalur)
+}
+
+
+fs module_resolve_akar(import_path: rangkaian) := rangkaian {
+    rest_a: rangkaian = stdrangkaian::salin_subrangkaian(import_path, 4, import_path.panjang() - 4)
+    jalur_a: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(g_akar, "/"), rest_a)
+
+    kembalikan module_pastikan_ext_re(jalur_a)
+}
+
+
+fs module_resolve_stdlib_via_include(import_path: rangkaian) := rangkaian {
+    via_inc: rangkaian = module_coba_resolusi_include(import_path)
+    jika via_inc.panjang() > 0 {
+
+        kembalikan stdrangkaian::salin_rangkaian(via_inc)
+    }
+
+    kembalikan ""
+}
+
+
+fs module_resolve_stdlib_via_akar(import_path: rangkaian) := rangkaian {
+    via_akar: rangkaian = module_pastikan_ext_re(
+        stdrangkaian::gabung(stdrangkaian::gabung(g_akar, "/pustaka/"), import_path)
+    )
+    jika stdberkas::adaberkas(via_akar) != 0 {
+
+        kembalikan stdrangkaian::salin_rangkaian(via_akar)
+    }
+
+    kembalikan ""
+}
+
+
+fs module_jalur_runtime_source(nama: rangkaian) := rangkaian {
+
+    kembalikan stdrangkaian::gabung(
+        stdrangkaian::gabung(stdrangkaian::gabung(
+            stdrangkaian::gabung(".../pustaka/internal/runtime/", g_target_os), "/"),
+            g_target_arch),
+        stdrangkaian::gabung("/", nama))
+}
+
+
+fs module_resolve_stdlib_via_lokal(import_path: rangkaian) := rangkaian {
+    lokal: rangkaian = module_pastikan_ext_re(
+        stdrangkaian::gabung("pustaka/", import_path)
+    )
+    jika stdberkas::adaberkas(lokal) != 0 {
+
+        kembalikan stdrangkaian::salin_rangkaian(lokal)
+    }
+
+    kembalikan ""
+}
+
+
+fs module_resolve_stdlib_fallback_lokal(import_path: rangkaian) := rangkaian {
+    lokal: rangkaian = module_pastikan_ext_re(
+        stdrangkaian::gabung("pustaka/", import_path)
+    )
+
+    kembalikan stdrangkaian::salin_rangkaian(lokal)
+}
+
+
+fs module_resolve_stdlib_via_rumah(import_path: rangkaian) := rangkaian {
+    via_rumah: rangkaian = module_jalur_stdlib_rumah(import_path)
+    jika via_rumah.panjang() > 0 {
+        jika stdberkas::adaberkas(via_rumah) != 0 {
+
+            kembalikan stdrangkaian::salin_rangkaian(via_rumah)
+        }
+    }
+
+    kembalikan ""
+}
+
+
+fs module_resolve_stdlib_via_fhs(import_path: rangkaian) := rangkaian {
+    via_fhs: rangkaian = module_pastikan_ext_re(
+        stdrangkaian::gabung("/usr/lib/hinis/", import_path)
+    )
+    jika stdberkas::adaberkas(via_fhs) != 0 {
+
+        kembalikan stdrangkaian::salin_rangkaian(via_fhs)
+    }
+
+    kembalikan ""
+}
+
+
+fs module_resolve_stdlib(import_path: rangkaian) := rangkaian {
+    jika module_resolve_stdlib_via_include(import_path).panjang() > 0 {
+
+        kembalikan module_resolve_stdlib_via_include(import_path)
+    }
+    jika module_resolve_stdlib_via_akar(import_path).panjang() > 0 {
+
+        kembalikan module_resolve_stdlib_via_akar(import_path)
+    }
+    jika module_resolve_stdlib_via_lokal(import_path).panjang() > 0 {
+
+        kembalikan module_resolve_stdlib_via_lokal(import_path)
+    }
+    jika module_resolve_stdlib_via_rumah(import_path).panjang() > 0 {
+
+        kembalikan module_resolve_stdlib_via_rumah(import_path)
+    }
+    jika module_resolve_stdlib_via_fhs(import_path).panjang() > 0 {
+
+        kembalikan module_resolve_stdlib_via_fhs(import_path)
+    }
+
+    kembalikan module_resolve_stdlib_fallback_lokal(import_path)
+}
+
+
+fs module_resolve_bare_via_ext(import_path: rangkaian) := rangkaian {
+    via_ext: rangkaian = module_jalur_eksternal(import_path)
+    jika via_ext.panjang() > 0 {
+        jika stdberkas::adaberkas(via_ext) != 0 {
+
+            kembalikan stdrangkaian::salin_rangkaian(via_ext)
+        }
+    }
+
+    kembalikan ""
+}
+
+
+fs module_resolve_bare_lokal(import_path: rangkaian) := rangkaian {
+    jika berakhiran_re(import_path) {
+
+        kembalikan stdrangkaian::salin_rangkaian(import_path)
+    }
+
+    kembalikan stdrangkaian::gabung(import_path, ".hi")
+}
+
+
+fs module_resolve_bare(import_path: rangkaian) := rangkaian {
+    hasil_b: rangkaian = module_coba_resolusi_include(import_path)
+    jika hasil_b.panjang() > 0 {
+
+        kembalikan stdrangkaian::salin_rangkaian(hasil_b)
+    }
+    jika stdrangkaian::mulai_dengan(import_path, "internal/") || stdrangkaian::mulai_dengan(import_path, "pustaka/") {
+
+        kembalikan ""
+    }
+    nama_b: rangkaian = import_path
+    jika berakhiran_re(import_path) == salah {
+        nama_b = stdrangkaian::gabung(import_path, ".hi")
+    }
+    via_akar: rangkaian = ""
+    jika g_akar.panjang() > 0 {
+        via_akar = module_coba_dua_jalur(g_akar, nama_b)
+    } lainnya {
+        via_akar = module_coba_dua_jalur(".", nama_b)
+    }
+    jika via_akar.panjang() > 0 {
+
+        kembalikan via_akar
+    }
+    nama_pub_b: rangkaian = import_path
+    jika berakhiran_re(nama_pub_b) {
+        nama_pub_b = stdrangkaian::salin_subrangkaian(nama_pub_b, 0, nama_pub_b.panjang() - 3)
+    }
+    coba_pub: rangkaian = module_resolve_publik_versi(".", nama_pub_b)
+    jika coba_pub.panjang() > 0 {
+
+        kembalikan coba_pub
+    }
+    via_ext: rangkaian = module_resolve_bare_via_ext(import_path)
+    jika via_ext.panjang() > 0 {
+
+        kembalikan via_ext
+    }
+
+    kembalikan module_resolve_bare_lokal(import_path)
+}
+
+
+fs module_cari_header_c_di_sistem(header_path: rangkaian) := rangkaian {
+    jika header_path.panjang() == 0 {
+
+        kembalikan ""
+    }
+
+    module_include_pastikan()
+    i: b64 = 0
+    selagi i < g_include_jumlah {
+        base_inc: rangkaian = ""
+        riskan {
+            slot_i: <b64> = util::slot_pada(g_include_arr_raw sebagai <b8>, i) sebagai <b64>
+            base_inc = (*slot_i) sebagai rangkaian
+        }
+        jika base_inc.panjang() > 0 {
+            coba_inc: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(base_inc, "/"), header_path)
+            jika stdberkas::adaberkas(coba_inc) != 0 {
+
+                kembalikan coba_inc
+            }
+        }
+        i = i + 1
+    }
+
+    dir_std: [rangkaian :> 16]
+    dir_std[0] = "/usr/include"
+    dir_std[1] = "/usr/local/include"
+    dir_std[2] = "/usr/include/x86_64-linux-gnu"
+    dir_std[3] = "/usr/include/aarch64-linux-gnu"
+    dir_std[4] = "/usr/include/riscv64-linux-gnu"
+    dir_std[5] = "/usr/include/linux"
+    dir_std[6] = "/opt/homebrew/include"
+    dir_std[7] = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include"
+    n_std: b64 = 8
+    d: b64 = 0
+    selagi d < n_std {
+        dir_p: rangkaian = ""
+        dir_p = dir_std[d]
+        coba_d: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(dir_p, "/"), header_path)
+        jika stdberkas::adaberkas(coba_d) != 0 {
+
+            kembalikan coba_d
+        }
+        d = d + 1
+    }
+
+    coba_lokal: rangkaian = stdrangkaian::gabung("include/", header_path)
+    jika stdberkas::adaberkas(coba_lokal) != 0 {
+
+        kembalikan coba_lokal
+    }
+    jika stdberkas::adaberkas(header_path) != 0 {
+
+        kembalikan header_path
+    }
+
+    kembalikan ""
+}
+
+
+fs module_resolve_path(import_path: rangkaian, berkas_saat_ini: rangkaian) := rangkaian {
+    memo_kunci: rangkaian = import_path
+    jika mulai_dengan(import_path, "./") || mulai_dengan(import_path, "../") {
+        memo_kunci = stdrangkaian::gabung(stdrangkaian::gabung(module_dapatkan_parent(berkas_saat_ini), "\n"), import_path)
+    }
+    memo_i: b64 = 0
+    selagi memo_i < g_resmemo_n {
+        memo_ada: rangkaian = ""
+        riskan {
+            msl: <b64> = util::slot_pada(g_resmemo_kunci, memo_i) sebagai <b64>
+            memo_ada = (*msl) sebagai rangkaian
+        }
+        jika stdrangkaian::erangkaian(memo_ada, memo_kunci) {
+            g_resmemo_hit = g_resmemo_hit + 1
+            memo_v: rangkaian = ""
+            riskan {
+                msl2: <b64> = util::slot_pada(g_resmemo_nilai, memo_i) sebagai <b64>
+                memo_v = (*msl2) sebagai rangkaian
+            }
+
+            kembalikan stdrangkaian::salin_rangkaian(memo_v)
+        }
+        memo_i = memo_i + 1
+    }
+    g_resmemo_miss = g_resmemo_miss + 1
+    memo_hasil: rangkaian = module_resolve_path_dalam(import_path, berkas_saat_ini)
+    jika memo_hasil.panjang() == 0 {
+        kembalikan memo_hasil
+    }
+    jika g_resmemo_n < KAP_MEMO_RESOLVE {
+        jika g_resmemo_kunci == (nihil sebagai <b8>) {
+            riskan {
+                g_resmemo_kunci = stdmemori::alokasi_nol(KAP_MEMO_RESOLVE * 8)
+                g_resmemo_nilai = stdmemori::alokasi_nol(KAP_MEMO_RESOLVE * 8)
+            }
+        }
+        jika g_resmemo_kunci != (nihil sebagai <b8>) {
+            riskan {
+                md0: <b64> = util::slot_pada(g_resmemo_kunci, g_resmemo_n) sebagai <b64>
+                (*md0) = stdrangkaian::salin_rangkaian(memo_kunci) sebagai b64
+                md1: <b64> = util::slot_pada(g_resmemo_nilai, g_resmemo_n) sebagai <b64>
+                (*md1) = stdrangkaian::salin_rangkaian(memo_hasil) sebagai b64
+            }
+            g_resmemo_n = g_resmemo_n + 1
+        }
+    }
+
+    kembalikan memo_hasil
+}
+
+
+rahasia fs module_resolve_path_dalam(import_path: rangkaian, berkas_saat_ini: rangkaian) := rangkaian {
+    jika apakah_impor_header_c(import_path) {
+        jika g_untrusted_source != 0 {
+            jika util::util_jalur_dalam_jail(import_path) == salah {
+                diag::diag_fatal(berkas_saat_ini, "", "header C di luar jail (--untrusted-source)")
+
+                kembalikan ""
+            }
+        }
+        jalur_h: rangkaian = module_cari_header_c_di_sistem(import_path)
+        jika jalur_h.panjang() > 0 {
+
+            kembalikan stdrangkaian::gabung("c:", jalur_h)
+        }
+        diag::diag_fatal(
+            berkas_saat_ini,
+            "",
+            stdrangkaian::gabung(
+                stdrangkaian::gabung("Header C '", import_path),
+                "' tidak ditemukan di direktori include sistem (/usr/include, /usr/local/include, opsi -I)"
+            )
+        )
+
+        kembalikan ""
+    }
+
+    jika g_untrusted_source != 0 {
+        jika util::util_impor_dalam_jail(import_path, berkas_saat_ini) == salah {
+            diag::diag_fatal(berkas_saat_ini, "", "impor di luar jail (--untrusted-source)")
+
+            kembalikan ""
+        }
+    }
+
+    jenis: b64 = modul_loader_kind::module_loader_klasifikasi_jalur(import_path)
+
+    jika jenis == modul_loader_kind::JALUR_RELATIF {
+        jr: rangkaian = ""
+        jika mulai_dengan(import_path, "./") {
+            jr = module_resolve_titik(import_path, berkas_saat_ini)
+        } lain jika mulai_dengan(import_path, "../") {
+            jr = module_resolve_titik_titik(import_path, berkas_saat_ini)
+        } lainnya {
+            jika modul_loader_kind::module_loader_adalah_absolut(import_path) {
+                jr = stdrangkaian::salin_rangkaian(import_path)
+            }
+        }
+
+        kembalikan module_resolve_target_low(jr)
+    }
+
+    jika jenis == modul_loader_kind::JALUR_AKAR {
+        kembalikan module_resolve_akar(import_path)
+    }
+
+    jika jenis == modul_loader_kind::JALUR_STDLIB {
+
+        kembalikan module_resolve_stdlib(import_path)
+    }
+
+    kembalikan module_resolve_bare(import_path)
+}
+
+
+fs module_resolve_target_low(jalur: rangkaian) := rangkaian {
+    marker: rangkaian = "/pustaka/internal/low/"
+    pos: b64 = stdrangkaian::indeks_dari(jalur, marker)
+    jika pos < 0 {
+
+        kembalikan jalur
+    }
+
+    jika stdberkas::adaberkas(jalur) != 0 {
+
+        kembalikan jalur
+    }
+    kembalikan ""
+}
+
+
+fs registry_init() := RegistriModul {
+    r: RegistriModul
+    r.jumlah = 0
+    r.kapasitas = KAPASITAS_REGISTRI_AWAL
+    r.entri = stdmemori::alokasi_nol(KAPASITAS_REGISTRI_AWAL * 8)
+
+    kembalikan r
+}
+
+
+fs module_create(nama: rangkaian, jalur: rangkaian, jenis: JenisModul) := <ModulEntri> {
+    sz_mod: b64 = UKURAN_MODUL_BYTE
+    slot: <b8> = stdmemori::alokasi_nol(sz_mod)
+    jika slot == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <ModulEntri>
+    }
+    m: <ModulEntri> = slot sebagai <ModulEntri>
+    impor_p: <b8> = stdmemori::alokasi_nol(KAPASITAS_IMPOR_AWAL * 8)
+    ekspor_p: <b8> = stdmemori::alokasi_nol(KAPASITAS_EXPORT_AWAL * 8)
+    cns_p: <b8> = stdmemori::alokasi_nol(KAPASITAS_C_NS_AWAL * 8)
+    jika impor_p == (nihil sebagai <b8>) || ekspor_p == (nihil sebagai <b8>) || cns_p == (nihil sebagai <b8>) {
+        stdmemori::bebaskan(slot)
+        stdmemori::bebaskan(impor_p)
+        stdmemori::bebaskan(ekspor_p)
+        stdmemori::bebaskan(cns_p)
+
+        kembalikan nihil sebagai <ModulEntri>
+    }
+    riskan {
+        (*m).nama = stdrangkaian::salin_rangkaian(nama)
+        (*m).jalur_berkas = stdrangkaian::salin_rangkaian(jalur)
+        (*m).jenis = jenis
+        (*m).tabel_global = nihil sebagai <b8>
+        (*m).program_raw = nihil sebagai <b8>
+        (*m).impor = impor_p
+        (*m).jumlah_impor = 0
+        (*m).kapasitas_impor = KAPASITAS_IMPOR_AWAL
+        (*m).ekspor_nama = ekspor_p
+        (*m).jumlah_ekspor = 0
+        (*m).kapasitas_ekspor = KAPASITAS_EXPORT_AWAL
+        (*m).ekspor_hash_idx = nihil sebagai <b8>
+        (*m).ekspor_hash_isi = nihil sebagai <b8>
+        (*m).ekspor_hash_kap = 0
+        (*m).sumber = ""
+        (*m).sudah_dimuat = salah
+        (*m).sedang_memuat = salah
+        (*m).jumlah_fungsi = 0
+        (*m).jumlah_deklarasi = 0
+        (*m).ada_galat_parse = salah
+        (*m).kode_galat_impor = IMPOR_OK
+        (*m).c_ns_nama = cns_p
+        (*m).jumlah_c_ns = 0
+        (*m).kapasitas_c_ns = KAPASITAS_C_NS_AWAL
+        (*m).ns_alias_kunci = nihil sebagai <b8>
+        (*m).ns_alias_tujuan = nihil sebagai <b8>
+        (*m).jumlah_ns_alias = 0
+        (*m).kapasitas_ns_alias = 0
+    }
+
+    kembalikan slot sebagai <ModulEntri>
+}
+
+
+fs module_ns_efektif(import_path: rangkaian, namespace_alias: rangkaian) := rangkaian {
+    jika namespace_alias.panjang() > 0 {
+
+        kembalikan namespace_alias
+    }
+
+    kembalikan module_derive_namespace(import_path)
+}
+
+
+kekal SUFFIX_NS_INTERNAL: rangkaian = "__dep__"
+
+
+fs module_apakah_modul_entri(nama: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::erangkaian(nama, NAMA_MODUL_ENTRI)
+}
+
+
+fs module_ns_internal_dep(importer_ns: rangkaian, ns: rangkaian) := rangkaian {
+    pref: rangkaian = stdrangkaian::gabung(importer_ns, SUFFIX_NS_INTERNAL)
+
+    kembalikan stdrangkaian::gabung(pref, ns)
+}
+
+
+fs module_importer_ns_valid(importer_ns: rangkaian) := bensal {
+    jika importer_ns.panjang() == 0 {
+
+        kembalikan salah
+    }
+    jika module_apakah_modul_entri(importer_ns) {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs module_registry_ns_bentrok(
+    reg:   <RegistriModul>,
+    ns:    rangkaian,
+    jalur: rangkaian
+) := bensal {
+    jika reg == nihil sebagai <RegistriModul> {
+
+        kembalikan salah
+    }
+    hit: <ModulEntri> = registry_find(reg, ns)
+    jika hit == nihil sebagai <ModulEntri> {
+
+        kembalikan salah
+    }
+    jika (*hit).sedang_memuat {
+
+        kembalikan salah
+    }
+
+    kembalikan module_jalur_sama((*hit).jalur_berkas, jalur) == salah
+}
+
+
+fs module_pilih_ns_impor(
+    reg:             <RegistriModul>,
+    catat_jalur:     <b8>,
+    catat_ns:        <b8>,
+    n_catat:         b64,
+    import_path:     rangkaian,
+    namespace_alias: rangkaian,
+    importer_ns:     rangkaian,
+    caller_jalur:    rangkaian
+) := rangkaian {
+    ns: rangkaian = module_ns_efektif(import_path, namespace_alias)
+    jalur: rangkaian = module_resolve_path(import_path, caller_jalur)
+    bentrok: bensal = salah
+    jika module_registry_ns_bentrok(reg, ns, jalur) {
+        bentrok = benar
+    }
+    jika bentrok == salah {
+        jika catat_jalur != 0 {
+            i: b64 = 0
+            selagi i < n_catat {
+                riskan {
+                    slot_j: <rangkaian> = util::slot_pada(catat_jalur, i) sebagai <rangkaian>
+                    slot_n: <rangkaian> = util::slot_pada(catat_ns, i) sebagai <rangkaian>
+                    ns_i: rangkaian = (*slot_n)
+                    jal_i: rangkaian = (*slot_j)
+                    jika stdrangkaian::erangkaian(ns_i, ns) {
+                        jika !stdrangkaian::erangkaian(jal_i, jalur) {
+                            bentrok = benar
+                            i = n_catat
+                        }
+                    }
+                }
+                jika bentrok == salah {
+                    i = i + 1
+                }
+            }
+        }
+    }
+    jika bentrok {
+        jika module_importer_ns_valid(importer_ns) {
+
+            kembalikan module_ns_internal_dep(importer_ns, ns)
+        }
+    }
+
+    kembalikan ns
+}
+
+
+fs module_ns_alias_pastikan(m: <ModulEntri>) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        jika (*m).ns_alias_kunci == nihil sebagai <b8> {
+            (*m).ns_alias_kunci = stdmemori::alokasi_nol(KAPASITAS_NS_ALIAS_AWAL * 8)
+            (*m).ns_alias_tujuan = stdmemori::alokasi_nol(KAPASITAS_NS_ALIAS_AWAL * 8)
+            (*m).jumlah_ns_alias = 0
+            (*m).kapasitas_ns_alias = KAPASITAS_NS_ALIAS_AWAL
+        }
+    }
+}
+
+
+fs module_tambah_ns_alias(m: <ModulEntri>, alias: rangkaian, tujuan: rangkaian) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    jika alias.panjang() == 0 || tujuan.panjang() == 0 {
+
+        kembalikan
+    }
+    module_ns_alias_pastikan(m)
+    riskan {
+        i: b64 = 0
+        selagi i < (*m).jumlah_ns_alias {
+            slot: <b64> = util::slot_pada((*m).ns_alias_kunci, i) sebagai <b64>
+            k: rangkaian = (*slot) sebagai rangkaian
+            jika stdrangkaian::erangkaian(k, alias) {
+                slot_t: <b64> = util::slot_pada((*m).ns_alias_tujuan, i) sebagai <b64>
+                (*slot_t) = stdrangkaian::salin_rangkaian(tujuan) sebagai b64
+
+                kembalikan
+            }
+            i = i + 1
+        }
+        jika (*m).jumlah_ns_alias >= (*m).kapasitas_ns_alias {
+            kap: b64 = (*m).kapasitas_ns_alias * 2
+            kunci_baru: <b8> = stdmemori::alokasi_ulang((*m).ns_alias_kunci, kap * 8)
+            tujuan_baru: <b8> = stdmemori::alokasi_ulang((*m).ns_alias_tujuan, kap * 8)
+            jika kunci_baru == (nihil sebagai <b8>) || tujuan_baru == (nihil sebagai <b8>) {
+
+                kembalikan
+            }
+            (*m).ns_alias_kunci = kunci_baru
+            (*m).ns_alias_tujuan = tujuan_baru
+            (*m).kapasitas_ns_alias = kap
+        }
+        sk: <b64> = util::slot_pada((*m).ns_alias_kunci, (*m).jumlah_ns_alias) sebagai <b64>
+        st: <b64> = util::slot_pada((*m).ns_alias_tujuan, (*m).jumlah_ns_alias) sebagai <b64>
+        (*sk) = stdrangkaian::salin_rangkaian(alias) sebagai b64
+        (*st) = stdrangkaian::salin_rangkaian(tujuan) sebagai b64
+        (*m).jumlah_ns_alias = (*m).jumlah_ns_alias + 1
+    }
+}
+
+
+fs module_resolve_ns_alias(m: <ModulEntri>, ns: rangkaian) := rangkaian {
+    jika m == nihil sebagai <ModulEntri> {
+        kembalikan ns
+    }
+    jika ns.panjang() == 0 {
+
+        kembalikan ns
+    }
+    riskan {
+        i: b64 = 0
+        selagi i < (*m).jumlah_ns_alias {
+            slot: <b64> = util::slot_pada((*m).ns_alias_kunci, i) sebagai <b64>
+            k: rangkaian = (*slot) sebagai rangkaian
+            jika stdrangkaian::erangkaian(k, ns) {
+                slot_t: <b64> = util::slot_pada((*m).ns_alias_tujuan, i) sebagai <b64>
+
+                kembalikan (*slot_t) sebagai rangkaian
+            }
+            i = i + 1
+        }
+    }
+
+    kembalikan ns
+}
+
+
+fs module_free(m: <ModulEntri>) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        jika (*m).impor != nihil sebagai <b8> {
+            stdmemori::bebaskan((*m).impor)
+        }
+        jika (*m).ekspor_nama != nihil sebagai <b8> {
+            stdmemori::bebaskan((*m).ekspor_nama)
+        }
+        jika (*m).c_ns_nama != nihil sebagai <b8> {
+            stdmemori::bebaskan((*m).c_ns_nama)
+        }
+        jika (*m).ns_alias_kunci != nihil sebagai <b8> {
+            stdmemori::bebaskan((*m).ns_alias_kunci)
+        }
+        jika (*m).ns_alias_tujuan != nihil sebagai <b8> {
+            stdmemori::bebaskan((*m).ns_alias_tujuan)
+        }
+        jika (*m).tabel_global != nihil sebagai <b8> {
+            simbol::tabel_simbol_hancurkan((*m).tabel_global sebagai <simbol::TabelSimbol>)
+            (*m).tabel_global = nihil sebagai <b8>
+        }
+    }
+    stdmemori::bebaskan(m sebagai <b8>)
+}
+
+
+fs registry_register(reg: <RegistriModul>, m: <ModulEntri>) := kosong {
+    riskan {
+        jika (*reg).jumlah >= MAKS_MODUL_PER_PROGRAM {
+            jalur_g: rangkaian = ""
+            jika m != nihil sebagai <ModulEntri> {
+                jalur_g = (*m).jalur_berkas
+            }
+            diag::diag_fatal(jalur_g, "", "jumlah modul melebihi batas 4096")
+
+            kembalikan
+        }
+        jika (*reg).jumlah >= (*reg).kapasitas {
+            kap: b64 = (*reg).kapasitas * 2
+            entri_baru: <b8> = stdmemori::alokasi_ulang((*reg).entri, kap * 8)
+            jika entri_baru == (nihil sebagai <b8>) {
+
+                kembalikan
+            }
+            (*reg).entri = entri_baru
+            (*reg).kapasitas = kap
+        }
+        slot: <b64> = util::slot_pada((*reg).entri, (*reg).jumlah) sebagai <b64>
+        (*slot) = m sebagai b64
+        (*reg).jumlah = (*reg).jumlah + 1
+    }
+}
+
+
+fs registry_find(reg: <RegistriModul>, nama: rangkaian) := <ModulEntri> {
+    i: b64 = 0
+    n: b64 = 0
+    riskan {
+        n = (*reg).jumlah
+    }
+    selagi i < n {
+        riskan {
+            slot: <b64> = util::slot_pada((*reg).entri, i) sebagai <b64>
+            m: <ModulEntri> = (*slot) sebagai <ModulEntri>
+            jika stdrangkaian::erangkaian((*m).nama, nama) {
+
+                kembalikan m
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan nihil sebagai <ModulEntri>
+}
+
+
+fs registry_find_by_path(reg: <RegistriModul>, jalur: rangkaian) := <ModulEntri> {
+    i: b64 = 0
+    n: b64 = 0
+    riskan {
+        n = (*reg).jumlah
+    }
+    selagi i < n {
+        riskan {
+            slot: <b64> = util::slot_pada((*reg).entri, i) sebagai <b64>
+            m: <ModulEntri> = (*slot) sebagai <ModulEntri>
+            jika stdrangkaian::erangkaian((*m).jalur_berkas, jalur) {
+
+                kembalikan m
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan nihil sebagai <ModulEntri>
+}
+
+
+fs module_b64_ke_teks(n: b64) := rangkaian {
+    jika n == 0 { kembalikan "0" }
+    jika n == 1 { kembalikan "1" }
+    jika n == 2 { kembalikan "2" }
+    jika n == 3 { kembalikan "3" }
+    jika n == 4 { kembalikan "4" }
+    jika n == 5 { kembalikan "5" }
+    jika n == 6 { kembalikan "6" }
+    jika n == 7 { kembalikan "7" }
+    jika n == 8 { kembalikan "8" }
+    jika n == 9 { kembalikan "9" }
+    jika n == 10 { kembalikan "10" }
+    jika n > 0 {
+        q: b64 = n / 10
+        r: b64 = n - (q * 10)
+        digit: rangkaian = "0"
+        jika r == 1 { digit = "1" }
+        lain jika r == 2 { digit = "2" }
+        lain jika r == 3 { digit = "3" }
+        lain jika r == 4 { digit = "4" }
+        lain jika r == 5 { digit = "5" }
+        lain jika r == 6 { digit = "6" }
+        lain jika r == 7 { digit = "7" }
+        lain jika r == 8 { digit = "8" }
+        lain jika r == 9 { digit = "9" }
+        jika q == 0 {
+
+            kembalikan digit
+        }
+        pref: rangkaian = module_b64_ke_teks(q)
+
+        kembalikan stdrangkaian::gabung(pref, digit)
+    }
+
+    kembalikan "0"
+}
+
+
+fs module_buat_pesan_bentrok_ns(jumlah: b64) := rangkaian {
+    lain: b64 = jumlah - 1
+    s_jml: rangkaian = module_b64_ke_teks(jumlah)
+    s_lain: rangkaian = module_b64_ke_teks(lain)
+    pesan: rangkaian = s_jml
+    pesan = stdrangkaian::gabung(
+        pesan,
+        " modul yang diimpor memiliki nama yang sama, gunakan 'sebagai \"alias\"' untuk "
+    )
+    pesan = stdrangkaian::gabung(pesan, s_lain)
+    pesan = stdrangkaian::gabung(pesan, " modul lainnya atau ganti nama modul")
+
+    kembalikan pesan
+}
+
+
+fs module_lapor_bentrok_namespace(berkas: rangkaian, jumlah: b64) := kosong {
+    pesan: rangkaian = module_buat_pesan_bentrok_ns(jumlah)
+    diag::diag_fatal(berkas, "", pesan)
+}
+
+
+fs module_hitung_impor_ns_jalur_unik(
+    prog:          <b8>,
+    jalur_panggil: rangkaian,
+    ns_cari:       rangkaian
+) := b64 {
+    total: b64 = 0
+    jika prog == nihil sebagai <b8> {
+
+        kembalikan 0
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        nd: b64 = (*p).jumlah_deklarasi sebagai b64
+        id: b64 = 0
+        selagi id < nd {
+            slot_d: <b64> = util::slot_pada((*p).deklarasi, id) sebagai <b64>
+            dp: <b8> = (*slot_d) sebagai <b8>
+            jika dp != nihil sebagai <b8> {
+                st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                jika (*st).jenis sebagai b64 == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                    imp: rangkaian = (*st).jalur
+                    jika !apakah_impor_header_c(imp) {
+                        ns: rangkaian = module_ns_efektif(imp, (*st).nama)
+                        jika stdrangkaian::erangkaian(ns, ns_cari) {
+                            jp: rangkaian = module_resolve_path(imp, jalur_panggil)
+                            jika jp.panjang() > 0 {
+                                unik: bensal = benar
+                                jd: b64 = 0
+                                selagi jd < id {
+                                    slot_d2: <b64> = util::slot_pada((*p).deklarasi, jd) sebagai <b64>
+                                    dp2: <b8> = (*slot_d2) sebagai <b8>
+                                    jika dp2 != nihil sebagai <b8> {
+                                        st2: <ast::Instruksi> = dp2 sebagai <ast::Instruksi>
+                                        jika (*st2).jenis sebagai b64 == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                                            imp2: rangkaian = (*st2).jalur
+                                            jika !apakah_impor_header_c(imp2) {
+                                                ns2: rangkaian = module_ns_efektif(imp2, (*st2).nama)
+                                                jika stdrangkaian::erangkaian(ns2, ns_cari) {
+                                                    jp2: rangkaian = module_resolve_path(imp2, jalur_panggil)
+                                                    jika module_jalur_sama(jp2, jp) {
+                                                        unik = salah
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    jd = jd + 1
+                                }
+                                jika unik {
+                                    total = total + 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            id = id + 1
+        }
+    }
+
+    kembalikan total
+}
+
+
+fs module_cek_bentrok_namespace_entri(
+    prog:          <b8>,
+    jalur_panggil: rangkaian
+) := bensal {
+    jika prog == nihil sebagai <b8> {
+
+        kembalikan benar
+    }
+    ok: bensal = benar
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        nd: b64 = (*p).jumlah_deklarasi sebagai b64
+        id: b64 = 0
+        selagi id < nd {
+            jika ok == salah {
+                id = nd
+            } lainnya {
+                slot_d: <b64> = util::slot_pada((*p).deklarasi, id) sebagai <b64>
+                dp: <b8> = (*slot_d) sebagai <b8>
+                jika dp != nihil sebagai <b8> {
+                    st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                    jika (*st).jenis sebagai b64 == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                        imp: rangkaian = (*st).jalur
+                        jika !apakah_impor_header_c(imp) {
+                            ns: rangkaian = module_ns_efektif(imp, (*st).nama)
+                            jp: rangkaian = module_resolve_path(imp, jalur_panggil)
+                            jd: b64 = 0
+                            selagi jd < id {
+                                slot_d2: <b64> = util::slot_pada((*p).deklarasi, jd) sebagai <b64>
+                                dp2: <b8> = (*slot_d2) sebagai <b8>
+                                jika dp2 != nihil sebagai <b8> {
+                                    st2: <ast::Instruksi> = dp2 sebagai <ast::Instruksi>
+                                    jika (*st2).jenis sebagai b64 == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                                        imp2: rangkaian = (*st2).jalur
+                                        jika !apakah_impor_header_c(imp2) {
+                                            ns2: rangkaian = module_ns_efektif(imp2, (*st2).nama)
+                                            jika stdrangkaian::erangkaian(ns2, ns) {
+                                                jp2: rangkaian = module_resolve_path(imp2, jalur_panggil)
+                                                jika module_jalur_sama(jp2, jp) == salah {
+                                                    jml: b64 = module_hitung_impor_ns_jalur_unik(p, jalur_panggil, ns)
+                                                    jika jml < 2 {
+                                                        jml = 2
+                                                    }
+                                                    module_lapor_bentrok_namespace(jalur_panggil, jml)
+                                                    ok = salah
+                                                    jd = id
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                jd = jd + 1
+                            }
+                        }
+                    }
+                }
+                id = id + 1
+            }
+        }
+    }
+
+    kembalikan ok
+}
+
+
+fs module_hitung_registry_ns_jalur_unik(
+    reg:     <RegistriModul>,
+    ns_cari: rangkaian
+) := b64 {
+    total: b64 = 0
+    jika reg == nihil sebagai <RegistriModul> {
+
+        kembalikan 0
+    }
+    riskan {
+        n: b64 = (*reg).jumlah
+        i: b64 = 0
+        selagi i < n {
+            slot: <b64> = util::slot_pada((*reg).entri, i) sebagai <b64>
+            m: <ModulEntri> = (*slot) sebagai <ModulEntri>
+            jika stdrangkaian::erangkaian((*m).nama, ns_cari) {
+                jp: rangkaian = (*m).jalur_berkas
+                jika jp.panjang() > 0 {
+                    unik: bensal = benar
+                    j: b64 = 0
+                    selagi j < i {
+                        slot2: <b64> = util::slot_pada((*reg).entri, j) sebagai <b64>
+                        m2: <ModulEntri> = (*slot2) sebagai <ModulEntri>
+                        jika stdrangkaian::erangkaian((*m2).nama, ns_cari) {
+                            jp2: rangkaian = (*m2).jalur_berkas
+                            jika stdrangkaian::erangkaian(jp2, jp) {
+                                unik = salah
+                            }
+                        }
+                        j = j + 1
+                    }
+                    jika unik {
+                        total = total + 1
+                    }
+                }
+            }
+            i = i + 1
+        }
+    }
+
+    kembalikan total
+}
+
+
+fs module_cek_registry_bentrok_ns(
+    reg:    <RegistriModul>,
+    berkas: rangkaian
+) := bensal {
+    jika reg == nihil sebagai <RegistriModul> {
+
+        kembalikan benar
+    }
+    ok: bensal = benar
+    riskan {
+        n: b64 = (*reg).jumlah
+        i: b64 = 0
+        selagi i < n {
+            jika ok == salah {
+                i = n
+            } lainnya {
+                slot_i: <b64> = util::slot_pada((*reg).entri, i) sebagai <b64>
+                m_i: <ModulEntri> = (*slot_i) sebagai <ModulEntri>
+                ns: rangkaian = (*m_i).nama
+                jika stdrangkaian::erangkaian(ns, NAMA_MODUL_ENTRI) {
+                    i = i + 1
+                } lainnya {
+                jika ns.panjang() == 0 {
+                    i = i + 1
+                } lainnya {
+                sudah: bensal = salah
+                k: b64 = 0
+                selagi k < i {
+                    slot_k: <b64> = util::slot_pada((*reg).entri, k) sebagai <b64>
+                    m_k: <ModulEntri> = (*slot_k) sebagai <ModulEntri>
+                    jika stdrangkaian::erangkaian((*m_k).nama, ns) {
+                        sudah = benar
+                    }
+                    k = k + 1
+                }
+                jika sudah == salah {
+                    jml: b64 = module_hitung_registry_ns_jalur_unik(reg, ns)
+                    jika jml >= 2 {
+                        stdio::cetak("DEBUG bentrok ns='%{ns}' jml=%{jml}")
+                        module_lapor_bentrok_namespace(berkas, jml)
+                        ok = salah
+                    }
+                }
+                i = i + 1
+                }
+                }
+            }
+        }
+    }
+
+    kembalikan ok
+}
+
+
+fs registry_free(reg: <RegistriModul>) := kosong {
+    i: b64 = 0
+    n: b64 = 0
+    riskan {
+        n = (*reg).jumlah
+    }
+    selagi i < n {
+        riskan {
+            slot: <b64> = util::slot_pada((*reg).entri, i) sebagai <b64>
+            m: <ModulEntri> = (*slot) sebagai <ModulEntri>
+            module_free(m)
+        }
+        i = i + 1
+    }
+    riskan {
+        jika (*reg).entri != nihil sebagai <b8> {
+            stdmemori::bebaskan((*reg).entri)
+        }
+        (*reg).jumlah = 0
+        (*reg).kapasitas = 0
+        (*reg).entri = nihil sebagai <b8>
+    }
+}
+
+
+fs module_has_direct_import(importer: <ModulEntri>, nama_ns: rangkaian) := bensal {
+    jika importer == nihil sebagai <ModulEntri> {
+
+        kembalikan salah
+    }
+    i: b64 = 0
+    n: b64 = 0
+    riskan {
+        n = (*importer).jumlah_impor
+    }
+    selagi i < n {
+        riskan {
+            slot: <b64> = util::slot_pada((*importer).impor, i) sebagai <b64>
+            m: <ModulEntri> = (*slot) sebagai <ModulEntri>
+            jika stdrangkaian::erangkaian((*m).nama, nama_ns) {
+
+                kembalikan benar
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs module_tambah_impor(importer: <ModulEntri>, imported: <ModulEntri>) := kosong {
+    jika importer == nihil sebagai <ModulEntri> || imported == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        jika (*importer).jumlah_impor >= (*importer).kapasitas_impor {
+            kap: b64 = (*importer).kapasitas_impor * 2
+            (*importer).impor = stdmemori::alokasi_ulang((*importer).impor, kap * 8)
+            (*importer).kapasitas_impor = kap
+        }
+        slot: <b64> = util::slot_pada((*importer).impor, (*importer).jumlah_impor) sebagai <b64>
+        (*slot) = imported sebagai b64
+        (*importer).jumlah_impor = (*importer).jumlah_impor + 1
+    }
+}
+
+
+fs module_set_ringkas(
+    m:                <ModulEntri>,
+    jumlah_fungsi:    b64,
+    jumlah_deklarasi: b64,
+    ada_galat:        bensal
+) := kosong {
+    riskan {
+        (*m).jumlah_fungsi = jumlah_fungsi
+        (*m).jumlah_deklarasi = jumlah_deklarasi
+        (*m).ada_galat_parse = ada_galat
+        (*m).sudah_dimuat = benar
+        (*m).sedang_memuat = salah
+    }
+}
+
+
+rahasia fs ekspor_hash_nama(nama: rangkaian) := b64 {
+    h: b64 = 5381
+    n: b64 = nama.panjang()
+    i: b64 = 0
+    selagi i < n {
+        h = (h * 33 + (nama[i] sebagai b64)) & 0x7FFFFFFFFFFFFFFF
+        i = i + 1
+    }
+    kembalikan h
+}
+
+
+rahasia fs ekspor_hash_pastikan(m: <ModulEntri>) := kosong {
+    perlu: b64 = ((*m).jumlah_ekspor + 1) * 2
+    jika (*m).ekspor_hash_kap >= perlu && (*m).ekspor_hash_idx != (nihil sebagai <b8>) {
+        kembalikan
+    }
+    baru: b64 = 64
+    selagi baru < perlu {
+        baru = baru * 2
+    }
+    ni: <b8> = stdmemori::alokasi_nol(baru * 8)
+    no: <b8> = stdmemori::alokasi_nol(baru * 8)
+    jika ni == (nihil sebagai <b8>) || no == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    jika (*m).ekspor_hash_idx != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).ekspor_hash_idx)
+    }
+    jika (*m).ekspor_hash_isi != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).ekspor_hash_isi)
+    }
+    (*m).ekspor_hash_idx = ni
+    (*m).ekspor_hash_isi = no
+    (*m).ekspor_hash_kap = baru
+    j: b64 = 0
+    selagi j < (*m).jumlah_ekspor {
+        sl_j: <b64> = util::slot_pada((*m).ekspor_nama, j) sebagai <b64>
+        ekspor_hash_sisip(m, (*sl_j) sebagai rangkaian, j)
+        j = j + 1
+    }
+}
+
+
+rahasia fs ekspor_hash_sisip(m: <ModulEntri>, nama: rangkaian, idx: b64) := kosong {
+    kap: b64 = (*m).ekspor_hash_kap
+    jika kap <= 0 || (*m).ekspor_hash_idx == (nihil sebagai <b8>) || (*m).ekspor_hash_isi == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    hx: b64 = ekspor_hash_nama(nama) & (kap - 1)
+    selagi benar {
+        sl_h: <b64> = util::slot_pada((*m).ekspor_hash_isi, hx) sebagai <b64>
+        jika (*sl_h) == 0 {
+            sl_x: <b64> = util::slot_pada((*m).ekspor_hash_idx, hx) sebagai <b64>
+            (*sl_x) = idx
+            (*sl_h) = 1
+            kembalikan
+        }
+        sl_x2: <b64> = util::slot_pada((*m).ekspor_hash_idx, hx) sebagai <b64>
+        sl_e: <b64> = util::slot_pada((*m).ekspor_nama, (*sl_x2)) sebagai <b64>
+        jika stdrangkaian::erangkaian((*sl_e) sebagai rangkaian, nama) {
+            kembalikan
+        }
+        hx = (hx + 1) & (kap - 1)
+    }
+}
+
+
+fs module_tambah_ekspor(m: <ModulEntri>, nama: rangkaian) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    jika nama.panjang() == 0 {
+
+        kembalikan
+    }
+    riskan {
+        jika (*m).jumlah_ekspor >= (*m).kapasitas_ekspor {
+            kap: b64 = (*m).kapasitas_ekspor * 2
+            jika kap < 2 {
+                kap = 2
+            }
+            (*m).ekspor_nama = stdmemori::alokasi_ulang((*m).ekspor_nama, kap * 8)
+            (*m).kapasitas_ekspor = kap
+        }
+        slot: <b64> = util::slot_pada((*m).ekspor_nama, (*m).jumlah_ekspor) sebagai <b64>
+        (*slot) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+        (*m).jumlah_ekspor = (*m).jumlah_ekspor + 1
+
+        jika (*m).jumlah_ekspor >= 64 {
+            ekspor_hash_pastikan(m)
+            ekspor_hash_sisip(m, nama, (*m).jumlah_ekspor - 1)
+        }
+    }
+}
+
+
+fs module_cari_ekspor(m: <ModulEntri>, nama: rangkaian) := bensal {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan salah
+    }
+    jika (*m).jumlah_ekspor >= 64 {
+        ekspor_hash_pastikan(m)
+        jika (*m).ekspor_hash_kap > 0 {
+            hx: b64 = ekspor_hash_nama(nama) & ((*m).ekspor_hash_kap - 1)
+            selagi benar {
+                sl_q: <b64> = util::slot_pada((*m).ekspor_hash_isi, hx) sebagai <b64>
+                jika (*sl_q) == 0 {
+                    kembalikan salah
+                }
+                sl_w: <b64> = util::slot_pada((*m).ekspor_hash_idx, hx) sebagai <b64>
+                sl_v: <b64> = util::slot_pada((*m).ekspor_nama, (*sl_w)) sebagai <b64>
+                jika stdrangkaian::erangkaian((*sl_v) sebagai rangkaian, nama) {
+                    kembalikan benar
+                }
+                hx = (hx + 1) & ((*m).ekspor_hash_kap - 1)
+            }
+        }
+    }
+    i: b64 = 0
+    n: b64 = 0
+    riskan {
+        n = (*m).jumlah_ekspor
+    }
+    selagi i < n {
+        riskan {
+            slot: <b64> = util::slot_pada((*m).ekspor_nama, i) sebagai <b64>
+            nm: rangkaian = (*slot) sebagai rangkaian
+            jika stdrangkaian::erangkaian(nm, nama) {
+
+                kembalikan benar
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs lewati_spasi_tab(src: rangkaian, mulai: b64, n: b64) := b64 {
+    j: b64 = mulai
+    selagi j < n {
+        c0: b64 = src[j] sebagai b64
+        jika c0 == 32 {
+            j = j + 1
+        } lain jika c0 == 9 {
+            j = j + 1
+        } lainnya {
+
+            kembalikan j
+        }
+    }
+
+    kembalikan j
+}
+
+
+fs cocok_fs_spasi(src: rangkaian, j: b64, n: b64) := bensal {
+    jika j + 3 > n {
+
+        kembalikan salah
+    }
+    jika src[j] != 'f' {
+
+        kembalikan salah
+    }
+    jika src[j + 1] != 's' {
+
+        kembalikan salah
+    }
+    jika src[j + 2] != ' ' {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs cocok_fana_spasi(src: rangkaian, j: b64, n: b64) := bensal {
+    jika j + 5 > n {
+
+        kembalikan salah
+    }
+    jika src[j] != 'f' {
+
+        kembalikan salah
+    }
+    jika src[j + 1] != 'a' {
+
+        kembalikan salah
+    }
+    jika src[j + 2] != 'n' {
+
+        kembalikan salah
+    }
+    jika src[j + 3] != 'a' {
+
+        kembalikan salah
+    }
+    jika src[j + 4] != ' ' {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs cocok_kekal_spasi(src: rangkaian, j: b64, n: b64) := bensal {
+    jika j + 6 > n {
+
+        kembalikan salah
+    }
+    jika src[j] != 'k' {
+
+        kembalikan salah
+    }
+    jika src[j + 1] != 'e' {
+
+        kembalikan salah
+    }
+    jika src[j + 2] != 'k' {
+
+        kembalikan salah
+    }
+    jika src[j + 3] != 'a' {
+
+        kembalikan salah
+    }
+    jika src[j + 4] != 'l' {
+
+        kembalikan salah
+    }
+    jika src[j + 5] != ' ' {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs module_skim_ekspor_var(m: <ModulEntri>, pref: rangkaian, src: rangkaian, k0: b64, k1: b64) := kosong {
+    jika k1 <= k0 {
+
+        kembalikan
+    }
+    riskan {
+        nama: rangkaian = stdrangkaian::salin_subrangkaian(src, k0, k1 - k0)
+        kl: b64 = modul_loader_kind::module_loader_klasifikasi_build(nama, salah)
+        jika kl == 0 {
+            jika !module_cari_ekspor(m, nama) {
+                tag: rangkaian = stdrangkaian::gabung(pref, nama)
+                module_tambah_ekspor(m, tag)
+            }
+        }
+    }
+}
+
+
+fs cocok_butuh_kutip(src: rangkaian, j: b64, n: b64) := bensal {
+    jika j + 7 > n {
+
+        kembalikan salah
+    }
+    jika src[j] != 'b' {
+
+        kembalikan salah
+    }
+    jika src[j + 1] != 'u' {
+
+        kembalikan salah
+    }
+    jika src[j + 2] != 't' {
+
+        kembalikan salah
+    }
+    jika src[j + 3] != 'u' {
+
+        kembalikan salah
+    }
+    jika src[j + 4] != 'h' {
+
+        kembalikan salah
+    }
+    jika src[j + 5] != ' ' {
+
+        kembalikan salah
+    }
+    jika src[j + 6] != '"' {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs cocok_sebagai_kutip(src: rangkaian, j: b64, n: b64) := bensal {
+    jika j + 9 > n {
+
+        kembalikan salah
+    }
+    jika src[j] != 's' {
+
+        kembalikan salah
+    }
+    jika src[j + 1] != 'e' {
+
+        kembalikan salah
+    }
+    jika src[j + 2] != 'b' {
+
+        kembalikan salah
+    }
+    jika src[j + 3] != 'a' {
+
+        kembalikan salah
+    }
+    jika src[j + 4] != 'g' {
+
+        kembalikan salah
+    }
+    jika src[j + 5] != 'a' {
+
+        kembalikan salah
+    }
+    jika src[j + 6] != 'i' {
+
+        kembalikan salah
+    }
+    jika src[j + 7] != ' ' {
+
+        kembalikan salah
+    }
+    jika src[j + 8] != '"' {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs cocok_rahasia_spasi(src: rangkaian, j: b64, n: b64) := bensal {
+    jika j + 8 > n {
+
+        kembalikan salah
+    }
+    jika src[j] != 'r' {
+
+        kembalikan salah
+    }
+    jika src[j + 1] != 'a' {
+
+        kembalikan salah
+    }
+    jika src[j + 2] != 'h' {
+
+        kembalikan salah
+    }
+    jika src[j + 3] != 'a' {
+
+        kembalikan salah
+    }
+    jika src[j + 4] != 's' {
+
+        kembalikan salah
+    }
+    jika src[j + 5] != 'i' {
+
+        kembalikan salah
+    }
+    jika src[j + 6] != 'a' {
+
+        kembalikan salah
+    }
+    jika src[j + 7] != ' ' {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs cocok_kata_kolom_nol(src: rangkaian, j: b64, n: b64, kata: rangkaian) := bensal {
+    k_len: b64 = kata.panjang()
+    jika k_len == 0 {
+
+        kembalikan salah
+    }
+    jika j + k_len + 1 > n {
+
+        kembalikan salah
+    }
+    i_k: b64 = 0
+    selagi i_k < k_len {
+        jika src[j + i_k] != kata[i_k] {
+
+            kembalikan salah
+        }
+        i_k = i_k + 1
+    }
+    jika src[j + k_len] != ' ' && src[j + k_len] != '\t' {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs cari_kutip_tutup(src: rangkaian, mulai: b64, n: b64) := b64 {
+    q: b64 = mulai
+    selagi q < n {
+        jika src[q] == '"' {
+
+            kembalikan q
+        }
+        q = q + 1
+    }
+
+    kembalikan n
+}
+
+
+fs lewati_spasi_nama_fs(src: rangkaian, mulai: b64, n: b64) := b64 {
+    k: b64 = mulai
+    selagi k < n {
+        cs: b64 = src[k] sebagai b64
+        jika cs == 32 {
+            k = k + 1
+        } lain jika cs == 9 {
+            k = k + 1
+        } lainnya {
+
+            kembalikan k
+        }
+    }
+
+    kembalikan k
+}
+
+
+fs akhir_nama_fs(src: rangkaian, mulai: b64, n: b64) := b64 {
+    k: b64 = mulai
+    selagi k < n {
+        ch: karakter = src[k]
+        jika ch == '(' {
+
+            kembalikan k
+        }
+        cb: b64 = ch sebagai b64
+        jika cb == 32 {
+
+            kembalikan k
+        }
+        jika cb == 9 {
+
+            kembalikan k
+        }
+        jika cb == 10 {
+
+            kembalikan k
+        }
+        jika cb == 13 {
+
+            kembalikan k
+        }
+        k = k + 1
+    }
+
+    kembalikan k
+}
+
+
+fs module_skim_ekspor_dari_sumber_panjang(m: <ModulEntri>, n_sumber: b64) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        jika (*m).jalur_berkas.panjang() > 0 && n_sumber > 0 {
+            module_pastikan_info_cache(m, n_sumber)
+            kembalikan
+        }
+        src: rangkaian = (*m).sumber
+        n: b64 = n_sumber
+        module_skim_ekspor_dari_teks(m, src, n)
+    }
+}
+
+
+fs module_skim_ekspor_dari_teks(m: <ModulEntri>, src: rangkaian, n_sumber: b64) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        n: b64 = n_sumber
+        i: b64 = 0
+        selagi i < n {
+            awal_baris: bensal = salah
+            jika i == 0 {
+                awal_baris = benar
+            } lain jika src[i - 1] == '\n' {
+                awal_baris = benar
+            }
+            jika awal_baris {
+                j: b64 = lewati_spasi_tab(src, i, n)
+                jika j == i {
+                privat: bensal = cocok_rahasia_spasi(src, j, n)
+                jika !privat {
+                    jika cocok_fs_spasi(src, j, n) {
+                        k0: b64 = lewati_spasi_nama_fs(src, j + 3, n)
+                        k1: b64 = akhir_nama_fs(src, k0, n)
+                        jika k1 > k0 {
+                            jika k1 < n {
+                                jika src[k1] == '(' {
+                                    nama: rangkaian = stdrangkaian::salin_subrangkaian(src, k0, k1 - k0)
+                                    kl: b64 = modul_loader_kind::module_loader_klasifikasi_build(nama, salah)
+                                    jika kl == 0 {
+                                        jika !module_cari_ekspor(m, nama) {
+                                            module_tambah_ekspor(m, nama)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } lain jika cocok_fana_spasi(src, j, n) {
+                        k0f: b64 = lewati_spasi_nama_fs(src, j + 5, n)
+                        k1f: b64 = akhir_nama_fs(src, k0f, n)
+                        module_skim_ekspor_var(m, "@f:", src, k0f, k1f)
+                    } lain jika cocok_kekal_spasi(src, j, n) {
+                        k0k: b64 = lewati_spasi_nama_fs(src, j + 6, n)
+                        k1k: b64 = akhir_nama_fs(src, k0k, n)
+                        module_skim_ekspor_var(m, "@k:", src, k0k, k1k)
+                    } lain jika cocok_kata_kolom_nol(src, j, n, "struktur") {
+                        k0s: b64 = lewati_spasi_nama_fs(src, j + 9, n)
+                        k1s: b64 = akhir_nama_fs(src, k0s, n)
+                        jika k1s > k0s {
+                            n_t: rangkaian = stdrangkaian::salin_subrangkaian(src, k0s, k1s - k0s)
+                            jika !module_cari_ekspor(m, n_t) {
+                                module_tambah_ekspor(m, stdrangkaian::gabung("@t:", n_t))
+                            }
+                        }
+                    } lain jika cocok_kata_kolom_nol(src, j, n, "enum") {
+                        k0e: b64 = lewati_spasi_nama_fs(src, j + 5, n)
+                        k1e: b64 = akhir_nama_fs(src, k0e, n)
+                        jika k1e > k0e {
+                            n_te: rangkaian = stdrangkaian::salin_subrangkaian(src, k0e, k1e - k0e)
+                            jika !module_cari_ekspor(m, n_te) {
+                                module_tambah_ekspor(m, stdrangkaian::gabung("@t:", n_te))
+                            }
+                        }
+                    } lain jika cocok_kata_kolom_nol(src, j, n, "gabungan") {
+                        k0g: b64 = lewati_spasi_nama_fs(src, j + 9, n)
+                        k1g: b64 = akhir_nama_fs(src, k0g, n)
+                        jika k1g > k0g {
+                            n_tg: rangkaian = stdrangkaian::salin_subrangkaian(src, k0g, k1g - k0g)
+                            jika !module_cari_ekspor(m, n_tg) {
+                                module_tambah_ekspor(m, stdrangkaian::gabung("@t:", n_tg))
+                            }
+                        }
+                    } lain jika cocok_kata_kolom_nol(src, j, n, "perilaku") {
+                        k0p: b64 = lewati_spasi_nama_fs(src, j + 9, n)
+                        k1p: b64 = akhir_nama_fs(src, k0p, n)
+                        jika k1p > k0p {
+                            n_tp: rangkaian = stdrangkaian::salin_subrangkaian(src, k0p, k1p - k0p)
+                            jika !module_cari_ekspor(m, n_tp) {
+                                module_tambah_ekspor(m, stdrangkaian::gabung("@t:", n_tp))
+                            }
+                        }
+                    } lain jika cocok_kata_kolom_nol(src, j, n, "tipedata") {
+                        k0d: b64 = lewati_spasi_nama_fs(src, j + 9, n)
+                        k1d: b64 = akhir_nama_fs(src, k0d, n)
+                        jika k1d > k0d {
+                            n_td: rangkaian = stdrangkaian::salin_subrangkaian(src, k0d, k1d - k0d)
+                            jika !module_cari_ekspor(m, n_td) {
+                                module_tambah_ekspor(m, stdrangkaian::gabung("@t:", n_td))
+                            }
+                        }
+                    }
+                }
+                }
+            }
+            i = i + 1
+        }
+        (*m).jumlah_fungsi = (*m).jumlah_ekspor
+    }
+}
+
+
+fs module_skim_ekspor_dari_sumber(m: <ModulEntri>) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    n: b64 = (*m).sumber.panjang()
+    module_skim_ekspor_dari_sumber_panjang(m, n)
+}
+
+
+fs module_muat_sumber_skim_ekspor(m: <ModulEntri>) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        jika (*m).jenis == (3 sebagai JenisModul) {
+
+            kembalikan
+        }
+        n_jalur: b64 = (*m).jalur_berkas.panjang()
+        jika n_jalur == 0 {
+
+            kembalikan
+        }
+        sumber: rangkaian = stdberkas::bacaberkas((*m).jalur_berkas)
+        n_sumber: b64 = sumber.panjang()
+        jika n_sumber == 0 {
+
+            kembalikan
+        }
+        jika module_loader_tambah_byte_sumber((*m).jalur_berkas, n_sumber) == salah {
+
+            kembalikan
+        }
+        jika n_sumber > modul_loader::MAKS_PANJANG_SUMBER_BERKAS {
+            (*m).sumber = ""
+            (*m).ada_galat_parse = benar
+            (*m).kode_galat_impor = IMPOR_SUMBER_TERLALU_PANJANG
+
+            kembalikan
+        }
+
+        (*m).sumber = stdrangkaian::salin_subrangkaian(sumber, 0, n_sumber)
+        module_skim_ekspor_dari_sumber_panjang(m, n_sumber)
+    }
+}
+
+
+fs module_abaikan_stdmemori_implisit(nama: rangkaian) := bensal {
+
+    kembalikan salah
+}
+
+
+fs module_registrasi_seed_stdmemori_produk(
+    importing:    <ModulEntri>,
+    reg:          <RegistriModul>,
+    caller_jalur: rangkaian
+) := kosong {
+
+    kembalikan
+}
+
+
+fs module_registrasi_modul_produk(
+    import_path:     rangkaian,
+    namespace_alias: rangkaian,
+    importing:       <ModulEntri>,
+    reg:             <RegistriModul>,
+    caller_jalur:    rangkaian
+) := <ModulEntri> {
+    hasil: <ModulEntri> = nihil sebagai <ModulEntri>
+    riskan {
+        ns_asli: rangkaian = module_ns_efektif(import_path, namespace_alias)
+        ns: rangkaian = ns_asli
+        jalur: rangkaian = module_resolve_path(import_path, caller_jalur)
+        importer_ns: rangkaian = ""
+        jika importing != nihil sebagai <ModulEntri> {
+            importer_ns = (*importing).nama
+        }
+        jika module_registry_ns_bentrok(reg, ns, jalur) {
+            jika module_importer_ns_valid(importer_ns) {
+                ns = module_ns_internal_dep(importer_ns, ns)
+            }
+        }
+        pakai_alias_internal: bensal = salah
+        jika stdrangkaian::erangkaian(ns, ns_asli) == salah {
+            pakai_alias_internal = benar
+        }
+        hit: <ModulEntri> = registry_find(reg, ns)
+        pakai_ns: bensal = salah
+        jika hit != nihil sebagai <ModulEntri> {
+            jika (*hit).sedang_memuat {
+                jika module_jalur_sama((*hit).jalur_berkas, jalur) {
+                    (*hit).kode_galat_impor = IMPOR_SIKLUS
+                    (*hit).ada_galat_parse = benar
+                    hasil = hit
+                }
+            } lainnya {
+                jika module_jalur_sama((*hit).jalur_berkas, jalur) {
+                    pakai_ns = benar
+                } lainnya {
+                    jml: b64 = module_hitung_registry_ns_jalur_unik(reg, ns_asli)
+                    jika jml < 2 {
+                        jml = 2
+                    }
+                    module_lapor_bentrok_namespace(caller_jalur, jml)
+                    (*hit).kode_galat_impor = IMPOR_NAMESPACE_BENTROK
+                    (*hit).ada_galat_parse = benar
+                    hasil = hit
+                }
+            }
+        }
+        jika pakai_ns {
+            jika importing != nihil sebagai <ModulEntri> {
+                jika !module_has_direct_import(importing, ns) {
+                    module_tambah_impor(importing, hit)
+                }
+                jika pakai_alias_internal {
+                    module_tambah_ns_alias(importing, ns_asli, ns)
+                }
+            }
+            hasil = hit
+        }
+        jika hasil == nihil sebagai <ModulEntri> {
+            hit2: <ModulEntri> = registry_find_by_path(reg, jalur)
+            jika hit2 != nihil sebagai <ModulEntri> {
+                jika (*hit2).sedang_memuat {
+                    (*hit2).kode_galat_impor = IMPOR_SIKLUS
+                    (*hit2).ada_galat_parse = benar
+                    hasil = hit2
+                } lainnya {
+                    jika importing != nihil sebagai <ModulEntri> {
+                        jika !module_has_direct_import(importing, (*hit2).nama) {
+                            module_tambah_impor(importing, hit2)
+                        }
+                        jika pakai_alias_internal {
+                            module_tambah_ns_alias(importing, ns_asli, (*hit2).nama)
+                        }
+                    }
+                    hasil = hit2
+                }
+            } lainnya {
+                jenis: JenisModul = 2 sebagai JenisModul
+                jika mulai_dengan(import_path, "std/") {
+                    jenis = 0 sebagai JenisModul
+                }
+                kl: b64 = modul_loader_kind::module_loader_klasifikasi_jalur(import_path)
+                jika kl == modul_loader_kind::JALUR_BARE {
+                    jenis = 1 sebagai JenisModul
+                }
+                jika apakah_impor_header_c(import_path) {
+                    jenis = 3 sebagai JenisModul
+                }
+                m: <ModulEntri> = module_create(ns, jalur, jenis)
+                (*m).sedang_memuat = benar
+                registry_register(reg, m)
+                jika importing != nihil sebagai <ModulEntri> {
+                    module_tambah_impor(importing, m)
+                    jika pakai_alias_internal {
+                        module_tambah_ns_alias(importing, ns_asli, ns)
+                    }
+                }
+                jika jenis == (3 sebagai JenisModul) {
+                    (*m).sumber = ""
+                    module_load_c_header_tip(importing, import_path, ns)
+                    (*m).sudah_dimuat = benar
+                    (*m).sedang_memuat = salah
+                    (*m).kode_galat_impor = IMPOR_OK
+                } lainnya {
+                    (*m).kode_galat_impor = IMPOR_OK
+                    module_muat_sumber_skim_ekspor(m)
+                    module_registrasi_butuh_dalam_sumber_produk(m, reg)
+                    (*m).sedang_memuat = salah
+                    (*m).sudah_dimuat = benar
+                }
+                hasil = m
+            }
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs cocok_rantai_jika_produk(src: rangkaian, j: b64, n: b64) := bensal {
+    jika j + 6 > n {
+
+        kembalikan salah
+    }
+    jika src[j] != '@' {
+
+        kembalikan salah
+    }
+    jika src[j + 1] != '@' {
+
+        kembalikan salah
+    }
+    jika src[j + 2] != 'j' {
+
+        kembalikan salah
+    }
+    jika src[j + 3] != 'i' {
+
+        kembalikan salah
+    }
+    jika src[j + 4] != 'k' {
+
+        kembalikan salah
+    }
+    jika src[j + 5] != 'a' {
+
+        kembalikan salah
+    }
+    jika j + 6 < n {
+        c: b64 = src[j + 6] sebagai b64
+        jika c == 95 {
+
+            kembalikan salah
+        }
+        jika c >= 48 && c <= 57 {
+
+            kembalikan salah
+        }
+        jika c >= 65 && c <= 90 {
+
+            kembalikan salah
+        }
+        jika c >= 97 && c <= 122 {
+
+            kembalikan salah
+        }
+    }
+
+    kembalikan benar
+}
+
+
+fs skim_lewati_spasi_semua(src: rangkaian, pos: b64, n: b64) := b64 {
+    p: b64 = pos
+    selagi p < n {
+        c: b64 = src[p] sebagai b64
+        jika c == 32 || c == 9 || c == 10 || c == 13 {
+            p = p + 1
+        } lainnya {
+
+            kembalikan p
+        }
+    }
+
+    kembalikan p
+}
+
+
+/* Skim awal pass-0: panjang kata kunci direktif @@jika/@@lainjika/@@lainnya di pos. */
+fs skim_panjang_kata_jika(src: rangkaian, pos: b64, n: b64) := b64 {
+    jika pos + 10 <= n {
+        jika src[pos] == '@' && src[pos + 1] == '@' && src[pos + 2] == 'l' && src[pos + 3] == 'a' && src[pos + 4] == 'i' && src[pos + 5] == 'n' && src[pos + 6] == 'j' && src[pos + 7] == 'i' && src[pos + 8] == 'k' && src[pos + 9] == 'a' {
+
+            kembalikan 10
+        }
+    }
+    jika pos + 9 <= n {
+        jika src[pos] == '@' && src[pos + 1] == '@' && src[pos + 2] == 'l' && src[pos + 3] == 'a' && src[pos + 4] == 'i' && src[pos + 5] == 'n' && src[pos + 6] == 'n' && src[pos + 7] == 'y' && src[pos + 8] == 'a' {
+
+            kembalikan 9
+        }
+    }
+    jika pos + 6 <= n {
+        jika src[pos] == '@' && src[pos + 1] == '@' && src[pos + 2] == 'j' && src[pos + 3] == 'i' && src[pos + 4] == 'k' && src[pos + 5] == 'a' {
+
+            kembalikan 6
+        }
+    }
+
+    kembalikan 0
+}
+
+
+/* Melewati pasangan kurung/kurawal berimbang sambil menghormati literal string dan komentar. */
+fs skim_lewati_berpasangan(src: rangkaian, pos: b64, n: b64, buka: b64, tutup: b64) := b64 {
+    p: b64 = pos
+    d: b64 = 0
+    selagi p < n {
+        c: b64 = src[p] sebagai b64
+        jika c == 92 {
+            p = p + 2
+        } lain jika c == 34 {
+            p = p + 1
+            selagi p < n {
+                c2: b64 = src[p] sebagai b64
+                jika c2 == 92 {
+                    p = p + 2
+                } lain jika c2 == 34 {
+                    p = p + 1
+                    hentikan
+                } lainnya {
+                    p = p + 1
+                }
+            }
+        } lain jika c == 39 {
+            p = p + 1
+            selagi p < n {
+                c2: b64 = src[p] sebagai b64
+                jika c2 == 92 {
+                    p = p + 2
+                } lain jika c2 == 39 {
+                    p = p + 1
+                    hentikan
+                } lainnya {
+                    p = p + 1
+                }
+            }
+        } lain jika c == 47 && p + 1 < n {
+            c2: b64 = src[p + 1] sebagai b64
+            jika c2 == 47 {
+                p = p + 2
+                selagi p < n {
+                    jika (src[p] sebagai b64) == 10 {
+                        hentikan
+                    }
+                    p = p + 1
+                }
+            } lain jika c2 == 42 {
+                p = p + 2
+                selagi p + 1 < n {
+                    jika (src[p] sebagai b64) == 42 && (src[p + 1] sebagai b64) == 47 {
+                        p = p + 2
+                        hentikan
+                    }
+                    p = p + 1
+                }
+            } lainnya {
+                p = p + 1
+            }
+        } lainnya {
+            jika c == buka {
+                d = d + 1
+            }
+            jika c == tutup {
+                d = d - 1
+                jika d == 0 {
+
+                    kembalikan p + 1
+                }
+            }
+            p = p + 1
+        }
+    }
+
+    kembalikan p
+}
+
+
+/* Melewati seluruh rantai blok @@jika/@@lainjika/@@lainnya saat memindai impor modul. */
+fs skim_lewati_rantai_jika(src: rangkaian, pos: b64, n: b64) := b64 {
+    p: b64 = pos
+    jalan: bensal = benar
+    selagi jalan {
+        jika p >= n {
+            jalan = salah
+        } lainnya {
+            pj: b64 = skim_panjang_kata_jika(src, p, n)
+            jika pj == 0 {
+
+                kembalikan p
+            }
+            p = p + pj
+            p = skim_lewati_spasi_semua(src, p, n)
+            jika pj != 9 {
+                jika p < n && (src[p] sebagai b64) == 40 {
+                    p = skim_lewati_berpasangan(src, p, n, 40, 41)
+                } lainnya {
+
+                    kembalikan p
+                }
+                p = skim_lewati_spasi_semua(src, p, n)
+            }
+            jika p < n && (src[p] sebagai b64) == 123 {
+                p = skim_lewati_berpasangan(src, p, n, 123, 125)
+            } lainnya {
+
+                kembalikan p
+            }
+            q: b64 = skim_lewati_spasi_semua(src, p, n)
+            pj2: b64 = skim_panjang_kata_jika(src, q, n)
+            jika pj2 == 10 || pj2 == 9 {
+                p = q
+            } lainnya {
+                p = q
+                jalan = salah
+            }
+        }
+    }
+
+    kembalikan p
+}
+
+
+rahasia fs module_skim_butuh_ke_info_cache(
+    src:  rangkaian,
+    n:    b64,
+    info: <modul_cache::ModulInfoCache>
+) := kosong {
+    jika info == (nihil sebagai <modul_cache::ModulInfoCache>) || n <= 0 {
+        kembalikan
+    }
+    riskan {
+        i: b64 = 0
+        selagi i < n {
+            awal_baris: bensal = salah
+            jika i == 0 {
+                awal_baris = benar
+            } lain jika src[i - 1] == '\n' {
+                awal_baris = benar
+            }
+            jika awal_baris {
+                j: b64 = lewati_spasi_tab(src, i, n)
+                jika cocok_rantai_jika_produk(src, j, n) {
+                    i = skim_lewati_rantai_jika(src, j, n)
+                } lainnya {
+                    jika cocok_butuh_kutip(src, j, n) {
+                        p: b64 = j + 7
+                        q: b64 = cari_kutip_tutup(src, p, n)
+                        jika q > p {
+                            jika q < n {
+                                imp: rangkaian = stdrangkaian::salin_subrangkaian(src, p, q - p)
+                                alias: rangkaian = ""
+                                r: b64 = lewati_spasi_tab(src, q + 1, n)
+                                jika cocok_sebagai_kutip(src, r, n) {
+                                    ap: b64 = r + 9
+                                    aq: b64 = cari_kutip_tutup(src, ap, n)
+                                    jika aq > ap {
+                                        jika aq <= n {
+                                            alias = stdrangkaian::salin_subrangkaian(src, ap, aq - ap)
+                                        }
+                                    }
+                                }
+                                modul_cache::modul_info_tambah_impor(info, imp, alias)
+                            }
+                        }
+                    }
+                    i = i + 1
+                }
+            } lainnya {
+                i = i + 1
+            }
+        }
+    }
+}
+
+
+rahasia fs module_terapkan_ekspor_dari_cache(
+    m:    <ModulEntri>,
+    info: <modul_cache::ModulInfoCache>
+) := kosong {
+    jika m == (nihil sebagai <ModulEntri>) || info == (nihil sebagai <modul_cache::ModulInfoCache>) {
+        kembalikan
+    }
+    riskan {
+        jika (*m).jumlah_ekspor > 0 {
+            kembalikan
+        }
+        n_exp: b64 = (*info).jumlah_ekspor
+        i: b64 = 0
+        selagi i < n_exp {
+            nm: rangkaian = modul_cache::modul_info_ekspor_pada(info, i)
+            jika nm.panjang() > 0 {
+                jika !module_cari_ekspor(m, nm) {
+                    module_tambah_ekspor(m, nm)
+                }
+            }
+            i = i + 1
+        }
+        (*m).jumlah_fungsi = (*m).jumlah_ekspor
+    }
+}
+
+
+fs module_pastikan_info_cache(
+    m:        <ModulEntri>,
+    n_sumber: b64
+) := <modul_cache::ModulInfoCache> {
+    jika m == (nihil sebagai <ModulEntri>) || n_sumber <= 0 {
+        kembalikan nihil sebagai <modul_cache::ModulInfoCache>
+    }
+    jalur_b: rangkaian = ""
+    nama_m: rangkaian = ""
+    src: rangkaian = ""
+    riskan {
+        jalur_b = (*m).jalur_berkas
+        nama_m = (*m).nama
+        src = (*m).sumber
+    }
+    jika jalur_b.panjang() == 0 {
+        module_skim_ekspor_dari_teks(m, src, n_sumber)
+        kembalikan nihil sebagai <modul_cache::ModulInfoCache>
+    }
+
+
+    hit_mem: <modul_cache::ModulInfoCache> = modul_cache::modul_cache_cari_memori(jalur_b, n_sumber)
+    jika hit_mem != (nihil sebagai <modul_cache::ModulInfoCache>) {
+        module_terapkan_ekspor_dari_cache(m, hit_mem)
+        kembalikan hit_mem
+    }
+
+
+    mt: b64 = stdberkas::baca_mtime_nanos(jalur_b)
+    jalur_bin: rangkaian = ""
+    jika modul_cache::modul_cache_aktif() {
+        jalur_bin = modul_cache::modul_cache_jalur(jalur_b, src)
+        jika jalur_bin.panjang() > 0 {
+            info_disk: <modul_cache::ModulInfoCache> = modul_cache::modul_info_baru()
+            jika info_disk != (nihil sebagai <modul_cache::ModulInfoCache>) {
+                jika modul_cache::modul_cache_muat(jalur_bin, info_disk) {
+                    cocok_stat: bensal = salah
+                    riskan {
+                        jika (*info_disk).ukuran == n_sumber && (*info_disk).mtime == mt {
+                            cocok_stat = benar
+                        }
+                    }
+                    jika cocok_stat {
+                        module_terapkan_ekspor_dari_cache(m, info_disk)
+                        modul_cache::modul_cache_simpan_memori(info_disk)
+                        kembalikan info_disk
+                    }
+                }
+                modul_cache::modul_info_bebaskan(info_disk)
+            }
+        }
+    }
+
+    module_skim_ekspor_dari_teks(m, src, n_sumber)
+    info_baru: <modul_cache::ModulInfoCache> = modul_cache::modul_info_baru()
+    jika info_baru != (nihil sebagai <modul_cache::ModulInfoCache>) {
+        riskan {
+            (*info_baru).jalur = stdrangkaian::salin_rangkaian(jalur_b)
+            (*info_baru).nama = stdrangkaian::salin_rangkaian(nama_m)
+            (*info_baru).mtime = mt
+            (*info_baru).ukuran = n_sumber
+            modul_cache::modul_info_isi_ekspor(info_baru, (*m).ekspor_nama, (*m).jumlah_ekspor)
+        }
+        module_skim_butuh_ke_info_cache(src, n_sumber, info_baru)
+        modul_cache::modul_cache_simpan_memori(info_baru)
+        jika jalur_bin.panjang() > 0 {
+            modul_cache::modul_cache_simpan(jalur_bin, info_baru)
+        }
+    }
+    kembalikan info_baru
+}
+
+
+fs module_registrasi_butuh_dalam_sumber_produk(
+    m:   <ModulEntri>,
+    reg: <RegistriModul>
+) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        jika (*m).jenis == (3 sebagai JenisModul) {
+
+            kembalikan
+        }
+        src: rangkaian = (*m).sumber
+        n: b64 = src.panjang()
+        jika (*m).jalur_berkas.panjang() > 0 && n > 0 {
+            info_c: <modul_cache::ModulInfoCache> = module_pastikan_info_cache(m, n)
+            jika info_c != (nihil sebagai <modul_cache::ModulInfoCache>) {
+                n_imp: b64 = (*info_c).jumlah_impor
+                k: b64 = 0
+                selagi k < n_imp {
+                    imp_c: rangkaian = modul_cache::modul_info_impor_jalur_pada(info_c, k)
+                    alias_c: rangkaian = modul_cache::modul_info_impor_alias_pada(info_c, k)
+                    child_c: <ModulEntri> = module_registrasi_modul_produk(
+                        imp_c,
+                        alias_c,
+                        m,
+                        reg,
+                        (*m).jalur_berkas
+                    )
+                    jika child_c != nihil sebagai <ModulEntri> {
+                        jika (*child_c).kode_galat_impor == IMPOR_SIKLUS {
+                            (*m).kode_galat_impor = IMPOR_SIKLUS
+                            (*m).ada_galat_parse = benar
+                        } lain jika (*child_c).kode_galat_impor == IMPOR_SUMBER_TERLALU_PANJANG {
+                            (*m).kode_galat_impor = IMPOR_SUMBER_TERLALU_PANJANG
+                            (*m).ada_galat_parse = benar
+                        }
+                    }
+                    k = k + 1
+                }
+                kembalikan
+            }
+        }
+        i: b64 = 0
+        selagi i < n {
+            awal_baris: bensal = salah
+            jika i == 0 {
+                awal_baris = benar
+            } lain jika src[i - 1] == '\n' {
+                awal_baris = benar
+            }
+            jika awal_baris {
+                j: b64 = lewati_spasi_tab(src, i, n)
+                jika cocok_rantai_jika_produk(src, j, n) {
+                    i = skim_lewati_rantai_jika(src, j, n)
+                } lainnya {
+                jika cocok_butuh_kutip(src, j, n) {
+                    p: b64 = j + 7
+                    q: b64 = cari_kutip_tutup(src, p, n)
+                    jika q > p {
+                        jika q < n {
+                            imp: rangkaian = stdrangkaian::salin_subrangkaian(src, p, q - p)
+                            alias: rangkaian = ""
+                            r: b64 = lewati_spasi_tab(src, q + 1, n)
+                            jika cocok_sebagai_kutip(src, r, n) {
+                                ap: b64 = r + 9
+                                aq: b64 = cari_kutip_tutup(src, ap, n)
+                                jika aq > ap {
+                                    jika aq <= n {
+                                        alias = stdrangkaian::salin_subrangkaian(src, ap, aq - ap)
+                                    }
+                                }
+                            }
+                            child: <ModulEntri> = module_registrasi_modul_produk(
+                                imp,
+                                alias,
+                                m,
+                                reg,
+                                (*m).jalur_berkas
+                            )
+                            jika child != nihil sebagai <ModulEntri> {
+                                jika (*child).kode_galat_impor == IMPOR_SIKLUS {
+                                    (*m).kode_galat_impor = IMPOR_SIKLUS
+                                    (*m).ada_galat_parse = benar
+                                } lain jika (*child).kode_galat_impor == IMPOR_SUMBER_TERLALU_PANJANG {
+                                    (*m).kode_galat_impor = IMPOR_SUMBER_TERLALU_PANJANG
+                                    (*m).ada_galat_parse = benar
+                                }
+                            }
+                        }
+                    }
+                }
+                i = i + 1
+                }
+            } lainnya {
+                i = i + 1
+            }
+        }
+    }
+}
+
+
+fs module_registrasi_closure_produk(reg: <RegistriModul>) := kosong {
+    jika reg == nihil sebagai <RegistriModul> {
+
+        kembalikan
+    }
+    lap: b64 = 0
+    konvergen: bensal = salah
+    selagi lap < 64 {
+        n0: b64 = 0
+        riskan {
+            n0 = (*reg).jumlah
+        }
+        i: b64 = 0
+        selagi i < n0 {
+            riskan {
+                slot: <b64> = util::slot_pada((*reg).entri, i) sebagai <b64>
+                m: <ModulEntri> = (*slot) sebagai <ModulEntri>
+                module_registrasi_butuh_dalam_sumber_produk(m, reg)
+            }
+            i = i + 1
+        }
+        n1: b64 = 0
+        riskan {
+            n1 = (*reg).jumlah
+        }
+        jika n1 == n0 {
+            konvergen = benar
+            lap = 64
+        } lainnya {
+            lap = lap + 1
+        }
+    }
+    jika konvergen == salah {
+        diag::diag_fatal("", "", "closure impor tidak konvergen (batas 64 iterasi)")
+    }
+}
+
+
+fs module_resolve_butuh_dalam_sumber(
+    m:   <ModulEntri>,
+    reg: <RegistriModul>
+) := b64 {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan IMPOR_OK
+    }
+    kode: b64 = IMPOR_OK
+    riskan {
+        src: rangkaian = (*m).sumber
+        n: b64 = src.panjang()
+        jika (*m).jalur_berkas.panjang() > 0 && n > 0 {
+            info_c: <modul_cache::ModulInfoCache> = module_pastikan_info_cache(m, n)
+            jika info_c != (nihil sebagai <modul_cache::ModulInfoCache>) {
+                n_imp: b64 = (*info_c).jumlah_impor
+                k: b64 = 0
+                selagi k < n_imp {
+                    jika kode != IMPOR_OK {
+                        k = n_imp
+                    } lainnya {
+                        imp_c: rangkaian = modul_cache::modul_info_impor_jalur_pada(info_c, k)
+                        alias_c: rangkaian = modul_cache::modul_info_impor_alias_pada(info_c, k)
+                        child_c: <ModulEntri> = module_loader_load(imp_c, alias_c, m, reg, (*m).jalur_berkas)
+                        jika child_c == nihil sebagai <ModulEntri> {
+                            kode = IMPOR_SIKLUS
+                        } lainnya {
+                            jika (*child_c).ada_galat_parse {
+                                jika (*child_c).kode_galat_impor == IMPOR_TIDAK_DITEMUKAN {
+                                    kode = IMPOR_TIDAK_DITEMUKAN
+                                } lain jika (*child_c).kode_galat_impor == IMPOR_SIKLUS {
+                                    kode = IMPOR_SIKLUS
+                                } lain jika (*child_c).kode_galat_impor == IMPOR_SUMBER_TERLALU_PANJANG {
+                                    kode = IMPOR_SUMBER_TERLALU_PANJANG
+                                }
+                            }
+                        }
+                        k = k + 1
+                    }
+                }
+                kembalikan kode
+            }
+        }
+        i: b64 = 0
+        selagi i < n {
+            jika kode != IMPOR_OK {
+                i = n
+            } lainnya {
+                awal_baris: bensal = salah
+                jika i == 0 {
+                    awal_baris = benar
+                } lain jika src[i - 1] == '\n' {
+                    awal_baris = benar
+                }
+                jika awal_baris {
+                    j: b64 = lewati_spasi_tab(src, i, n)
+                    jika cocok_rantai_jika_produk(src, j, n) {
+                        i = skim_lewati_rantai_jika(src, j, n)
+                    } lainnya {
+                    jika cocok_butuh_kutip(src, j, n) {
+                        p: b64 = j + 7
+                        q: b64 = cari_kutip_tutup(src, p, n)
+                        jika q > p {
+                            jika q < n {
+                                imp: rangkaian = stdrangkaian::salin_subrangkaian(src, p, q - p)
+                                alias: rangkaian = ""
+                                r: b64 = lewati_spasi_tab(src, q + 1, n)
+                                jika cocok_sebagai_kutip(src, r, n) {
+                                    ap: b64 = r + 9
+                                    aq: b64 = cari_kutip_tutup(src, ap, n)
+                                    jika aq > ap {
+                                        jika aq <= n {
+                                            alias = stdrangkaian::salin_subrangkaian(src, ap, aq - ap)
+                                        }
+                                    }
+                                }
+                                child: <ModulEntri> = module_loader_load(imp, alias, m, reg, (*m).jalur_berkas)
+                                jika child == nihil sebagai <ModulEntri> {
+                                    kode = IMPOR_SIKLUS
+                                } lainnya {
+                                    jika (*child).ada_galat_parse {
+                                        jika (*child).kode_galat_impor == IMPOR_TIDAK_DITEMUKAN {
+                                            kode = IMPOR_TIDAK_DITEMUKAN
+                                        } lain jika (*child).kode_galat_impor == IMPOR_SIKLUS {
+                                            kode = IMPOR_SIKLUS
+                                        } lain jika (*child).kode_galat_impor == IMPOR_SUMBER_TERLALU_PANJANG {
+                                            kode = IMPOR_SUMBER_TERLALU_PANJANG
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                i = i + 1
+                }
+            } lainnya {
+                i = i + 1
+            }
+            }
+        }
+    }
+
+    kembalikan kode
+}
+
+
+fs module_loader_load(
+    import_path:     rangkaian,
+    namespace_alias: rangkaian,
+    importing:       <ModulEntri>,
+    reg:             <RegistriModul>,
+    caller_jalur:    rangkaian
+) := <ModulEntri> {
+    hasil: <ModulEntri> = nihil sebagai <ModulEntri>
+    tolak_siklus: bensal = salah
+
+    riskan {
+        ns_asli: rangkaian = module_ns_efektif(import_path, namespace_alias)
+        ns: rangkaian = ns_asli
+        jalur: rangkaian = module_resolve_path(import_path, caller_jalur)
+        importer_ns: rangkaian = ""
+        jika importing != nihil sebagai <ModulEntri> {
+            importer_ns = (*importing).nama
+        }
+        jika module_registry_ns_bentrok(reg, ns, jalur) {
+            jika module_importer_ns_valid(importer_ns) {
+                ns = module_ns_internal_dep(importer_ns, ns)
+            }
+        }
+        pakai_alias_internal: bensal = salah
+        jika stdrangkaian::erangkaian(ns, ns_asli) == salah {
+            pakai_alias_internal = benar
+        }
+        hit: <ModulEntri> = registry_find(reg, ns)
+        jika hit != nihil sebagai <ModulEntri> {
+            jika (*hit).sedang_memuat {
+                (*hit).kode_galat_impor = IMPOR_SIKLUS
+                (*hit).ada_galat_parse = benar
+                tolak_siklus = benar
+            } lainnya {
+                jika module_jalur_sama((*hit).jalur_berkas, jalur) {
+                    jika importing != nihil sebagai <ModulEntri> {
+                        jika !module_has_direct_import(importing, ns) {
+                            module_tambah_impor(importing, hit)
+                        }
+                        jika pakai_alias_internal {
+                            module_tambah_ns_alias(importing, ns_asli, ns)
+                        }
+                    }
+                    hasil = hit
+                } lainnya {
+                    jml: b64 = module_hitung_registry_ns_jalur_unik(reg, ns_asli)
+                    jika jml < 2 {
+                        jml = 2
+                    }
+                    module_lapor_bentrok_namespace(caller_jalur, jml)
+                    (*hit).kode_galat_impor = IMPOR_NAMESPACE_BENTROK
+                    (*hit).ada_galat_parse = benar
+                    hasil = hit
+                }
+            }
+        } lainnya {
+            hit2: <ModulEntri> = registry_find_by_path(reg, jalur)
+            jika hit2 != nihil sebagai <ModulEntri> {
+                jika (*hit2).sedang_memuat {
+                    (*hit2).kode_galat_impor = IMPOR_SIKLUS
+                    (*hit2).ada_galat_parse = benar
+                    tolak_siklus = benar
+                } lainnya {
+                    jika importing != nihil sebagai <ModulEntri> {
+                        jika !module_has_direct_import(importing, (*hit2).nama) {
+                            module_tambah_impor(importing, hit2)
+                        }
+                        jika pakai_alias_internal {
+                            module_tambah_ns_alias(importing, ns_asli, (*hit2).nama)
+                        }
+                    }
+                    hasil = hit2
+                }
+            } lainnya {
+                jenis: JenisModul = 2 sebagai JenisModul
+                jika mulai_dengan(import_path, "std/") {
+                    jenis = 0 sebagai JenisModul
+                }
+                kl2: b64 = modul_loader_kind::module_loader_klasifikasi_jalur(import_path)
+                jika kl2 == modul_loader_kind::JALUR_BARE {
+                    jenis = 1 sebagai JenisModul
+                }
+                jika apakah_impor_header_c(import_path) {
+                    jenis = 3 sebagai JenisModul
+                }
+
+                m: <ModulEntri> = module_create(ns, jalur, jenis)
+                (*m).sedang_memuat = benar
+                registry_register(reg, m)
+                jika importing != nihil sebagai <ModulEntri> {
+                    module_tambah_impor(importing, m)
+                    jika pakai_alias_internal {
+                        module_tambah_ns_alias(importing, ns_asli, ns)
+                    }
+                }
+
+                jika jenis == (3 sebagai JenisModul) {
+                    (*m).sumber = ""
+                    module_load_c_header_tip(importing, import_path, ns)
+                    (*m).sudah_dimuat = benar
+                    (*m).sedang_memuat = salah
+                    (*m).ada_galat_parse = salah
+                    (*m).kode_galat_impor = IMPOR_OK
+                } lainnya {
+                    jalur2: rangkaian = module_resolve_path(import_path, caller_jalur)
+                    n_jalur2: b64 = jalur2.panjang()
+                    ada: b64 = stdberkas::adaberkas(jalur2)
+                    jika ada != 0 {
+                        (*m).jalur_berkas = stdrangkaian::salin_subrangkaian(jalur2, 0, n_jalur2)
+                        sumber: rangkaian = stdberkas::bacaberkas(jalur2)
+                        n_sumber: b64 = sumber.panjang()
+                        jika n_sumber > modul_loader::MAKS_PANJANG_SUMBER_BERKAS {
+                            (*m).sumber = ""
+                            (*m).sudah_dimuat = salah
+                            (*m).sedang_memuat = salah
+                            (*m).ada_galat_parse = benar
+                            (*m).kode_galat_impor = IMPOR_SUMBER_TERLALU_PANJANG
+                        } lain jika module_loader_tambah_byte_sumber(jalur2, n_sumber) == salah {
+                            (*m).sumber = ""
+                            (*m).sudah_dimuat = salah
+                            (*m).sedang_memuat = salah
+                            (*m).ada_galat_parse = benar
+                            (*m).kode_galat_impor = IMPOR_SUMBER_TERLALU_PANJANG
+                        } lainnya {
+                        (*m).sumber = stdrangkaian::salin_subrangkaian(sumber, 0, n_sumber)
+                        module_build_table_skim_panjang(m, n_sumber)
+                        module_build_exports(m)
+                        k_butuh: b64 = module_resolve_butuh_dalam_sumber(m, reg)
+                        jika k_butuh != IMPOR_OK {
+                            (*m).kode_galat_impor = k_butuh
+                            (*m).ada_galat_parse = benar
+                        }
+                        (*m).sedang_memuat = salah
+                        }
+                    } lainnya {
+                        (*m).sudah_dimuat = salah
+                        (*m).sedang_memuat = salah
+                        (*m).ada_galat_parse = benar
+                        (*m).kode_galat_impor = IMPOR_TIDAK_DITEMUKAN
+                    }
+                }
+
+                hasil = m
+            }
+        }
+    }
+
+    jika tolak_siklus {
+
+        kembalikan nihil sebagai <ModulEntri>
+    }
+
+    kembalikan hasil
+}
+
+
+fs module_resolve_symbol(
+    reg:         <RegistriModul>,
+    nama_ns:     rangkaian,
+    nama_simbol: rangkaian
+) := <b8> {
+    m: <ModulEntri> = registry_find(reg, nama_ns)
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan nihil sebagai <b8>
+    }
+    jika nama_simbol.panjang() == 0 {
+
+        kembalikan nihil sebagai <b8>
+    }
+    jika module_cari_ekspor(m, nama_simbol) {
+
+        kembalikan m sebagai <b8>
+    }
+
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs module_build_table_simbol(m: <ModulEntri>) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    tabel: <simbol::TabelSimbol> = nihil sebagai <simbol::TabelSimbol>
+    riskan {
+        jika (*m).tabel_global == nihil sebagai <b8> {
+            (*m).tabel_global = simbol::tabel_simbol_baru(
+                nihil sebagai <simbol::TabelSimbol>,
+                0
+            ) sebagai <b8>
+        }
+        tabel = (*m).tabel_global sebagai <simbol::TabelSimbol>
+    }
+    n: b64 = 0
+    ns: rangkaian = ""
+    riskan {
+        n = (*m).jumlah_ekspor
+        ns = (*m).nama
+    }
+    i: b64 = 0
+    selagi i < n {
+        riskan {
+            slot: <b64> = util::slot_pada((*m).ekspor_nama, i) sebagai <b64>
+            nm: rangkaian = (*slot) sebagai rangkaian
+            simbol::tabel_simbol_sisip_fungsi(tabel, nm, ns, salah, 0)
+        }
+        i = i + 1
+    }
+}
+
+
+fs module_build_table_skim_panjang(m: <ModulEntri>, n_sumber: b64) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        (*m).jumlah_ekspor = 0
+    }
+
+    jika (*m).ekspor_hash_idx != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).ekspor_hash_idx)
+        (*m).ekspor_hash_idx = nihil sebagai <b8>
+    }
+    jika (*m).ekspor_hash_isi != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*m).ekspor_hash_isi)
+        (*m).ekspor_hash_isi = nihil sebagai <b8>
+    }
+    (*m).ekspor_hash_kap = 0
+    module_skim_ekspor_dari_sumber_panjang(m, n_sumber)
+    module_build_table_simbol(m)
+    riskan {
+        (*m).sudah_dimuat = benar
+        (*m).jumlah_fungsi = (*m).jumlah_ekspor
+    }
+}
+
+
+fs module_build_table_skim(m: <ModulEntri>) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    n_sumber: b64 = (*m).sumber.panjang()
+    module_build_table_skim_panjang(m, n_sumber)
+}
+
+
+fs module_build_exports(m: <ModulEntri>) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    riskan {
+        (*m).sudah_dimuat = benar
+        (*m).jumlah_fungsi = (*m).jumlah_ekspor
+    }
+}
+
+
+fs module_c_header_pkg_candidate(path: rangkaian) := rangkaian {
+
+    kembalikan modul_loader_kind::module_loader_c_header_pkg_candidate(path)
+}
+
+
+fs module_c_header_kunci_cache(path: rangkaian) := rangkaian {
+
+    kembalikan stdrangkaian::gabung("c:", path)
+}
+
+
+fs module_c_ns_punya(m: <ModulEntri>, ns: rangkaian) := bensal {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan salah
+    }
+    jika ns.panjang() == 0 {
+
+        kembalikan salah
+    }
+    n: b64 = 0
+    riskan {
+        n = (*m).jumlah_c_ns
+    }
+    i: b64 = 0
+    selagi i < n {
+        riskan {
+            slot: <b64> = util::slot_pada((*m).c_ns_nama, i) sebagai <b64>
+            nm: rangkaian = (*slot) sebagai rangkaian
+            jika stdrangkaian::erangkaian(nm, ns) {
+
+                kembalikan benar
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs module_c_ns_tambah(m: <ModulEntri>, ns: rangkaian) := kosong {
+    jika m == nihil sebagai <ModulEntri> {
+
+        kembalikan
+    }
+    jika ns.panjang() == 0 {
+
+        kembalikan
+    }
+    jika module_c_ns_punya(m, ns) {
+
+        kembalikan
+    }
+    riskan {
+        jika (*m).jumlah_c_ns >= (*m).kapasitas_c_ns {
+            kap: b64 = (*m).kapasitas_c_ns * 2
+            jika kap < 2 {
+                kap = 2
+            }
+            (*m).c_ns_nama = stdmemori::alokasi_ulang((*m).c_ns_nama, kap * 8)
+            (*m).kapasitas_c_ns = kap
+        }
+        slot: <b64> = util::slot_pada((*m).c_ns_nama, (*m).jumlah_c_ns) sebagai <b64>
+        (*slot) = stdrangkaian::salin_rangkaian(ns) sebagai b64
+        (*m).jumlah_c_ns = (*m).jumlah_c_ns + 1
+    }
+}
+
+
+fs module_load_c_header_tip(
+    importing:     <ModulEntri>,
+    header_path:   rangkaian,
+    namespace_key: rangkaian
+) := b64 {
+    kl: b64 = modul_loader_kind::module_loader_klasifikasi_cheader(header_path)
+    jika kl == 2 {
+        jika !apakah_impor_header_c(header_path) {
+
+            kembalikan 1
+        }
+    }
+    jika importing != nihil sebagai <ModulEntri> {
+        jika module_c_ns_punya(importing, namespace_key) {
+
+            kembalikan 0
+        }
+        module_c_ns_tambah(importing, namespace_key)
+    }
+
+    kembalikan 0
+}

@@ -1,0 +1,156 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/rantai_union_indeks.hi — regresi Gap 1: akses rantai
+ * langsung pada elemen susunan gabungan (`sa[0].P.x`).
+ *
+ * AKAR MASALAH
+ *
+ * Node indeks `sa[0]` bertipe resolve "Wujud" tetapi `tipe_data`-nya
+ * jatuh ke STRUKTUR (fallback tipe pengguna), sehingga di
+ * `hinisir_lower_alamat_field` cabang STRUKTUR terjangkau SEBELUM cabang
+ * INDEKS. Jalur struct menghitung alamat dari nilai base + offset field
+ * biasa — padahal nilai base elemen union adalah penunjuk blok
+ * `[tag, payload ...]`, dan field `.P` adalah varian pada slot payload
+ * `8*(k+1)`, bukan field struct pada offset tabel.
+ *
+ * Hasilnya payload struct dibaca dari blok+0 (TAG): baca mengembalikan
+ * tag sebagai nilai, dan rantai `.P.x` memuat tag sebagai pointer lalu
+ * di-deref → SIGSEGV. Bentuk dengan lokal antara (`el: Wujud = sa[0]`
+ * lalu `el.P.x`) tidak terpengaruh karena base VAR bertipe GABUNGAN
+ * memakai cabang VAR yang memang menghitung `8*(k+1)`.
+ *
+ * Varian skalar (`sa[1].N`) lolos karena jalur baca `gb_via` di
+ * `hinisir_lower_ekspresi` memang memakai `8*(k+1)` — hanya jalur
+ * ALAMAT (`alamat_field`, dipakai rantai `.P.x`, tulis, dan `&`) yang
+ * salah. `&sa[0].P` pun jatuh ke logika berbasis nama slot array
+ * (direktori), bukan blok elemen.
+ *
+ * Fix: intersep union di awal cabang STRUKTUR `alamat_field` (bila base
+ * adalah INDEKS yang resolve ke union dan field adalah variannya), serta
+ * di Case 4 address-of untuk base INDEKS dan VAR. Payload abadi
+ * (struct) di-LOAD mengikuti konvensi R37; payload skalar memakai alamat
+ * slot. Ketidakcocokan jumlah atau nama varian tetap jatuh ke jalur lama.
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ */
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+gabungan Wujud {
+    P | Titik
+    N | b64
+}
+
+fs utama() := b64 {
+    sa: [Wujud :> 3] = [
+        Wujud { P: Titik { x: 1, y: 2 } },
+        Wujud { N: 7 },
+        Wujud { P: Titik { x: 8, y: 9 } }
+    ]
+
+    /* 1. baca rantai varian struktur — inti gap ini. */
+    jika sa[0].P.x != 1 {
+        stdio::cetak("rantai P.x salah\n")
+        kembalikan 1
+    }
+    jika sa[0].P.y != 2 {
+        stdio::cetak("rantai P.y salah\n")
+        kembalikan 2
+    }
+    jika sa[2].P.x != 8 {
+        stdio::cetak("rantai elemen-2 salah\n")
+        kembalikan 3
+    }
+
+    /* 2. baca rantai varian skalar. */
+    jika sa[1].N != 7 {
+        stdio::cetak("rantai N salah\n")
+        kembalikan 4
+    }
+
+    /* 3. tulis field rantai langsung. */
+    sa[0].P.x = 100
+    jika sa[0].P.x != 100 {
+        stdio::cetak("tulis rantai salah\n")
+        kembalikan 5
+    }
+
+    /* 4. tulis varian skalar langsung. */
+    sa[1].N = 70
+    jika sa[1].N != 70 {
+        stdio::cetak("tulis N salah\n")
+        kembalikan 6
+    }
+
+    /* 5. tetangga tak terusik oleh tulis. */
+    jika sa[0].P.y != 2 {
+        stdio::cetak("tetangga P.y terusik\n")
+        kembalikan 7
+    }
+    jika sa[2].P.x != 8 {
+        stdio::cetak("tetangga elemen-2 terusik\n")
+        kembalikan 8
+    }
+
+    /* 6. address-of varian struktur via indeks. */
+    pp: <Titik> = &sa[0].P
+    jika pp.x != 100 {
+        stdio::cetak("baca via &sa[0].P salah\n")
+        kembalikan 9
+    }
+
+    /* 7. address-of varian skalar via indeks. */
+    pn: <b64> = &sa[1].N
+    riskan {
+        jika *pn != 70 {
+            stdio::cetak("baca via &sa[1].N salah\n")
+            kembalikan 10
+        }
+    }
+
+    /* 8. address-of varian struktur via lokal (kontrol: bentuk ini pun
+     *    rusak sebelum fix — slot, bukan pointer, yang dikembalikan). */
+    w: Wujud = Wujud { P: Titik { x: 5, y: 6 } }
+    pw: <Titik> = &w.P
+    jika pw.x != 5 {
+        stdio::cetak("baca via &w.P salah\n")
+        kembalikan 11
+    }
+
+    /* 9. tulis via pointer hasil address-of. */
+    pw.x = 50
+    jika w.P.x != 50 {
+        stdio::cetak("tulis via &w.P salah\n")
+        kembalikan 12
+    }
+
+    /* 10. kontrol bentuk lokal-antara tetap benar. */
+    el0: Wujud = sa[0]
+    jika el0.P.x != 100 {
+        stdio::cetak("kontrol lokal-antara salah\n")
+        kembalikan 13
+    }
+
+    stdio::cetak("rantai union indeks: ok\n")
+    kembalikan 0
+}

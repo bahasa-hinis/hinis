@@ -1,0 +1,510 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembaca dan penulis data biner (integer endianness eksplisit) di atas buffer byte. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+kekal TAG_NIL:       b64 = 0
+kekal TAG_BENSAL:    b64 = 1
+kekal TAG_U64:       b64 = 2
+kekal TAG_I64:       b64 = 3
+kekal TAG_A64:       b64 = 4
+kekal TAG_RANGKAIAN: b64 = 5
+kekal TAG_BINER:     b64 = 6
+
+kekal BINER_PENULIS_UKURAN: b64 = 24
+kekal BINER_PEMBACA_UKURAN: b64 = 32
+
+
+struktur BinerPenulis {
+    buf:       <b8>,
+    kapasitas: b64,
+    panjang:   b64
+}
+
+struktur BinerPembaca {
+    data:    <b8>,
+    panjang: b64,
+    pos:     b64,
+    ok:      b64
+}
+
+
+fs buat_penulis(kapasitas_awal: b64) := BinerPenulis {
+    kap: b64 = kapasitas_awal
+    jika kap < 64 {
+        kap = 64
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(kap)
+        jika buf != (nihil sebagai <b8>) {
+
+            *(buf) = 82 sebagai b8
+            *(buf + 1) = 76 sebagai b8
+            *(buf + 2) = 66 sebagai b8
+            *(buf + 3) = 49 sebagai b8
+        }
+    }
+    kembalikan BinerPenulis {
+        buf: buf,
+        kapasitas: kap,
+        panjang: 4
+    }
+}
+
+
+fs BinerPenulis_lepas(w: <BinerPenulis>) := kosong {
+    jika w == (nihil sebagai <BinerPenulis>) {
+        kembalikan
+    }
+    riskan {
+        jika (*w).buf != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*w).buf)
+            (*w).buf = nihil sebagai <b8>
+        }
+        (*w).kapasitas = 0
+        (*w).panjang = 0
+    }
+}
+
+
+fs BinerPenulis_klon(w: <BinerPenulis>) := <BinerPenulis> {
+    jika w == (nihil sebagai <BinerPenulis>) {
+        kembalikan nihil sebagai <BinerPenulis>
+    }
+    alok: <BinerPenulis> = nihil sebagai <BinerPenulis>
+    riskan {
+        alok = stdmemori::ec_alokasi(BINER_PENULIS_UKURAN) sebagai <BinerPenulis>
+        jika alok != (nihil sebagai <BinerPenulis>) {
+            kap: b64 = (*w).kapasitas
+            pj: b64 = (*w).panjang
+            nbuf: <b8> = stdmemori::alokasi_nol(kap)
+            jika nbuf != (nihil sebagai <b8>) && (*w).buf != (nihil sebagai <b8>) {
+                stdmemori::salin_memori(nbuf, (*w).buf, pj)
+            }
+            (*alok).buf = nbuf
+            (*alok).kapasitas = kap
+            (*alok).panjang = pj
+        }
+    }
+    kembalikan alok
+}
+
+
+fs tulis_baru(kapasitas_awal: b64) := <BinerPenulis> {
+    w: <BinerPenulis> = nihil sebagai <BinerPenulis>
+    riskan {
+        w = stdmemori::ec_alokasi(BINER_PENULIS_UKURAN) sebagai <BinerPenulis>
+        jika w != (nihil sebagai <BinerPenulis>) {
+            *w = buat_penulis(kapasitas_awal)
+        }
+    }
+    kembalikan w
+}
+
+
+fs tulis_lepas(w: <BinerPenulis>) := kosong {
+    jika w == (nihil sebagai <BinerPenulis>) {
+        kembalikan
+    }
+    BinerPenulis_lepas(w)
+    riskan {
+        stdmemori::ec_bebaskan(w sebagai <b8>)
+    }
+}
+
+fs tulis_panjang_data(w: <BinerPenulis>) := b64 {
+    jika w == (nihil sebagai <BinerPenulis>) {
+        kembalikan 0
+    }
+    kembalikan (*w).panjang
+}
+
+fs tulis_data(w: <BinerPenulis>) := <b8> {
+    jika w == (nihil sebagai <BinerPenulis>) {
+        kembalikan nihil sebagai <b8>
+    }
+    kembalikan (*w).buf
+}
+
+rahasia fs _tulis_pastikan(w: <BinerPenulis>, tambah: b64) := kosong {
+    riskan {
+        perlu: b64 = (*w).panjang + tambah
+        jika perlu > (*w).kapasitas {
+            kap_baru: b64 = (*w).kapasitas * 2
+            jika kap_baru < perlu {
+                kap_baru = perlu * 2
+            }
+            baru: <b8> = stdmemori::alokasi_nol(kap_baru)
+            jika baru != (nihil sebagai <b8>) {
+                jika (*w).panjang > 0 && (*w).buf != (nihil sebagai <b8>) {
+                    stdmemori::salin_memori(baru, (*w).buf, (*w).panjang)
+                }
+                jika (*w).buf != (nihil sebagai <b8>) {
+                    stdmemori::bebaskan((*w).buf)
+                }
+                (*w).buf = baru
+                (*w).kapasitas = kap_baru
+            }
+        }
+    }
+}
+
+
+fs tulis_buffer(w: <BinerPenulis>, src: <b8>, n: b64) := kosong {
+    jika w == (nihil sebagai <BinerPenulis>) || src == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan
+    }
+    riskan {
+        _tulis_pastikan(w, n)
+        dst: <b8> = (*w).buf + (*w).panjang
+        stdmemori::salin_memori(dst, src, n)
+        (*w).panjang = (*w).panjang + n
+    }
+}
+
+rahasia fs _tulis_byte(w: <BinerPenulis>, b: b8) := kosong {
+    riskan {
+        _tulis_pastikan(w, 1)
+        buf: <b8> = (*w).buf
+        *(buf + (*w).panjang) = b
+        (*w).panjang = (*w).panjang + 1
+    }
+}
+
+rahasia fs _tulis_u64_le(w: <BinerPenulis>, v: b64) := kosong {
+    riskan {
+        i: b64 = 0
+        selagi i < 8 {
+            _tulis_byte(w, ((v >> (i * 8)) & 255) sebagai b8)
+            i = i + 1
+        }
+    }
+}
+
+
+fs tulis_tag_u64(w: <BinerPenulis>, v: b64) := kosong {
+    _tulis_byte(w, TAG_U64 sebagai b8)
+    _tulis_u64_le(w, v)
+}
+
+
+fs tulis_tag_i64(w: <BinerPenulis>, v: b64) := kosong {
+    _tulis_byte(w, TAG_I64 sebagai b8)
+    _tulis_u64_le(w, v)
+}
+
+
+fs tulis_tag_a64(w: <BinerPenulis>, v: a64) := kosong {
+    _tulis_byte(w, TAG_A64 sebagai b8)
+    riskan {
+        p: <b64> = (&v) sebagai <b64>
+        _tulis_u64_le(w, *p)
+    }
+}
+
+
+fs tulis_tag_bensal(w: <BinerPenulis>, v: bensal) := kosong {
+    _tulis_byte(w, TAG_BENSAL sebagai b8)
+    _tulis_byte(w, jika v { 1 sebagai b8 } lainnya { 0 sebagai b8 })
+}
+
+
+fs tulis_tag_nil(w: <BinerPenulis>) := kosong {
+    _tulis_byte(w, TAG_NIL sebagai b8)
+}
+
+
+fs tulis_tag_rangkaian(w: <BinerPenulis>, s: rangkaian) := kosong {
+    _tulis_byte(w, TAG_RANGKAIAN sebagai b8)
+    n: b64 = s.panjang()
+    _tulis_u64_le(w, n)
+    jika n > 0 {
+        tulis_buffer(w, s sebagai <b8>, n)
+    }
+}
+
+
+fs tulis_tag_biner(w: <BinerPenulis>, src: <b8>, len: b64) := kosong {
+    _tulis_byte(w, TAG_BINER sebagai b8)
+    _tulis_u64_le(w, len)
+    jika src != (nihil sebagai <b8>) && len > 0 {
+        tulis_buffer(w, src, len)
+    }
+}
+
+
+fs buat_pembaca(data: <b8>, panjang: b64) := BinerPembaca {
+    is_ok: b64 = 1
+    jika panjang < 4 || data == (nihil sebagai <b8>) {
+        is_ok = 0
+    } lainnya {
+        riskan {
+            jika (*(data)) != (82 sebagai b8) || (*(data + 1)) != (76 sebagai b8) || (*(data + 2)) != (66 sebagai b8) || (*(data + 3)) != (49 sebagai b8) {
+                is_ok = 0
+            }
+        }
+    }
+    kembalikan BinerPembaca {
+        data: data,
+        panjang: panjang,
+        pos: 4,
+        ok: is_ok
+    }
+}
+
+
+fs BinerPembaca_lepas(r: <BinerPembaca>) := kosong {
+    jika r == (nihil sebagai <BinerPembaca>) {
+        kembalikan
+    }
+    riskan {
+        (*r).data = nihil sebagai <b8>
+        (*r).panjang = 0
+        (*r).pos = 0
+        (*r).ok = 0
+    }
+}
+
+
+fs BinerPembaca_klon(r: <BinerPembaca>) := <BinerPembaca> {
+    jika r == (nihil sebagai <BinerPembaca>) {
+        kembalikan nihil sebagai <BinerPembaca>
+    }
+    alok: <BinerPembaca> = nihil sebagai <BinerPembaca>
+    riskan {
+        alok = stdmemori::ec_alokasi(BINER_PEMBACA_UKURAN) sebagai <BinerPembaca>
+        jika alok != (nihil sebagai <BinerPembaca>) {
+            (*alok).data = (*r).data
+            (*alok).panjang = (*r).panjang
+            (*alok).pos = (*r).pos
+            (*alok).ok = (*r).ok
+        }
+    }
+    kembalikan alok
+}
+
+
+fs baca_mulai(data: <b8>, panjang: b64) := <BinerPembaca> {
+    r: <BinerPembaca> = nihil sebagai <BinerPembaca>
+    riskan {
+        r = stdmemori::ec_alokasi(BINER_PEMBACA_UKURAN) sebagai <BinerPembaca>
+        jika r != (nihil sebagai <BinerPembaca>) {
+            *r = buat_pembaca(data, panjang)
+        }
+    }
+    kembalikan r
+}
+
+
+fs baca_lepas(r: <BinerPembaca>) := kosong {
+    jika r == (nihil sebagai <BinerPembaca>) {
+        kembalikan
+    }
+    BinerPembaca_lepas(r)
+    riskan {
+        stdmemori::ec_bebaskan(r sebagai <b8>)
+    }
+}
+
+fs baca_ok(r: <BinerPembaca>) := bensal {
+    jika r == (nihil sebagai <BinerPembaca>) {
+        kembalikan salah
+    }
+    kembalikan (*r).ok == 1
+}
+
+rahasia fs _baca_u64_le(r: <BinerPembaca>) := b64 {
+    riskan {
+        jika ((*r).pos + 8) > (*r).panjang {
+            (*r).ok = 0
+            kembalikan 0
+        }
+        data: <b8> = (*r).data
+        v: b64 = 0
+        i: b64 = 0
+        selagi i < 8 {
+            v = v | (((*(data + (*r).pos + i)) sebagai b64) << (i * 8))
+            i = i + 1
+        }
+        (*r).pos = (*r).pos + 8
+        kembalikan v
+    }
+}
+
+rahasia fs _baca_tag_int(r: <BinerPembaca>, tag_diharapkan: b64, keluar: <b64>) := bensal {
+    riskan {
+        jika (*r).ok != 1 || (*r).pos >= (*r).panjang {
+            (*r).ok = 0
+            kembalikan salah
+        }
+        data: <b8> = (*r).data
+        tag: b64 = (*(data + (*r).pos)) sebagai b64
+        (*r).pos = (*r).pos + 1
+        jika tag != tag_diharapkan {
+            (*r).ok = 0
+            kembalikan salah
+        }
+        *keluar = _baca_u64_le(r)
+        kembalikan (*r).ok == 1
+    }
+}
+
+
+fs baca_tag_u64(r: <BinerPembaca>, keluar: <b64>) := bensal {
+    kembalikan _baca_tag_int(r, TAG_U64, keluar)
+}
+
+
+fs baca_tag_i64(r: <BinerPembaca>, keluar: <b64>) := bensal {
+    kembalikan _baca_tag_int(r, TAG_I64, keluar)
+}
+
+
+fs baca_tag_a64(r: <BinerPembaca>, keluar: <a64>) := bensal {
+    riskan {
+        jika (*r).ok != 1 || (*r).pos >= (*r).panjang {
+            (*r).ok = 0
+            kembalikan salah
+        }
+        data: <b8> = (*r).data
+        tag: b64 = (*(data + (*r).pos)) sebagai b64
+        (*r).pos = (*r).pos + 1
+        jika tag != TAG_A64 || ((*r).pos + 8) > (*r).panjang {
+            (*r).ok = 0
+            kembalikan salah
+        }
+        bit: b64 = 0
+        i: b64 = 0
+        selagi i < 8 {
+            bit = bit | (((*(data + (*r).pos + i)) sebagai b64) << (i * 8))
+            i = i + 1
+        }
+        (*r).pos = (*r).pos + 8
+        tujuan: <b64> = (keluar sebagai b64) sebagai <b64>
+        *(tujuan) = bit
+        kembalikan benar
+    }
+}
+
+
+fs baca_tag_bensal(r: <BinerPembaca>, keluar: <bensal>) := bensal {
+    riskan {
+        jika (*r).ok != 1 || (*r).pos >= (*r).panjang {
+            (*r).ok = 0
+            kembalikan salah
+        }
+        data: <b8> = (*r).data
+        tag: b64 = (*(data + (*r).pos)) sebagai b64
+        (*r).pos = (*r).pos + 1
+        jika tag != TAG_BENSAL || (*r).pos >= (*r).panjang {
+            (*r).ok = 0
+            kembalikan salah
+        }
+        v: b64 = (*(data + (*r).pos)) sebagai b64
+        (*r).pos = (*r).pos + 1
+        *keluar = v == 1
+        kembalikan benar
+    }
+}
+
+
+fs baca_tag_nil(r: <BinerPembaca>) := bensal {
+    riskan {
+        jika (*r).ok != 1 || (*r).pos >= (*r).panjang {
+            (*r).ok = 0
+            kembalikan salah
+        }
+        data: <b8> = (*r).data
+        tag: b64 = (*(data + (*r).pos)) sebagai b64
+        (*r).pos = (*r).pos + 1
+        kembalikan tag == TAG_NIL
+    }
+}
+
+rahasia fs _baca_u64_len_tag(r: <BinerPembaca>, tag_diharapkan: b64) := b64 {
+    riskan {
+        jika (*r).ok != 1 || (*r).pos >= (*r).panjang {
+            (*r).ok = 0
+            kembalikan -1
+        }
+        data: <b8> = (*r).data
+        tag: b64 = (*(data + (*r).pos)) sebagai b64
+        (*r).pos = (*r).pos + 1
+        jika tag != tag_diharapkan {
+            (*r).ok = 0
+            kembalikan -1
+        }
+        n: b64 = _baca_u64_le(r)
+        jika (*r).ok != 1 || ((*r).pos + n) > (*r).panjang {
+            (*r).ok = 0
+            kembalikan -1
+        }
+        kembalikan n
+    }
+}
+
+
+fs baca_tag_rangkaian(r: <BinerPembaca>) := rangkaian {
+    riskan {
+        n: b64 = _baca_u64_len_tag(r, TAG_RANGKAIAN)
+        jika n < 0 {
+            kembalikan ""
+        }
+        dst: <b8> = stdmemori::arc_alokasi(n + 1)
+        jika dst == (nihil sebagai <b8>) {
+            kembalikan ""
+        }
+        data: <b8> = (*r).data
+        jika n > 0 {
+            stdmemori::salin_memori(dst, data + (*r).pos, n)
+        }
+        (*r).pos = (*r).pos + n
+        dst[n] = 0 sebagai b8
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs baca_tag_biner(r: <BinerPembaca>, n_keluar: <b64>) := <b8> {
+    jika n_keluar != (nihil sebagai <b64>) {
+        *n_keluar = 0
+    }
+    riskan {
+        n: b64 = _baca_u64_len_tag(r, TAG_BINER)
+        jika n < 0 {
+            kembalikan nihil sebagai <b8>
+        }
+        dst: <b8> = stdmemori::alokasi_nol(n + 1)
+        jika dst == (nihil sebagai <b8>) {
+            kembalikan nihil sebagai <b8>
+        }
+        data: <b8> = (*r).data
+        jika n > 0 {
+            stdmemori::salin_memori(dst, data + (*r).pos, n)
+        }
+        (*r).pos = (*r).pos + n
+        jika n_keluar != (nihil sebagai <b64>) {
+            *n_keluar = n
+        }
+        kembalikan dst
+    }
+}

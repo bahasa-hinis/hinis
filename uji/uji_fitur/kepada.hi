@@ -1,0 +1,253 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/kepada.hi — cakupan keyword `kepada` (for-each) Gen2 (STABIL).
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Meliputi:
+ *   - range eksklusif `a..b` (i = a … b-1)
+ *   - range inklusif `a..=b` (i = a … b)
+ *   - binder `|i: T|` / `|k: T, v: U|` (encoder tip majemuk)
+ *   - `langkah s`
+ *   - mulai dari variabel
+ *   - binder indeks `|x, idx|` (range / susunan)
+ *   - `hentikan` / `lanjutkan` / `tunda` terscope di tubuh
+ *   - range kosong `a..a` → 0 iterasi
+ *   - iterasi susunan 1D–4D (kepada bersarang)
+ *   - iterasi pasangan: `|k|` / `|k, v|`
+ *   - shadowing binder vs fana luar
+ *
+ * Negatif: uji/bootstrap/grammar_kepada_{tanpa_pipa,tanpa_di,tanpa_tubuh,
+ *   langkah_koleksi,irisan}.hi · kepada_tip_majemuk_*.hi
+ * Non-goal: kepada di irisan; kepada di stdpeta (fail-loud terpisah).
+ */
+
+ g_tunda_k: b64 = 0
+
+fs uji_tunda_kepada() := kosong {
+    g_tunda_k = 0
+    kepada |i| di 0..3 {
+        tunda {
+            g_tunda_k = g_tunda_k + 1
+        }
+    }
+}
+
+fs utama() := b64 {
+    /* --- 1. Range typed: sum 0..5 == 10 --- */
+     total: b64 = 0
+    kepada |i: b64| di 0..5 {
+        total += i
+    }
+    jika total != 10 { kembalikan 1 }
+
+    /* --- 2. Binder tanpa anotasi (default b64): hitung 0..10 → 10 --- */
+     h: b64 = 0
+    kepada |i| di 0..10 {
+        h += 1
+    }
+    jika h != 10 { kembalikan 2 }
+
+    /* --- 3. langkah 2: 0,2,4,6,8 → sum 20, count 5 --- */
+     sum_l: b64 = 0
+     cnt_l: b64 = 0
+    kepada |j| di 0..10 langkah 2 {
+        sum_l += j
+        cnt_l += 1
+    }
+    jika sum_l != 20 { kembalikan 3 }
+    jika cnt_l != 5 { kembalikan 4 }
+
+    /* --- 4. Mulai dari variabel --- */
+     hf: b64 = 0
+     sum_hf: b64 = 0
+    kepada |j| di hf..10 langkah 2 {
+        sum_hf += j
+        hf += 1
+    }
+    jika sum_hf != 20 { kembalikan 5 }
+    jika hf != 5 { kembalikan 6 }
+
+    /* --- 5. Indeks opsional: nilai == idx pada 0..4 --- */
+     cek_idx: b64 = 0
+    kepada |x, idx: b64| di 0..4 {
+        jika x != idx { cek_idx = 1 }
+    }
+    jika cek_idx != 0 { kembalikan 7 }
+
+    /* --- 6. hentikan: sum 0..10 sampai i==3 → 0+1+2 --- */
+     sum_b: b64 = 0
+    kepada |i: b64| di 0..10 {
+        jika i == 3 {
+            hentikan
+        }
+        sum_b += i
+    }
+    jika sum_b != 3 { kembalikan 8 }
+
+    /* --- 7. lanjutkan: sum 0..5 tanpa 3 → 0+1+2+4 --- */
+     sum_c: b64 = 0
+    kepada |i: b64| di 0..5 {
+        jika i == 3 {
+            lanjutkan
+        }
+        sum_c += i
+    }
+    jika sum_c != 7 { kembalikan 9 }
+
+    /* --- 8. Nested ringan --- */
+     nest: b64 = 0
+    kepada |j| di 0..3 {
+        nest += j
+    }
+    jika nest != 3 { kembalikan 10 }
+
+    /* --- 9. Susunan: |elemen| di arr --- */
+     arr1: [b64 :> 4] = [1, 2, 3, 4]
+     sum_a: b64 = 0
+    kepada |elemen| di arr1 {
+        sum_a += elemen
+    }
+    jika sum_a != 10 { kembalikan 11 }
+
+    /* --- 10. Susunan: |e, idx| --- */
+     cek_ai: b64 = 0
+    kepada |e, idx| di arr1 {
+        jika e != arr1[idx] { cek_ai = 1 }
+    }
+    jika cek_ai != 0 { kembalikan 12 }
+
+    /* --- 11. Pasangan: |k| --- */
+     hp: pasangan[rangkaian => b64] = {
+        "a": 10,
+        "b": 20,
+        "c": 30
+    }
+     cnt_k: b64 = 0
+     punya_a: b64 = 0
+    kepada |k| di hp {
+        cnt_k += 1
+        jika k == "a" { punya_a = 1 }
+    }
+    jika cnt_k != 3 { kembalikan 13 }
+    jika punya_a != 1 { kembalikan 14 }
+
+    /* --- 12. Pasangan: |k, v| --- */
+     sum_v: b64 = 0
+     punya_b20: b64 = 0
+    kepada |k, v| di hp {
+        sum_v += v
+        jika k == "b" {
+            jika v == 20 { punya_b20 = 1 }
+        }
+    }
+    jika sum_v != 60 { kembalikan 15 }
+    jika punya_b20 != 1 { kembalikan 16 }
+
+    /* --- 13. Susunan 2D nest --- */
+     mat: [[b64 :> 2] :> 2] = [[1, 2], [3, 4]]
+     sum_2d: b64 = 0
+     cnt_2d: b64 = 0
+    kepada |baris| di mat {
+        cnt_2d += 1
+        kepada |e| di baris {
+            sum_2d += e
+        }
+    }
+    jika cnt_2d != 2 { kembalikan 17 }
+    jika sum_2d != 10 { kembalikan 18 }
+
+    /* --- 14. Susunan 2D indeks --- */
+     sum_2di: b64 = 0
+    kepada |baris| di mat {
+        sum_2di += baris[0]
+        sum_2di += baris[1]
+    }
+    jika sum_2di != 10 { kembalikan 19 }
+
+    /* --- 15. Susunan 3D --- */
+     vol: [[[b64 :> 2] :> 2] :> 2] = [
+        [[1, 2], [3, 4]],
+        [[5, 6], [7, 8]]
+    ]
+     sum_3d: b64 = 0
+     cnt_3d: b64 = 0
+    kepada |lapis| di vol {
+        kepada |baris| di lapis {
+            kepada |e| di baris {
+                sum_3d += e
+                cnt_3d += 1
+            }
+        }
+    }
+    jika cnt_3d != 8 { kembalikan 20 }
+    jika sum_3d != 36 { kembalikan 21 }
+
+    /* --- 16. Susunan 4D --- */
+     t4: [[[[b64 :> 1] :> 1] :> 1] :> 1] = [[[[9]]]]
+     sum_4d: b64 = 0
+    kepada |a| di t4 {
+        kepada |b| di a {
+            kepada |c| di b {
+                kepada |d| di c {
+                    sum_4d += d
+                }
+            }
+        }
+    }
+    jika sum_4d != 9 { kembalikan 22 }
+
+    /* --- 17. Shadowing --- */
+     i: b64 = 99
+     sum_sh: b64 = 0
+    kepada |i| di 0..3 {
+        sum_sh += i
+    }
+    jika i != 99 { kembalikan 23 }
+    jika sum_sh != 3 { kembalikan 24 }
+
+    /* --- 18. inklusif ..= : 0..=3 → 0+1+2+3 = 6 --- */
+     sum_inc: b64 = 0
+    kepada |n| di 0..=3 {
+        sum_inc += n
+    }
+    jika sum_inc != 6 { kembalikan 25 }
+
+    /* --- 19. range kosong a..a → 0 iterasi --- */
+     cnt_empty: b64 = 0
+    kepada |n| di 5..5 {
+        cnt_empty += 1
+    }
+    jika cnt_empty != 0 { kembalikan 26 }
+
+    /* --- 20. tunda terscope per iterasi kepada --- */
+    uji_tunda_kepada()
+    jika g_tunda_k != 3 { kembalikan 27 }
+
+    /* --- 21. inklusif + langkah --- */
+     sum_il: b64 = 0
+    kepada |n| di 0..=6 langkah 2 {
+        sum_il += n
+    }
+    /* 0+2+4+6 = 12 */
+    jika sum_il != 12 { kembalikan 28 }
+
+    stdio::cetak("OK_KEPADA")
+    kembalikan 0
+}

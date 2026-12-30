@@ -1,0 +1,136 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konstanta dan helper pola idiomatik umum bahasa Hinis. */
+
+
+fs tiap_b64(arr: [b64], f: fs(b64) -> kosong) := kosong {
+    i: b64 = 0
+    selagi i < arr.panjang() {
+        f(arr[i])
+        i = i + 1
+    }
+}
+
+
+fs lipat_b64(arr: [b64], awal: b64, f: fs(b64, b64) -> b64) := b64 {
+    ak: b64 = awal
+    i: b64 = 0
+    selagi i < arr.panjang() {
+        ak = f(ak, arr[i])
+        i = i + 1
+    }
+    kembalikan ak
+}
+
+
+fs hitung_bila(arr: [b64], f: fs(b64) -> bensal) := b64 {
+    n: b64 = 0
+    i: b64 = 0
+    selagi i < arr.panjang() {
+        jika f(arr[i]) {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    kembalikan n
+}
+
+
+fs cari_2d(data: [b64], lebar: b64, incaran: b64) := b64 {
+    ketemu: b64 = -1
+    y: b64 = 0
+    selagi y < data.panjang() / lebar {
+        x: b64 = 0
+        selagi x < lebar {
+            jika data[y * lebar + x] == incaran {
+                ketemu = y * lebar + x
+                pergike keluar
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    label keluar {
+    }
+    kembalikan ketemu
+}
+
+
+fs untuk_setiap<T>(arr: [T], f: fs(T) -> kosong) := kosong {
+    i: b64 = 0
+    n: b64 = arr.panjang()
+    selagi i < n {
+        riskan {
+            f(arr[i])
+        }
+        i = i + 1
+    }
+}
+
+
+fs untuk_sampai<T>(arr: [T], f: fs(T) -> b64) := b64 {
+    i: b64 = 0
+    n: b64 = arr.panjang()
+    selagi i < n {
+        riskan {
+            jika f(arr[i]) != 0 {
+                pergike berhenti
+            }
+        }
+        i = i + 1
+    }
+    label berhenti {
+    }
+
+    kembalikan i
+}
+
+
+fs untuk_cari<T>(arr: [T], f: fs(T) -> b64) := b64 {
+    ketemu: b64 = -1
+    i: b64 = 0
+    n: b64 = arr.panjang()
+    selagi i < n {
+        riskan {
+            jika f(arr[i]) != 0 {
+                ketemu = i
+                pergike berhenti
+            }
+        }
+        i = i + 1
+    }
+    label berhenti {
+    }
+
+    kembalikan ketemu
+}
+
+
+fs untuk_lipat<T, U>(arr: [T], awal: U, f: fs(U, T) -> U) := U {
+    ak: U = awal
+    i: b64 = 0
+    n: b64 = arr.panjang()
+    selagi i < n {
+        riskan {
+
+            ak = f(ak, arr[i]) sebagai U
+        }
+        i = i + 1
+    }
+
+    kembalikan ak
+}

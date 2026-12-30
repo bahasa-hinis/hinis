@@ -1,0 +1,98 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+// butuh header C jika binding FFI
+butuh "std/stdio"
+butuh "std/stdmemori"
+
+luar fs "C" sin(x: a64) := a64
+luar fs "C" cos(x: a64) := a64
+luar fs "C" sqrt(x: a64) := a64
+
+luar fs "C" strlen(s: rangkaian) := b64
+luar fs "C" strcmp(s1: rangkaian, s2: rangkaian) := b32
+luar fs "C" abs(x: b32) := b32
+
+fs utama() := b64 {
+    // 1. Membandingkan penunjuk dengan nihil secara simetris
+     ptr: <b64> = nihil
+    jika ptr == nihil {
+        stdio::cetak("ptr adalah nihil (simetris kiri)")
+    }
+    jika nihil == ptr {
+        stdio::cetak("ptr adalah nihil (simetris kanan)")
+    }
+
+    // 2. Membandingkan string dengan nihil secara simetris
+     str: rangkaian = nihil
+    jika str == nihil {
+        stdio::cetak("str adalah nihil (simetris kiri)")
+    }
+    jika nihil == str {
+        stdio::cetak("str adalah nihil (simetris kanan)")
+    }
+
+    riskan {
+        // Test math FFI
+         s: a64 = sin(0.0)
+         c: a64 = cos(0.0)
+         sq: a64 = sqrt(9.0)
+        
+         msg_sin: rangkaian = "sin(0.0) = %{s}"
+         msg_cos: rangkaian = "cos(0.0) = %{c}"
+         msg_sqrt: rangkaian = "sqrt(9.0) = %{sq}"
+        
+        stdio::cetak(msg_sin)
+        stdio::cetak(msg_cos)
+        stdio::cetak(msg_sqrt)
+
+        // Test string & stdlib FFI
+         len: b64 = strlen("Hello Dunia!")
+         cmp1: b32 = strcmp("abc", "abc")
+         cmp2: b32 = strcmp("abc", "def")
+         val_abs: b32 = abs((-42) sebagai b32)
+        
+         msg_len: rangkaian = "strlen('Hello Dunia!') = %{len}"
+         msg_cmp1: rangkaian = "strcmp('abc', 'abc') = %{cmp1}"
+         msg_cmp2: rangkaian = "strcmp('abc', 'def') = %{cmp2}"
+         msg_abs: rangkaian = "abs(-42) = %{val_abs}"
+        
+        stdio::cetak(msg_len)
+        stdio::cetak(msg_cmp1)
+        stdio::cetak(msg_cmp2)
+        stdio::cetak(msg_abs)
+
+        // Test manual allocation (ikat, ikatulang, lepas) & dereferencing
+         p: <b64> = stdmemori::alokasi_nol(8)
+        jika p != nihil {
+            *p = 12345678
+             val_p: b64 = *p
+             msg_alloc: rangkaian = "Alokasi manual berhasil, nilai = %{val_p}"
+            stdio::cetak(msg_alloc)
+
+            p = stdmemori::alokasi_ulang(p, 16)
+            jika p != nihil {
+                *p = 87654321
+                 val_p2: b64 = *p
+                 msg_realloc: rangkaian = "Alokasi manual ulang berhasil, nilai = %{val_p2}"
+                stdio::cetak(msg_realloc)
+            }
+            stdmemori::bebaskan(p)
+        }
+    }
+
+    kembalikan 0
+}

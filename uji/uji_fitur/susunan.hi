@@ -1,0 +1,359 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+/*
+ * uji/x86_64/susunan.hi — cakupan lengkap tipe susunan[T :> N] (array tetap):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Meliputi (jalur STABIL — residual tip: —):
+ *   - literal / indeks baca-tulis
+ *   - param + kembalian by-value untuk susunan skalar kecil
+ *   - kembalian by-value susunan[struktur] + susunan 2D
+ *   - elemen: b8/b64/b128/a64/rangkaian/karakter/bensal/struktur
+ *   - 2D–4D lokal + param (literal arg decay); nested tip ≤ MAKS_DIMENSI_TENSOR
+ *   - 2D b8 bertanda; loop indeks pada param susunan[b8]
+ *   - susunan di field struktur + global
+ *   - susunan[T] dinamis dasar (literal + indeks + .panjang())
+ *   - agregat (maks/min/jumlah) lewat param
+ *
+ * Lebur dari: uji/tipe/susunan.hi, uji/array_simple_param.hi,
+ *   uji/array_param_return.hi, uji/array_advanced.hi, uji/test_array_negatif.hi,
+ *   uji/struct_array_param.hi, inti uji/susunan.hi + uji/susunan_lanjut.hi.
+ *
+ * Residual Gen2: — (grow/resize dinamis = non-goal tip; pakai pustaka)
+ * Batas: nested tip/literal ≤ types::MAKS_DIMENSI_TENSOR (4); >4 → error-tests.
+ * Irisansus: uji/x86_64/irisan.hi
+ * Smoke bootstrap (smoke_arr_*, smoke_susunan_param) tetap di bootstrap/.
+ */
+
+struktur Identitas {
+    nama: rangkaian,
+    umur: b64
+}
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+struktur PaketAngka {
+    data: [b64 :> 3],
+    n: b64
+}
+
+/* Global susunan struktur (dari uji/susunan.hi). */
+ orang_global: [Identitas :> 2] = [
+    Identitas{ nama: "Salas", umur: 24 },
+    Identitas{ nama: "Intan", umur: 21 }
+]
+
+fs sum_tiga(arr: [b64 :> 3]) := b64 {
+    kembalikan arr[0] + arr[1] + arr[2]
+}
+
+fs buat_tiga() := [b64 :> 3] {
+    kembalikan [10, 20, 30]
+}
+
+fs sum_b8(arr: [b8 :> 5]) := b64 {
+     t: b64 = 0
+     i: b64 = 0
+    selagi i < 5 {
+        t = t + (arr[i] sebagai b64)
+        i = i + 1
+    }
+    kembalikan t
+}
+
+fs buat_titik2() := [Titik :> 2] {
+    kembalikan [Titik{ x: 1, y: 2 }, Titik{ x: 3, y: 4 }]
+}
+
+fs buat_2d() := [[b64 :> 2] :> 2] {
+    kembalikan [[1, 2], [3, 4]]
+}
+
+fs jumlah_b128(arr: [b128 :> 2]) := b128 {
+    kembalikan arr[0] + arr[1]
+}
+
+fs cari_maks(arr: [b64 :> 5], n: b64) := b64 {
+     maksi: b64 = arr[0]
+     i: b64 = 1
+    selagi i < n {
+        jika arr[i] > maksi {
+            maksi = arr[i]
+        }
+        i = i + 1
+    }
+    kembalikan maksi
+}
+
+fs cari_min(arr: [b64 :> 5], n: b64) := b64 {
+     mini: b64 = arr[0]
+     i: b64 = 1
+    selagi i < n {
+        jika arr[i] < mini {
+            mini = arr[i]
+        }
+        i = i + 1
+    }
+    kembalikan mini
+}
+
+fs jumlah_n(arr: [b64 :> 5], n: b64) := b64 {
+     total: b64 = 0
+     i: b64 = 0
+    selagi i < n {
+        total = total + arr[i]
+        i = i + 1
+    }
+    kembalikan total
+}
+
+fs orang_pertama(people: [Identitas :> 3]) := Identitas {
+    kembalikan people[0]
+}
+
+fs banding_dua(a: [b64 :> 2], b: [b64 :> 2]) := bensal {
+    jika a[0] == b[0] && a[1] == b[1] {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+fs sudut_2d(m: [[b64 :> 2] :> 2]) := b64 {
+    kembalikan m[1][1]
+}
+
+fs sudut_3d(m: [[[b64 :> 2] :> 2] :> 2]) := b64 {
+    kembalikan m[1][1][1]
+}
+
+fs sudut_4d(m: [[[[b64 :> 1] :> 1] :> 1] :> 1]) := b64 {
+    kembalikan m[0][0][0][0]
+}
+
+fs utama() := b64 {
+    /* --- Dasar literal + indeks (tipe/susunan) --- */
+     a: [b64 :> 3] = [10, 20, 30]
+    jika a[0] != 10 { kembalikan 1 }
+    jika a[1] != 20 { kembalikan 2 }
+    jika a[2] != 30 { kembalikan 3 }
+
+    /* Mutasi elemen */
+    a[1] = 100
+    jika a[1] != 100 { kembalikan 4 }
+    a[1] = 20
+
+    /* --- Param / kembalian skalar-array (array_simple / array_param_return) --- */
+    jika sum_tiga(a) != 60 { kembalikan 10 }
+     buat: [b64 :> 3] = buat_tiga()
+    jika buat[0] != 10 { kembalikan 11 }
+    jika buat[2] != 30 { kembalikan 12 }
+    jika sum_tiga(buat) != 60 { kembalikan 13 }
+
+    /* Literal langsung ke param (decay alloca → ptr) */
+    jika sum_tiga([1, 3, 4]) != 8 { kembalikan 14 }
+    jika banding_dua([1, 2], [1, 2]) == salah { kembalikan 15 }
+    jika banding_dua([1, 2], [3, 4]) == benar { kembalikan 16 }
+    jika sudut_2d([[1, 2], [3, 4]]) != 4 { kembalikan 17 }
+    jika sudut_3d([[[1, 2], [3, 4]], [[5, 6], [7, 8]]]) != 8 { kembalikan 18 }
+    jika sudut_4d([[[[9]]]]) != 9 { kembalikan 19 }
+
+    /* --- Agregat (susunan_lanjut) --- */
+     angka: [b64 :> 5] = [10, 30, 5, 80, 20]
+    jika cari_maks(angka, 5) != 80 { kembalikan 20 }
+    jika cari_min(angka, 5) != 5 { kembalikan 21 }
+    jika jumlah_n(angka, 5) != 145 { kembalikan 22 }
+    angka[2] = 999
+    jika angka[2] != 999 { kembalikan 23 }
+
+    /* --- Elemen sempit / lebar / apung / teks --- */
+     bytes: [b8 :> 5] = [1 sebagai b8, 2 sebagai b8, 3 sebagai b8, 4 sebagai b8, 5 sebagai b8]
+    jika sum_b8(bytes) != 15 { kembalikan 30 }
+
+     besar: [b128 :> 2] = [100 sebagai b128, 200 sebagai b128]
+     expect_sum: b128 = 300 sebagai b128
+    jika jumlah_b128(besar) != expect_sum { kembalikan 31 }
+
+     fl: [a64 :> 4] = [1.5, 2.5, 3.5, 4.5]
+     total_fl: a64 = fl[0] + fl[1] + fl[2] + fl[3]
+    jika total_fl != 12.0 { kembalikan 32 }
+
+     teks: [rangkaian :> 3] = ["r1", "r2", "r3"]
+    jika stdrangkaian::erangkaian(teks[0], "r1") == salah { kembalikan 33 }
+    jika stdrangkaian::erangkaian(teks[2], "r3") == salah { kembalikan 34 }
+
+     huruf: [karakter :> 3] = ['k', 'r', 't']
+    jika huruf[0] != 'k' { kembalikan 35 }
+    jika huruf[2] != 't' { kembalikan 36 }
+
+     flag: [bensal :> 3] = [benar, salah, benar]
+    jika flag[0] != benar { kembalikan 37 }
+    jika flag[1] != salah { kembalikan 38 }
+
+    /* Implicit cast elemen → tip deklarasi (b32) */
+     o: [b32 :> 3] = [1, 2, 3]
+    jika o[0] != (1 sebagai b32) { kembalikan 39 }
+    jika o[2] != (3 sebagai b32) { kembalikan 40 }
+
+    /* --- 2D lokal (bukan ret by-value) --- */
+     mat: [[b64 :> 2] :> 2] = [[1, 2], [3, 4]]
+    jika mat[0][1] != 2 { kembalikan 50 }
+    jika mat[1][0] != 3 { kembalikan 51 }
+
+     mat2: [[b64 :> 3] :> 2] = [[1, 2, 3], [4, 5, 6]]
+    jika mat2[0][0] != 1 { kembalikan 52 }
+    jika mat2[1][2] != 6 { kembalikan 53 }
+
+    /* Negatif di 2D b64 (test_array_negatif; b8 2D ± residual) */
+     mat_neg: [[b64 :> 3] :> 2] = [[1, -2, 3], [-4, 5, -6]]
+    jika mat_neg[0][1] != -2 { kembalikan 54 }
+    jika mat_neg[1][0] != -4 { kembalikan 55 }
+    jika mat_neg[1][2] != -6 { kembalikan 56 }
+
+    /* --- 3D lokal + param --- */
+     cub: [[[b64 :> 1] :> 1] :> 1] = [[[7]]]
+    jika cub[0][0][0] != 7 { kembalikan 57 }
+
+     vol: [[[b64 :> 2] :> 2] :> 2] = [
+        [[1, 2], [3, 4]],
+        [[5, 6], [7, 8]]
+    ]
+    jika vol[0][0][0] != 1 { kembalikan 58 }
+    jika vol[1][1][1] != 8 { kembalikan 59 }
+    jika vol[1][0][0] != 5 { kembalikan 64 }
+    jika sudut_3d(vol) != 8 { kembalikan 65 }
+
+    /* --- 4D lokal + param --- */
+     t4: [[[[b64 :> 1] :> 1] :> 1] :> 1] = [[[[9]]]]
+    jika t4[0][0][0][0] != 9 { kembalikan 66 }
+    jika sudut_4d(t4) != 9 { kembalikan 67 }
+
+    /* --- Susunan struktur dulu (InfoField Identitas sebelum field susunan lain) --- */
+    jika stdrangkaian::erangkaian(orang_global[0].nama, "Salas") == salah { kembalikan 70 }
+    jika orang_global[1].umur != 21 { kembalikan 71 }
+
+     lokal: [Identitas :> 2] = [
+        Identitas{ nama: "Heru", umur: 28 },
+        Identitas{ nama: "Alsyad", umur: 3 }
+    ]
+    jika stdrangkaian::erangkaian(lokal[0].nama, "Heru") == salah { kembalikan 72 }
+    jika lokal[1].umur != 3 { kembalikan 73 }
+
+     people: [Identitas :> 3] = [
+        Identitas{ nama: "Heru", umur: 28 },
+        Identitas{ nama: "Sinta", umur: 25 },
+        Identitas{ nama: "Rudi", umur: 30 }
+    ]
+     first: Identitas = orang_pertama(people)
+    jika stdrangkaian::erangkaian(first.nama, "Heru") == salah { kembalikan 74 }
+    jika first.umur != 28 { kembalikan 75 }
+
+     dibuat: [Identitas :> 2] = [
+        Identitas{ nama: "Alice", umur: 30 },
+        Identitas{ nama: "Bob", umur: 25 }
+    ]
+    jika stdrangkaian::erangkaian(dibuat[0].nama, "Alice") == salah { kembalikan 76 }
+    jika dibuat[1].umur != 25 { kembalikan 77 }
+
+     x1: [b64 :> 2] = [1, 2]
+     x2: [b64 :> 2] = [1, 2]
+     x3: [b64 :> 2] = [3, 4]
+    jika banding_dua(x1, x2) == salah { kembalikan 78 }
+    jika banding_dua(x1, x3) == benar { kembalikan 79 }
+
+    /* --- Struktur berisi susunan (setelah Identitas aktif di tip) --- */
+     pkt: PaketAngka = PaketAngka{
+        data: [7, 8, 9],
+        n: 3
+    }
+    jika pkt.data[0] != 7 { kembalikan 60 }
+    jika pkt.data[2] != 9 { kembalikan 61 }
+    jika pkt.n != 3 { kembalikan 62 }
+    pkt.data[1] = 80
+    jika pkt.data[1] != 80 { kembalikan 63 }
+
+    /* --- Uninit kecil lalu tulis (pola susunan_uninit) --- */
+     buf: [b64 :> 3]
+    buf[0] = 42
+    buf[2] = 7
+    jika buf[0] != 42 { kembalikan 80 }
+    jika buf[2] != 7 { kembalikan 81 }
+
+    /* --- Ret by-value susunan[struktur] + 2D --- */
+     pts: [Titik :> 2] = buat_titik2()
+    jika pts[0].x != 1 { kembalikan 82 }
+    jika pts[1].y != 4 { kembalikan 83 }
+     mret: [[b64 :> 2] :> 2] = buat_2d()
+    jika mret[0][0] != 1 { kembalikan 84 }
+    jika mret[1][1] != 4 { kembalikan 85 }
+
+    /* --- 2D b8 bertanda --- */
+     mat_b8: [[b8 :> 3] :> 2] = [
+        [1 sebagai b8, (-2) sebagai b8, 3 sebagai b8],
+        [(-4) sebagai b8, 5 sebagai b8, (-6) sebagai b8]
+    ]
+    jika mat_b8[0][1] != ((-2) sebagai b8) { kembalikan 86 }
+    jika mat_b8[1][0] != ((-4) sebagai b8) { kembalikan 87 }
+    jika mat_b8[1][2] != ((-6) sebagai b8) { kembalikan 88 }
+
+    /* --- susunan[T] dinamis dasar --- */
+     dinamis: [b64] = [100, 200, 300, 400]
+    jika dinamis.panjang() != 4 { kembalikan 89 }
+    jika dinamis[0] != 100 { kembalikan 90 }
+    jika dinamis[3] != 400 { kembalikan 91 }
+
+    /* --- BUG-9: deklarasi polos 2D + tulis/baca indeks variabel --- */
+     mp: [[b64 :> 4] :> 3]
+    /* baca-mentah deterministik 0 (bukan panic nil-base) */
+    jika mp[1][2] != 0 { kembalikan 92 }
+     pi: b64 = 0
+    selagi pi < 3 {
+         pj: b64 = 0
+        selagi pj < 4 {
+            mp[pi][pj] = pi * 10 + pj
+            pj = pj + 1
+        }
+        pi = pi + 1
+    }
+    jika mp[0][0] + mp[1][2] + mp[2][3] != 0 + 12 + 23 { kembalikan 93 }
+    /* campuran literal + variabel konsisten */
+    mp[0][0] = 5
+     qi: b64 = 1
+    mp[qi][2] = 50
+    jika mp[0][0] + mp[qi][2] != 55 { kembalikan 94 }
+    /* assign baris = alias (mutasi via alias terlihat) */
+     brs: [b64 :> 4]
+    brs[0] = 9
+    brs[3] = 6
+    mp[0] = brs
+    jika mp[0][0] != 9 || mp[0][3] != 6 { kembalikan 95 }
+    brs[0] = 100
+    jika mp[0][0] != 100 { kembalikan 96 }
+    /* 3D polos + variabel */
+     tp: [[[b64 :> 2] :> 2] :> 2]
+    tp[1][0][1] = 77
+    jika tp[1][0][1] != 77 { kembalikan 97 }
+    jika tp[0][0][0] != 0 { kembalikan 98 }
+
+    stdio::cetak("susunan: ok")
+    kembalikan 0
+}

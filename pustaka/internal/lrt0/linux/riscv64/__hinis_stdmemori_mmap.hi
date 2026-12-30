@@ -1,0 +1,454 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * file: hinis_stdmemori_mmap.hi
+ * Pengganti src/tepi_gen1/bootstrap_stdmemori_malloc_shim.c — tanpa libc.
+ *
+ * Allocator free-list mandiri (Next-Fit) dengan split & coalescing.
+ * BlokMetadata 24B (META_SZ). Jangan naikkan ke 32 tanpa rebuild sinkron
+ * hinis_formatter.o (duplikat META_SZ global) — beda META merusak Gen2 heap.
+ * Load/store i128 di heap: codegen memakai align 8 (bukan vmovdqa align 16).
+ * Mmap hanya ketika free-list habis (bukan per-alokasi).
+ */
+
+// ATURAN IMPOR §C: impor lokal wajib relatif — naik ke pustaka/internal lalu low (target-aware)
+butuh "../../../low/linux/riscv64/sis.hi"
+
+/* Fase 7: anti LoopIdiom → memset/memcpy libc. */
+rahasia luar fs __internal_hinis_memset(dst: <b8>, c: b64, n: b64) := <b8>
+rahasia luar fs __internal_hinis_memcpy(dst: <b8>, src: <b8>, n: b64) := <b8>
+
+
+kekal META_SZ: b64 = 24
+kekal ALINYEMEN: b64 = 8
+kekal UKURAN_HALAMAN: b64 = 4096
+kekal CHUNK_BESAR: b64 = 1048576
+kekal PROT_RW: b64 = 3
+kekal MAP_PRIV_ANON: b64 = 34
+
+
+kepala_memori: <b8> = nihil
+ekor_memori: <b8> = nihil
+pos_scan: <b8> = nihil
+ada_bebas: bensal = salah
+
+// Profil (diagnostik)
+pr_alloc: b64 = 0
+pr_scan: b64 = 0
+pr_mmap: b64 = 0
+
+
+fs shim_fd_anon() := b64 {
+    /* fd = -1 untuk MAP_ANONYMOUS */
+
+    kembalikan -1
+}
+
+
+// ============================================================
+// BlokMetadata helpers (3 field x 8 byte = META_SZ)
+// ============================================================
+
+fs meta_baca_ukuran(m: <b8>) := b64 {
+    v: b64 = 0
+    riskan {
+        p: <b64> = m sebagai <b64>
+        v = *p
+    }
+    kembalikan v
+}
+
+
+fs meta_tulis_ukuran(m: <b8>, v: b64) := kosong {
+    riskan {
+        p: <b64> = m sebagai <b64>
+        (*p) = v
+    }
+}
+
+
+fs meta_baca_bebas(m: <b8>) := b64 {
+    v: b64 = 0
+    riskan {
+        p: <b64> = (m sebagai b64 + 8) sebagai <b64>
+        v = *p
+    }
+    kembalikan v
+}
+
+
+fs meta_tulis_bebas(m: <b8>, v: b64) := kosong {
+    riskan {
+        p: <b64> = (m sebagai b64 + 8) sebagai <b64>
+        (*p) = v
+    }
+}
+
+
+fs meta_baca_berikutnya(m: <b8>) := <b8> {
+    v: <b8> = nihil sebagai <b8>
+    riskan {
+        p: <b64> = (m sebagai b64 + 16) sebagai <b64>
+        v = (*p) sebagai <b8>
+    }
+    kembalikan v
+}
+
+
+fs meta_tulis_berikutnya(m: <b8>, v: <b8>) := kosong {
+    riskan {
+        p: <b64> = (m sebagai b64 + 16) sebagai <b64>
+        (*p) = v sebagai b64
+    }
+}
+
+
+fs meta_ke_ptr(m: <b8>) := <b8> {
+    kembalikan (m sebagai b64 + META_SZ) sebagai <b8>
+}
+
+
+fs ptr_ke_meta(p: <b8>) := <b8> {
+    kembalikan (p sebagai b64 - META_SZ) sebagai <b8>
+}
+
+
+// ============================================================
+// Alokasi inti (Next-Fit) — mmap hanya saat free-list kosong
+// ============================================================
+
+fs shim_alloc(size_in: b64) := <b8> {
+    size: b64 = size_in & 1099511627775
+    jika size == 0 || size > 1073741824 {
+        kembalikan 0 sebagai <b8>
+    }
+
+    ukuran_blok: b64 = (size + ALINYEMEN - 1) & ~(ALINYEMEN - 1)
+    ditemukan: <b8> = (0 sebagai <b8>)
+    pr_alloc = pr_alloc + 1
+
+    // ── Fase 1: Next-Fit dari pos_scan — DILEWATI jika tak ada blok bebas ──
+    mulai: <b8> = pos_scan sebagai <b8>
+    jika ada_bebas {
+        jika mulai == (nihil sebagai <b8>) {
+            mulai = kepala_memori
+        }
+        cur: <b8> = mulai sebagai <b8>
+        fase: b64 = 0    // 0 = pass-A (mulai→nil), 1 = pass-B (kepala→mulai)
+        selesai: bensal = salah
+
+        selagi selesai == salah {
+            pr_scan = pr_scan + 1
+            jika cur == (nihil sebagai <b8>) || (cur sebagai b64) < 65536 {
+                jika fase == 1 {
+                    selesai = benar
+                } lainnya {
+                    fase = 1
+                    cur = kepala_memori
+                    jika cur == (nihil sebagai <b8>) || (cur sebagai b64) < 65536 {
+                        selesai = benar
+                    }
+                }
+                lanjutkan
+            }
+            jika fase == 1 {
+                jika cur == mulai {
+                    selesai = benar
+                    lanjutkan
+                }
+            }
+            jika meta_baca_bebas(cur) == 1 {
+                jika meta_baca_ukuran(cur) >= ukuran_blok {
+                    ditemukan = cur
+                    selesai = benar
+                }
+            }
+            jika selesai == salah {
+                cur = meta_baca_berikutnya(cur)
+            }
+        }
+        jika ditemukan == (0 sebagai <b8>) {
+            ada_bebas = salah
+        }
+    }
+
+    // ── Fase 2: blok bebas ditemukan — pakai (dengan split) ──
+    jika ditemukan != (0 sebagai <b8>) {
+        meta_tulis_bebas(ditemukan, 0)
+        sisa: b64 = meta_baca_ukuran(ditemukan) - ukuran_blok
+        jika sisa >= (META_SZ + ALINYEMEN) {
+            riskan {
+                split_addr: b64 = (ditemukan sebagai b64) + META_SZ + ukuran_blok
+                split_meta: <b8> = split_addr sebagai <b8>
+                lama_berikutnya: <b8> = meta_baca_berikutnya(ditemukan)
+                meta_tulis_ukuran(split_meta, sisa - META_SZ)
+                meta_tulis_bebas(split_meta, 1)
+                meta_tulis_berikutnya(split_meta, lama_berikutnya)
+
+                meta_tulis_ukuran(ditemukan, ukuran_blok)
+                meta_tulis_berikutnya(ditemukan, split_meta)
+                jika lama_berikutnya == (nihil sebagai <b8>) {
+                    ekor_memori = split_meta
+                }
+                pos_scan = split_meta
+                ada_bebas = benar
+            }
+        } lainnya {
+            pos_scan = meta_baca_berikutnya(ditemukan)
+        }
+        kembalikan meta_ke_ptr(ditemukan)
+    }
+
+    // ── Fase 3: mmap blok baru (append ekor, split sisa) ──
+    total_diminta: b64 = META_SZ + ukuran_blok
+    panjang_mmap: b64 = CHUNK_BESAR
+    jika total_diminta > CHUNK_BESAR - UKURAN_HALAMAN {
+        panjang_mmap = (total_diminta + UKURAN_HALAMAN - 1) & ~(UKURAN_HALAMAN - 1)
+    }
+    fd_anon: b64 = -1
+    base: <b8> = sis::__mmap(0, panjang_mmap, PROT_RW, MAP_PRIV_ANON, fd_anon, 0)
+    pr_mmap = pr_mmap + 1
+    bp: b64 = base sebagai b64
+    /* mmap gagal → (void*)-1 */
+    jika bp == fd_anon || bp == 0 {
+        kembalikan 0 sebagai <b8>
+    }
+
+    new_meta: <b8> = base sebagai <b8>
+    meta_tulis_ukuran(new_meta, panjang_mmap - META_SZ)
+    meta_tulis_bebas(new_meta, 0)
+    meta_tulis_berikutnya(new_meta, (0 sebagai <b8>))
+
+    jika kepala_memori == (0 sebagai <b8>) || ekor_memori == (0 sebagai <b8>) {
+        kepala_memori = new_meta
+        ekor_memori = new_meta
+    } lainnya {
+        meta_tulis_berikutnya(ekor_memori, new_meta)
+        ekor_memori = new_meta
+    }
+
+    sisa_baru: b64 = meta_baca_ukuran(new_meta) - ukuran_blok
+    jika sisa_baru >= (META_SZ + ALINYEMEN) {
+        riskan {
+            split_addr: b64 = (new_meta sebagai b64) + META_SZ + ukuran_blok
+            split_meta: <b8> = split_addr sebagai <b8>
+            meta_tulis_ukuran(split_meta, sisa_baru - META_SZ)
+            meta_tulis_bebas(split_meta, 1)
+            meta_tulis_berikutnya(split_meta, (0 sebagai <b8>))
+
+            meta_tulis_ukuran(new_meta, ukuran_blok)
+            meta_tulis_berikutnya(new_meta, split_meta)
+            ekor_memori = split_meta
+            pos_scan = split_meta
+            ada_bebas = benar
+        }
+    } lainnya {
+        pos_scan = ekor_memori
+    }
+
+    kembalikan meta_ke_ptr(new_meta)
+}
+
+
+fs stdmemori__alokasi(size: b64) := <b8> {
+    kembalikan shim_alloc(size)
+}
+
+
+fs stdmemori__alokasi_nol(size: b64) := <b8> {
+    p: <b8> = shim_alloc(size)
+    stdmemori__isi_memori(p, 0 sebagai b8, size)
+
+    kembalikan p
+}
+
+
+fs stdmemori__bebaskan(ptr: <b8>) := kosong {
+    jika ptr == (0 sebagai <b8>) || (ptr sebagai b64) < 65536 {
+        kembalikan
+    }
+    meta: <b8> = ptr_ke_meta(ptr)
+
+    /* Proteksi double-free */
+    jika meta_baca_bebas(meta) == 1 {
+        kembalikan
+    }
+    meta_tulis_bebas(meta, 1)
+
+    /* Coalescing maju satu pass (tanpa restart) */
+    cur: <b8> = meta sebagai <b8>
+    next: <b8> = meta_baca_berikutnya(meta)
+    selagi next != (nihil sebagai <b8>) {
+        riskan {
+            expected_next_addr: b64 = (cur sebagai b64) + META_SZ + meta_baca_ukuran(cur)
+            jika meta_baca_bebas(next) == 1 {
+                jika expected_next_addr == (next sebagai b64) {
+                    jika pos_scan == next {
+                        pos_scan = cur
+                    }
+                    meta_tulis_ukuran(cur, meta_baca_ukuran(cur) + META_SZ + meta_baca_ukuran(next))
+                    meta_tulis_berikutnya(cur, meta_baca_berikutnya(next))
+                    next = meta_baca_berikutnya(cur)
+                } lainnya {
+                    next = (0 sebagai <b8>)
+                }
+            } lainnya {
+                next = (0 sebagai <b8>)
+            }
+        }
+    }
+    jika meta_baca_berikutnya(cur) == (0 sebagai <b8>) {
+        ekor_memori = cur
+    }
+
+    /* Alokasi berikutnya langsung menemukannya (lokalitas) */
+    pos_scan = meta
+    ada_bebas = benar
+}
+
+
+fs stdmemori__alokasi_ulang(ptr: <b8>, size: b64) := <b8> {
+    jika ptr == (0 sebagai <b8>) || (ptr sebagai b64) < 65536 {
+        kembalikan shim_alloc(size)
+    }
+    jika size == 0 {
+        stdmemori__bebaskan(ptr)
+        kembalikan 0 sebagai <b8>
+    }
+    old_size: b64 = 0
+    riskan {
+        base0: <b8> = ptr_ke_meta(ptr)
+        old_size = meta_baca_ukuran(base0)
+    }
+    neu: <b8> = shim_alloc(size)
+    jika neu == (0 sebagai <b8>) {
+        kembalikan 0 sebagai <b8>
+    }
+    ncopy: b64 = old_size
+    jika size < old_size {
+        ncopy = size
+    }
+    riskan {
+        __internal_hinis_memcpy(neu, ptr, ncopy)
+    }
+    stdmemori__bebaskan(ptr)
+
+    kembalikan neu
+}
+
+
+fs stdmemori__salin_memori(dst: <b8>, src: <b8>, n: b64) := <b8> {
+    jika dst == (0 sebagai <b8>) {
+        kembalikan 0 sebagai <b8>
+    }
+    jika src == (0 sebagai <b8>) {
+        kembalikan dst
+    }
+    jika n == 0 {
+        kembalikan dst
+    }
+    riskan {
+        kembalikan __internal_hinis_memcpy(dst, src, n)
+    }
+    kembalikan dst
+}
+
+
+fs stdmemori__pindah_memori(dst: <b8>, src: <b8>, n: b64) := <b8> {
+
+    kembalikan stdmemori__salin_memori(dst, src, n)
+}
+
+
+fs stdmemori__isi_memori(ptr: <b8>, nilai: b8, n: b64) := <b8> {
+    jika ptr == (0 sebagai <b8>) {
+        kembalikan 0 sebagai <b8>
+    }
+    jika n == 0 {
+        kembalikan ptr
+    }
+    riskan {
+        kembalikan __internal_hinis_memset(ptr, (nilai sebagai b64) & 255, n)
+    }
+    kembalikan ptr
+}
+
+
+fs stdmemori__bandingkan_memori(a: <b8>, b: <b8>, n: b64) := b64 {
+    jika a == (0 sebagai <b8>) {
+        kembalikan -1
+    }
+    jika b == (0 sebagai <b8>) {
+        kembalikan -1
+    }
+    i: b64 = 0
+    riskan {
+        selagi i < n {
+            pa: <b8> = (a sebagai b64 + i) sebagai <b8>
+            pb: <b8> = (b sebagai b64 + i) sebagai <b8>
+            va: b64 = (*pa) sebagai b64
+            vb: b64 = (*pb) sebagai b64
+            jika va < vb {
+                kembalikan -1
+            }
+            jika va > vb {
+                kembalikan 1
+            }
+            i = i + 1
+        }
+    }
+
+    kembalikan 0
+}
+
+
+fs be71_nolkan(p: <b8>, n: b64) := kosong {
+    jika p == (0 sebagai <b8>) {
+        kembalikan
+    }
+    stdmemori__isi_memori(p, 0 sebagai b8, n)
+}
+
+
+fs be71_tulis_b8(p: <b8>, v: b64) := kosong {
+    jika p == (0 sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        (*p) = v sebagai b8
+    }
+}
+
+
+fs be71_salin(dst: <b8>, src: <b8>, n: b64) := kosong {
+    stdmemori__salin_memori(dst, src, n)
+}
+
+
+fs stdmemori__profil_alloc() := b64 {
+    kembalikan pr_alloc
+}
+
+
+fs stdmemori__profil_scan() := b64 {
+    kembalikan pr_scan
+}
+
+
+fs stdmemori__profil_mmap() := b64 {
+    kembalikan pr_mmap
+}

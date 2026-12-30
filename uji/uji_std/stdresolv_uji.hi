@@ -1,0 +1,101 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdresolv (identitas galat efek-terperiksa): server konfigurasi +
+   query + dekode jawaban A, semua via coba/tangkap + singkap kode.
+   Tahan-ambiente: tanpa nameserver → SKIP; query negatif boleh
+   NXDOMAIN(lempar 2)/gagal-waktu(lempar 1); localhost informal. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdresolv"
+
+fs utama() := b64 {
+    /* 1. server_utama: sukses atau lempar-1 → skip */
+     ip: tb32 = 0
+     pip: <tb32> = (&ip) sebagai <tb32>
+     ada_srv: bensal = benar
+    coba {
+        stdresolv::server_utama(pip)
+    } tangkap e {
+        singkap e {
+            ketika 1 {
+                ada_srv = salah
+            }
+            lainnya {
+                stdio::cetak("GAGAL kode tak dikenal\n")
+                kembalikan 1
+            }
+        }
+    }
+    jika !ada_srv {
+        stdio::cetak("SKIP: tanpa nameserver\n")
+        kembalikan 0
+    }
+
+    /* 2. input hampa → lempar 1 */
+     buf: [b8 :> 16]
+     p: <b8> = (&buf) sebagai <b8>
+     kena_hampa: bensal = salah
+    coba {
+        stdresolv::urai_a("", p)
+    } tangkap e {
+        singkap e {
+            ketika 1 {
+                kena_hampa = benar
+            }
+            lainnya {
+                stdio::cetak("GAGAL hampa\n")
+                kembalikan 2
+            }
+        }
+    }
+    jika !kena_hampa {
+        stdio::cetak("GAGAL hampa-tak-lempar\n")
+        kembalikan 3
+    }
+
+    /* 3. query negatif RFC 6761: harus lempar (1/2), tak boleh sukses */
+     gagal_wajar: bensal = salah
+    coba {
+        stdresolv::urai_a("uji-tak-terdaftar-resolv.invalid", p)
+        stdio::cetak("GAGAL negatif-sukses\n")
+        kembalikan 4
+    } tangkap e {
+        singkap e {
+            ketika 1 || 2 {
+                gagal_wajar = benar
+            }
+            lainnya {
+                stdio::cetak("GAGAL negatif-kode\n")
+                kembalikan 5
+            }
+        }
+    }
+    jika !gagal_wajar {
+        kembalikan 6
+    }
+
+    /* 4. informal: localhost (tak memengaruhi kelulusan) */
+    coba {
+         lo: rangkaian = stdresolv::pecah_ip("localhost")
+        jika stdrangkaian::prangkaian(lo) > 0 {
+            stdio::cetak("info localhost=%{lo}\n")
+        }
+    } tangkap e {
+        stdio::cetak("info localhost-tak-ada\n")
+    }
+    kembalikan 0
+}

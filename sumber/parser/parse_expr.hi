@@ -1,0 +1,965 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai ekspresi dengan prioritas operator serta antarmuka ParserRingkas. */
+
+butuh "../util/util"
+butuh "../ast/token"
+butuh "../ast/ast"
+butuh "./helpers_parser"
+butuh "../ast/types"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+kekal UKURAN_EKSPRESI_BYTE: b64 = ukurandari(ast::Ekspresi)
+
+
+struktur ParserRingkas {
+    jenis:      token::JenisToken,
+    nilai:      rangkaian,
+    baris:      b64,
+    kolom:      b64,
+    selesai:    bensal
+}
+
+
+kekal UKURAN_PARSER_RINGKAS_BYTE: b64 = ukurandari(ParserRingkas)
+
+
+g_pr_token_nilai: rangkaian = ""
+
+
+fs ringkas_jenis(rk: <ParserRingkas>) := b64 {
+    jika rk == (nihil sebagai <ParserRingkas>) {
+
+        kembalikan 0
+    }
+    riskan {
+        base: b64 = rk sebagai b64
+        slot_j: <b32> = base sebagai <b32>
+
+        kembalikan (*slot_j) sebagai b64
+    }
+
+    kembalikan 0
+}
+
+
+fs ringkas_nilai(rk: <ParserRingkas>) := rangkaian {
+    jika rk == (nihil sebagai <ParserRingkas>) {
+
+        kembalikan ""
+    }
+
+    kembalikan g_pr_token_nilai
+}
+
+
+fs ringkas_baris(rk: <ParserRingkas>) := b64 {
+    jika rk == (nihil sebagai <ParserRingkas>) {
+
+        kembalikan 0
+    }
+    riskan {
+        pb: <b64> = (rk sebagai b64 + 16) sebagai <b64>
+
+        kembalikan (*pb)
+    }
+
+    kembalikan 0
+}
+
+
+fs ringkas_kolom(rk: <ParserRingkas>) := b64 {
+    jika rk == (nihil sebagai <ParserRingkas>) {
+
+        kembalikan 0
+    }
+    riskan {
+        pk: <b64> = (rk sebagai b64 + 24) sebagai <b64>
+
+        kembalikan (*pk)
+    }
+
+    kembalikan 0
+}
+
+
+fs ringkas_selesai(rk: <ParserRingkas>) := bensal {
+    jika rk == (nihil sebagai <ParserRingkas>) {
+
+        kembalikan benar
+    }
+    riskan {
+        ps: <b64> = (rk sebagai b64 + 32) sebagai <b64>
+        jika (*ps) != 0 {
+
+            kembalikan benar
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs ringkas_reset_nilai() := kosong {
+    g_pr_token_nilai = ""
+}
+
+
+fs ringkas_tulis_token(
+    rk:        <ParserRingkas>,
+    tipe_b:    b64,
+    nilai_lex: rangkaian,
+    baris:     b64,
+    kolom:     b64
+) := kosong {
+    g_pr_token_nilai = stdrangkaian::salin_rangkaian(nilai_lex)
+    riskan {
+        base: b64 = rk sebagai b64
+        pj: <b64> = base sebagai <b64>
+        (*pj) = tipe_b
+        pn: <b64> = (base + 8) sebagai <b64>
+        (*pn) = g_pr_token_nilai sebagai b64
+        pb: <b64> = (base + 16) sebagai <b64>
+        (*pb) = baris
+        pk: <b64> = (base + 24) sebagai <b64>
+        (*pk) = kolom
+        ps: <b64> = (base + 32) sebagai <b64>
+        (*ps) = 0
+        jika tipe_b == (token::AKHIR_BERKAS sebagai b64) {
+            (*ps) = 1
+        }
+    }
+}
+
+
+fs parser_ringkas_baru() := <ParserRingkas> {
+    sz_pr: b64 = util::ukuran_wajib(UKURAN_PARSER_RINGKAS_BYTE, "ParserRingkas")
+    slot: <b8> = stdmemori::alokasi_nol(sz_pr)
+    stdmemori::isi_memori(slot, 0 sebagai b8, sz_pr)
+    riskan {
+        p: <ParserRingkas> = slot sebagai <ParserRingkas>
+        (*p).jenis = token::AKHIR_BERKAS
+        (*p).nilai = ""
+        (*p).baris = 1
+        (*p).kolom = 0
+        (*p).selesai = salah
+
+        kembalikan p
+    }
+
+    kembalikan slot sebagai <ParserRingkas>
+}
+
+
+fs parser_set_token(p: <ParserRingkas>, jenis: token::JenisToken, nilai: rangkaian, baris: b64, kolom: b64) := kosong {
+    riskan {
+        (*p).jenis = jenis
+        g_pr_token_nilai = stdrangkaian::salin_rangkaian(nilai)
+        (*p).nilai = g_pr_token_nilai
+        (*p).baris = baris
+        (*p).kolom = kolom
+        (*p).selesai = jenis sebagai b64 == (token::AKHIR_BERKAS sebagai b64)
+    }
+}
+
+
+fs ekspresi_alokasi() := <b8> {
+    sz: b64 = util::ukuran_wajib(UKURAN_EKSPRESI_BYTE, "Ekspresi")
+    slot: <b8> = stdmemori::alokasi_nol(sz)
+    stdmemori::isi_memori(slot, 0 sebagai b8, sz)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jenis = ast::EKSPRESI_TIDAK_DIKETAHUI
+        (*e).tipe_data = types::TIDAK_DIKETAHUI
+        (*e).nama = ""
+        (*e).kiri = nihil sebagai <b8>
+        (*e).kanan = nihil sebagai <b8>
+        (*e).operan = nihil sebagai <b8>
+        (*e).argumen = nihil sebagai <b8>
+        (*e).jumlah_argumen = 0
+        (*e).apakah_negatif = salah
+        p_ns: <b64> = (&((*e).nama_sistem)) sebagai <b64>
+        *p_ns = 0
+        p_ta: <b64> = (&((*e).templat_asm)) sebagai <b64>
+        *p_ta = 0
+    }
+
+    kembalikan slot
+}
+
+
+fs ordinal_ke_jenis_expr(ord: b64) := ast::JenisEkspresi {
+    jika ord == (ast::EKSPRESI_INT sebagai b64) { kembalikan ast::EKSPRESI_INT }
+    jika ord == (ast::EKSPRESI_RANGKAIAN sebagai b64) { kembalikan ast::EKSPRESI_RANGKAIAN }
+    jika ord == (ast::EKSPRESI_KARAKTER sebagai b64) { kembalikan ast::EKSPRESI_KARAKTER }
+    jika ord == (ast::EKSPRESI_BENSAL sebagai b64) { kembalikan ast::EKSPRESI_BENSAL }
+    jika ord == (ast::EKSPRESI_VAR sebagai b64) { kembalikan ast::EKSPRESI_VAR }
+    jika ord == (ast::EKSPRESI_NIHIL sebagai b64) { kembalikan ast::EKSPRESI_NIHIL }
+    jika ord == (ast::EKSPRESI_TAMBAH sebagai b64) { kembalikan ast::EKSPRESI_TAMBAH }
+    jika ord == (ast::EKSPRESI_KURANG sebagai b64) { kembalikan ast::EKSPRESI_KURANG }
+    jika ord == (ast::EKSPRESI_KALI sebagai b64) { kembalikan ast::EKSPRESI_KALI }
+    jika ord == (ast::EKSPRESI_BAGI sebagai b64) { kembalikan ast::EKSPRESI_BAGI }
+    jika ord == (ast::EKSPRESI_MODULO sebagai b64) { kembalikan ast::EKSPRESI_MODULO }
+    jika ord == (ast::EKSPRESI_PANGKAT sebagai b64) { kembalikan ast::EKSPRESI_PANGKAT }
+    jika ord == (ast::EKSPRESI_BIT_DAN sebagai b64) { kembalikan ast::EKSPRESI_BIT_DAN }
+    jika ord == (ast::EKSPRESI_BIT_ATAU sebagai b64) { kembalikan ast::EKSPRESI_BIT_ATAU }
+    jika ord == (ast::EKSPRESI_XOR sebagai b64) { kembalikan ast::EKSPRESI_XOR }
+    jika ord == (ast::EKSPRESI_GESER_KIRI sebagai b64) { kembalikan ast::EKSPRESI_GESER_KIRI }
+    jika ord == (ast::EKSPRESI_GESER_KANAN sebagai b64) { kembalikan ast::EKSPRESI_GESER_KANAN }
+    jika ord == (ast::EKSPRESI_LOGIKA_DAN sebagai b64) { kembalikan ast::EKSPRESI_LOGIKA_DAN }
+    jika ord == (ast::EKSPRESI_LOGIKA_ATAU sebagai b64) { kembalikan ast::EKSPRESI_LOGIKA_ATAU }
+    jika ord == (ast::EKSPRESI_SAMA_PERSIS sebagai b64) { kembalikan ast::EKSPRESI_SAMA_PERSIS }
+    jika ord == (ast::EKSPRESI_TIDAK_SAMA sebagai b64) { kembalikan ast::EKSPRESI_TIDAK_SAMA }
+    jika ord == (ast::EKSPRESI_LEBIH_KECIL sebagai b64) { kembalikan ast::EKSPRESI_LEBIH_KECIL }
+    jika ord == (ast::EKSPRESI_LEBIH_KECIL_SAMA sebagai b64) { kembalikan ast::EKSPRESI_LEBIH_KECIL_SAMA }
+    jika ord == (ast::EKSPRESI_LEBIH_BESAR sebagai b64) { kembalikan ast::EKSPRESI_LEBIH_BESAR }
+    jika ord == (ast::EKSPRESI_LEBIH_BESAR_SAMA sebagai b64) { kembalikan ast::EKSPRESI_LEBIH_BESAR_SAMA }
+    jika ord == (ast::EKSPRESI_SAMA_DENGAN sebagai b64) { kembalikan ast::EKSPRESI_SAMA_DENGAN }
+    jika ord == (ast::EKSPRESI_TAMBAH_SAMA sebagai b64) { kembalikan ast::EKSPRESI_TAMBAH_SAMA }
+    jika ord == (ast::EKSPRESI_KURANG_SAMA sebagai b64) { kembalikan ast::EKSPRESI_KURANG_SAMA }
+    jika ord == (ast::EKSPRESI_KALI_SAMA sebagai b64) { kembalikan ast::EKSPRESI_KALI_SAMA }
+    jika ord == (ast::EKSPRESI_BAGI_SAMA sebagai b64) { kembalikan ast::EKSPRESI_BAGI_SAMA }
+    jika ord == (ast::EKSPRESI_MODULO_SAMA sebagai b64) { kembalikan ast::EKSPRESI_MODULO_SAMA }
+    jika ord == (ast::EKSPRESI_DAN_SAMA sebagai b64) { kembalikan ast::EKSPRESI_DAN_SAMA }
+    jika ord == (ast::EKSPRESI_ATAU_SAMA sebagai b64) { kembalikan ast::EKSPRESI_ATAU_SAMA }
+    jika ord == (ast::EKSPRESI_XOR_SAMA sebagai b64) { kembalikan ast::EKSPRESI_XOR_SAMA }
+    jika ord == (ast::EKSPRESI_GESER_KIRI_SAMA sebagai b64) { kembalikan ast::EKSPRESI_GESER_KIRI_SAMA }
+    jika ord == (ast::EKSPRESI_GESER_KANAN_SAMA sebagai b64) { kembalikan ast::EKSPRESI_GESER_KANAN_SAMA }
+    jika ord == (ast::EKSPRESI_NEGATIF sebagai b64) { kembalikan ast::EKSPRESI_NEGATIF }
+    jika ord == (ast::EKSPRESI_TIDAK sebagai b64) { kembalikan ast::EKSPRESI_TIDAK }
+    jika ord == (ast::EKSPRESI_BIT_TIDAK sebagai b64) { kembalikan ast::EKSPRESI_BIT_TIDAK }
+    jika ord == (ast::EKSPRESI_BIT_BALIK sebagai b64) { kembalikan ast::EKSPRESI_BIT_BALIK }
+    jika ord == (ast::EKSPRESI_TERNARY sebagai b64) { kembalikan ast::EKSPRESI_TERNARY }
+    jika ord == (ast::EKSPRESI_FLOAT sebagai b64) { kembalikan ast::EKSPRESI_FLOAT }
+    jika ord == (ast::EKSPRESI_WADAH sebagai b64) { kembalikan ast::EKSPRESI_WADAH }
+    jika ord == (ast::EKSPRESI_PANGGIL sebagai b64) { kembalikan ast::EKSPRESI_PANGGIL }
+    jika ord == (ast::EKSPRESI_PANGGIL_METHOD sebagai b64) { kembalikan ast::EKSPRESI_PANGGIL_METHOD }
+    jika ord == (ast::EKSPRESI_FIELD sebagai b64) { kembalikan ast::EKSPRESI_FIELD }
+    jika ord == (ast::EKSPRESI_INDEKS sebagai b64) { kembalikan ast::EKSPRESI_INDEKS }
+    jika ord == (ast::EKSPRESI_RENTANG sebagai b64) { kembalikan ast::EKSPRESI_RENTANG }
+    jika ord == (ast::EKSPRESI_STRUKTUR sebagai b64) { kembalikan ast::EKSPRESI_STRUKTUR }
+    jika ord == (ast::EKSPRESI_SEBAGAI sebagai b64) { kembalikan ast::EKSPRESI_SEBAGAI }
+    jika ord == (ast::EKSPRESI_ALAMAT_DARI sebagai b64) { kembalikan ast::EKSPRESI_ALAMAT_DARI }
+    jika ord == (ast::EKSPRESI_DEREF sebagai b64) { kembalikan ast::EKSPRESI_DEREF }
+    jika ord == (ast::EKSPRESI_RANGKAIAN_INTERPOLASI sebagai b64) { kembalikan ast::EKSPRESI_RANGKAIAN_INTERPOLASI }
+    jika ord == (ast::EKSPRESI_TUPEL sebagai b64) { kembalikan ast::EKSPRESI_TUPEL }
+    jika ord == (ast::EKSPRESI_SUSUNAN sebagai b64) { kembalikan ast::EKSPRESI_SUSUNAN }
+    jika ord == (ast::EKSPRESI_SEMAI sebagai b64) { kembalikan ast::EKSPRESI_SEMAI }
+    jika ord == (ast::EKSPRESI_KIRIM sebagai b64) { kembalikan ast::EKSPRESI_KIRIM }
+    jika ord == (ast::EKSPRESI_UKURAN sebagai b64) { kembalikan ast::EKSPRESI_UKURAN }
+    jika ord == (ast::EKSPRESI_TIPEDARI sebagai b64) { kembalikan ast::EKSPRESI_TIPEDARI }
+    jika ord == (ast::EKSPRESI_CLOSURE sebagai b64) { kembalikan ast::EKSPRESI_CLOSURE }
+
+    kembalikan ast::EKSPRESI_TIDAK_DIKETAHUI
+}
+
+
+fs ekspresi_baru(jenis_ord: b64) := <b8> {
+    slot: <b8> = ekspresi_alokasi()
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jenis = ordinal_ke_jenis_expr(jenis_ord)
+    }
+
+    kembalikan slot
+}
+
+
+fs ekspresi_bebaskan(e: <b8>) := kosong {
+    jika e != nihil sebagai <b8> {
+        riskan {
+            ex: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+            jika (*ex).argumen != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*ex).argumen)
+                (*ex).argumen = nihil sebagai <b8>
+            }
+            jika (*ex).nama_argumen != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*ex).nama_argumen)
+                (*ex).nama_argumen = nihil sebagai <b8>
+            }
+            stdmemori::bebaskan(e)
+        }
+    }
+}
+
+
+fs interpolasi_tambah_arg(root: <b8>, anak: <b8>) := kosong {
+    jika root == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    jika anak == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        e: <ast::Ekspresi> = root sebagai <ast::Ekspresi>
+        n: b64 = (*e).jumlah_argumen
+        baru_kap: b64 = n + 1
+        baru: <b8> = stdmemori::alokasi_nol(baru_kap * 8)
+        jika n > 0 && (*e).argumen != (nihil sebagai <b8>) {
+            stdmemori::salin_memori(baru, (*e).argumen, n * 8)
+        }
+        jika (*e).argumen != nihil sebagai <b8> {
+            stdmemori::bebaskan((*e).argumen)
+        }
+        (*e).argumen = baru
+        slot: <b64> = util::slot_pada(baru, n) sebagai <b64>
+        (*slot) = anak sebagai b64
+        (*e).jumlah_argumen = n + 1
+    }
+}
+
+
+fs buat_interpolasi(baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_RANGKAIAN_INTERPOLASI sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).baris = baris
+        (*e).kolom = kolom
+        (*e).tipe_data = types::RANGKAIAN
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_literal(jenis_ord: b64, teks: rangkaian, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = ekspresi_baru(jenis_ord)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).nama = teks
+        (*e).baris = baris
+        (*e).kolom = kolom
+        jika jenis_ord == (ast::EKSPRESI_INT sebagai b64) {
+            (*e).nilai_bilangan = helpers_parser::parse_integer_teks(teks)
+        }
+        jika jenis_ord == (ast::EKSPRESI_FLOAT sebagai b64) {
+            (*e).nilai_pecahan = helpers_parser::parse_float_teks(teks)
+        }
+        jika jenis_ord == (ast::EKSPRESI_KARAKTER sebagai b64) {
+
+            jika teks.panjang() > 0 {
+                (*e).nilai_karakter = teks[0] sebagai b8
+                (*e).nilai_bita = teks[0] sebagai b8
+            }
+        }
+        jika jenis_ord == (ast::EKSPRESI_BENSAL sebagai b64) {
+            jika stdrangkaian::erangkaian(teks, "benar") {
+                (*e).nilai_bilangan = 1
+            }
+        }
+    }
+
+    kembalikan slot
+}
+
+fs buat_binop(jenis_ord: b64, kiri: <b8>, kanan: <b8>, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = ekspresi_baru(jenis_ord)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).kiri = kiri
+        (*e).kanan = kanan
+        (*e).baris = baris
+        (*e).kolom = kolom
+    }
+
+    kembalikan slot
+}
+
+
+fs parse_primer(p: <ParserRingkas>) := <b8> {
+    hasil: <b8> = ekspresi_baru(ast::EKSPRESI_TIDAK_DIKETAHUI sebagai b64)
+    riskan {
+        teks_token: rangkaian = ringkas_nilai(p)
+        baris: b64 = ringkas_baris(p)
+        kolom: b64 = ringkas_kolom(p)
+        v: b64 = ringkas_jenis(p)
+        jika v == (token::ANGKA sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            ada_titik: bensal = salah
+            ni: b64 = teks_token.panjang()
+            ii: b64 = 0
+            selagi ii < ni {
+                jika teks_token[ii] == '.' {
+                    ada_titik = benar
+                    hentikan
+                }
+                ii = ii + 1
+            }
+            jika ada_titik {
+                hasil = buat_literal(ast::EKSPRESI_FLOAT sebagai b64, teks_token, baris, kolom)
+            } lainnya {
+                hasil = buat_literal(ast::EKSPRESI_INT sebagai b64, teks_token, baris, kolom)
+            }
+        }
+        jika v == (token::RANGKAIAN_KATA sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_RANGKAIAN sebagai b64, teks_token, baris, kolom)
+        }
+        jika v == (token::KARAKTER_TUNGGAL sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_KARAKTER sebagai b64, teks_token, baris, kolom)
+        }
+        jika v == (token::PENGENAL sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_VAR sebagai b64, teks_token, baris, kolom)
+            jika stdrangkaian::erangkaian(teks_token, "ukurandari") {
+                hasil = buat_literal(ast::EKSPRESI_UKURAN sebagai b64, teks_token, baris, kolom)
+            }
+            jika stdrangkaian::erangkaian(teks_token, "tipedari") {
+                hasil = buat_literal(ast::EKSPRESI_TIPEDARI sebagai b64, teks_token, baris, kolom)
+            }
+        }
+        jika v == (token::KATA_KUNCI sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_VAR sebagai b64, teks_token, baris, kolom)
+            jika stdrangkaian::erangkaian(teks_token, "benar") {
+                hasil = buat_literal(ast::EKSPRESI_BENSAL sebagai b64, teks_token, baris, kolom)
+            }
+            jika stdrangkaian::erangkaian(teks_token, "salah") {
+                hasil = buat_literal(ast::EKSPRESI_BENSAL sebagai b64, teks_token, baris, kolom)
+            }
+            jika stdrangkaian::erangkaian(teks_token, "nihil") {
+                hasil = buat_literal(ast::EKSPRESI_NIHIL sebagai b64, teks_token, baris, kolom)
+            }
+            jika stdrangkaian::erangkaian(teks_token, "ukurandari") {
+                hasil = buat_literal(ast::EKSPRESI_UKURAN sebagai b64, teks_token, baris, kolom)
+            }
+            jika stdrangkaian::erangkaian(teks_token, "tipedari") {
+                hasil = buat_literal(ast::EKSPRESI_TIPEDARI sebagai b64, teks_token, baris, kolom)
+            }
+        }
+        jika v == (token::KURUNG_BUKA sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_WADAH sebagai b64, "(", baris, kolom)
+        }
+        jika v == (token::TIDAK sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_TIDAK sebagai b64, "!", baris, kolom)
+        }
+        jika v == (token::BIT_TIDAK sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_BIT_TIDAK sebagai b64, "~", baris, kolom)
+        }
+        jika v == (token::BIT_BALIK sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_BIT_BALIK sebagai b64, "~\\", baris, kolom)
+        }
+        jika v == (token::KURANG sebagai b64) {
+            ekspresi_bebaskan(hasil)
+            hasil = buat_literal(ast::EKSPRESI_NEGATIF sebagai b64, "-", baris, kolom)
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs buat_unary(jenis_ord: b64, operan_arg: <b8>, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = ekspresi_baru(jenis_ord)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).operan = operan_arg
+        (*e).baris = baris
+        (*e).kolom = kolom
+        jika jenis_ord == (ast::EKSPRESI_NEGATIF sebagai b64) {
+            (*e).apakah_negatif = benar
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_wadah(operan_arg: <b8>, baris: b64, kolom: b64) := <b8> {
+
+    kembalikan buat_unary(ast::EKSPRESI_WADAH sebagai b64, operan_arg, baris, kolom)
+}
+
+
+fs buat_panggil(nama: rangkaian, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_PANGGIL sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).nama = nama
+        (*e).tipe_data = types::TIDAK_DIKETAHUI
+        (*e).jumlah_argumen = 0
+        (*e).argumen = nihil sebagai <b8>
+        (*e).operan = nihil sebagai <b8>
+        (*e).baris = baris
+        (*e).kolom = kolom
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_panggil_1(nama: rangkaian, arg0: <b8>, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = buat_panggil(nama, baris, kolom)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jumlah_argumen = 1
+        (*e).operan = arg0
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_panggil_2(
+    nama:  rangkaian,
+    arg0:  <b8>,
+    arg1:  <b8>,
+    baris: b64,
+    kolom: b64
+) := <b8> {
+    slot: <b8> = buat_panggil(nama, baris, kolom)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jumlah_argumen = 2
+        (*e).operan = arg0
+        (*e).kanan = arg1
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_closure(
+    body:    <b8>,
+    params:  <b8>,
+    nparams: b64,
+    baris:   b64,
+    kolom:   b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_CLOSURE sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).operan                      = body
+        (*e).kanan                      = nihil sebagai <b8>
+        (*e).argumen                    = params
+        (*e).jumlah_argumen             = nparams
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+        (*e).tipe_data                  = types::TIDAK_DIKETAHUI
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_closure_blok(
+    tubuh_blok: <b8>,
+    params:     <b8>,
+    nparams:    b64,
+    baris:      b64,
+    kolom:      b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_CLOSURE sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).operan                      = nihil sebagai <b8>
+        (*e).kanan                      = tubuh_blok
+        (*e).argumen                    = params
+        (*e).jumlah_argumen             = nparams
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+        (*e).tipe_data                  = types::TIDAK_DIKETAHUI
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_panggil_3(
+    nama:  rangkaian,
+    arg0:  <b8>,
+    arg1:  <b8>,
+    arg2:  <b8>,
+    baris: b64,
+    kolom: b64
+) := <b8> {
+    slot: <b8> = buat_panggil(nama, baris, kolom)
+    arr: <b8> = stdmemori::alokasi_nol(24)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        s0: <b64> = (arr sebagai b64) sebagai <b64>
+        s1: <b64> = (arr sebagai b64 + 8) sebagai <b64>
+        s2: <b64> = (arr sebagai b64 + 16) sebagai <b64>
+        (*s0) = arg0 sebagai b64
+        (*s1) = arg1 sebagai b64
+        (*s2) = arg2 sebagai b64
+        (*e).jumlah_argumen = 3
+        (*e).operan = arg0
+        (*e).kanan = arg1
+        (*e).argumen = arr
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_panggil_n(
+    nama:  rangkaian,
+    arr:   <b8>,
+    n:     b64,
+    baris: b64,
+    kolom: b64
+) := <b8> {
+    slot: <b8> = buat_panggil(nama, baris, kolom)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jumlah_argumen = n
+        (*e).argumen = arr
+        jika n >= 1 {
+            s0: <b64> = (arr sebagai b64) sebagai <b64>
+            (*e).operan = (*s0) sebagai <b8>
+        }
+        jika n >= 2 {
+            s1: <b64> = (arr sebagai b64 + 8) sebagai <b64>
+            (*e).kanan = (*s1) sebagai <b8>
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_panggil_callee(
+    callee: <b8>,
+    arr:    <b8>,
+    n:      b64,
+    baris:  b64,
+    kolom:  b64
+) := <b8> {
+    slot: <b8> = buat_panggil_n("", arr, n, baris, kolom)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).kiri = callee
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_panggil_method(
+    receiver:    <b8>,
+    nama_metode: rangkaian,
+    arr:         <b8>,
+    n:           b64,
+    baris:       b64,
+    kolom:       b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_PANGGIL_METHOD sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).kiri                       = receiver
+        (*e).nama                       = nama_metode
+        (*e).jumlah_argumen             = n
+        (*e).argumen                    = arr
+        (*e).tipe_data                  = types::TIDAK_DIKETAHUI
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+        jika n >= 1 {
+            s0: <b64> = (arr sebagai b64) sebagai <b64>
+            (*e).operan = (*s0) sebagai <b8>
+        }
+        jika n >= 2 {
+            s1: <b64> = (arr sebagai b64 + 8) sebagai <b64>
+            (*e).kanan = (*s1) sebagai <b8>
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_field(kiri: <b8>, nama: rangkaian, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_FIELD sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).kiri                       = kiri
+        (*e).nama                       = nama
+        (*e).tipe_data                  = types::TIDAK_DIKETAHUI
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_indeks(kiri: <b8>, indeks: <b8>, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_INDEKS sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).kiri                       = kiri
+        (*e).kanan                      = indeks
+        (*e).tipe_data                  = types::TIDAK_DIKETAHUI
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_rentang(
+    basis:    <b8>,
+    mulai:    <b8>,
+    akhir:    <b8>,
+    inklusif: bensal,
+    baris:    b64,
+    kolom:    b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_RENTANG sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).apakah_negatif = inklusif
+        (*e).apakah_mutable = inklusif
+        (*e).tipe_data = types::TIDAK_DIKETAHUI
+        (*e).baris = baris
+        (*e).kolom = kolom
+        jika basis == nihil sebagai <b8> {
+            (*e).kiri = mulai
+            (*e).kanan = akhir
+            (*e).operan = nihil sebagai <b8>
+        } lainnya {
+            (*e).kiri = basis
+            (*e).kanan = mulai
+            (*e).operan = akhir
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_tupel(
+    arr:   <b8>,
+    n:     b64,
+    baris: b64,
+    kolom: b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_TUPEL sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jenis = ast::EKSPRESI_TUPEL
+        (*e).jumlah_argumen = n
+        (*e).argumen = arr
+        (*e).tipe_data = types::TUPEL
+        (*e).baris = baris
+        (*e).kolom = kolom
+        jika n >= 1 {
+            s0: <b64> = (arr sebagai b64) sebagai <b64>
+            (*e).operan = (*s0) sebagai <b8>
+        }
+        jika n >= 2 {
+            s1: <b64> = (arr sebagai b64 + 8) sebagai <b64>
+            (*e).kanan = (*s1) sebagai <b8>
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_susunan(
+    arr:   <b8>,
+    n:     b64,
+    baris: b64,
+    kolom: b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_SUSUNAN sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jumlah_argumen             = n
+        (*e).argumen                    = arr
+        (*e).tipe_data                  = types::SUSUNAN
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+        jika n >= 1 {
+            s0: <b64> = (arr sebagai b64) sebagai <b64>
+            (*e).operan = (*s0) sebagai <b8>
+        }
+        jika n >= 2 {
+            s1: <b64> = (arr sebagai b64 + 8) sebagai <b64>
+            (*e).kanan = (*s1) sebagai <b8>
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_pasangan(
+    arr:        <b8>,
+    n:          b64,
+    kunci_blob: rangkaian,
+    baris:      b64,
+    kolom:      b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_SUSUNAN sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jumlah_argumen             = n
+        (*e).argumen                    = arr
+        (*e).tipe_data                  = types::PASANGAN
+        (*e).ukuran_susunan             = n
+        (*e).nama                       = stdrangkaian::salin_rangkaian(kunci_blob)
+        (*e).nama_sistem                = stdrangkaian::salin_rangkaian(kunci_blob)
+        (*e).nama_tipe_resolve          = "pasangan"
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+        jika n >= 1 {
+            s0: <b64> = (arr sebagai b64) sebagai <b64>
+            (*e).operan = (*s0) sebagai <b8>
+        }
+        jika n >= 2 {
+            s1: <b64> = (arr sebagai b64 + 8) sebagai <b64>
+            (*e).kanan = (*s1) sebagai <b8>
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_deref(operan_arg: <b8>, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = buat_unary(ast::EKSPRESI_DEREF sebagai b64, operan_arg, baris, kolom)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).jenis_riskan               = ast::RISKAN_DEREF_PENUNJUK
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_alamat(operan_arg: <b8>, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = buat_unary(ast::EKSPRESI_ALAMAT_DARI sebagai b64, operan_arg, baris, kolom)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).apakah_penunjuk            = benar
+        (*e).kedalaman_penunjuk         = 1
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_sebagai(operan_arg: <b8>, nama_tipe: rangkaian, baris: b64, kolom: b64) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_SEBAGAI sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).operan                      = operan_arg
+        (*e).nama                       = nama_tipe
+        (*e).nama_tipe_resolve          = nama_tipe
+        (*e).tipe_data                  = types::TIDAK_DIKETAHUI
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_ternary(
+    kond:         <b8>,
+    cabang_benar: <b8>,
+    cabang_salah: <b8>,
+    baris:        b64,
+    kolom:        b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_TERNARY sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).operan                      = kond
+        (*e).kiri                       = cabang_benar
+        (*e).kanan                      = cabang_salah
+        (*e).tipe_data                  = types::TIDAK_DIKETAHUI
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+    }
+
+    kembalikan slot
+}
+
+
+fs buat_agregat(
+    nama_struk: rangkaian,
+    v0:         <b8>,
+    v1:         <b8>,
+    n_field:    b64,
+    baris:      b64,
+    kolom:      b64
+) := <b8> {
+    slot: <b8> = ekspresi_baru(ast::EKSPRESI_STRUKTUR sebagai b64)
+    riskan {
+        e: <ast::Ekspresi> = slot sebagai <ast::Ekspresi>
+        (*e).nama                       = nama_struk
+        (*e).operan                      = v0
+        (*e).kanan                      = v1
+        (*e).jumlah_argumen             = n_field
+        (*e).tipe_data                  = types::STRUKTUR
+        (*e).nama_tipe_resolve          = nama_struk
+        (*e).baris                      = baris
+        (*e).kolom                      = kolom
+    }
+
+    kembalikan slot
+}
+
+
+fs ekspresi_tag(e: <b8>) := b64 {
+    jika e == nihil sebagai <b8> {
+
+        kembalikan ast::EKSPRESI_TIDAK_DIKETAHUI sebagai b64
+    }
+    hasil: b64 = 0
+    riskan {
+        x: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+        hasil = (*x).jenis sebagai b64
+    }
+
+    kembalikan hasil
+}
+
+
+fs ekspresi_dalam(e: <b8>) := <b8> {
+    jika e == nihil sebagai <b8> {
+
+        kembalikan nihil sebagai <b8>
+    }
+    hasil: <b8> = nihil sebagai <b8>
+    riskan {
+        x: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+        hasil = (*x).operan
+    }
+
+    kembalikan hasil
+}
+
+
+fs parse_dengan_preseden(p: <ParserRingkas>, min_prec: b64) := <b8> {
+    _mp: b64 = min_prec
+
+    kembalikan parse_primer(p)
+}

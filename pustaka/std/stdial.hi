@@ -1,0 +1,140 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Bantuan koneksi jaringan berbatas waktu (dialer TCP/TLS). */
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+butuh "std/stdnet"
+butuh "std/stdresolv"
+
+rahasia fs _dial_ip(host: rangkaian, keluar: <tb32>) := bensal {
+    ip: tb32 = 0 sebagai tb32
+    coba {
+        stdnet::ip_dari_teks(host, &ip)
+    } tangkap e {
+        kembalikan salah
+    }
+    *keluar = ip
+    kembalikan benar
+}
+
+rahasia fs _dial_dns(host: rangkaian, keluar: <tb32>) := bensal {
+    raw: <b8> = nihil sebagai <b8>
+    riskan {
+        raw = stdmemori::alokasi_nol(4)
+    }
+    jika raw == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    ok: bensal = benar
+    coba {
+        stdresolv::urai_a(host, raw)
+    } tangkap e {
+        ok = salah
+    }
+    ip: b64 = 0
+    jika ok {
+        i: b64 = 0
+        selagi i < 4 {
+            b: b64 = 0
+            riskan {
+                b = ((*(raw + i)) sebagai b64) & 255
+            }
+            ip = (ip << 8) | b
+            i = i + 1
+        }
+    }
+    riskan {
+        stdmemori::bebaskan(raw)
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    *keluar = ip sebagai tb32
+    kembalikan benar
+}
+
+fs dial(host: rangkaian, port: tb16, batas_ms: b64) := b64 {
+    fd: b64 = stdnet::tcpstopkontak(1)
+    jika fd < 0 {
+        kembalikan fd
+    }
+    ip: tb32 = 0 sebagai tb32
+    jika _dial_ip(host, &ip) == salah {
+        jika _dial_dns(host, &ip) == salah {
+            stdnet::tcptutup(fd)
+            kembalikan -2
+        }
+    }
+    rc: b64 = stdnet::tcpsambung_batas(fd, ip, port, batas_ms)
+    jika rc != 0 {
+        stdnet::tcptutup(fd)
+        kembalikan rc
+    }
+    jika stdnet::tcpbatas_waktu(fd, batas_ms, batas_ms) != 0 {
+        stdnet::tcptutup(fd)
+        kembalikan -5
+    }
+    kembalikan fd
+}
+
+fs baca_batas(fd: b64, buf: <b8>, n: b64, ms: b64) := b64 {
+    jika buf == (nihil sebagai <b8>) || n < 0 {
+        kembalikan -22
+    }
+    stdnet::tcpbatas_waktu(fd, ms, ms)
+    got: b64 = 0
+    selagi got < n {
+        r: b64 = stdnet::tcpbaca_ptr(fd, buf + got, n - got)
+        jika r < 0 {
+            jika r == -4 {
+            } lainnya {
+                kembalikan r
+            }
+        } lain jika r == 0 {
+            hentikan
+        } lainnya {
+            got = got + r
+        }
+    }
+    kembalikan got
+}
+
+fs tulis_batas(fd: b64, buf: <b8>, n: b64, ms: b64) := b64 {
+    jika buf == (nihil sebagai <b8>) || n < 0 {
+        kembalikan -22
+    }
+    stdnet::tcpbatas_waktu(fd, ms, ms)
+    got: b64 = 0
+    selagi got < n {
+        r: b64 = 0
+        riskan {
+            r = osport::__write(fd, buf + got, n - got)
+        }
+        jika r < 0 {
+            jika r == -4 {
+            } lainnya {
+                kembalikan r
+            }
+        } lain jika r == 0 {
+            hentikan
+        } lainnya {
+            got = got + r
+        }
+    }
+    kembalikan got
+}

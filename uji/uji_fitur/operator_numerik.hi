@@ -1,0 +1,189 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * uji/x86_64/operator_numerik.hi — unit test lengkap operator numerik Gen2.
+ * Host: Linux x86_64.
+ *
+ * Cakupan:
+ *   Aritmetika: + - * / % **  unary -
+ *   Bit:        & | ^ << >> ~ ~\
+ *   Banding:    == != < <= > >=
+ *   Majemuk:    += -= *= /= %= &= |= ^= <<= >>=
+ *   Tip:        b64 (utama), b8 sempit, tb64 unsigned, a64 float tepat-biner
+ *
+ * Aman: tanpa /0; shift < lebar tip; float hanya nilai tepat-biner.
+ * Gate: cetak OK_OPERATOR_NUMERIK · EC=0
+ */
+butuh "std/stdio"
+
+fs gagal(kode: b64, msg: rangkaian) := b64 {
+    stdio::cetak("FAIL ")
+    stdio::cetak(msg)
+    stdio::cetak("\n")
+    kembalikan kode
+}
+
+fs utama() := b64 {
+    /* ========== 1. Aritmetika b64 ========== */
+     a: b64 = 10
+     b: b64 = 3
+    jika a + b != 13 { kembalikan gagal(1, "add") }
+    jika a - b != 7 { kembalikan gagal(2, "sub") }
+    jika a * b != 30 { kembalikan gagal(3, "mul") }
+    jika a / b != 3 { kembalikan gagal(4, "div") }
+    jika a % b != 1 { kembalikan gagal(5, "mod") }
+    jika -a != 0 - 10 { kembalikan gagal(6, "neg") }
+    jika 2 ** 8 != 256 { kembalikan gagal(7, "pow") }
+    jika 5 ** 0 != 1 { kembalikan gagal(8, "pow0") }
+    jika 7 ** 1 != 7 { kembalikan gagal(9, "pow1") }
+
+    /* Negatif bertanda */
+     n: b64 = 0 - 12
+     m: b64 = 5
+    jika n + m != 0 - 7 { kembalikan gagal(10, "add_neg") }
+    jika n - m != 0 - 17 { kembalikan gagal(11, "sub_neg") }
+    jika n * m != 0 - 60 { kembalikan gagal(12, "mul_neg") }
+    jika n / m != 0 - 2 { kembalikan gagal(13, "div_neg") }
+    jika -n != 12 { kembalikan gagal(14, "neg_neg") }
+
+    /* Preseden: * sebelum + */
+    jika 2 + 3 * 4 != 14 { kembalikan gagal(15, "prec_mul") }
+    jika (2 + 3) * 4 != 20 { kembalikan gagal(16, "prec_par") }
+    jika 20 / 2 * 3 != 30 { kembalikan gagal(17, "prec_div_mul") }
+
+    /* ========== 2. Bitwise b64 ========== */
+     x: b64 = 0b1100
+     y: b64 = 0b1010
+    jika (x & y) != 0b1000 { kembalikan gagal(20, "and") }
+    jika (x | y) != 0b1110 { kembalikan gagal(21, "or") }
+    jika (x ^ y) != 0b0110 { kembalikan gagal(22, "xor") }
+    jika (1 << 4) != 16 { kembalikan gagal(23, "shl") }
+    jika (32 >> 2) != 8 { kembalikan gagal(24, "shr") }
+
+     z0: b64 = 0
+    jika (~z0) != 0 - 1 { kembalikan gagal(25, "bitnot") }
+
+     satu: b64 = 1
+     br: b64 = ~\satu
+     ex_br: b64 = 1
+    ex_br = ex_br << 63
+    jika br != ex_br { kembalikan gagal(26, "bitrev") }
+
+    /* ========== 3. Banding b64 ========== */
+    jika (a == 10) == salah { kembalikan gagal(30, "eq") }
+    jika (a != b) == salah { kembalikan gagal(31, "ne") }
+    jika (a > b) == salah { kembalikan gagal(32, "gt") }
+    jika (a >= 10) == salah { kembalikan gagal(33, "ge") }
+    jika (b < a) == salah { kembalikan gagal(34, "lt") }
+    jika (b <= 3) == salah { kembalikan gagal(35, "le") }
+    jika (a < b) == benar { kembalikan gagal(36, "lt_false") }
+
+    /* ========== 4. Penugasan majemuk b64 ========== */
+     v: b64 = 10
+    v += 5
+    jika v != 15 { kembalikan gagal(40, "add_assign") }
+    v -= 3
+    jika v != 12 { kembalikan gagal(41, "sub_assign") }
+    v *= 2
+    jika v != 24 { kembalikan gagal(42, "mul_assign") }
+    v /= 4
+    jika v != 6 { kembalikan gagal(43, "div_assign") }
+    v %= 4
+    jika v != 2 { kembalikan gagal(44, "mod_assign") }
+
+     w: b64 = 0b1111
+    w &= 0b1100
+    jika w != 0b1100 { kembalikan gagal(45, "and_assign") }
+    w |= 0b0010
+    jika w != 0b1110 { kembalikan gagal(46, "or_assign") }
+    w ^= 0b0100
+    jika w != 0b1010 { kembalikan gagal(47, "xor_assign") }
+    w <<= 1
+    jika w != 0b10100 { kembalikan gagal(48, "shl_assign") }
+    w >>= 2
+    jika w != 0b101 { kembalikan gagal(49, "shr_assign") }
+
+    /* ========== 5. Tip sempit b8 (termasuk nama lokal `p`) ========== */
+     p: b8 = 20
+     qb: b8 = 6
+     s8: b8 = p + qb
+    jika s8 != 26 sebagai b8 { kembalikan gagal(50, "b8_add") }
+     d8: b8 = p / qb
+    jika d8 != 3 sebagai b8 { kembalikan gagal(51, "b8_div") }
+     m8: b8 = p % qb
+    jika m8 != 2 sebagai b8 { kembalikan gagal(52, "b8_mod") }
+     u8: b8 = 1
+     r8: b8 = ~\u8
+    jika r8 != 128 sebagai b8 { kembalikan gagal(53, "b8_bitrev") }
+     t8: b8 = 0
+     n8: b8 = ~t8
+    jika n8 != 255 sebagai b8 { kembalikan gagal(54, "b8_bitnot") }
+     xb: b8 = 0b1100
+     yb: b8 = 0b1010
+    jika (xb & yb) != (0b1000 sebagai b8) { kembalikan gagal(55, "b8_and") }
+    jika (xb | yb) != (0b1110 sebagai b8) { kembalikan gagal(56, "b8_or") }
+    jika (xb ^ yb) != (0b0110 sebagai b8) { kembalikan gagal(57, "b8_xor") }
+
+    /* ========== 6. Unsigned tb64 ========== */
+     ua: tb64 = 100 sebagai tb64
+     ub: tb64 = 7 sebagai tb64
+     us: tb64 = ua + ub
+    jika us != 107 sebagai tb64 { kembalikan gagal(60, "u_add") }
+     um: tb64 = ua * ub
+    jika um != 700 sebagai tb64 { kembalikan gagal(61, "u_mul") }
+     ud: tb64 = ua / ub
+    jika ud != 14 sebagai tb64 { kembalikan gagal(62, "u_div") }
+     ur: tb64 = ua % ub
+    jika ur != 2 sebagai tb64 { kembalikan gagal(63, "u_mod") }
+     ush: tb64 = (8 sebagai tb64) << (2 sebagai tb64)
+    jika ush != 32 sebagai tb64 { kembalikan gagal(64, "u_shl") }
+     usr: tb64 = (32 sebagai tb64) >> (2 sebagai tb64)
+    jika usr != 8 sebagai tb64 { kembalikan gagal(65, "u_shr") }
+
+    /* ========== 7. Float a64 (nilai tepat-biner) ========== */
+     fa: a64 = 1.5
+     fb: a64 = 2.0
+    jika fa + fb != 3.5 { kembalikan gagal(70, "f_add") }
+    jika fb - fa != 0.5 { kembalikan gagal(71, "f_sub") }
+    jika fa * fb != 3.0 { kembalikan gagal(72, "f_mul") }
+    jika 4.5 / 1.5 != 3.0 { kembalikan gagal(73, "f_div") }
+    jika -fa != 0.0 - 1.5 { kembalikan gagal(74, "f_neg") }
+    jika (fa < fb) == salah { kembalikan gagal(75, "f_lt") }
+    jika (fb > fa) == salah { kembalikan gagal(76, "f_gt") }
+    jika (fa == 1.5) == salah { kembalikan gagal(77, "f_eq") }
+
+    /* ========== 8. Campuran aman / identitas ========== */
+    jika 0 + a != a { kembalikan gagal(80, "id_add0") }
+    jika 1 * a != a { kembalikan gagal(81, "id_mul1") }
+    jika a - a != 0 { kembalikan gagal(82, "id_sub_self") }
+    jika (a & 0) != 0 { kembalikan gagal(83, "id_and0") }
+    jika (a | 0) != a { kembalikan gagal(84, "id_or0") }
+    jika (a ^ a) != 0 { kembalikan gagal(85, "id_xor_self") }
+    jika (a << 0) != a { kembalikan gagal(86, "id_shl0") }
+    jika (a >> 0) != a { kembalikan gagal(87, "id_shr0") }
+
+    /* Rantai majemuk */
+     r: b64 = 2
+    r += 3
+    r *= 4
+    r -= 5
+    /* (2+3)*4 - 5 = 15 */
+    jika r != 15 { kembalikan gagal(88, "chain_assign") }
+
+    stdio::cetak("OK_OPERATOR_NUMERIK\n")
+    kembalikan 0
+}

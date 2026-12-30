@@ -1,0 +1,138 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdvektor (L2): 4×b32 rapat, SIMD vs skalar, alias, tepi. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdvektor"
+
+/* Tulis 4 b32 rapat little-endian ke blok 16B (b8 stride-1). */
+rahasia fs isi4(p: <b8>, a: b64, b: b64, c: b64, d: b64) := kosong {
+    riskan {
+         i: b64 = 0
+         vals: [b64 :> 4] = [a, b, c, d]
+        selagi i < 4 {
+             v: b64 = vals[i]
+            *(p + i * 4) = (v & 255) sebagai b8
+            *(p + i * 4 + 1) = ((v >> 8) & 255) sebagai b8
+            *(p + i * 4 + 2) = ((v >> 16) & 255) sebagai b8
+            *(p + i * 4 + 3) = ((v >> 24) & 255) sebagai b8
+            i = i + 1
+        }
+    }
+}
+
+rahasia fs cek_lajur(v: <vektor[4 <: b32]>, i: b64, harap: b64) := b64 {
+     a: b64 = (stdvektor::ambil(v, i)) sebagai b64
+    jika a != harap {
+        stdio::cetak("GAGAL lajur %{i}: %{a} != %{harap}\n")
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     g: b64 = 0
+
+    /* sumber 16B rapat */
+     src: <b8> = nihil sebagai <b8>
+    riskan {
+        src = stdmemori::alokasi_nol(16) sebagai <b8>
+        isi4(src, 10, 20, 30, 40)
+    }
+
+    /* Learner: 4 lajur = 7 */
+     v0: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::siaran(7 sebagai b32, v0)
+     i: b64 = 0
+    selagi i < 4 {
+        g = g + cek_lajur(v0, i, 7)
+        i = i + 1
+    }
+
+    /* tetapkan + ambil */
+    stdvektor::tetapkan(v0, 0, 1 sebagai b32)
+    stdvektor::tetapkan(v0, 1, 2 sebagai b32)
+    stdvektor::tetapkan(v0, 2, 3 sebagai b32)
+    stdvektor::tetapkan(v0, 3, 4 sebagai b32)
+    g = g + cek_lajur(v0, 0, 1)
+    g = g + cek_lajur(v0, 3, 4)
+
+    /* muat_b8: [10,20,30,40] */
+     v1: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::muat_b8(src, v1)
+    g = g + cek_lajur(v1, 0, 10)
+    g = g + cek_lajur(v1, 1, 20)
+    g = g + cek_lajur(v1, 2, 30)
+    g = g + cek_lajur(v1, 3, 40)
+
+    /* tambah (paddd / NEON add): [1,2,3,4]+[10,20,30,40]=[11,22,33,44] */
+     v2: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::tambah(v0, v1, v2)
+    g = g + cek_lajur(v2, 0, 11)
+    g = g + cek_lajur(v2, 1, 22)
+    g = g + cek_lajur(v2, 2, 33)
+    g = g + cek_lajur(v2, 3, 44)
+
+    /* kurang (psubd / NEON sub): [10,20,30,40]-[1,2,3,4]=[9,18,27,36] */
+     v3: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::kurang(v1, v0, v3)
+    g = g + cek_lajur(v3, 0, 9)
+    g = g + cek_lajur(v3, 3, 36)
+
+    /* kali (skalar v1): [1,2,3,4]*[10,20,30,40]=[10,40,90,160] */
+     v4: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::kali(v0, v1, v4)
+    g = g + cek_lajur(v4, 0, 10)
+    g = g + cek_lajur(v4, 3, 160)
+
+    /* alias: dst == a. v0=[1,2,3,4], v1=[10,20,30,40]
+     * tambah(v0,v1,v0) → v0=[11,22,33,44] (load tuntas sebelum store) */
+     v5: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::tambah(v0, v1, v0)
+    g = g + cek_lajur(v0, 0, 11)
+    g = g + cek_lajur(v0, 1, 22)
+    g = g + cek_lajur(v0, 2, 33)
+    g = g + cek_lajur(v0, 3, 44)
+    /* v1 + v0 = [21,42,63,84] */
+    stdvektor::tambah(v1, v0, v5)
+    g = g + cek_lajur(v5, 0, 21)
+    g = g + cek_lajur(v5, 3, 84)
+
+    /* simpan_b8: lajur 2 hasil tambah = 33 */
+     dst: <b8> = nihil sebagai <b8>
+    riskan {
+        dst = stdmemori::alokasi_nol(16) sebagai <b8>
+    }
+    stdvektor::simpan_b8(v5, dst)
+     raw: b64 = 0
+    riskan { raw = ((*(dst + 8)) sebagai b64) & 255 }
+     harap_raw: b64 = (stdvektor::ambil(v5, 2)) sebagai b64
+    jika raw != (harap_raw & 255) {
+        stdio::cetak("GAGAL simpan_b8: %{raw} != %{harap_raw}\n")
+        g = g + 1
+    }
+
+    stdvektor::bebaskan(v0)
+    stdvektor::bebaskan(v1)
+    stdvektor::bebaskan(v2)
+    stdvektor::bebaskan(v3)
+    stdvektor::bebaskan(v4)
+    stdvektor::bebaskan(v5)
+    stdio::cetak("stdvektor_uji selesai, galat=%{g}\n")
+    kembalikan g
+}

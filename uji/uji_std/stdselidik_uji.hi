@@ -1,0 +1,44 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdselidik (R46): normalisasi rc, tabel nama/pesan, ringkas CLI. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdselidik"
+
+fs cek(nama_uji: rangkaian, syarat: bensal) := b64 {
+    jika syarat == salah {
+        stdio::cetak("GAGAL %{nama_uji}\n")
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     g: b64 = 0
+    g = g + cek("kode-normalisasi", stdselidik::kode(-2) == 2 && stdselidik::kode(2) == 2 && stdselidik::kode(0) == 0)
+    g = g + cek("nama-dasar", stdrangkaian::erangkaian(stdselidik::nama(-2), "ENOENT") && stdrangkaian::erangkaian(stdselidik::nama(13), "EACCES") && stdrangkaian::erangkaian(stdselidik::nama(-110), "ETIMEDOUT"))
+    g = g + cek("nama-luar", stdrangkaian::erangkaian(stdselidik::nama(777), "E?"))
+    g = g + cek("pesan-sukses", stdrangkaian::erangkaian(stdselidik::pesan(0), "Sukses"))
+    g = g + cek("pesan-enent", stdrangkaian::berisi(stdselidik::pesan(-2), "tidak ditemukan"))
+    g = g + cek("pesan-izin", stdrangkaian::berisi(stdselidik::pesan(13), "Akses ditolak"))
+    g = g + cek("pesan-port", stdrangkaian::berisi(stdselidik::pesan(-98), "sibuk"))
+     luarp: rangkaian = stdselidik::pesan(4242)
+    g = g + cek("pesan-luar-tetap-berisi", stdrangkaian::berisi(luarp, "4242"))
+    g = g + cek("ringkas-ok", stdrangkaian::erangkaian(stdselidik::ringkas(0), "OK"))
+    g = g + cek("ringkas-kode", stdrangkaian::erangkaian(stdselidik::ringkas(-2), "ENOENT: Akses") == salah && stdrangkaian::mulai_dengan(stdselidik::ringkas(-2), "ENOENT: ") && stdrangkaian::mulai_dengan(stdselidik::ringkas(4242), "E4242:"))
+    kembalikan g
+}

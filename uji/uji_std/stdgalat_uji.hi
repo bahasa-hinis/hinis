@@ -1,0 +1,133 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdgalat"
+butuh "std/stdrangkaian"
+butuh "std/stduji"
+
+fs kosong_uji() := kosong {
+}
+
+ g_pcs: [b64 :> 16]
+ g_n: b64 = 0
+
+fs jejak_rekam() := kosong {
+    /* &array-GLOBAL tak-langsung (slot pointer): pakai buffer lokal */
+     tmp: [b64 :> 16]
+    g_n = stdgalat::jejak_ambil((&tmp) sebagai <b64>, 16)
+     i: b64 = 0
+    selagi i < g_n {
+        g_pcs[i] = tmp[i]
+        i = i + 1
+    }
+}
+
+fs jejak_level3() := kosong {
+    jejak_rekam()
+}
+
+fs jejak_level2() := kosong {
+    jejak_level3()
+}
+
+fs jejak_level1() := kosong {
+    jejak_level2()
+}
+
+fs jejak_tulis3() := rangkaian {
+    kembalikan stdgalat::galat_jejak_balik()
+}
+
+fs jejak_tulis2() := rangkaian {
+    kembalikan jejak_tulis3()
+}
+
+fs jejak_tulis1() := rangkaian {
+    kembalikan jejak_tulis2()
+}
+
+fs utama() := b64 {
+    stdgalat::galat_bersihkan()
+    jika stdgalat::galat_terakhir() != "" { kembalikan 1 }
+    jika stdgalat::galat_bungkus(0 - 2, "buka konfig") != (0 - 2) { kembalikan 2 }
+    jika stdgalat::galat_bungkus(0 - 5, "jalankan server") != (0 - 5) { kembalikan 3 }
+    jika stdgalat::galat_kode_terakhir() != (0 - 5) { kembalikan 4 }
+    jika stdgalat::galat_terakhir() != "jalankan server" { kembalikan 5 }
+     lacak: rangkaian = stdgalat::galat_lacak()
+    jika !stdrangkaian::berisi(lacak, "jalankan server") { kembalikan 6 }
+    jika !stdrangkaian::berisi(lacak, "buka konfig") { kembalikan 7 }
+    jika stdgalat::galat_tempat("cfg.toml", 12, 4) != "cfg.toml:12:4" { kembalikan 9 }
+    jika stdgalat::galat_bungkus_lokasi(0 - 9, "baca konfig", "cfg.toml", 12, 4) != (0 - 9) { kembalikan 10 }
+    jika stdgalat::galat_terakhir() != "baca konfig @ cfg.toml:12:4" { kembalikan 11 }
+    stdgalat::galat_bersihkan()
+    jika stdgalat::galat_lacak() != "" { kembalikan 8 }
+    stduji::reset()
+    stduji::asersi_sama_b64(40 + 2, 42, "jumlah")
+    stduji::asersi_sama_rangkaian("halo", "halo", "sapa")
+    stduji::lewati("jaringan", "tanpa sandbox")
+    jika stduji::jumlah_lewat() != 1 { kembalikan 9 }
+    jika stduji::ukur("kosong", 100, kosong_uji) < 0 { kembalikan 10 }
+    jika stduji::lapor("galat-uji") != 0 { kembalikan 11 }
+
+    /* jejak-balik: registrasi manual + urutan bingkai */
+     f1: fs() -> kosong = jejak_level1
+     f2: fs() -> kosong = jejak_level2
+     f3: fs() -> kosong = jejak_level3
+     t1: fs() -> rangkaian = jejak_tulis1
+     t2: fs() -> rangkaian = jejak_tulis2
+     t3: fs() -> rangkaian = jejak_tulis3
+    stdgalat::jejak_daftarkan("jejak_level1", stdgalat::jejak_alamat(f1 sebagai b64))
+    stdgalat::jejak_daftarkan("jejak_level2", stdgalat::jejak_alamat(f2 sebagai b64))
+    stdgalat::jejak_daftarkan("jejak_level3", stdgalat::jejak_alamat(f3 sebagai b64))
+    stdgalat::jejak_daftarkan("jejak_tulis1", stdgalat::jejak_alamat(t1 sebagai b64))
+    stdgalat::jejak_daftarkan("jejak_tulis2", stdgalat::jejak_alamat(t2 sebagai b64))
+    stdgalat::jejak_daftarkan("jejak_tulis3", stdgalat::jejak_alamat(t3 sebagai b64))
+    stdgalat::jejak_daftarkan("", 123)
+    stdgalat::jejak_daftarkan("nol", 0)
+    stdgalat::jejak_daftarkan("jejak_level1", stdgalat::jejak_alamat(f1 sebagai b64))
+    jika stdgalat::jejak_jumlah() < 6 { kembalikan 12 }
+    jejak_level1()
+    jika g_n <= 0 { kembalikan 13 }
+    /* bingkai terdalam dulu: level3 < level2 < level1 */
+     i1: b64 = 0 - 1
+     i2: b64 = 0 - 1
+     i3: b64 = 0 - 1
+     q: b64 = 0
+    selagi q < g_n {
+         nm: rangkaian = stdgalat::jejak_nama(g_pcs[q])
+        jika stdrangkaian::erangkaian(nm, "jejak_level1") && i1 < 0 {
+            i1 = q
+        }
+        jika stdrangkaian::erangkaian(nm, "jejak_level2") && i2 < 0 {
+            i2 = q
+        }
+        jika stdrangkaian::erangkaian(nm, "jejak_level3") && i3 < 0 {
+            i3 = q
+        }
+        q = q + 1
+    }
+    jika i1 < 0 || i2 < 0 || i3 < 0 { kembalikan 14 }
+    jika !(i3 < i2 && i2 < i1) { kembalikan 15 }
+     jt: rangkaian = jejak_tulis1()
+    jika !stdrangkaian::berisi(jt, "jejak_tulis3") { kembalikan 16 }
+    jika !stdrangkaian::berisi(jt, "jejak_tulis1") { kembalikan 17 }
+    /* registrasi OTOMATIS compiler: utama terdaftar tanpa manual */
+    jika !stdrangkaian::berisi(jt, "utama") { kembalikan 18 }
+    jika stdgalat::jejak_jumlah() <= 6 { kembalikan 19 }
+    stdio::cetak("galat-uji: ok\n")
+    kembalikan 0
+}

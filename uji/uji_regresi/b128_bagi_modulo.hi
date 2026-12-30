@@ -1,0 +1,79 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji b128/tb128 bagi dan modulo runtime.
+ *
+ * Backend dulunya menolak: "B128: bag/modul dua-kata belum didukung".
+ * Sekarang restoring division di lowering (loop HIR 128 iterasi).
+ *
+ * Nilai besar dibangun saat runtime lewat parameter fungsi supaya
+ * fold-konstanta tidak menyembunyikan jalur runtime. Selain literal
+ * kecil yang bisa dicek tangan, dipakai INVARIAN q*b+r==a sehingga
+ * uji tidak bergantung pada hitungan manual (yang rawan salah).
+ *
+ * Kode balik != 0 berarti ada yang gagal. */
+butuh "std/stdio"
+
+fs rangkai(a: b64, b: b64, c: b64, d: b64) := b128 {
+     h1: b128 = a sebagai b128
+     h1 = h1 << 32
+     h1 = h1 | (b sebagai b128)
+     h1 = h1 << 32
+     h1 = h1 | (c sebagai b128)
+     h1 = h1 << 32
+    kembalikan h1 | (d sebagai b128)
+}
+
+/* Literal kecil, bisa dicek tangan: q*b+r==a langsung terlihat. */
+fs utama() := b64 {
+    /* 10^7 / 3 = 3333333 sisa 1 (3*3333333+1==10^7) */
+     a: b128 = 10000000
+     b: b128 = 3
+    jika a / b != 3333333 { kembalikan 1 }
+    jika a % b != 1 { kembalikan 2 }
+
+    /* Negatif: trunc ke nol, sisa ikut dividen */
+     na: b128 = 0 - 10000000
+    jika na / b != (0 - 3333333) { kembalikan 3 }
+    jika na % b != (0 - 1) { kembalikan 4 }
+
+    /* 123456789012345678 / 10^6 = 123456789012 sisa 345678 */
+     besar: b128 = 123456789012345678
+     sejuta: b128 = 1000000
+     qb: b128 = besar / sejuta
+     rb: b128 = besar % sejuta
+    jika qb != 123456789012 { kembalikan 5 }
+    jika rb != 345678 { kembalikan 6 }
+    jika qb * sejuta + rb != besar { kembalikan 7 }
+
+    /* Unsigned penuh */
+     u: tb128 = 7 sebagai tb128
+     v: tb128 = 3 sebagai tb128
+    jika u / v != 2 { kembalikan 8 }
+    jika u % v != 1 { kembalikan 9 }
+
+    /* Invarian pada nilai rakitan runtime (tak bisa di-fold): */
+     r1: b128 = rangkai(0, 1, 0, 123456789)
+     r2: b128 = rangkai(0, 0, 0, 1000000)
+     q1: b128 = r1 / r2
+     s1: b128 = r1 % r2
+    jika q1 * r2 + s1 != r1 { kembalikan 10 }
+    jika s1 < 0 { kembalikan 11 }
+    jika s1 >= r2 { kembalikan 12 }
+
+    stdio::cetak("b128_bagi_modulo: ok\n")
+    kembalikan 0
+}

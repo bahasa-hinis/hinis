@@ -1,0 +1,66 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji global rahasia (FIX-RA): array bare/ber-literal + struct bare.
+ * Dulu pola ini segfault (slot pointer 0) hingga ditolak guard semantik;
+ * kini init_globals mengisinya seperti global publik. */
+butuh "std/stdio"
+
+rahasia  _g_bare8: [b8 :> 16]
+rahasia  _g_bare64: [b64 :> 4]
+rahasia  _g_lit: [b64 :> 4] = [1, 2, 3, 4]
+rahasia  _g_nol: b64 = 0
+rahasia  _g_nonzero: b64 = 41
+rahasia kekal _g_konst: b64 = 41
+
+struktur Pasanganuji {
+    a: b64,
+    b: b64
+}
+
+rahasia  _g_struct: Pasanganuji
+
+ _g_pub_bare: [b8 :> 8]
+
+fs utama() := b64 {
+    /* array bare b8 tulis/baca */
+    _g_bare8[0] = 42
+    _g_bare8[15] = 7
+    jika (_g_bare8[0] - 42) != 0 { kembalikan 1 }
+    jika (_g_bare8[15] - 7) != 0 { kembalikan 2 }
+    /* array bare b64 */
+    _g_bare64[3] = 99
+    jika _g_bare64[3] != 99 { kembalikan 3 }
+    /* array ber-literal: isi awal + tulis */
+    jika _g_lit[0] != 1 || _g_lit[3] != 4 { kembalikan 4 }
+    _g_lit[1] = 20
+    jika _g_lit[1] != 20 { kembalikan 5 }
+    /* skalar rahasia nol tetap jalan */
+    jika _g_nol != 0 { kembalikan 6 }
+    _g_nol = 5
+    jika _g_nol != 5 { kembalikan 7 }
+    jika _g_nonzero != 41 { kembalikan 10 }
+    jika _g_konst != 41 { kembalikan 11 }
+    /* struct bare rahasia */
+    _g_struct.a = 5
+    _g_struct.b = 6
+    jika _g_struct.a + _g_struct.b != 11 { kembalikan 8 }
+    /* kontrol publik */
+    _g_pub_bare[7] = 9
+    jika (_g_pub_bare[7] - 9) != 0 { kembalikan 9 }
+    stdio::cetak("global rahasia: ok")
+    kembalikan 0
+}

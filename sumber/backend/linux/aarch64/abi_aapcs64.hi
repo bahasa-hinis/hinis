@@ -1,0 +1,153 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konvensi pemanggilan AAPCS64 untuk Linux aarch64 (pemetaan register argumen dan tumpukan). */
+
+butuh "../../../util/util"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+
+
+kekal REG_X0:  b64 = 0
+kekal REG_X1:  b64 = 1
+kekal REG_X2:  b64 = 2
+kekal REG_X3:  b64 = 3
+kekal REG_X4:  b64 = 4
+kekal REG_X5:  b64 = 5
+kekal REG_X6:  b64 = 6
+kekal REG_X7:  b64 = 7
+kekal REG_X8:  b64 = 8
+kekal REG_X9:  b64 = 9
+kekal REG_X10: b64 = 10
+kekal REG_X11: b64 = 11
+kekal REG_X12: b64 = 12
+kekal REG_X13: b64 = 13
+kekal REG_X14: b64 = 14
+kekal REG_X15: b64 = 15
+kekal REG_IP0: b64 = 16
+kekal REG_F0_BASE: b64 = 128
+kekal REG_F0: b64 = 128
+kekal REG_F1: b64 = 129
+kekal REG_F2: b64 = 130
+kekal REG_F3: b64 = 131
+kekal REG_F4: b64 = 132
+kekal REG_F5: b64 = 133
+kekal REG_F6: b64 = 134
+kekal REG_F7: b64 = 135
+kekal REG_V0_BASE: b64 = 160
+kekal REG_V0: b64 = 160
+kekal REG_V31: b64 = 191
+kekal REG_IP1: b64 = 17
+kekal REG_PR:  b64 = 18
+kekal REG_X19: b64 = 19
+kekal REG_X20: b64 = 20
+kekal REG_X21: b64 = 21
+kekal REG_X22: b64 = 22
+kekal REG_X23: b64 = 23
+kekal REG_X24: b64 = 24
+kekal REG_X25: b64 = 25
+kekal REG_X26: b64 = 26
+kekal REG_X27: b64 = 27
+kekal REG_X28: b64 = 28
+kekal REG_FP:  b64 = 29
+kekal REG_LR:  b64 = 30
+kekal REG_SP:  b64 = 31
+kekal REG_XZR: b64 = 31
+
+
+kekal AAPCS64_NUM_ARG_REGS: b64 = 8
+kekal AAPCS64_RETURN_REG:   b64 = 0
+kekal AAPCS64_SCRATCH_REG:  b64 = 16
+kekal AAPCS64_FRAME_REG:    b64 = 29
+kekal AAPCS64_LINK_REG:     b64 = 30
+kekal AAPCS64_STACK_REG:    b64 = 31
+
+
+kekal AAPCS64_STACK_ALIGNMENT: b64 = 16
+kekal AAPCS64_POINTER_SIZE:    b64 = 8
+
+
+kekal EM_AARCH64:                  b64 = 183
+kekal R_AARCH64_ABS64:             b64 = 257
+kekal R_AARCH64_ADR_PREL_PG_HI21:  b64 = 275
+kekal R_AARCH64_ADD_ABS_LO12_NC:   b64 = 277
+kekal R_AARCH64_JUMP26:            b64 = 282
+kekal R_AARCH64_CALL26:            b64 = 283
+
+
+fs abi_aapcs64_reg_arg(idx: b64) := b64 {
+    jika idx >= 0 && idx < AAPCS64_NUM_ARG_REGS {
+        kembalikan REG_X0 + idx
+    }
+
+    kembalikan 0
+}
+
+
+fs abi_aapcs64_is_stack_arg(idx: b64) := bensal {
+
+    kembalikan idx >= AAPCS64_NUM_ARG_REGS
+}
+
+
+fs abi_aapcs64_stack_arg_offset(idx: b64) := b64 {
+    jika idx >= AAPCS64_NUM_ARG_REGS {
+        kembalikan (idx - AAPCS64_NUM_ARG_REGS) * AAPCS64_POINTER_SIZE
+    }
+
+    kembalikan 0
+}
+
+
+fs abi_aapcs64_reg_nama(r: b64) := rangkaian {
+    jika r == REG_X0  { kembalikan "x0" }
+    jika r == REG_X1  { kembalikan "x1" }
+    jika r == REG_X2  { kembalikan "x2" }
+    jika r == REG_X3  { kembalikan "x3" }
+    jika r == REG_X4  { kembalikan "x4" }
+    jika r == REG_X5  { kembalikan "x5" }
+    jika r == REG_X6  { kembalikan "x6" }
+    jika r == REG_X7  { kembalikan "x7" }
+    jika r == REG_X8  { kembalikan "x8" }
+    jika r == REG_X9  { kembalikan "x9" }
+    jika r == REG_X10 { kembalikan "x10" }
+    jika r == REG_X11 { kembalikan "x11" }
+    jika r == REG_X12 { kembalikan "x12" }
+    jika r == REG_X13 { kembalikan "x13" }
+    jika r == REG_X14 { kembalikan "x14" }
+    jika r == REG_X15 { kembalikan "x15" }
+    jika r == REG_IP0 { kembalikan "x16" }
+    jika r == REG_IP1 { kembalikan "x17" }
+    jika r == REG_PR  { kembalikan "x18" }
+    jika r == REG_X19 { kembalikan "x19" }
+    jika r == REG_X20 { kembalikan "x20" }
+    jika r == REG_X21 { kembalikan "x21" }
+    jika r == REG_X22 { kembalikan "x22" }
+    jika r == REG_X23 { kembalikan "x23" }
+    jika r == REG_X24 { kembalikan "x24" }
+    jika r == REG_X25 { kembalikan "x25" }
+    jika r == REG_X26 { kembalikan "x26" }
+    jika r == REG_X27 { kembalikan "x27" }
+    jika r == REG_X28 { kembalikan "x28" }
+    jika r == REG_FP  { kembalikan "x29" }
+    jika r == REG_LR  { kembalikan "x30" }
+    jika r == REG_SP  { kembalikan "sp" }
+    jika r >= REG_F0 && r <= REG_F7 { kembalikan stdrangkaian::gabung("d", util::fmt_b64(r - REG_F0)) }
+    jika r >= REG_V0_BASE && r < REG_V0_BASE + 32 { kembalikan stdrangkaian::gabung("v", util::fmt_b64(r - REG_V0_BASE)) }
+    util::panik(stdrangkaian::gabung("abi_aapcs64_reg_nama: register ID tidak dikenal ", util::fmt_b64(r)))
+
+    kembalikan ""
+}

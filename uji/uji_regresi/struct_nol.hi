@@ -1,0 +1,68 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Regression: literal struct dengan 0 untuk field bertipe struct.
+ *
+ * Sebelum fix, `Bungkus { ..., nilai: 0, ... }` dengan `nilai: Lok`
+ * (struct) mengkompilasi memcpy dari alamat 0 (nilai skalar 0
+ * diperlakukan sebagai pointer sumber) -> segfault saat jalan, tanpa
+ * galat kompilasi sama sekali.
+ *
+ * Sekarang nilai 0 untuk field struct di-nol-kan sebesar field
+ * (memset), jadi `Hasil<T,E>` generik dengan T struct (pola
+ * `ok`/`gagal` di stdhasil) aman dipakai.
+ *
+ * Mencakup juga: generic lintas modul + argumen struct + nama luar
+ * berkualifikasi (`stdhasil::Hasil<...>`), yang semuanya harus
+ * memberi nilai benar, bukan sekadar kompil.
+ */
+butuh "std/stdio"
+butuh "std/stdhasil"
+butuh "std/stddesimal"
+
+struktur Lok {
+    v: b64
+}
+
+struktur Bungkus {
+    tanda: b64,
+    nilai: Lok,
+    galat: b64
+}
+
+fs utama() := b64 {
+    /* literal struct lokal dengan 0 */
+     b: Bungkus = Bungkus { tanda: 1, nilai: 0, galat: 9 }
+    jika b.tanda != 1 { kembalikan 1 }
+    jika b.galat != 9 { kembalikan 2 }
+    jika b.nilai.v != 0 { kembalikan 3 }
+    stdio::cetak("nol struct lokal ok\n")
+
+    /* generic lintas modul + argumen struct dari modul */
+     a: Hasil<stddesimal::Desimal, b64> = stdhasil::gagal<stddesimal::Desimal, b64>(7)
+    jika stdhasil::hasil_gagal<stddesimal::Desimal, b64>(a) != 1 { kembalikan 4 }
+    jika stdhasil::hasil_galat<stddesimal::Desimal, b64>(a) != 7 { kembalikan 5 }
+    stdio::cetak("hasil struct modul ok\n")
+
+    /* nama luar berkualifikasi penuh */
+     c: stdhasil::Hasil<stddesimal::Desimal, b64> = stdhasil::ok<stddesimal::Desimal, b64>(stddesimal::desimal_satu())
+    jika stdhasil::hasil_ada<stddesimal::Desimal, b64>(c) != 1 { kembalikan 6 }
+    jika stddesimal::desimal_satuan(stdhasil::hasil_nilai<stddesimal::Desimal, b64>(c)) != 10000000 { kembalikan 7 }
+    stdio::cetak("hasil qualified ok\n")
+
+    stdio::cetak("struct_nol: ok\n")
+    kembalikan 0
+}

@@ -1,0 +1,101 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji operator bitwise
+ * Mencakup: AND (&), OR (|), XOR (^), NOT (~),
+ *           geser kiri (<<), geser kanan (>>),
+ *           dan kombinasi dengan operator aritmatika.
+ */
+butuh "std/stdio"
+
+
+fs utama() := b64 {
+    stdio::cetak("=== Uji Operator Bitwise ===")
+
+    // --- AND (&) ---
+    kekal a: b64 = 0b1100  // 12
+    kekal b: b64 = 0b1010  // 10
+    kekal dan_hasil: b64 = a & b
+    stdio::cetak("12 & 10 = %{dan_hasil}")  // 8 (0b1000)
+
+    // --- OR (|) ---
+    kekal atau_hasil: b64 = a | b
+    stdio::cetak("12 | 10 = %{atau_hasil}") // 14 (0b1110)
+
+    // --- XOR (^) ---
+    kekal xor_hasil: b64 = a ^ b
+    stdio::cetak("12 ^ 10 = %{xor_hasil}")  // 6 (0b0110)
+
+    // --- NOT (~) pada b32 ---
+    kekal c: b32 = 0
+    kekal not_hasil: b32 = ~c
+    stdio::cetak("~(b32)0 = %{not_hasil}")  // -1 (semua bit 1)
+
+    // --- Geser Kiri (<<) ---
+    kekal geser_kiri: b64 = 1 << 4
+    stdio::cetak("1 << 4 = %{geser_kiri}")  // 16
+
+    kekal geser_kiri2: b64 = 3 << 3
+    stdio::cetak("3 << 3 = %{geser_kiri2}") // 24
+
+    // --- Geser Kanan (>>) ---
+    kekal geser_kanan: b64 = 64 >> 2
+    stdio::cetak("64 >> 2 = %{geser_kanan}") // 16
+
+    kekal geser_kanan2 : b64 = 128 >> 4
+    stdio::cetak("128 >> 4 = %{geser_kanan2}") // 8
+
+    // --- Prioritas dengan aritmatika ---
+    kekal prioritas: b64 = 2 + (3 << 2)
+    stdio::cetak("2 + (3 << 2) = %{prioritas}") // 2 + 12 = 14
+
+    kekal prioritas2: b64 = (8 & 12) + (4 | 2)
+    stdio::cetak("(8 & 12) + (4 | 2) = %{prioritas2}") // 8 + 6 = 14
+
+    // --- Penugasan bitwise (&=, |=, ^=, <<=, >>=) ---
+     x: b64 = 0xFF
+    x &= 0x0F
+    stdio::cetak("0xFF &= 0x0F = %{x}")  // 15
+
+     y: b64 = 0x0F
+    y |= 0xF0
+    stdio::cetak("0x0F |= 0xF0 = %{y}")  // 255
+
+     z: b64 = 0b1111
+    z ^= 0b1010
+    stdio::cetak("0b1111 ^= 0b1010 = %{z}") // 5 (0b0101)
+
+     s: b64 = 1
+    s <<= 8
+    stdio::cetak("1 <<= 8 = %{s}")  // 256
+
+     r: b64 = 256
+    r >>= 3
+    stdio::cetak("256 >>= 3 = %{r}")  // 32
+
+    // --- Trik umum bitmask ---
+    // Cek apakah bit ke-3 dari nilai n aktif
+     n: b64 = 0b1011_0110
+     bit3_aktif : b64 = (n >> 3) & 1
+    stdio::cetak("bit-3 dari 0b10110110 = %{bit3_aktif}") // 0
+
+     n2: b64 = 0b1011_1110
+     bit3_aktif2 : b64 = (n2 >> 3) & 1
+    stdio::cetak("bit-3 dari 0b10111110 = %{bit3_aktif2}") // 1
+
+    stdio::cetak("=== Uji Bitwise Selesai ===")
+    kembalikan 0
+}

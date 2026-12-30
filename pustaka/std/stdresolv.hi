@@ -1,0 +1,349 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Resolusi nama domain DNS melalui kueri UDP/TCP. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdnet"
+butuh "std/stdmemori"
+butuh "std/stdacak"
+butuh "std/stdwaktu"
+
+
+[[melempar]]
+fs server_utama(ip_keluar: <tb32>) := kosong {
+    @@jika (target.os == __os_linux__) {
+        teks: rangkaian = stdberkas::bacaberkas("/etc/resolv.conf")
+        n: b64 = teks.panjang()
+        jika n == 0 {
+            lempar 1
+        }
+        i: b64 = 0
+        selagi i < n {
+            awal: bensal = salah
+            jika i == 0 {
+                awal = benar
+            } lainnya {
+                pp: karakter = teks[i - 1]
+                jika pp == '\n' {
+                    awal = benar
+                }
+            }
+            lanjut: b64 = i + 1
+            jika awal && (i + 10) <= n {
+                cocok: bensal = benar
+                k: b64 = 0
+                selagi k < 10 {
+                    c: karakter = teks[i + k]
+
+                    e: karakter = 'a'
+                    singkap k {
+                        ketika 0 {
+                            e = 'n'
+                        }
+                        ketika 2 {
+                            e = 'm'
+                        }
+                        ketika 3 || 5 || 8 {
+                            e = 'e'
+                        }
+                        ketika 4 {
+                            e = 's'
+                        }
+                        ketika 6 || 9 {
+                            e = 'r'
+                        }
+                        ketika 7 {
+                            e = 'v'
+                        }
+                        lainnya {
+                        }
+                    }
+                    jika c != e {
+                        cocok = salah
+                        hentikan
+                    }
+                    k = k + 1
+                }
+                jika cocok {
+                    j: b64 = i + 10
+                    selagi j < n {
+                        cs: karakter = teks[j]
+                        jika cs != ' ' && cs != '\t' {
+                            hentikan
+                        }
+                        j = j + 1
+                    }
+                    a: b64 = j
+                    selagi j < n {
+                        ce: karakter = teks[j]
+                        jika ce == ' ' || ce == '\n' || ce == '\r' || ce == '\t' {
+                            hentikan
+                        }
+                        j = j + 1
+                    }
+                    ip_teks: rangkaian = stdrangkaian::salin_subrangkaian(teks, a, j - a)
+                    cocok_ip: bensal = salah
+                    coba {
+                        stdnet::ip_dari_teks(ip_teks, ip_keluar)
+                        cocok_ip = benar
+                    } tangkap e {
+                        cocok_ip = salah
+                    }
+                    jika cocok_ip {
+                        kembalikan
+                    }
+                }
+                lanjut = i + 10
+            }
+            i = lanjut
+        }
+        lempar 1
+    } @@lainnya {
+        ip_keluar = ip_keluar
+        lempar 1
+    }
+}
+
+
+rahasia fs taruh1(buf: <b8>, idx: b64, v: b64) := kosong {
+    riskan { *(buf + idx) = (v & 255) sebagai b8 }
+}
+
+rahasia fs taruh16(buf: <b8>, idx: b64, v: b64) := kosong {
+    taruh1(buf, idx, (v >> 8) & 255)
+    taruh1(buf, idx + 1, v & 255)
+}
+
+rahasia fs byte1(buf: <b8>, idx: b64) := b64 {
+    v: b64 = 0
+    riskan { v = (* (buf + idx)) sebagai b64 }
+    kembalikan v & 255
+}
+
+rahasia fs word16(buf: <b8>, idx: b64) := b64 {
+    kembalikan (byte1(buf, idx) * 256) + byte1(buf, idx + 1)
+}
+
+
+[[melempar]]
+rahasia fs sangga_qname(nama: rangkaian, buf: <b8>, kap: b64) := b64 {
+    n: b64 = nama.panjang()
+    jika n == 0 || n > 253 {
+        lempar 1
+    }
+    pos: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        j: b64 = i
+        selagi j < n {
+            c: karakter = nama[j]
+            jika c == '.' {
+                hentikan
+            }
+            j = j + 1
+        }
+        pj: b64 = j - i
+        jika pj > 63 || (pos + 1 + pj) > kap {
+            lempar 1
+        }
+        jika pj > 0 {
+            taruh1(buf, pos, pj)
+            k: b64 = 0
+            selagi k < pj {
+                cc: karakter = nama[i + k]
+                taruh1(buf, pos + 1 + k, cc sebagai b64)
+                k = k + 1
+            }
+            pos = pos + 1 + pj
+        }
+        i = j + 1
+    }
+    jika (pos + 1) > kap {
+        lempar 1
+    }
+    taruh1(buf, pos, 0)
+    kembalikan pos + 1
+}
+
+
+rahasia fs lewati_qname(paket: <b8>, n: b64, dari: b64) := b64 {
+    i: b64 = dari
+    selagi i < n {
+        pj: b64 = byte1(paket, i)
+        jika (pj & 192) == 192 {
+            jika (i + 1) >= n {
+                lempar 1
+            }
+            kembalikan i + 2
+        }
+        jika pj == 0 {
+            kembalikan i + 1
+        }
+        i = i + 1 + pj
+    }
+    lempar 1
+}
+
+
+[[melempar]]
+rahasia fs urai_jawaban(paket: <b8>, n: b64, qtipe: b64, keluar: <b8>) := b64 {
+    jika n < 12 {
+        lempar 1
+    }
+    status: b64 = byte1(paket, 3)
+    rcode: b64 = status & 15
+    jika rcode != 0 {
+        lempar 2
+    }
+    an: b64 = word16(paket, 6)
+    i: b64 = lewati_qname(paket, n, 12)
+    i = i + 4
+    k: b64 = 0
+    selagi k < an {
+        i = lewati_qname(paket, n, i)
+        jika (i + 10) > n {
+            lempar 1
+        }
+        tipe: b64 = word16(paket, i)
+        rdlen: b64 = word16(paket, i + 8)
+        i = i + 10
+        jika (i + rdlen) > n {
+            lempar 1
+        }
+        jika tipe == qtipe && rdlen == 4 && qtipe == 1 {
+            j: b64 = 0
+            selagi j < 4 {
+                taruh1(keluar, j, byte1(paket, i + j))
+                j = j + 1
+            }
+            kembalikan 4
+        }
+        jika tipe == qtipe && rdlen == 16 && qtipe == 28 {
+            j: b64 = 0
+            selagi j < 16 {
+                taruh1(keluar, j, byte1(paket, i + j))
+                j = j + 1
+            }
+            kembalikan 16
+        }
+        i = i + rdlen
+        k = k + 1
+    }
+    kembalikan -1
+}
+
+
+[[melempar]]
+rahasia fs tanya(nama: rangkaian, qtipe: b64, ms_batas: b64, keluar: <b8>) := b64 {
+    ip_srv: tb32 = 0
+    ip_ptr: <tb32> = (&ip_srv) sebagai <tb32>
+    server_utama(ip_ptr)
+    fd: b64 = stdnet::udpstopkontak()
+    jika fd < 0 {
+        lempar 1
+    }
+    tunda stdnet::tcptutup(fd)
+    req: [b8 :> 64]
+    rp: <b8> = (&req) sebagai <b8>
+    qn_len: b64 = sangga_qname(nama, rp + 12, 48)
+    id: b64 = stdacak::acak() & 65535
+    taruh16(rp, 0, id)
+    taruh16(rp, 2, 256)
+    taruh16(rp, 4, 1)
+    taruh16(rp, 6, 0)
+    taruh16(rp, 8, 0)
+    taruh16(rp, 10, 0)
+    taruh16(rp, 12 + qn_len, qtipe)
+    taruh16(rp, 12 + qn_len + 2, 1)
+    total: b64 = 12 + qn_len + 4
+
+    jika stdnet::udpkirim_ke(fd, ip_srv, 53, rp, total) < 0 {
+        lempar 1
+    }
+    stdnet::tcpnonblock(fd)
+
+    resp: [b8 :> 512]
+    sp: <b8> = (&resp) sebagai <b8>
+    mulai: b64 = stdwaktu::waktu_monotonik_ms()
+    hasil: b64 = -1
+    ulangi {
+        ip_asal: tb32 = 0
+        port_asal: tb16 = 0
+        ipap: <tb32> = (&ip_asal) sebagai <tb32>
+        ppap: <tb16> = (&port_asal) sebagai <tb16>
+        m: b64 = stdnet::udpterima(fd, sp, 512, ipap, ppap)
+        jika m >= 12 && port_asal == 53 {
+            jika word16(sp, 0) == id {
+                hasil = urai_jawaban(sp, m, qtipe, keluar)
+                hentikan
+            }
+        }
+        jika (stdwaktu::waktu_monotonik_ms() - mulai) > ms_batas {
+            lempar 1
+        }
+        stdwaktu::tidurmilidetik(10)
+    }
+    kembalikan hasil
+}
+
+rahasia fs teks_4(ip_ptr: <b8>) := rangkaian {
+    o: b64 = 0
+    hasil: rangkaian = ""
+    selagi o < 4 {
+        jika o > 0 {
+            hasil = stdrangkaian::gabung(hasil, ".")
+        }
+        hasil = stdrangkaian::gabung(hasil, stdrangkaian::b64_ke_rangkaian(byte1(ip_ptr, o), 10))
+        o = o + 1
+    }
+    kembalikan hasil
+}
+
+
+[[melempar]]
+fs urai_a(nama: rangkaian, keluar4: <b8>) := kosong {
+    jika keluar4 == nihil || nama.panjang() == 0 {
+        lempar 1
+    }
+    r: b64 = tanya(nama, 1, 5000, keluar4)
+    jika r != 4 {
+        lempar 1
+    }
+}
+
+
+[[melempar]]
+fs urai_aaaa(nama: rangkaian, keluar16: <b8>) := kosong {
+    jika keluar16 == nihil || nama.panjang() == 0 {
+        lempar 1
+    }
+    r: b64 = tanya(nama, 28, 5000, keluar16)
+    jika r != 16 {
+        lempar 1
+    }
+}
+
+
+[[melempar]]
+fs pecah_ip(nama: rangkaian) := rangkaian {
+    buf: [b8 :> 4]
+    p: <b8> = (&buf) sebagai <b8>
+    urai_a(nama, p)
+    kembalikan teks_4(p)
+}

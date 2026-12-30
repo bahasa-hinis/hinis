@@ -1,0 +1,171 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Definisi enum OS, arsitektur, endianness, ABI, dan deteksi target host. */
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+
+fs target_varian_ke_i64(nama: rangkaian) := b64 {
+    jika stdrangkaian::erangkaian(nama, "__os_none__") { kembalikan 0 }
+    jika stdrangkaian::erangkaian(nama, "__os_linux__") { kembalikan 1 }
+    jika stdrangkaian::erangkaian(nama, "__os_windows__") { kembalikan 2 }
+    jika stdrangkaian::erangkaian(nama, "__os_macos__") { kembalikan 3 }
+    jika stdrangkaian::erangkaian(nama, "__os_freebsd__") { kembalikan 4 }
+    jika stdrangkaian::erangkaian(nama, "__os_ios__") { kembalikan 5 }
+    jika stdrangkaian::erangkaian(nama, "__os_android__") { kembalikan 6 }
+    jika stdrangkaian::erangkaian(nama, "__os_freestanding__") { kembalikan 7 }
+    jika stdrangkaian::erangkaian(nama, "__x86__") { kembalikan 1 }
+    jika stdrangkaian::erangkaian(nama, "__x86_64__") { kembalikan 2 }
+    jika stdrangkaian::erangkaian(nama, "__arm32__") { kembalikan 3 }
+    jika stdrangkaian::erangkaian(nama, "__aarch64__") { kembalikan 4 }
+    jika stdrangkaian::erangkaian(nama, "__riscv64__") { kembalikan 5 }
+    jika stdrangkaian::erangkaian(nama, "__wasm32__") { kembalikan 6 }
+    jika stdrangkaian::erangkaian(nama, "__arch_unknown__") { kembalikan 0 }
+    jika stdrangkaian::erangkaian(nama, "__gnu__") { kembalikan 1 }
+    jika stdrangkaian::erangkaian(nama, "__musl__") { kembalikan 2 }
+    jika stdrangkaian::erangkaian(nama, "__msvc__") { kembalikan 3 }
+    jika stdrangkaian::erangkaian(nama, "__android__") { kembalikan 4 }
+    jika stdrangkaian::erangkaian(nama, "__ios__") { kembalikan 5 }
+    jika stdrangkaian::erangkaian(nama, "__unknown__") { kembalikan 0 }
+    jika stdrangkaian::erangkaian(nama, "__little__") { kembalikan 1 }
+    jika stdrangkaian::erangkaian(nama, "__big__") { kembalikan 2 }
+
+    kembalikan -1
+}
+
+
+enum JenisOS {
+    OS_LINUX,
+    OS_WINDOWS,
+    OS_MACOS,
+    OS_FREEBSD,
+    OS_ANDROID,
+    OS_FREESTANDING
+}
+
+
+enum JenisArsitektur {
+    LARCH_TIDAK_DIKETAHUI,
+    LARCH_X86_64,
+    LARCH_X86,
+    LARCH_AARCH64,
+    LARCH_ARM32,
+    LARCH_RISCV64,
+    LARCH_WASM32
+}
+
+
+enum JenisEndian {
+    ENDIAN_KECIL,
+    ENDIAN_BESAR
+}
+
+
+enum JenisABI {
+    ABI_TIDAK_DIKETAHUI,
+    ABI_GNU,
+    ABI_MUSL,
+    ABI_MSVC,
+    ABI_ANDROID
+}
+
+
+struktur TargetBawaan {
+    os:             JenisOS,
+    arsitektur:     JenisArsitektur,
+    lebar_penunjuk: b64,
+    endian:         JenisEndian,
+    abi:            JenisABI
+}
+
+
+fs deteksi_target_host() := TargetBawaan {
+    t: TargetBawaan
+
+    @@jika (target.os == __os_linux__) {
+        t.os = OS_LINUX
+    } @@lainjika (target.os == __os_windows__) {
+        t.os = OS_WINDOWS
+    } @@lainjika (target.os == __os_macos__) {
+        t.os = OS_MACOS
+    } @@lainjika (target.os == __os_freebsd__) {
+        t.os = OS_FREEBSD
+    } @@lainjika (target.os == __os_android__) {
+        t.os = OS_ANDROID
+    } @@lainnya {
+        t.os = OS_FREESTANDING
+    }
+
+    @@jika (target.arch == __x86_64__) {
+        t.arsitektur     = LARCH_X86_64
+        t.lebar_penunjuk = 64
+    } @@lainjika (target.arch == __aarch64__) {
+        t.arsitektur     = LARCH_AARCH64
+        t.lebar_penunjuk = 64
+    } @@lainjika (target.arch == __riscv64__) {
+        t.arsitektur     = LARCH_RISCV64
+        t.lebar_penunjuk = 64
+    } @@lainjika (target.arch == __arm32__) {
+        t.arsitektur     = LARCH_ARM32
+        t.lebar_penunjuk = 32
+    } @@lainjika (target.arch == __wasm32__) {
+        t.arsitektur     = LARCH_WASM32
+        t.lebar_penunjuk = 32
+    } @@lainnya {
+        t.arsitektur     = LARCH_TIDAK_DIKETAHUI
+        t.lebar_penunjuk = 0
+    }
+
+    @@jika (target.endian == __big__) {
+        t.endian = ENDIAN_BESAR
+    } @@lainnya {
+        t.endian = ENDIAN_KECIL
+    }
+
+    @@jika (target.abi == __gnu__) {
+        t.abi = ABI_GNU
+    } @@lainjika (target.abi == __musl__) {
+        t.abi = ABI_MUSL
+    } @@lainjika (target.abi == __msvc__) {
+        t.abi = ABI_MSVC
+    } @@lainjika (target.abi == __android__) {
+        t.abi = ABI_ANDROID
+    } @@lainnya {
+        t.abi = ABI_TIDAK_DIKETAHUI
+    }
+
+    kembalikan t
+}
+
+
+fs lebar_penunjuk_arsitektur(a: JenisArsitektur) := b32 {
+    singkap a {
+        ketika LARCH_X86_64 || LARCH_AARCH64 || LARCH_RISCV64 {
+
+            kembalikan 64
+        }
+        ketika LARCH_X86 || LARCH_ARM32 || LARCH_WASM32 {
+
+            kembalikan 32
+        }
+        lainnya {
+
+            kembalikan 0
+        }
+    }
+}

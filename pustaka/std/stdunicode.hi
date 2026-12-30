@@ -1,0 +1,656 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas Unicode: pelipatan kasus (case folding), normalisasi, dan lebar tampilan terminal. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdutf8"
+butuh "std/stdnormdata"
+
+
+fs lipat_cp(cp: b64) := b64 {
+
+    jika cp >= 0x41 && cp <= 0x5A {
+        kembalikan cp + 0x20
+    }
+
+    jika (cp >= 0xC0 && cp <= 0xD6) || (cp >= 0xD8 && cp <= 0xDE) {
+        kembalikan cp + 0x20
+    }
+
+    jika cp >= 0x100 && cp <= 0x12E && (cp & 1) == 0 {
+        kembalikan cp + 1
+    }
+
+    jika cp >= 0x132 && cp <= 0x137 && (cp & 1) == 0 {
+        kembalikan cp + 1
+    }
+
+    jika cp >= 0x139 && cp <= 0x148 && (cp & 1) == 1 {
+        kembalikan cp + 1
+    }
+
+    jika cp >= 0x14A && cp <= 0x177 && (cp & 1) == 0 {
+        kembalikan cp + 1
+    }
+
+    jika cp >= 0x179 && cp <= 0x17E && (cp & 1) == 1 {
+        kembalikan cp + 1
+    }
+
+    jika cp == 0xB5 {
+        kembalikan 0x3BC
+    }
+    jika cp == 0x178 {
+        kembalikan 0xFF
+    }
+    jika cp == 0x17F {
+        kembalikan 0x73
+    }
+    jika cp == 0x130 {
+        kembalikan 0x69
+    }
+
+    jika cp == 0x181 {
+        kembalikan 0x253
+    }
+    jika cp == 0x186 {
+        kembalikan 0x254
+    }
+    jika cp == 0x189 {
+        kembalikan 0x256
+    }
+    jika cp == 0x18A {
+        kembalikan 0x257
+    }
+    jika cp == 0x18E {
+        kembalikan 0x1DD
+    }
+    jika cp == 0x190 {
+        kembalikan 0x25B
+    }
+    jika cp == 0x191 {
+        kembalikan 0x192
+    }
+    jika cp == 0x193 {
+        kembalikan 0x260
+    }
+    jika cp == 0x194 {
+        kembalikan 0x263
+    }
+    jika cp == 0x196 {
+        kembalikan 0x269
+    }
+    jika cp == 0x198 {
+        kembalikan 0x199
+    }
+    jika cp == 0x19C {
+        kembalikan 0x26F
+    }
+    jika cp == 0x19D {
+        kembalikan 0x27E
+    }
+    jika cp == 0x19F {
+        kembalikan 0x275
+    }
+    jika cp == 0x1A9 {
+        kembalikan 0x283
+    }
+    jika cp == 0x1AE {
+        kembalikan 0x288
+    }
+    jika cp == 0x1B1 {
+        kembalikan 0x28A
+    }
+    jika cp == 0x1B2 {
+        kembalikan 0x28B
+    }
+    jika cp == 0x1B7 {
+        kembalikan 0x292
+    }
+
+    jika (cp >= 0x391 && cp <= 0x3A1) || (cp >= 0x3A3 && cp <= 0x3A9) {
+        kembalikan cp + 0x20
+    }
+
+    jika cp == 0x386 {
+        kembalikan 0x3AC
+    }
+    jika cp == 0x388 {
+        kembalikan 0x3AD
+    }
+    jika cp == 0x389 {
+        kembalikan 0x3AE
+    }
+    jika cp == 0x38A {
+        kembalikan 0x3AF
+    }
+    jika cp == 0x38C {
+        kembalikan 0x3CC
+    }
+    jika cp == 0x38E {
+        kembalikan 0x3CD
+    }
+    jika cp == 0x38F {
+        kembalikan 0x3CF
+    }
+    jika cp == 0x3C2 {
+        kembalikan 0x3C3
+    }
+
+    jika cp >= 0x410 && cp <= 0x42F {
+        kembalikan cp + 0x20
+    }
+    jika cp == 0x401 {
+        kembalikan 0x451
+    }
+
+    jika cp == 0x212A {
+        kembalikan 0x6B
+    }
+    jika cp == 0x212B {
+        kembalikan 0xE5
+    }
+
+    kembalikan cp
+}
+
+
+fs lipat_rangkaian(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    src: <b8> = s sebagai <b8>
+    riskan {
+
+        dest: <b8> = stdmemori::arc_alokasi(2 * n + 1)
+        w: b64 = 0
+        i: b64 = 0
+        selagi i < n {
+            cp: b64 = 0
+            lompatan: b64 = stdutf8::baca_cp(src, i, n, &cp)
+            jika lompatan < 0 {
+                dest[w sebagai tbmatra] = *(src + i)
+                w = w + 1
+                i = i + 1
+            } lainnya {
+                jika cp == 0xDF {
+                    dest[w sebagai tbmatra] = 0x73 sebagai b8
+                    dest[(w + 1) sebagai tbmatra] = 0x73 sebagai b8
+                    w = w + 2
+                } lain jika cp == 0x130 {
+                    dest[w sebagai tbmatra] = 0x69 sebagai b8
+                    w = w + 1
+                    stdutf8::tulis_cp(dest, 0x307, &w)
+                } lainnya {
+                    stdutf8::tulis_cp(dest, lipat_cp(cp), &w)
+                }
+                i = i + lompatan
+            }
+        }
+        dest[w sebagai tbmatra] = 0 sebagai b8
+        kembalikan dest sebagai rangkaian
+    }
+}
+
+
+fs sama_lipat(a: rangkaian, b: rangkaian) := bensal {
+    kembalikan stdrangkaian::erangkaian(lipat_rangkaian(a), lipat_rangkaian(b))
+}
+
+
+fs lebar_cp(cp: b64) := b64 {
+
+    jika cp < 0x20 || (cp >= 0x7F && cp <= 0x9F) {
+        kembalikan 0
+    }
+
+    jika (cp >= 0x300 && cp <= 0x36F) || (cp >= 0x483 && cp <= 0x489) {
+        kembalikan 0
+    }
+    jika (cp >= 0x591 && cp <= 0x5BD) || cp == 0x5BF || (cp >= 0x5C1 && cp <= 0x5C2) {
+        kembalikan 0
+    }
+    jika (cp >= 0x5C4 && cp <= 0x5C5) || cp == 0x5C7 {
+        kembalikan 0
+    }
+    jika (cp >= 0x610 && cp <= 0x61A) || (cp >= 0x64B && cp <= 0x65F) || cp == 0x670 {
+        kembalikan 0
+    }
+    jika (cp >= 0x6D6 && cp <= 0x6ED) || cp == 0xE31 || (cp >= 0xE34 && cp <= 0xE3A) {
+        kembalikan 0
+    }
+    jika (cp >= 0xE47 && cp <= 0xE4E) || (cp >= 0x20D0 && cp <= 0x20FF) {
+        kembalikan 0
+    }
+    jika (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xFE20 && cp <= 0xFE2F) {
+        kembalikan 0
+    }
+
+    jika cp >= 0x1100 && cp <= 0x115F {
+        kembalikan 2
+    }
+    jika cp == 0x231A || cp == 0x231B || (cp >= 0x2329 && cp <= 0x232A) {
+        kembalikan 2
+    }
+    jika cp >= 0x2E80 && cp <= 0x303E {
+        kembalikan 2
+    }
+    jika cp >= 0x3041 && cp <= 0x33FF {
+        kembalikan 2
+    }
+    jika cp >= 0x3400 && cp <= 0x4DBF {
+        kembalikan 2
+    }
+    jika cp >= 0x4E00 && cp <= 0xA4C6 {
+        kembalikan 2
+    }
+    jika cp >= 0xA960 && cp <= 0xA97C {
+        kembalikan 2
+    }
+    jika cp >= 0xAC00 && cp <= 0xD7A3 {
+        kembalikan 2
+    }
+    jika cp >= 0xF900 && cp <= 0xFAFF {
+        kembalikan 2
+    }
+    jika (cp >= 0xFE10 && cp <= 0xFE19) || (cp >= 0xFE30 && cp <= 0xFE66) || cp == 0xFE68 {
+        kembalikan 2
+    }
+    jika cp >= 0xFF00 && cp <= 0xFF60 {
+        kembalikan 2
+    }
+    jika cp >= 0xFFE0 && cp <= 0xFFE6 {
+        kembalikan 2
+    }
+    jika cp >= 0x1F300 && cp <= 0x1FAFF {
+        kembalikan 2
+    }
+    jika (cp >= 0x20000 && cp <= 0x2FFFD) || (cp >= 0x30000 && cp <= 0x3FFFD) {
+        kembalikan 2
+    }
+
+    kembalikan 1
+}
+
+
+fs lebar_rangkaian(s: rangkaian) := b64 {
+    n: b64 = s.panjang()
+    src: <b8> = s sebagai <b8>
+    i: b64 = 0
+    total: b64 = 0
+    selagi i < n {
+        cp: b64 = 0
+        lompatan2: b64 = stdutf8::baca_cp(src, i, n, &cp)
+        jika lompatan2 < 0 {
+            total = total + 1
+            i = i + 1
+        } lainnya {
+            total = total + lebar_cp(cp)
+            i = i + lompatan2
+        }
+    }
+
+    kembalikan total
+}
+
+
+rahasia fs _hangul_urai(cp: b64, keluar: <b64>) := b64 {
+    jika cp < 0xAC00 || cp > 0xD7A3 {
+        kembalikan 0
+    }
+    s: b64 = cp - 0xAC00
+    l: b64 = 0x1100 + s / 588
+    v: b64 = 0x1161 + (s % 588) / 28
+    t: b64 = 0x11A7 + s % 28
+    riskan {
+        keluar[0] = l
+        keluar[1] = v
+        jika t != 0x11A7 {
+            keluar[2] = t
+            kembalikan 3
+        }
+    }
+
+    kembalikan 2
+}
+
+
+rahasia fs _hangul_susun(a: b64, b: b64) := b64 {
+    jika a >= 0x1100 && a <= 0x1112 && b >= 0x1161 && b <= 0x1175 {
+        kembalikan 0xAC00 + (a - 0x1100) * 588 + (b - 0x1161) * 28
+    }
+    jika a >= 0xAC00 && a <= 0xD7A3 && (a - 0xAC00) % 28 == 0 && b >= 0x11A8 && b <= 0x11C2 {
+        kembalikan a + (b - 0x11A7)
+    }
+
+    kembalikan 0
+}
+
+
+rahasia fs _urai_satu(cp: b64, buf: <b64>, pos: b64, kap: b64) := b64 {
+    jm: [b64 :> 3]
+    nj: b64 = _hangul_urai(cp, (&jm) sebagai <b64>)
+    jika nj > 0 {
+        jika pos + nj > kap {
+            kembalikan -1
+        }
+        q: b64 = 0
+        selagi q < nj {
+            riskan {
+                buf[pos + q] = jm[q]
+            }
+            q = q + 1
+        }
+
+        kembalikan pos + nj
+    }
+    c1: b64 = 0
+    jika stdnormdata::NORM_D1_cari(cp, &c1) {
+        kembalikan _urai_satu(c1, buf, pos, kap)
+    }
+    e1: b64 = 0
+    e2: b64 = 0
+    jika stdnormdata::NORM_D2_cari(cp, &e1, &e2) {
+        p2: b64 = _urai_satu(e1, buf, pos, kap)
+        jika p2 < 0 {
+            kembalikan -1
+        }
+
+        kembalikan _urai_satu(e2, buf, p2, kap)
+    }
+    jika pos + 1 > kap {
+        kembalikan -1
+    }
+    riskan {
+        buf[pos] = cp
+    }
+
+    kembalikan pos + 1
+}
+
+
+rahasia fs _susun_pasang(a: b64, b: b64) := b64 {
+    jika a < 0 || b < 0 {
+        kembalikan 0
+    }
+    h: b64 = _hangul_susun(a, b)
+    jika h != 0 {
+        kembalikan h
+    }
+    v: b64 = 0
+    jika stdnormdata::NORM_CMP_cari((a << 21) | b, &v) {
+        kembalikan v
+    }
+
+    kembalikan 0
+}
+
+
+rahasia fs _norm_aksi(s: rangkaian, pakai_susun: bensal) := rangkaian {
+    n: b64 = s.panjang()
+    jika n == 0 {
+        kembalikan ""
+    }
+    src: <b8> = s sebagai <b8>
+    cps: <b64> = nihil sebagai <b64>
+    riskan {
+        cps = stdmemori::alokasi_nol((n + 1) * 8) sebagai <b64>
+    }
+    jika cps == (nihil sebagai <b64>) {
+        kembalikan ""
+    }
+    tunda stdmemori::bebaskan(cps sebagai <b8>)
+
+    ncp: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        cp: b64 = 0
+        lompatan: b64 = stdutf8::baca_cp(src, i, n, &cp)
+        jika lompatan < 0 {
+            bb: b64 = 0
+            riskan {
+                bb = (*(src + i)) sebagai b64
+            }
+            riskan {
+                cps[ncp] = -256 - (bb & 255)
+            }
+            ncp = ncp + 1
+            i = i + 1
+        } lainnya {
+            riskan {
+                cps[ncp] = cp
+            }
+            ncp = ncp + 1
+            i = i + lompatan
+        }
+    }
+
+    kap2: b64 = 4 * (ncp + 1)
+    dec: <b64> = nihil sebagai <b64>
+    kls: <b64> = nihil sebagai <b64>
+    riskan {
+        dec = stdmemori::alokasi_nol(kap2 * 8) sebagai <b64>
+        kls = stdmemori::alokasi_nol(kap2 * 8) sebagai <b64>
+    }
+    jika dec == (nihil sebagai <b64>) || kls == (nihil sebagai <b64>) {
+        riskan {
+            jika dec != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(dec sebagai <b8>)
+            }
+            jika kls != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(kls sebagai <b8>)
+            }
+        }
+        kembalikan ""
+    }
+    tunda stdmemori::bebaskan(dec sebagai <b8>)
+    tunda stdmemori::bebaskan(kls sebagai <b8>)
+    pos: b64 = 0
+    d: b64 = 0
+    selagi d < ncp {
+        cp2: b64 = 0
+        riskan {
+            cp2 = cps[d]
+        }
+        pos = _urai_satu(cp2, dec, pos, kap2)
+        jika pos < 0 {
+            kembalikan ""
+        }
+        d = d + 1
+    }
+    m: b64 = pos
+
+    k: b64 = 0
+    selagi k < m {
+        ck: b64 = 0
+        riskan {
+            ck = dec[k]
+        }
+        kl: b64 = 0
+        jika ck >= 0 {
+            kl = stdnormdata::NORM_CCC_kelas(ck)
+        }
+        riskan {
+            kls[k] = kl
+        }
+        k = k + 1
+    }
+
+    batas: b64 = m - 1
+    selagi batas > 0 {
+        baru: b64 = 0
+        q: b64 = 0
+        selagi q < batas {
+            a1: b64 = 0
+            a2: b64 = 0
+            riskan {
+                a1 = kls[q]
+                a2 = kls[q + 1]
+            }
+            jika a2 != 0 && a1 > a2 {
+                t1: b64 = 0
+                t2: b64 = 0
+                riskan {
+                    t1 = dec[q]
+                    t2 = dec[q + 1]
+                    dec[q] = t2
+                    dec[q + 1] = t1
+                    kls[q] = a2
+                    kls[q + 1] = a1
+                }
+                baru = q
+            }
+            q = q + 1
+        }
+        batas = baru
+    }
+    hasil_cp: <b64> = dec
+    ml: b64 = m
+    ocps: <b64> = nihil sebagai <b64>
+    okls: <b64> = nihil sebagai <b64>
+    jika pakai_susun {
+        riskan {
+            ocps = stdmemori::alokasi_nol((m + 1) * 8) sebagai <b64>
+            okls = stdmemori::alokasi_nol((m + 1) * 8) sebagai <b64>
+        }
+        jika ocps == (nihil sebagai <b64>) || okls == (nihil sebagai <b64>) {
+            riskan {
+                jika ocps != (nihil sebagai <b64>) {
+                    stdmemori::bebaskan(ocps sebagai <b8>)
+                }
+                jika okls != (nihil sebagai <b64>) {
+                    stdmemori::bebaskan(okls sebagai <b8>)
+                }
+            }
+            kembalikan ""
+        }
+        tunda stdmemori::bebaskan(ocps sebagai <b8>)
+        tunda stdmemori::bebaskan(okls sebagai <b8>)
+        w: b64 = 0
+        r: b64 = 0
+        selagi r < m {
+            cr: b64 = 0
+            lr: b64 = 0
+            riskan {
+                cr = dec[r]
+                lr = kls[r]
+            }
+            gabung: bensal = salah
+            jika lr != 0 && cr >= 0 && w > 0 {
+
+                j: b64 = w - 1
+                sasaran: b64 = -1
+                selagi j >= 0 {
+                    cj: b64 = 0
+                    riskan {
+                        cj = okls[j]
+                    }
+                    jika cj == 0 {
+                        sasaran = j
+                        hentikan
+                    }
+                    jika cj >= lr {
+                        hentikan
+                    }
+                    j = j - 1
+                }
+                jika sasaran >= 0 {
+                    st: b64 = 0
+                    riskan {
+                        st = ocps[sasaran]
+                    }
+                    kom: b64 = _susun_pasang(st, cr)
+                    jika kom != 0 {
+                        riskan {
+                            ocps[sasaran] = kom
+                        }
+                        gabung = benar
+                    }
+                }
+            }
+            jika !gabung && w > 0 {
+
+                dulu: b64 = 0
+                riskan {
+                    dulu = ocps[w - 1]
+                }
+                kom2: b64 = _susun_pasang(dulu, cr)
+                jika kom2 != 0 {
+                    riskan {
+                        ocps[w - 1] = kom2
+                    }
+                    gabung = benar
+                }
+            }
+            jika !gabung {
+                riskan {
+                    ocps[w] = cr
+                    okls[w] = lr
+                }
+                w = w + 1
+            }
+            r = r + 1
+        }
+        hasil_cp = ocps
+        ml = w
+    }
+
+    dest: <b8> = nihil sebagai <b8>
+    riskan {
+        dest = stdmemori::arc_alokasi(4 * ml + 1)
+    }
+    jika dest == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    o: b64 = 0
+    e: b64 = 0
+    selagi e < ml {
+        ce: b64 = 0
+        riskan {
+            ce = hasil_cp[e]
+        }
+        jika ce < 0 {
+            riskan {
+                dest[o sebagai tbmatra] = ((-ce - 256) & 255) sebagai b8
+            }
+            o = o + 1
+        } lainnya {
+            stdutf8::tulis_cp(dest, ce, &o)
+        }
+        e = e + 1
+    }
+    riskan {
+        dest[o sebagai tbmatra] = 0 sebagai b8
+    }
+
+    kembalikan dest sebagai rangkaian
+}
+
+
+fs norm_nfd(s: rangkaian) := rangkaian {
+    kembalikan _norm_aksi(s, salah)
+}
+
+
+fs norm_nfc(s: rangkaian) := rangkaian {
+    kembalikan _norm_aksi(s, benar)
+}
+
+
+fs sama_norm(a: rangkaian, b: rangkaian) := bensal {
+    kembalikan stdrangkaian::erangkaian(norm_nfc(a), norm_nfc(b))
+}

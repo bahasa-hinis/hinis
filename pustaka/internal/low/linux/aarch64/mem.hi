@@ -1,0 +1,540 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/**
+ * Jakarta, 08-09-2026 (R46-a)
+ * Alokator v2 SATU-SATUNYA (pindahan m2_* dari stdmemori.hi):
+ * bump per-chunk + free-list size-class; mmap anon via osport.
+ * Tata letak blok: [header 16B | payload]
+ *   header[0] = ukuran payload (kelas), header[1] = dasar chunk | 1 (bit hidup).
+ * Aman-thread: kunci spin modul (pola stdmemori).
+ */
+
+butuh "./sis"
+
+
+// Alinyemen payload — 16 byte.
+rahasia kekal MEM_ALINYEMEN: b64 = 16
+// Batas maksimum alokasi tunggal.
+rahasia kekal MEM_MAKS: b64 = 1099511627775
+// Header blok 16B; kelas terkecil 64B; kelas terbesar ter-daftar 4096.
+rahasia kekal MEM_HDR: b64 = 16
+rahasia kekal MEM_KELAS_MIN: b64 = 64
+rahasia kekal MEM_KELAS_MAKS: b64 = 6
+rahasia kekal MEM_CHUNK: b64 = 4194304
+
+// Spinlock (0 = bebas, 1 = terkunci)
+rahasia  mem_kunci: b64 = 0
+
+// Tabel kepala free-list per kelas (0..6) — dialokasi malas dari mmap anon.
+rahasia  mem_meja: <b64> = nihil
+
+// Chunk aktif (bump).
+rahasia  mem_kursor: b64 = 0
+rahasia  mem_sisa: b64 = 0
+rahasia  mem_dasar: b64 = 0
+
+// Profil diagnostik.
+rahasia  mem_hit_alokasi: b64 = 0
+rahasia  mem_hit_bebas: b64 = 0
+rahasia  mem_hit_mmap: b64 = 0
+
+
+/* Kunci/buka spinlock — pola stdmemori (atomic per arsitektur). */
+rahasia fs mem_kunci_ambil() := kosong {
+    terkunci: b64 = 1
+    lakukan {
+        status: b64 = 1
+        riskan {
+            @@jika (target.arch == __x86_64__) {
+                asm lincah "lock xchg %[init_status], (%[ptr])" {
+                    keluaran: [status] "=r" (status),
+                    masukan:  [ptr] "r" (&mem_kunci), [init_status] "0" (status),
+                    rusak:    "memory"
+                }
+            } @@lainjika (target.arch == __aarch64__) {
+                /* R48-e: versi lama tak pernah MENULIS keluaran status
+                 * (RA memetakan "r" ke register x yang tak di-set asm) →
+                 * status tetap 1 → spin tak berujung (qemu). Kini eksplisit:
+                 * x12 = nilai terbaca, status = x12; stlxr w13 + retry. */
+                asm lincah "mov x11, 1\n1: ldaxr x12, [%[ptr]]\n\tcbnz x12, 2f\n\tstlxr w13, x11, [%[ptr]]\n\tcbnz w13, 1b\n2: mov %[status], x12" {
+                    keluaran: [status] "=r" (status),
+                    masukan:  [ptr] "r" (&mem_kunci),
+                    rusak:    "memory", "x11", "x12", "w13"
+                }
+            } @@lainjika (target.arch == __riscv64__) {
+                /* R49-a: amoswap.d.aqrl — swap atomik satu instruksi (A-ext,
+                 * tanpa reservation pair; qemu-user flaky utk lr/sc). SEMUA
+                 * register hard-coded (la t5, mem_kunci — akses simbol langsung;
+                 * t5=x30, t6=x31 = scratch RA di luar pool; rd = t1=x6, caller-
+                 * saved → RA memperlakukan ASM_LINCAH seperti CALL). */
+                asm lincah "la t5, mem_kunci\n\tli t6, 1\n1: amoswap.d.aqrl t1, t6, 0(t5)\n\tbnez t1, 1b\n" {
+                    keluaran: [status] "={t1}" (status),
+                    rusak:    "memory"
+                }
+            }
+        }
+        terkunci = status
+        jika status == 0 {
+            kembalikan
+        }
+    } selagi benar
+}
+
+rahasia fs mem_kunci_lepas() := kosong {
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movl $0, (%[ptr])" {
+                masukan: [ptr] "r" (&mem_kunci),
+                rusak:   "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "str wzr, [%[ptr]]\n\tdmb ish" {
+                masukan: [ptr] "r" (&mem_kunci),
+                rusak:   "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            /* Lepas: amoswap 0 (release) — hard-coded (paritas ambil). */
+            asm lincah "la t5, mem_kunci\n\tamoswap.d.rl t6, zero, 0(t5)" {
+                rusak:   "memory", "t5", "t6"
+            }
+        }
+    }
+}
+
+
+/* Tabel free-list: halaman mmap anon (nol oleh kernel). */
+rahasia fs mem_meja_jamin() := bensal {
+    jika mem_meja != nihil {
+        kembalikan benar
+    }
+    p: <b8> = sis::__mmap(0, 4096, 3, 34, -1, 0)
+    p64: b64 = p sebagai b64
+    jika p64 == 0 || p64 == -1 || p64 < 0 {
+        kembalikan salah
+    }
+    mem_meja = p sebagai <b64>
+    kembalikan benar
+}
+
+
+/* Chunk mmap anon baru; dibesarkan bila total_butuh melebihi chunk standar. */
+rahasia fs mem_chunk_baru(total_butuh: b64) := bensal {
+    len: b64 = MEM_CHUNK
+    jika total_butuh > len {
+        len = (total_butuh + 4095) & -4096
+    }
+    p: <b8> = sis::__mmap(0, len, 3, 34, -1, 0)
+    p64c: b64 = p sebagai b64
+    jika p64c == 0 || p64c == -1 || p64c < 0 {
+        kembalikan salah
+    }
+    mem_hit_mmap = mem_hit_mmap + 1
+    mem_dasar = p sebagai b64
+    mem_kursor = mem_dasar
+    mem_sisa = len
+    kembalikan benar
+}
+
+
+rahasia fs mem_ukuran_kelas(k: b64) := b64 {
+    s: b64 = MEM_KELAS_MIN
+    i: b64 = 0
+    selagi i < k {
+        s = s * 2
+        i = i + 1
+    }
+    kembalikan s
+}
+
+
+rahasia fs mem_bulat16(n: b64) := b64 {
+    kembalikan (n + 15) & -16
+}
+
+
+/* Kelas permintaan n: 0..6; kelas 6 = 4096 (terdaftar) dan semua blok besar. */
+rahasia fs mem_kelas_dari(n: b64) := b64 {
+    k: b64 = 0
+    batas: b64 = MEM_KELAS_MIN
+    selagi batas < n && k < MEM_KELAS_MAKS {
+        batas = batas * 2
+        k = k + 1
+    }
+    kembalikan k
+}
+
+
+/* Pinjam blok bebas dari free-list kelas k (0 bila kosong / kelas besar). */
+rahasia fs mem_ambil(k: b64) := b64 {
+    jika mem_meja == nihil {
+        kembalikan 0
+    }
+    jika k >= MEM_KELAS_MAKS {
+        kembalikan 0
+    }
+    sel: b64 = (mem_meja sebagai b64) + k * 8
+    head: b64 = 0
+    riskan {
+        head = *(sel sebagai <b64>)
+    }
+    jika head == 0 {
+        kembalikan 0
+    }
+    p0: <b64> = head sebagai <b64>
+    p1: <b64> = (head + 8) sebagai <b64>
+    nxt: b64 = 0
+    uk: b64 = mem_ukuran_kelas(k)
+    riskan {
+        nxt = *p0
+        *p0 = uk
+        *p1 = (*p1) | 1
+    }
+    riskan {
+        *(sel sebagai <b64>) = nxt
+    }
+    kembalikan head
+}
+
+
+/* Kembalikan blok ke free-list kelas k (hanya kelas terdaftar). */
+rahasia fs mem_simpan(k: b64, blk: b64) := kosong {
+    jika mem_meja == nihil {
+        kembalikan
+    }
+    riskan {
+        sel: b64 = (mem_meja sebagai b64) + k * 8
+        p0: <b64> = blk sebagai <b64>
+        *p0 = *(sel sebagai <b64>)
+        *(sel sebagai <b64>) = blk
+        p1: <b64> = (blk + 8) sebagai <b64>
+        *p1 = (*p1) & (0 - 2)
+    }
+}
+
+
+/* Alokasi inti (tanpa kunci; panggil via mem_alokasi). */
+rahasia fs mem_alokasi_inti(ukuran_in: b64) := <b8> {
+    jika ukuran_in <= 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    jika ukuran_in > MEM_MAKS {
+        kembalikan nihil sebagai <b8>
+    }
+    jika mem_meja_jamin() == salah {
+        kembalikan nihil sebagai <b8>
+    }
+    mem_hit_alokasi = mem_hit_alokasi + 1
+
+    k: b64 = mem_kelas_dari(ukuran_in)
+    pl: b64 = mem_ukuran_kelas(k)
+    jika k >= MEM_KELAS_MAKS {
+        pl = mem_bulat16(ukuran_in)
+    }
+    total: b64 = MEM_HDR + pl
+
+    /* 1) pinjam dari free-list kelasnya */
+    jika k < MEM_KELAS_MAKS {
+        blk: b64 = mem_ambil(k)
+        jika blk != 0 {
+            kembalikan (blk + MEM_HDR) sebagai <b8>
+        }
+    }
+
+    /* 2) potong dari chunk aktif; sisa dikuras dulu bila tak muat */
+    jika mem_sisa < total {
+        pad: b64 = -1
+        /* kuras sisa chunk aktif sbg blok kelas (sisa >= blok terkecil) */
+        selagi mem_sisa >= (MEM_HDR + MEM_KELAS_MIN) {
+            sk: b64 = 0
+            sbatas: b64 = MEM_KELAS_MIN
+            selagi (sbatas * 2 + MEM_HDR) <= mem_sisa && sk < MEM_KELAS_MAKS {
+                sbatas = sbatas * 2
+                sk = sk + 1
+            }
+            pad = 0
+            stotal: b64 = MEM_HDR + sbatas
+            jika stotal > mem_sisa {
+                hentikan
+            }
+            sblk: b64 = mem_kursor
+            mem_kursor = mem_kursor + stotal
+            mem_sisa = mem_sisa - stotal
+            riskan {
+                sp1: <b64> = (sblk + 8) sebagai <b64>
+                *sp1 = mem_dasar
+            }
+            mem_simpan(sk, sblk)
+        }
+        jika mem_sisa < total {
+            jika mem_chunk_baru(total) == salah {
+                kembalikan nihil sebagai <b8>
+            }
+        }
+    }
+
+    blk2: b64 = 0
+    riskan {
+        blk2 = mem_kursor
+        mem_kursor = mem_kursor + total
+        mem_sisa = mem_sisa - total
+        p0: <b64> = blk2 sebagai <b64>
+        p1: <b64> = (blk2 + 8) sebagai <b64>
+        *p0 = pl
+        *p1 = mem_dasar | 1
+    }
+    kembalikan (blk2 + MEM_HDR) sebagai <b8>
+}
+
+
+/* Bebas inti (tanpa kunci). */
+rahasia fs mem_bebas_inti(ptr: <b8>) := kosong {
+    jika mem_meja == nihil {
+        kembalikan
+    }
+    riskan {
+        blk: b64 = (ptr sebagai b64) - MEM_HDR
+        p0: <b64> = blk sebagai <b64>
+        p1: <b64> = (blk + 8) sebagai <b64>
+        jika ((*p1) & 1) == 0 {
+            kembalikan
+        }
+        uk: b64 = *p0
+        k: b64 = mem_kelas_dari(uk)
+        *p1 = (*p1) & (0 - 2)
+        jika k >= MEM_KELAS_MAKS {
+            kembalikan
+        }
+        mem_simpan(k, blk)
+    }
+}
+
+
+/* Ulang inti: tumbuh tanpa menyusut (paritas m2_ulang_inti). */
+rahasia fs mem_ulang_inti(ptr: <b8>, ukuran_baru: b64) := <b8> {
+    uk_lama: b64 = 0
+    hidup: b64 = 0
+    riskan {
+        p0: <b64> = ((ptr sebagai b64) - MEM_HDR) sebagai <b64>
+        p1: <b64> = ((ptr sebagai b64) - 8) sebagai <b64>
+        uk_lama = *p0
+        hidup = (*p1) & 1
+    }
+    jika hidup == 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    jika uk_lama >= ukuran_baru {
+        kembalikan ptr
+    }
+    baru: <b8> = mem_alokasi_inti(ukuran_baru)
+    jika baru == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    salin: b64 = uk_lama
+    jika ukuran_baru < salin {
+        salin = ukuran_baru
+    }
+    riskan {
+        /* salin byte per byte (tanpa ketergantungan memcpy luar) */
+        i: b64 = 0
+        d8: <b8> = baru
+        s8: <b8> = ptr
+        selagi i < salin {
+            *(d8 + i) = *(s8 + i)
+            i = i + 1
+        }
+    }
+    mem_bebas_inti(ptr)
+    kembalikan baru
+}
+
+
+/* ===== API publik modul ===== */
+
+fs mem_alokasi(ukuran: b64) := <b8> {
+    jika ukuran <= 0 {
+        kembalikan nihil sebagai <b8>
+    }
+    jika ukuran > MEM_MAKS {
+        kembalikan nihil sebagai <b8>
+    }
+    mem_kunci_ambil()
+    mem_hit_alokasi = mem_hit_alokasi + 1
+    jika mem_meja_jamin() == salah {
+        mem_kunci_lepas()
+        kembalikan nihil sebagai <b8>
+    }
+    p: <b8> = mem_alokasi_inti(ukuran)
+    mem_kunci_lepas()
+    kembalikan p
+}
+
+fs mem_alokasi_nol(ukuran: b64) := <b8> {
+    ptr: <b8> = mem_alokasi(ukuran)
+    jika ptr == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        /* Nol-kan 32 byte per iterasi (4x8B; dulu 1 byte → ~125MB/s).
+         * Kepala/ekor byte demi selaras-8 (aman unaligned semua arch). */
+        i: b64 = 0
+        basis: b64 = ptr sebagai b64
+        selagi i < ukuran && ((basis + i) & 7) != 0 {
+            *(ptr + i) = 0 sebagai b8
+            i = i + 1
+        }
+        batas32: b64 = ukuran & -32
+        selagi i < batas32 {
+            w0: <b64> = (basis + i) sebagai <b64>
+            (*w0) = 0
+            w1: <b64> = (basis + i + 8) sebagai <b64>
+            (*w1) = 0
+            w2: <b64> = (basis + i + 16) sebagai <b64>
+            (*w2) = 0
+            w3: <b64> = (basis + i + 24) sebagai <b64>
+            (*w3) = 0
+            i = i + 32
+        }
+        batas8: b64 = ukuran & -8
+        selagi i < batas8 {
+            w: <b64> = (basis + i) sebagai <b64>
+            (*w) = 0
+            i = i + 8
+        }
+        selagi i < ukuran {
+            *(ptr + i) = 0 sebagai b8
+            i = i + 1
+        }
+    }
+    kembalikan ptr
+}
+
+fs mem_bebaskan(ptr: <b8>) := kosong {
+    jika ptr == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    mem_kunci_ambil()
+    mem_hit_bebas = mem_hit_bebas + 1
+    mem_bebas_inti(ptr)
+    mem_kunci_lepas()
+}
+
+fs mem_alokasi_ulang(ptr: <b8>, ukuran_baru: b64) := <b8> {
+    jika ukuran_baru <= 0 {
+        mem_bebaskan(ptr)
+        kembalikan nihil sebagai <b8>
+    }
+    jika ptr == (nihil sebagai <b8>) {
+        kembalikan mem_alokasi(ukuran_baru)
+    }
+    jika ukuran_baru > MEM_MAKS {
+        kembalikan nihil sebagai <b8>
+    }
+    mem_kunci_ambil()
+    p: <b8> = mem_ulang_inti(ptr, ukuran_baru)
+    mem_kunci_lepas()
+    kembalikan p
+}
+
+fs mem_isi_memori(ptr: <b8>, nilai: b8, n: b64) := <b8> {
+    jika ptr == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    jika n <= 0 {
+        kembalikan ptr
+    }
+    riskan {
+        i: b64 = 0
+        selagi i < n {
+            *(ptr + i) = nilai
+            i = i + 1
+        }
+    }
+    kembalikan ptr
+}
+
+fs mem_pindah_memori(dst: <b8>, src: <b8>, n: b64) := <b8> {
+    jika dst == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    jika src == (nihil sebagai <b8>) {
+        kembalikan dst
+    }
+    jika n <= 0 {
+        kembalikan dst
+    }
+    addr_dst: b64 = dst sebagai b64
+    addr_src: b64 = src sebagai b64
+    riskan {
+        jika addr_dst > addr_src {
+            selisih: b64 = addr_dst - addr_src
+            /* Ada overlap — salin MUNDUR (jangan memmove libc) */
+            jika selisih < n {
+                i: b64 = n - 1
+                selagi i >= 0 {
+                    *(dst + i) = *(src + i)
+                    i = i - 1
+                }
+                kembalikan dst
+            }
+        }
+        /* tanpa overlap: salin maju */
+        i2: b64 = 0
+        selagi i2 < n {
+            *(dst + i2) = *(src + i2)
+            i2 = i2 + 1
+        }
+    }
+    kembalikan dst
+}
+
+fs mem_bandingkan_memori(a: <b8>, b: <b8>, n: b64) := b64 {
+    jika a == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika b == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika n <= 0 {
+        kembalikan 0
+    }
+    riskan {
+        i: b64 = 0
+        selagi i < n {
+            ba: b64 = (*(a + i)) sebagai b64
+            bb: b64 = (*(b + i)) sebagai b64
+            jika ba != bb {
+                kembalikan ba - bb
+            }
+            i = i + 1
+        }
+    }
+    kembalikan 0
+}
+
+
+/* Profil (diagnostik). */
+fs mem_hit_alokasi_n() := b64 {
+    kembalikan mem_hit_alokasi
+}
+
+fs mem_hit_bebas_n() := b64 {
+    kembalikan mem_hit_bebas
+}
+
+fs mem_hit_mmap_n() := b64 {
+    kembalikan mem_hit_mmap
+}

@@ -1,0 +1,276 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembangun string (Pembangun) dan fungsi pemformatan nilai ke teks. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+kekal PEMBANGUN_KAPASITAS_MIN: b64 = 16
+
+struktur Pembangun {
+    buf:       <b8>,
+    panjang:   b64,
+    kapasitas: b64
+}
+
+
+fs Pembangun_lepas(p: <Pembangun>) := kosong {
+    jika p == (nihil sebagai <Pembangun>) {
+        kembalikan
+    }
+    riskan {
+        jika (*p).buf != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*p).buf)
+            (*p).buf = nihil sebagai <b8>
+        }
+        (*p).panjang = 0
+        (*p).kapasitas = 0
+    }
+}
+
+
+fs Pembangun_klon(p: <Pembangun>) := Pembangun {
+    jika p == (nihil sebagai <Pembangun>) {
+        kembalikan Pembangun { buf: nihil sebagai <b8>, panjang: 0, kapasitas: 0 }
+    }
+    kap: b64 = (*p).kapasitas
+    jika kap < PEMBANGUN_KAPASITAS_MIN {
+        kap = PEMBANGUN_KAPASITAS_MIN
+    }
+    pj: b64 = (*p).panjang
+    nb: <b8> = nihil sebagai <b8>
+    riskan {
+        nb = stdmemori::alokasi_nol(kap + 1)
+        jika nb != (nihil sebagai <b8>) && (*p).buf != (nihil sebagai <b8>) && pj > 0 {
+            stdmemori::salin_memori(nb, (*p).buf, pj)
+            nb[pj] = 0 sebagai b8
+        }
+    }
+    hasil: Pembangun
+    hasil.buf = nb
+    hasil.panjang = pj
+    hasil.kapasitas = kap
+    kembalikan hasil
+}
+
+
+fs buat_pembangun(kapasitas_awal: b64) := Pembangun {
+    kap: b64 = kapasitas_awal
+    jika kap < PEMBANGUN_KAPASITAS_MIN {
+        kap = PEMBANGUN_KAPASITAS_MIN
+    }
+    nb: <b8> = nihil sebagai <b8>
+    riskan {
+        nb = stdmemori::alokasi_nol(kap + 1)
+    }
+    jika nb == (nihil sebagai <b8>) {
+        kembalikan Pembangun { buf: nihil sebagai <b8>, panjang: 0, kapasitas: 0 }
+    }
+    hasil: Pembangun
+    hasil.buf = nb
+    hasil.panjang = 0
+    hasil.kapasitas = kap
+    kembalikan hasil
+}
+
+
+fs pembangun_pastikan_kapasitas(p: <Pembangun>, target_kap: b64) := bensal {
+    jika p == (nihil sebagai <Pembangun>) {
+        kembalikan salah
+    }
+    jika (*p).kapasitas >= target_kap {
+        kembalikan benar
+    }
+    kap_baru: b64 = (*p).kapasitas * 2
+    jika kap_baru < target_kap {
+        kap_baru = target_kap + 16
+    }
+    nb: <b8> = nihil sebagai <b8>
+    riskan {
+        nb = stdmemori::alokasi_nol(kap_baru + 1)
+        jika nb == (nihil sebagai <b8>) {
+            kembalikan salah
+        }
+        jika (*p).buf != (nihil sebagai <b8>) && (*p).panjang > 0 {
+            stdmemori::salin_memori(nb, (*p).buf, (*p).panjang)
+            stdmemori::bebaskan((*p).buf)
+        }
+        (*p).buf = nb
+        (*p).kapasitas = kap_baru
+        nb[(*p).panjang] = 0 sebagai b8
+    }
+    kembalikan benar
+}
+
+fs pembangun_panjang(p: <Pembangun>) := b64 {
+    jika p == (nihil sebagai <Pembangun>) {
+        kembalikan 0
+    }
+    kembalikan (*p).panjang
+}
+
+fs pembangun_kapasitas(p: <Pembangun>) := b64 {
+    jika p == (nihil sebagai <Pembangun>) {
+        kembalikan 0
+    }
+    kembalikan (*p).kapasitas
+}
+
+
+fs pembangun_tambah_b8(p: <Pembangun>, b: b8) := bensal {
+    jika p == (nihil sebagai <Pembangun>) {
+        kembalikan salah
+    }
+    pj: b64 = (*p).panjang
+    jika pembangun_pastikan_kapasitas(p, pj + 1) == salah {
+        kembalikan salah
+    }
+    riskan {
+        ptr: <b8> = (*p).buf
+        ptr[pj] = b
+        pj = pj + 1
+        ptr[pj] = 0 sebagai b8
+        (*p).panjang = pj
+    }
+    kembalikan benar
+}
+
+
+fs pembangun_tambah_buffer(p: <Pembangun>, data: <b8>, n: b64) := bensal {
+    jika p == (nihil sebagai <Pembangun>) || data == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan benar
+    }
+    pj: b64 = (*p).panjang
+    jika pembangun_pastikan_kapasitas(p, pj + n) == salah {
+        kembalikan salah
+    }
+    riskan {
+        ptr: <b8> = (*p).buf
+        stdmemori::salin_memori(ptr + pj, data, n)
+        pj = pj + n
+        ptr[pj] = 0 sebagai b8
+        (*p).panjang = pj
+    }
+    kembalikan benar
+}
+
+
+fs pembangun_tambah_rangkaian(p: <Pembangun>, s: rangkaian) := bensal {
+    jika p == (nihil sebagai <Pembangun>) {
+        kembalikan salah
+    }
+    slen: b64 = s.panjang()
+    jika slen == 0 {
+        kembalikan benar
+    }
+    pj: b64 = (*p).panjang
+    jika pembangun_pastikan_kapasitas(p, pj + slen) == salah {
+        kembalikan salah
+    }
+    riskan {
+        ptr: <b8> = (*p).buf
+        s_ptr: <b8> = s sebagai <b8>
+        stdmemori::salin_memori(ptr + pj, s_ptr, slen)
+        pj = pj + slen
+        ptr[pj] = 0 sebagai b8
+        (*p).panjang = pj
+    }
+    kembalikan benar
+}
+
+
+fs pembangun_tambah_baris(p: <Pembangun>, s: rangkaian) := bensal {
+    jika pembangun_tambah_rangkaian(p, s) == salah {
+        kembalikan salah
+    }
+    kembalikan pembangun_tambah_b8(p, 10 sebagai b8)
+}
+
+
+fs pembangun_tambah_b64(p: <Pembangun>, v: b64) := bensal {
+    jika v == 0 {
+        kembalikan pembangun_tambah_b8(p, 48 sebagai b8)
+    }
+    negatif: bensal = salah
+    x: b64 = v
+    jika x < 0 {
+        negatif = benar
+        x = -x
+    }
+    temp: [b8 :> 32]
+    pos: b64 = 0
+    selagi x > 0 && pos < 30 {
+        rem: b64 = x % 10
+        temp[pos] = (48 + rem) sebagai b8
+        x = x / 10
+        pos = pos + 1
+    }
+    jika negatif {
+        temp[pos] = 45 sebagai b8
+        pos = pos + 1
+    }
+
+    pj: b64 = (*p).panjang
+    jika pembangun_pastikan_kapasitas(p, pj + pos) == salah {
+        kembalikan salah
+    }
+    riskan {
+        ptr: <b8> = (*p).buf
+        i: b64 = pos - 1
+        selagi i >= 0 {
+            ptr[pj] = temp[i]
+            pj = pj + 1
+            i = i - 1
+        }
+        ptr[pj] = 0 sebagai b8
+        (*p).panjang = pj
+    }
+    kembalikan benar
+}
+
+
+fs pembangun_ke_rangkaian(p: <Pembangun>) := rangkaian {
+    jika p == (nihil sebagai <Pembangun>) || (*p).panjang == 0 {
+        kembalikan ""
+    }
+    pj: b64 = (*p).panjang
+    dest: <b8> = nihil sebagai <b8>
+    riskan {
+        dest = stdmemori::arc_alokasi(pj + 1)
+        jika dest != (nihil sebagai <b8>) {
+            stdmemori::salin_memori(dest, (*p).buf, pj)
+            dest[pj] = 0 sebagai b8
+            kembalikan dest sebagai rangkaian
+        }
+    }
+    kembalikan ""
+}
+
+
+fs pembangun_kosongkan(p: <Pembangun>) := kosong {
+    jika p == (nihil sebagai <Pembangun>) {
+        kembalikan
+    }
+    riskan {
+        (*p).panjang = 0
+        jika (*p).buf != (nihil sebagai <b8>) {
+            ptr: <b8> = (*p).buf
+            ptr[0] = 0 sebagai b8
+        }
+    }
+}

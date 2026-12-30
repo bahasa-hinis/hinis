@@ -1,0 +1,46 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Test harness for EKSPRESI_ALAMAT_DARI (&) in Hinis native backend
+ */
+
+ g_val: b64 = 0
+
+fs tes_alamat() := b64 {
+     a: b64 = 55
+     p_a: <b64> = &a
+     deref_a: b64 = 0
+    riskan {
+        deref_a = *p_a
+    }
+    pastikan deref_a == 55
+
+     p_g: <b64> = &g_val
+     deref_g: b64 = 0
+    riskan {
+        deref_g = *p_g
+    }
+    pastikan deref_g == 0
+
+    kembalikan deref_a + deref_g
+}
+
+fs utama() := b64 {
+     res: b64 = tes_alamat()
+    pastikan res == 55
+    kembalikan 0
+}

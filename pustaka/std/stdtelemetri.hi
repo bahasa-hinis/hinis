@@ -1,0 +1,587 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengumpulan metrik, batas (threshold), dan pencacah telemetri layanan. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdlog"
+
+
+kekal METER_COUNTER: b64 = 0
+kekal METER_GAUGE:   b64 = 1
+kekal METRIK_MAKS:   b64 = 64
+
+
+struktur Meter {
+    nama:  rangkaian,
+    nilai: b64,
+    jenis: b64
+}
+
+
+g_meter: <b64> = nihil sebagai <b64>
+g_meter_n: b64 = 0
+
+
+rahasia fs meter_pastikan() := bensal {
+    jika g_meter != (nihil sebagai <b8>) {
+        kembalikan benar
+    }
+    riskan {
+        g_meter = stdmemori::alokasi_nol(METRIK_MAKS * 8) sebagai <b64>
+    }
+    jika g_meter == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+rahasia fs meter_cari(nama: rangkaian, jenis: b64) := <Meter> {
+    jika g_meter == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <Meter>
+    }
+    i: b64 = 0
+    selagi i < g_meter_n {
+        m: <Meter> = nihil sebagai <Meter>
+        riskan {
+            m = g_meter[i] sebagai <Meter>
+        }
+        jika m != (nihil sebagai <Meter>) {
+            sama: bensal = salah
+            cocok_jenis: bensal = salah
+            riskan {
+                sama = stdrangkaian::erangkaian((*m).nama, nama)
+                cocok_jenis = (*m).jenis == jenis
+            }
+            jika sama && cocok_jenis {
+                kembalikan m
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan nihil sebagai <Meter>
+}
+
+
+fs metrik_counter(nama: rangkaian) := <Meter> {
+    jika nama.panjang() == 0 {
+        kembalikan nihil sebagai <Meter>
+    }
+    ada: <Meter> = meter_cari(nama, METER_COUNTER)
+    jika ada != (nihil sebagai <Meter>) {
+        kembalikan ada
+    }
+    jika meter_pastikan() == salah {
+        kembalikan nihil sebagai <Meter>
+    }
+    jika g_meter_n >= METRIK_MAKS {
+        kembalikan nihil sebagai <Meter>
+    }
+    m: <Meter> = nihil sebagai <Meter>
+    riskan {
+        m = stdmemori::alokasi_nol(ukurandari(Meter)) sebagai <Meter>
+    }
+    jika m == (nihil sebagai <Meter>) {
+        kembalikan nihil sebagai <Meter>
+    }
+    riskan {
+        (*m).nama = stdrangkaian::salin_rangkaian(nama)
+        (*m).nilai = 0
+        (*m).jenis = METER_COUNTER
+        g_meter[g_meter_n] = m sebagai b64
+        g_meter_n = g_meter_n + 1
+    }
+
+    kembalikan m
+}
+
+
+fs metrik_gauge(nama: rangkaian) := <Meter> {
+    jika nama.panjang() == 0 {
+        kembalikan nihil sebagai <Meter>
+    }
+    ada: <Meter> = meter_cari(nama, METER_GAUGE)
+    jika ada != (nihil sebagai <Meter>) {
+        kembalikan ada
+    }
+    jika meter_pastikan() == salah {
+        kembalikan nihil sebagai <Meter>
+    }
+    jika g_meter_n >= METRIK_MAKS {
+        kembalikan nihil sebagai <Meter>
+    }
+    m: <Meter> = nihil sebagai <Meter>
+    riskan {
+        m = stdmemori::alokasi_nol(ukurandari(Meter)) sebagai <Meter>
+    }
+    jika m == (nihil sebagai <Meter>) {
+        kembalikan nihil sebagai <Meter>
+    }
+    riskan {
+        (*m).nama = stdrangkaian::salin_rangkaian(nama)
+        (*m).nilai = 0
+        (*m).jenis = METER_GAUGE
+        g_meter[g_meter_n] = m sebagai b64
+        g_meter_n = g_meter_n + 1
+    }
+
+    kembalikan m
+}
+
+
+fs counter_tambah(m: <Meter>, n: b64) := kosong {
+    jika m == (nihil sebagai <Meter>) {
+        kembalikan
+    }
+    riskan {
+        (*m).nilai = (*m).nilai + n
+    }
+}
+
+
+fs counter_baca(m: <Meter>) := b64 {
+    jika m == (nihil sebagai <Meter>) {
+        kembalikan 0
+    }
+    v: b64 = 0
+    riskan {
+        v = (*m).nilai
+    }
+
+    kembalikan v
+}
+
+
+fs gauge_atur(m: <Meter>, n: b64) := kosong {
+    jika m == (nihil sebagai <Meter>) {
+        kembalikan
+    }
+    riskan {
+        (*m).nilai = n
+    }
+}
+
+
+fs gauge_baca(m: <Meter>) := b64 {
+    jika m == (nihil sebagai <Meter>) {
+        kembalikan 0
+    }
+    v: b64 = 0
+    riskan {
+        v = (*m).nilai
+    }
+
+    kembalikan v
+}
+
+
+fs metrik_tulis() := rangkaian {
+    keluar: rangkaian = ""
+    i: b64 = 0
+    selagi i < g_meter_n {
+        m: <Meter> = nihil sebagai <Meter>
+        riskan {
+            m = g_meter[i] sebagai <Meter>
+        }
+        jika m != (nihil sebagai <Meter>) {
+            nm: rangkaian = ""
+            nl: b64 = 0
+            jn: b64 = 0
+            riskan {
+                nm = (*m).nama
+                nl = (*m).nilai
+                jn = (*m).jenis
+            }
+            tag: rangkaian = "counter"
+            jika jn == METER_GAUGE {
+                tag = "gauge"
+            }
+            keluar = stdrangkaian::gabung(keluar, "%{tag} %{nm} %{nl}\n")
+        }
+        i = i + 1
+    }
+
+    kembalikan keluar
+}
+
+
+fs metrik_lepas(m: <Meter>) := kosong {
+    jika m == (nihil sebagai <Meter>) {
+        kembalikan
+    }
+    jika g_meter == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    i: b64 = 0
+    selagi i < g_meter_n {
+        cur: <Meter> = nihil sebagai <Meter>
+        riskan {
+            cur = g_meter[i] sebagai <Meter>
+        }
+        jika cur == m {
+            riskan {
+                g_meter[i] = g_meter[g_meter_n - 1]
+                g_meter[g_meter_n - 1] = 0
+                g_meter_n = g_meter_n - 1
+                stdmemori::bebaskan(m sebagai <b8>)
+            }
+
+            kembalikan
+        }
+        i = i + 1
+    }
+}
+
+
+struktur Batas {
+    kapasitas:  b64,
+    laju:       b64,
+    token:      b64,
+    terakhir:   b64,
+    ditolak:    b64
+}
+
+
+fs batas_baru(kapasitas: b64, per_detik: b64) := <Batas> {
+    jika kapasitas <= 0 {
+        kembalikan nihil sebagai <Batas>
+    }
+    b: <Batas> = nihil sebagai <Batas>
+    riskan {
+        b = stdmemori::alokasi_nol(ukurandari(Batas)) sebagai <Batas>
+    }
+    jika b == (nihil sebagai <Batas>) {
+        kembalikan nihil sebagai <Batas>
+    }
+    riskan {
+        (*b).kapasitas = kapasitas
+        (*b).laju = per_detik
+        (*b).token = kapasitas * 1000
+        (*b).terakhir = -1
+        (*b).ditolak = 0
+    }
+
+    kembalikan b
+}
+
+
+fs batas_ambil(b: <Batas>, kini_ms: b64) := b64 {
+    jika b == (nihil sebagai <Batas>) {
+        kembalikan 0
+    }
+    kini: b64 = kini_ms
+    jika kini < 0 {
+        kini = 0
+    }
+    riskan {
+        jika (*b).terakhir < 0 {
+            (*b).terakhir = kini
+        } lainnya {
+            lewat: b64 = kini - (*b).terakhir
+            jika lewat < 0 {
+                lewat = 0
+            }
+            jika lewat > 0 && (*b).laju > 0 {
+                tambah: b64 = lewat * (*b).laju
+                jika tambah < 0 {
+                    tambah = (*b).kapasitas * 1000
+                }
+                (*b).token = (*b).token + tambah
+                jika (*b).token > (*b).kapasitas * 1000 || (*b).token < 0 {
+                    (*b).token = (*b).kapasitas * 1000
+                }
+            }
+            (*b).terakhir = kini
+        }
+        jika (*b).token >= 1000 {
+            (*b).token = (*b).token - 1000
+            kembalikan 1
+        }
+        (*b).ditolak = (*b).ditolak + 1
+    }
+
+    kembalikan 0
+}
+
+
+fs batas_sisa(b: <Batas>) := b64 {
+    jika b == (nihil sebagai <Batas>) {
+        kembalikan 0
+    }
+    t: b64 = 0
+    riskan {
+        t = (*b).token
+    }
+    jika t < 0 {
+        kembalikan 0
+    }
+
+    kembalikan t / 1000
+}
+
+
+fs batas_ditolak(b: <Batas>) := b64 {
+    jika b == (nihil sebagai <Batas>) {
+        kembalikan 0
+    }
+    d: b64 = 0
+    riskan {
+        d = (*b).ditolak
+    }
+
+    kembalikan d
+}
+
+
+fs batas_lepas(b: <Batas>) := kosong {
+    jika b == (nihil sebagai <Batas>) {
+        kembalikan
+    }
+    riskan {
+        stdmemori::bebaskan(b sebagai <b8>)
+    }
+}
+
+
+struktur Tekanan {
+    kapasitas: b64,
+    isi:       b64,
+    jatuh:     b64
+}
+
+
+fs tekanan_baru(kapasitas: b64) := <Tekanan> {
+    jika kapasitas <= 0 {
+        kembalikan nihil sebagai <Tekanan>
+    }
+    t: <Tekanan> = nihil sebagai <Tekanan>
+    riskan {
+        t = stdmemori::alokasi_nol(ukurandari(Tekanan)) sebagai <Tekanan>
+    }
+    jika t == (nihil sebagai <Tekanan>) {
+        kembalikan nihil sebagai <Tekanan>
+    }
+    riskan {
+        (*t).kapasitas = kapasitas
+        (*t).isi = 0
+        (*t).jatuh = 0
+    }
+
+    kembalikan t
+}
+
+
+fs tekanan_masuk(t: <Tekanan>) := b64 {
+    jika t == (nihil sebagai <Tekanan>) {
+        kembalikan 0
+    }
+    hasil: b64 = 0
+    riskan {
+        jika (*t).isi < (*t).kapasitas {
+            (*t).isi = (*t).isi + 1
+            hasil = 1
+        } lainnya {
+            (*t).jatuh = (*t).jatuh + 1
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs tekanan_keluar(t: <Tekanan>) := b64 {
+    jika t == (nihil sebagai <Tekanan>) {
+        kembalikan 0
+    }
+    hasil: b64 = 0
+    riskan {
+        jika (*t).isi > 0 {
+            (*t).isi = (*t).isi - 1
+            hasil = 1
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+fs tekanan_isi(t: <Tekanan>) := b64 {
+    jika t == (nihil sebagai <Tekanan>) {
+        kembalikan 0
+    }
+    v: b64 = 0
+    riskan {
+        v = (*t).isi
+    }
+
+    kembalikan v
+}
+
+
+fs tekanan_jatuh(t: <Tekanan>) := b64 {
+    jika t == (nihil sebagai <Tekanan>) {
+        kembalikan 0
+    }
+    v: b64 = 0
+    riskan {
+        v = (*t).jatuh
+    }
+
+    kembalikan v
+}
+
+
+fs tekanan_lepas(t: <Tekanan>) := kosong {
+    jika t == (nihil sebagai <Tekanan>) {
+        kembalikan
+    }
+    riskan {
+        stdmemori::bebaskan(t sebagai <b8>)
+    }
+}
+
+
+rahasia fs akses_status_teks(status: b64) := rangkaian {
+    kembalikan stdrangkaian::b64_ke_rangkaian(status, 10)
+}
+
+
+fs akses_format(metode: rangkaian, jalur: rangkaian, status: b64, bait: b64, durasi_ms: b64) := rangkaian {
+    b: rangkaian = "0"
+    d: rangkaian = "0"
+    jika bait > 0 {
+        b = stdrangkaian::b64_ke_rangkaian(bait, 10)
+    }
+    jika durasi_ms > 0 {
+        d = stdrangkaian::b64_ke_rangkaian(durasi_ms, 10)
+    }
+
+    kembalikan "%{metode} %{jalur} %{akses_status_teks(status)} %{b}b %{d}ms"
+}
+
+
+fs akses_catat(metode: rangkaian, jalur: rangkaian, status: b64, bait: b64, durasi_ms: b64) := bensal {
+    kembalikan stdlog::info(akses_format(metode, jalur, status, bait, durasi_ms))
+}
+
+
+struktur Span {
+    nama:     rangkaian,
+    id:       b64,
+    mulai_ms: b64,
+    akhir_ms: b64,
+    selesai:  bensal
+}
+
+
+g_span_id: b64 = 0
+
+
+fs span_mulai(nama: rangkaian, kini_ms: b64) := <Span> {
+    jika nama.panjang() == 0 {
+        kembalikan nihil sebagai <Span>
+    }
+    s: <Span> = nihil sebagai <Span>
+    riskan {
+        s = stdmemori::alokasi_nol(ukurandari(Span)) sebagai <Span>
+    }
+    jika s == (nihil sebagai <Span>) {
+        kembalikan nihil sebagai <Span>
+    }
+    riskan {
+        (*s).nama = stdrangkaian::salin_rangkaian(nama)
+        g_span_id = g_span_id + 1
+        (*s).id = g_span_id
+        (*s).mulai_ms = kini_ms
+        (*s).akhir_ms = kini_ms
+        (*s).selesai = salah
+    }
+
+    kembalikan s
+}
+
+
+fs span_selesai(s: <Span>, kini_ms: b64) := b64 {
+    jika s == (nihil sebagai <Span>) {
+        kembalikan 0
+    }
+    d: b64 = 0
+    riskan {
+        (*s).akhir_ms = kini_ms
+        (*s).selesai = benar
+        jika kini_ms > (*s).mulai_ms {
+            d = kini_ms - (*s).mulai_ms
+        }
+    }
+
+    kembalikan d
+}
+
+
+fs span_durasi(s: <Span>) := b64 {
+    jika s == (nihil sebagai <Span>) {
+        kembalikan 0
+    }
+    d: b64 = 0
+    riskan {
+        jika (*s).selesai && (*s).akhir_ms > (*s).mulai_ms {
+            d = (*s).akhir_ms - (*s).mulai_ms
+        }
+    }
+
+    kembalikan d
+}
+
+
+fs span_id(s: <Span>) := b64 {
+    jika s == (nihil sebagai <Span>) {
+        kembalikan 0
+    }
+    v: b64 = 0
+    riskan {
+        v = (*s).id
+    }
+
+    kembalikan v
+}
+
+
+fs span_nama(s: <Span>) := rangkaian {
+    jika s == (nihil sebagai <Span>) {
+        kembalikan ""
+    }
+    n: rangkaian = ""
+    riskan {
+        n = (*s).nama
+    }
+
+    kembalikan n
+}
+
+
+fs span_lepas(s: <Span>) := kosong {
+    jika s == (nihil sebagai <Span>) {
+        kembalikan
+    }
+    riskan {
+        stdmemori::bebaskan(s sebagai <b8>)
+    }
+}

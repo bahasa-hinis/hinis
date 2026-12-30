@@ -1,0 +1,654 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/**
+ * Pengujian Pustaka Standar: stdgambar.hi (termasuk PPM P6 & BMP 32-bit)
+ **/
+
+butuh "std/stdio"
+butuh "std/stdgambar"
+butuh "std/stdlarik"
+butuh "std/stdirisan"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+
+fs utama() := b64 {
+    /* 1. Uji pembuatan dan pengisian warna non-seragam (exponential doubling memcpy) */
+     g1: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba_isi(
+        4, 3,
+        10 sebagai b8, 20 sebagai b8, 30 sebagai b8, 127 sebagai b8
+    )
+    jika g1.lebar != 4 || g1.tinggi != 3 || g1.pitch != 16 {
+        stdgambar::gambar_lepas(&g1)
+        kembalikan 1
+    }
+
+     r: b8 = 0
+     gr: b8 = 0
+     b: b8 = 0
+     a: b8 = 0
+    jika !stdgambar::gambar_ambil_piksel(&g1, 3, 2, &r, &gr, &b, &a) {
+        stdgambar::gambar_lepas(&g1)
+        kembalikan 2
+    }
+    jika r != (10 sebagai b8) || gr != (20 sebagai b8) || b != (30 sebagai b8) || a != (127 sebagai b8) {
+        stdgambar::gambar_lepas(&g1)
+        kembalikan 3
+    }
+
+    /* 2. Uji pengisian warna seragam (stdmemori::isi_memori) */
+    stdgambar::gambar_isi_warna(&g1, 42 sebagai b8, 42 sebagai b8, 42 sebagai b8, 42 sebagai b8)
+    stdgambar::gambar_ambil_piksel(&g1, 1, 1, &r, &gr, &b, &a)
+    jika r != (42 sebagai b8) || a != (42 sebagai b8) {
+        stdgambar::gambar_lepas(&g1)
+        kembalikan 4
+    }
+
+    /* 3. Uji atur piksel & klon */
+    stdgambar::gambar_atur_piksel(&g1, 0, 0, 1 sebagai b8, 2 sebagai b8, 3 sebagai b8, 4 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g1, 3, 2, 9 sebagai b8, 8 sebagai b8, 7 sebagai b8, 6 sebagai b8)
+
+     g2: stdgambar::GambarRGBA = stdgambar::gambar_klon(&g1)
+    stdgambar::gambar_ambil_piksel(&g2, 3, 2, &r, &gr, &b, &a)
+    jika r != (9 sebagai b8) || gr != (8 sebagai b8) || b != (7 sebagai b8) || a != (6 sebagai b8) {
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        kembalikan 5
+    }
+
+    /* 4. Uji balik vertikal */
+    stdgambar::gambar_balik_vertikal(&g2)
+    stdgambar::gambar_ambil_piksel(&g2, 3, 0, &r, &gr, &b, &a)
+    jika r != (9 sebagai b8) || gr != (8 sebagai b8) {
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        kembalikan 6
+    }
+
+    /* 5. Uji rotasi 90 derajat & 180 derajat */
+     g_rot90: stdgambar::GambarRGBA = stdgambar::gambar_rotasi_90(&g1)
+    jika g_rot90.lebar != 3 || g_rot90.tinggi != 4 {
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        kembalikan 7
+    }
+    stdgambar::gambar_ambil_piksel(&g_rot90, 2, 0, &r, &gr, &b, &a)
+    jika r != (1 sebagai b8) || gr != (2 sebagai b8) || b != (3 sebagai b8) || a != (4 sebagai b8) {
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        kembalikan 8
+    }
+
+    stdgambar::gambar_rotasi_180(&g1)
+    stdgambar::gambar_ambil_piksel(&g1, 0, 0, &r, &gr, &b, &a)
+    jika r != (9 sebagai b8) || gr != (8 sebagai b8) {
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        kembalikan 9
+    }
+
+    /* 6. Uji konversi RGBA <-> RGB */
+     rgb_buf: <b8> = nihil sebagai <b8>
+    riskan {
+        rgb_buf = stdmemori::alokasi_nol(4 * 3 * 3)
+    }
+     byte_rgb: b64 = stdgambar::gambar_konversi_ke_rgb(&g1, rgb_buf)
+    jika byte_rgb != 36 {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        kembalikan 10
+    }
+
+     g3: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(4, 3)
+    jika !stdgambar::gambar_konversi_dari_rgb(&g3, rgb_buf, 4, 3, 100 sebagai b8) {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        stdgambar::gambar_lepas(&g3)
+        kembalikan 11
+    }
+    stdgambar::gambar_ambil_piksel(&g3, 0, 0, &r, &gr, &b, &a)
+    jika r != (9 sebagai b8) || gr != (8 sebagai b8) || b != (7 sebagai b8) || a != (100 sebagai b8) {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        stdgambar::gambar_lepas(&g3)
+        kembalikan 12
+    }
+
+    /* 7. Uji simpan & muat berkas PPM (P6) */
+    jika !stdgambar::gambar_simpan_ppm("/tmp/uji_gambar.ppm", &g1) {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        stdgambar::gambar_lepas(&g3)
+        kembalikan 13
+    }
+     g_ppm: stdgambar::GambarRGBA = stdgambar::gambar_muat_ppm("/tmp/uji_gambar.ppm")
+    stdberkas::hapusberkas("/tmp/uji_gambar.ppm")
+    jika g_ppm.lebar != 4 || g_ppm.tinggi != 3 {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        stdgambar::gambar_lepas(&g3)
+        stdgambar::gambar_lepas(&g_ppm)
+        kembalikan 14
+    }
+    stdgambar::gambar_ambil_piksel(&g_ppm, 0, 0, &r, &gr, &b, &a)
+    jika r != (9 sebagai b8) || gr != (8 sebagai b8) || b != (7 sebagai b8) {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        stdgambar::gambar_lepas(&g3)
+        stdgambar::gambar_lepas(&g_ppm)
+        kembalikan 15
+    }
+    stdgambar::gambar_lepas(&g_ppm)
+
+    /* 8. Uji simpan & muat berkas BMP (32-bit BGRA) */
+    jika !stdgambar::gambar_simpan_bmp("/tmp/uji_gambar.bmp", &g1) {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        stdgambar::gambar_lepas(&g3)
+        kembalikan 16
+    }
+     g_bmp: stdgambar::GambarRGBA = stdgambar::gambar_muat_bmp("/tmp/uji_gambar.bmp")
+    stdberkas::hapusberkas("/tmp/uji_gambar.bmp")
+    jika g_bmp.lebar != 4 || g_bmp.tinggi != 3 {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        stdgambar::gambar_lepas(&g3)
+        stdgambar::gambar_lepas(&g_bmp)
+        kembalikan 17
+    }
+    stdgambar::gambar_ambil_piksel(&g_bmp, 0, 0, &r, &gr, &b, &a)
+    jika r != (9 sebagai b8) || gr != (8 sebagai b8) || b != (7 sebagai b8) || a != (6 sebagai b8) {
+        riskan { stdmemori::bebaskan(rgb_buf) }
+        stdgambar::gambar_lepas(&g1)
+        stdgambar::gambar_lepas(&g2)
+        stdgambar::gambar_lepas(&g_rot90)
+        stdgambar::gambar_lepas(&g3)
+        stdgambar::gambar_lepas(&g_bmp)
+        kembalikan 18
+    }
+    stdgambar::gambar_lepas(&g_bmp)
+
+    riskan {
+        stdmemori::bebaskan(rgb_buf)
+    }
+    stdgambar::gambar_lepas(&g1)
+    stdgambar::gambar_lepas(&g2)
+    stdgambar::gambar_lepas(&g_rot90)
+    stdgambar::gambar_lepas(&g3)
+
+    /* 9. Uji alpha blending (gambar_blend_piksel & gambar_tempel_alpha) */
+     g_kanvas: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba_isi(
+        10, 10,
+        0 sebagai b8, 0 sebagai b8, 200 sebagai b8, 255 sebagai b8
+    )
+    /* Blend merah 50% (a=128) di atas biru pekat (0,0,200,255) -> sekitar (100, 0, 100, 255) */
+    stdgambar::gambar_blend_piksel(&g_kanvas, 2, 2, 200 sebagai b8, 0 sebagai b8, 0 sebagai b8, 128 sebagai b8)
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 2, 2, &r, &gr, &b, &a)
+     r_blend: b64 = (r sebagai b64) & 255
+     b_blend: b64 = (b sebagai b64) & 255
+     a_blend: b64 = (a sebagai b64) & 255
+    jika r_blend < 98 || r_blend > 102 || b_blend < 98 || b_blend > 102 || a_blend != 255 {
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 19
+    }
+
+     g_stiker: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba_isi(
+        2, 2,
+        0 sebagai b8, 200 sebagai b8, 0 sebagai b8, 128 sebagai b8
+    )
+    jika !stdgambar::gambar_tempel_alpha(&g_kanvas, 4, 4, &g_stiker) {
+        stdgambar::gambar_lepas(&g_stiker)
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 20
+    }
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 5, 5, &r, &gr, &b, &a)
+     gr_tempel: b64 = (gr sebagai b64) & 255
+     b_tempel: b64 = (b sebagai b64) & 255
+    jika gr_tempel < 98 || gr_tempel > 102 || b_tempel < 98 || b_tempel > 102 {
+        stdgambar::gambar_lepas(&g_stiker)
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 21
+    }
+    stdgambar::gambar_lepas(&g_stiker)
+
+    /* 10. Uji primitif geometri: garis Bresenham, kotak bingkai, dan lingkaran midpoint */
+    stdgambar::gambar_isi_warna(&g_kanvas, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_garis(&g_kanvas, 0, 0, 9, 9, 255 sebagai b8, 255 sebagai b8, 0 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 5, 5, &r, &gr, &b, &a)
+    jika r != (255 sebagai b8) || gr != (255 sebagai b8) || b != (0 sebagai b8) {
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 22
+    }
+
+    stdgambar::gambar_isi_warna(&g_kanvas, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_kotak_bingkai(&g_kanvas, 1, 1, 5, 4, 10 sebagai b8, 200 sebagai b8, 30 sebagai b8, 255 sebagai b8)
+    /* Piksel tepi kotak harus berwarna (10,200,30), sedangkan bagian dalam (2,2) tetap hitam (0,0,0) */
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 1, 1, &r, &gr, &b, &a)
+    jika r != (10 sebagai b8) || gr != (200 sebagai b8) || b != (30 sebagai b8) {
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 23
+    }
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 5, 4, &r, &gr, &b, &a)
+    jika r != (10 sebagai b8) || gr != (200 sebagai b8) || b != (30 sebagai b8) {
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 24
+    }
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 2, 2, &r, &gr, &b, &a)
+    jika r != (0 sebagai b8) || gr != (0 sebagai b8) || b != (0 sebagai b8) {
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 25
+    }
+
+    stdgambar::gambar_isi_warna(&g_kanvas, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_lingkaran(&g_kanvas, 5, 5, 3, 250 sebagai b8, 100 sebagai b8, 50 sebagai b8, 255 sebagai b8)
+    /* Titik kardinal lingkaran (5+3, 5) = (8, 5) harus tergambar, pusat (5, 5) tetap hitam */
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 8, 5, &r, &gr, &b, &a)
+    jika r != (250 sebagai b8) || gr != (100 sebagai b8) || b != (50 sebagai b8) {
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 26
+    }
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 5, 5, &r, &gr, &b, &a)
+    jika r != (0 sebagai b8) || gr != (0 sebagai b8) || b != (0 sebagai b8) {
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 27
+    }
+
+    stdgambar::gambar_isi_lingkaran(&g_kanvas, 5, 5, 2, 120 sebagai b8, 130 sebagai b8, 140 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_ambil_piksel(&g_kanvas, 5, 5, &r, &gr, &b, &a)
+    jika r != (120 sebagai b8) || gr != (130 sebagai b8) || b != (140 sebagai b8) {
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 28
+    }
+
+    /* 11. Uji pemotongan (gambar_potong) & transformasi skala (nearest & bilinear) */
+     g_crop: stdgambar::GambarRGBA = stdgambar::gambar_potong(&g_kanvas, 4, 4, 3, 3)
+    jika g_crop.lebar != 3 || g_crop.tinggi != 3 {
+        stdgambar::gambar_lepas(&g_crop)
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 29
+    }
+    /* Titik (1, 1) di g_crop bersesuaian dengan (5, 5) di g_kanvas -> (120, 130, 140, 255) */
+    stdgambar::gambar_ambil_piksel(&g_crop, 1, 1, &r, &gr, &b, &a)
+    jika r != (120 sebagai b8) || gr != (130 sebagai b8) || b != (140 sebagai b8) {
+        stdgambar::gambar_lepas(&g_crop)
+        stdgambar::gambar_lepas(&g_kanvas)
+        kembalikan 30
+    }
+    stdgambar::gambar_lepas(&g_crop)
+    stdgambar::gambar_lepas(&g_kanvas)
+
+    /* Buat citra 2x2 untuk uji skala nearest-neighbor dan bilinear */
+     g_src_skala: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(2, 2)
+    stdgambar::gambar_atur_piksel(&g_src_skala, 0, 0, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_src_skala, 1, 0, 200 sebagai b8, 100 sebagai b8, 0 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_src_skala, 0, 1, 0 sebagai b8, 100 sebagai b8, 200 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_src_skala, 1, 1, 200 sebagai b8, 200 sebagai b8, 200 sebagai b8, 255 sebagai b8)
+
+     g_near: stdgambar::GambarRGBA = stdgambar::gambar_ubah_ukuran_nearest(&g_src_skala, 4, 4)
+    jika g_near.lebar != 4 || g_near.tinggi != 4 {
+        stdgambar::gambar_lepas(&g_near)
+        stdgambar::gambar_lepas(&g_src_skala)
+        kembalikan 31
+    }
+    stdgambar::gambar_ambil_piksel(&g_near, 0, 0, &r, &gr, &b, &a)
+    jika r != (0 sebagai b8) || gr != (0 sebagai b8) || b != (0 sebagai b8) {
+        stdgambar::gambar_lepas(&g_near)
+        stdgambar::gambar_lepas(&g_src_skala)
+        kembalikan 32
+    }
+    stdgambar::gambar_ambil_piksel(&g_near, 3, 3, &r, &gr, &b, &a)
+    jika r != (200 sebagai b8) || gr != (200 sebagai b8) || b != (200 sebagai b8) {
+        stdgambar::gambar_lepas(&g_near)
+        stdgambar::gambar_lepas(&g_src_skala)
+        kembalikan 33
+    }
+    stdgambar::gambar_lepas(&g_near)
+
+     g_bilin: stdgambar::GambarRGBA = stdgambar::gambar_ubah_ukuran_bilinear(&g_src_skala, 3, 3)
+    jika g_bilin.lebar != 3 || g_bilin.tinggi != 3 {
+        stdgambar::gambar_lepas(&g_bilin)
+        stdgambar::gambar_lepas(&g_src_skala)
+        kembalikan 34
+    }
+    /* Titik tengah (1, 1) pada skala 3x3 adalah rata-rata 4 sudut:
+     * R = (0 + 200 + 0 + 200)/4 = 100
+     * G = (0 + 100 + 100 + 200)/4 = 100
+     * B = (0 + 0 + 200 + 200)/4 = 100 */
+    stdgambar::gambar_ambil_piksel(&g_bilin, 1, 1, &r, &gr, &b, &a)
+     r_mid: b64 = (r sebagai b64) & 255
+     g_mid: b64 = (gr sebagai b64) & 255
+     b_mid: b64 = (b sebagai b64) & 255
+    jika r_mid < 99 || r_mid > 101 || g_mid < 99 || g_mid > 101 || b_mid < 99 || b_mid > 101 {
+        stdgambar::gambar_lepas(&g_bilin)
+        stdgambar::gambar_lepas(&g_src_skala)
+        kembalikan 35
+    }
+    stdgambar::gambar_lepas(&g_bilin)
+    stdgambar::gambar_lepas(&g_src_skala)
+
+    /* 12. Uji filter penyesuaian warna & konvolusi (grayscale, inversi, kecerahan/kontras, box blur 3x3) */
+     g_flt: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(3, 3)
+    stdgambar::gambar_isi_warna(&g_flt, 100 sebagai b8, 150 sebagai b8, 200 sebagai b8, 250 sebagai b8)
+    /* Grayscale ITU-R BT.601: (77*100 + 150*150 + 29*200 + 128) >> 8 = (7700 + 22500 + 5800 + 128) >> 8 = 36128 >> 8 = 141 */
+    stdgambar::gambar_abu_abu(&g_flt)
+    stdgambar::gambar_ambil_piksel(&g_flt, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 141 || ((gr sebagai b64) & 255) != 141 || ((b sebagai b64) & 255) != 141 || ((a sebagai b64) & 255) != 250 {
+        stdgambar::gambar_lepas(&g_flt)
+        kembalikan 36
+    }
+
+    /* Inversi warna: 255 - 141 = 114, alpha tetap 250 */
+    stdgambar::gambar_inversi_warna(&g_flt)
+    stdgambar::gambar_ambil_piksel(&g_flt, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 114 || ((gr sebagai b64) & 255) != 114 || ((b sebagai b64) & 255) != 114 || ((a sebagai b64) & 255) != 250 {
+        stdgambar::gambar_lepas(&g_flt)
+        kembalikan 37
+    }
+
+    /* Kecerahan +20, kontras 2.0x (512): (((114 - 128) * 512 + 128) >> 8) + 128 + 20 = -28 + 148 = 120 */
+    stdgambar::gambar_sesuaikan_kecerahan_kontras(&g_flt, 20, 512)
+    stdgambar::gambar_ambil_piksel(&g_flt, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 120 || ((gr sebagai b64) & 255) != 120 || ((b sebagai b64) & 255) != 120 || ((a sebagai b64) & 255) != 250 {
+        stdgambar::gambar_lepas(&g_flt)
+        kembalikan 38
+    }
+
+    /* Box blur 3x3: impuls 90 di tengah (1,1) pada latar 0 menghasilkan rata-rata 90/9 = 10 di (1,1) */
+    stdgambar::gambar_isi_warna(&g_flt, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_flt, 1, 1, 90 sebagai b8, 180 sebagai b8, 27 sebagai b8, 255 sebagai b8)
+     g_blur: stdgambar::GambarRGBA = stdgambar::gambar_blur_kotak_3x3(&g_flt)
+    stdgambar::gambar_ambil_piksel(&g_blur, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 10 || ((gr sebagai b64) & 255) != 20 || ((b sebagai b64) & 255) != 3 || ((a sebagai b64) & 255) != 255 {
+        stdgambar::gambar_lepas(&g_blur)
+        stdgambar::gambar_lepas(&g_flt)
+        kembalikan 39
+    }
+    stdgambar::gambar_lepas(&g_blur)
+    stdgambar::gambar_lepas(&g_flt)
+
+    /* 13. Uji transformasi geometri kanvas (flip horizontal/vertikal & rotasi 90/180/270) serta deteksi tepi Sobel */
+     g_geo: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(3, 2)
+    stdgambar::gambar_isi_warna(&g_geo, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 255 sebagai b8)
+    /* Set piksel unik di sudut kiri-atas (0, 0) = (11, 22, 33, 255) dan kanan-bawah (2, 1) = (44, 55, 66, 255) */
+    stdgambar::gambar_atur_piksel(&g_geo, 0, 0, 11 sebagai b8, 22 sebagai b8, 33 sebagai b8, 255 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_geo, 2, 1, 44 sebagai b8, 55 sebagai b8, 66 sebagai b8, 255 sebagai b8)
+
+    /* Flip horizontal: (0,0) berpindah ke (2,0), (2,1) berpindah ke (0,1) */
+    stdgambar::gambar_balik_horizontal(&g_geo)
+    stdgambar::gambar_ambil_piksel(&g_geo, 2, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 11 || ((gr sebagai b64) & 255) != 22 || ((b sebagai b64) & 255) != 33 {
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 41
+    }
+    stdgambar::gambar_ambil_piksel(&g_geo, 0, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 44 || ((gr sebagai b64) & 255) != 55 || ((b sebagai b64) & 255) != 66 {
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 42
+    }
+
+    /* Flip vertikal: (2,0) berpindah ke (2,1), (0,1) berpindah ke (0,0) */
+    stdgambar::gambar_balik_vertikal(&g_geo)
+    stdgambar::gambar_ambil_piksel(&g_geo, 2, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 11 || ((gr sebagai b64) & 255) != 22 || ((b sebagai b64) & 255) != 33 {
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 43
+    }
+    stdgambar::gambar_ambil_piksel(&g_geo, 0, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 44 || ((gr sebagai b64) & 255) != 55 || ((b sebagai b64) & 255) != 66 {
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 44
+    }
+
+    /* Rotasi 90 searah jarum jam dari kanvas 3x2 menghasilkan 2x3:
+     * (0,0)=(44,55,66) -> (2-1-0, 0) = (1, 0)
+     * (2,1)=(11,22,33) -> (2-1-1, 2) = (0, 2) */
+     g_r90: stdgambar::GambarRGBA = stdgambar::gambar_putar_90_searah(&g_geo)
+    jika g_r90.lebar != 2 || g_r90.tinggi != 3 {
+        stdgambar::gambar_lepas(&g_r90)
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 45
+    }
+    stdgambar::gambar_ambil_piksel(&g_r90, 1, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 44 || ((gr sebagai b64) & 255) != 55 || ((b sebagai b64) & 255) != 66 {
+        stdgambar::gambar_lepas(&g_r90)
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 46
+    }
+    stdgambar::gambar_ambil_piksel(&g_r90, 0, 2, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 11 || ((gr sebagai b64) & 255) != 22 || ((b sebagai b64) & 255) != 33 {
+        stdgambar::gambar_lepas(&g_r90)
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 47
+    }
+    stdgambar::gambar_lepas(&g_r90)
+
+    /* Rotasi 180 dari g_geo (3x2) mengembalikan (0,0)=(44,55,66) ke (2,1) dan (2,1)=(11,22,33) ke (0,0) */
+     g_r180: stdgambar::GambarRGBA = stdgambar::gambar_putar_180(&g_geo)
+    stdgambar::gambar_ambil_piksel(&g_r180, 0, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 11 || ((gr sebagai b64) & 255) != 22 || ((b sebagai b64) & 255) != 33 {
+        stdgambar::gambar_lepas(&g_r180)
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 48
+    }
+    stdgambar::gambar_lepas(&g_r180)
+
+    /* Rotasi 270 searah dari g_geo (3x2) menghasilkan 2x3:
+     * (0,0)=(44,55,66) -> (0, 3-1-0) = (0, 2) */
+     g_r270: stdgambar::GambarRGBA = stdgambar::gambar_putar_270_searah(&g_geo)
+    stdgambar::gambar_ambil_piksel(&g_r270, 0, 2, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 44 || ((gr sebagai b64) & 255) != 55 || ((b sebagai b64) & 255) != 66 {
+        stdgambar::gambar_lepas(&g_r270)
+        stdgambar::gambar_lepas(&g_geo)
+        kembalikan 49
+    }
+    stdgambar::gambar_lepas(&g_r270)
+    stdgambar::gambar_lepas(&g_geo)
+
+    /* Deteksi tepi Sobel 3x3 pada citra 3x3 dengan tepi vertikal tajam (kolom x=0 hitam=0, kolom x=2 putih=255, tengah x=1 hitam=0):
+     * Di (1,1): Gx = (255 + 2*255 + 255) - (0 + 0 + 0) = 1020 -> clamp 255, Gy = 0 -> mag = 255.
+     * Pada citra seragam, Sobel menghasilkan 0. */
+     g_sobel_src: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(3, 3)
+    stdgambar::gambar_isi_warna(&g_sobel_src, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 240 sebagai b8)
+     g_sobel_flat: stdgambar::GambarRGBA = stdgambar::gambar_tepi_sobel(&g_sobel_src)
+    stdgambar::gambar_ambil_piksel(&g_sobel_flat, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 0 || ((a sebagai b64) & 255) != 240 {
+        stdgambar::gambar_lepas(&g_sobel_flat)
+        stdgambar::gambar_lepas(&g_sobel_src)
+        kembalikan 50
+    }
+    stdgambar::gambar_lepas(&g_sobel_flat)
+
+    stdgambar::gambar_atur_piksel(&g_sobel_src, 2, 0, 255 sebagai b8, 255 sebagai b8, 255 sebagai b8, 240 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_sobel_src, 2, 1, 255 sebagai b8, 255 sebagai b8, 255 sebagai b8, 240 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_sobel_src, 2, 2, 255 sebagai b8, 255 sebagai b8, 255 sebagai b8, 240 sebagai b8)
+     g_sobel_edge: stdgambar::GambarRGBA = stdgambar::gambar_tepi_sobel(&g_sobel_src)
+    stdgambar::gambar_ambil_piksel(&g_sobel_edge, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 255 || ((gr sebagai b64) & 255) != 255 || ((b sebagai b64) & 255) != 255 || ((a sebagai b64) & 255) != 240 {
+        stdgambar::gambar_lepas(&g_sobel_edge)
+        stdgambar::gambar_lepas(&g_sobel_src)
+        kembalikan 51
+    }
+    stdgambar::gambar_lepas(&g_sobel_edge)
+    stdgambar::gambar_lepas(&g_sobel_src)
+
+    /* 14. Uji ambang batas (thresholding) serta morfologi dilasi & erosi 3x3 */
+     g_thr: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(2, 1)
+    stdgambar::gambar_atur_piksel(&g_thr, 0, 0, 50 sebagai b8, 50 sebagai b8, 50 sebagai b8, 220 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_thr, 1, 0, 200 sebagai b8, 200 sebagai b8, 200 sebagai b8, 220 sebagai b8)
+    stdgambar::gambar_ambang_batas(&g_thr, 128)
+    stdgambar::gambar_ambil_piksel(&g_thr, 0, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 0 || ((gr sebagai b64) & 255) != 0 || ((b sebagai b64) & 255) != 0 || ((a sebagai b64) & 255) != 220 {
+        stdgambar::gambar_lepas(&g_thr)
+        kembalikan 52
+    }
+    stdgambar::gambar_ambil_piksel(&g_thr, 1, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 255 || ((gr sebagai b64) & 255) != 255 || ((b sebagai b64) & 255) != 255 || ((a sebagai b64) & 255) != 220 {
+        stdgambar::gambar_lepas(&g_thr)
+        kembalikan 53
+    }
+    stdgambar::gambar_lepas(&g_thr)
+
+     g_morf: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(3, 3)
+    stdgambar::gambar_isi_warna(&g_morf, 10 sebagai b8, 20 sebagai b8, 30 sebagai b8, 210 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_morf, 1, 1, 200 sebagai b8, 180 sebagai b8, 160 sebagai b8, 210 sebagai b8)
+     g_dil: stdgambar::GambarRGBA = stdgambar::gambar_dilasi_3x3(&g_morf)
+    stdgambar::gambar_ambil_piksel(&g_dil, 0, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 200 || ((gr sebagai b64) & 255) != 180 || ((b sebagai b64) & 255) != 160 || ((a sebagai b64) & 255) != 210 {
+        stdgambar::gambar_lepas(&g_dil)
+        stdgambar::gambar_lepas(&g_morf)
+        kembalikan 54
+    }
+    stdgambar::gambar_atur_piksel(&g_dil, 2, 2, 5 sebagai b8, 15 sebagai b8, 25 sebagai b8, 210 sebagai b8)
+     g_ero: stdgambar::GambarRGBA = stdgambar::gambar_erosi_3x3(&g_dil)
+    stdgambar::gambar_ambil_piksel(&g_ero, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 5 || ((gr sebagai b64) & 255) != 15 || ((b sebagai b64) & 255) != 25 || ((a sebagai b64) & 255) != 210 {
+        stdgambar::gambar_lepas(&g_ero)
+        stdgambar::gambar_lepas(&g_dil)
+        stdgambar::gambar_lepas(&g_morf)
+        kembalikan 55
+    }
+    stdgambar::gambar_ambil_piksel(&g_ero, 0, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 200 || ((gr sebagai b64) & 255) != 180 || ((b sebagai b64) & 255) != 160 || ((a sebagai b64) & 255) != 210 {
+        stdgambar::gambar_lepas(&g_ero)
+        stdgambar::gambar_lepas(&g_dil)
+        stdgambar::gambar_lepas(&g_morf)
+        kembalikan 56
+    }
+    stdgambar::gambar_lepas(&g_ero)
+    stdgambar::gambar_lepas(&g_dil)
+    stdgambar::gambar_lepas(&g_morf)
+
+    /* 15. Uji filter konvolusi Gaussian Blur 3x3 & Penajaman (Sharpen 3x3) */
+     g_konv: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(3, 3)
+    stdgambar::gambar_isi_warna(&g_konv, 0 sebagai b8, 0 sebagai b8, 0 sebagai b8, 160 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_konv, 1, 1, 160 sebagai b8, 80 sebagai b8, 48 sebagai b8, 160 sebagai b8)
+     g_gauss: stdgambar::GambarRGBA = stdgambar::gambar_blur_gauss_3x3(&g_konv)
+    stdgambar::gambar_ambil_piksel(&g_gauss, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 40 || ((gr sebagai b64) & 255) != 20 || ((b sebagai b64) & 255) != 12 || ((a sebagai b64) & 255) != 160 {
+        stdgambar::gambar_lepas(&g_gauss)
+        stdgambar::gambar_lepas(&g_konv)
+        kembalikan 57
+    }
+    stdgambar::gambar_ambil_piksel(&g_gauss, 1, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 20 || ((gr sebagai b64) & 255) != 10 || ((b sebagai b64) & 255) != 6 || ((a sebagai b64) & 255) != 160 {
+        stdgambar::gambar_lepas(&g_gauss)
+        stdgambar::gambar_lepas(&g_konv)
+        kembalikan 58
+    }
+    stdgambar::gambar_ambil_piksel(&g_gauss, 0, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 10 || ((gr sebagai b64) & 255) != 5 || ((b sebagai b64) & 255) != 3 || ((a sebagai b64) & 255) != 160 {
+        stdgambar::gambar_lepas(&g_gauss)
+        stdgambar::gambar_lepas(&g_konv)
+        kembalikan 59
+    }
+    stdgambar::gambar_lepas(&g_gauss)
+
+    stdgambar::gambar_isi_warna(&g_konv, 10 sebagai b8, 10 sebagai b8, 10 sebagai b8, 160 sebagai b8)
+    stdgambar::gambar_atur_piksel(&g_konv, 1, 1, 30 sebagai b8, 60 sebagai b8, 5 sebagai b8, 160 sebagai b8)
+     g_sharp: stdgambar::GambarRGBA = stdgambar::gambar_tajamkan_3x3(&g_konv)
+    stdgambar::gambar_ambil_piksel(&g_sharp, 1, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 110 || ((gr sebagai b64) & 255) != 255 || ((b sebagai b64) & 255) != 0 || ((a sebagai b64) & 255) != 160 {
+        stdgambar::gambar_lepas(&g_sharp)
+        stdgambar::gambar_lepas(&g_konv)
+        kembalikan 60
+    }
+    stdgambar::gambar_lepas(&g_sharp)
+    stdgambar::gambar_lepas(&g_konv)
+
+    /* 16. Uji lipatan ekspresi konstan CTE @@jika (aritmetika & bitwise) */
+     cte_ok: b64 = 0
+    @@jika ((10 + 20 * 2) == 50 && (1 << 4) == 16 && (255 & 15) == 15) {
+        cte_ok = 1
+    }
+    jika cte_ok != 1 {
+        kembalikan 40
+    }
+
+    /* 17. Uji API aman berbasis Irisan<b8> & Larik<b8> (F6.1 — 0 riskan di sisi pemanggil) */
+     g_f6: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba_isi(
+        3, 2,
+        15 sebagai b8, 25 sebagai b8, 35 sebagai b8, 255 sebagai b8
+    )
+     ir_penuh: stdirisan::Irisan<b8> = stdgambar::gambar_irisan(&g_f6)
+    jika stdirisan::irisan_panjang<b8>(ir_penuh) != 24 {
+        kembalikan 61
+    }
+     ir_baris1: stdirisan::Irisan<b8> = stdgambar::gambar_irisan_baris(&g_f6, 1)
+    jika stdirisan::irisan_panjang<b8>(ir_baris1) != 12 {
+        kembalikan 62
+    }
+    /* Mutasi piksel (2, 1) melalui sub-irisan baris 1 (offset 8..11) */
+    stdirisan::irisan_set<b8>(ir_baris1, 8,  77 sebagai b8)
+    stdirisan::irisan_set<b8>(ir_baris1, 9,  88 sebagai b8)
+    stdirisan::irisan_set<b8>(ir_baris1, 10, 99 sebagai b8)
+    stdirisan::irisan_set<b8>(ir_baris1, 11, 200 sebagai b8)
+    stdgambar::gambar_ambil_piksel(&g_f6, 2, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 77 || ((gr sebagai b64) & 255) != 88 || ((b sebagai b64) & 255) != 99 || ((a sebagai b64) & 255) != 200 {
+        kembalikan 63
+    }
+
+    /* Ekspor aman ke Larik<b8> RGB 24-bit dan impor ulang melalui Irisan<b8> */
+     rgb_larik: stdlarik::Larik<b8> = stdgambar::gambar_ke_rgb_larik(&g_f6)
+    jika stdlarik::larik_panjang<b8>(rgb_larik) != 18 {
+        kembalikan 64
+    }
+     g_f6_in: stdgambar::GambarRGBA = stdgambar::buat_gambar_rgba(3, 2)
+     rgb_ir: stdirisan::Irisan<b8> = stdirisan::irisan_dari_larik<b8>(rgb_larik)
+    jika !stdgambar::gambar_dari_rgb_irisan(&g_f6_in, rgb_ir, 3, 2, 240 sebagai b8) {
+        kembalikan 65
+    }
+    stdgambar::gambar_ambil_piksel(&g_f6_in, 2, 1, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 77 || ((gr sebagai b64) & 255) != 88 || ((b sebagai b64) & 255) != 99 || ((a sebagai b64) & 255) != 240 {
+        kembalikan 66
+    }
+
+    /* 18. Uji kontrak kepemilikan modern GambarRGBA: Ext-Klon (`=`), Move (`:`), dan Ext-Drop otomatis */
+     g_salin: stdgambar::GambarRGBA = g_f6
+    stdgambar::gambar_atur_piksel(&g_salin, 0, 0, 123 sebagai b8, 45 sebagai b8, 67 sebagai b8, 255 sebagai b8)
+    /* Buffer asli g_f6 tidak boleh berubah akibat mutasi pada g_salin */
+    stdgambar::gambar_ambil_piksel(&g_f6, 0, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 15 || ((gr sebagai b64) & 255) != 25 || ((b sebagai b64) & 255) != 35 {
+        kembalikan 67
+    }
+     g_pindah: stdgambar::GambarRGBA = :g_salin
+    stdgambar::gambar_ambil_piksel(&g_pindah, 0, 0, &r, &gr, &b, &a)
+    jika ((r sebagai b64) & 255) != 123 || ((gr sebagai b64) & 255) != 45 || ((b sebagai b64) & 255) != 67 {
+        kembalikan 68
+    }
+    /* Tanpa gambar_lepas eksplisit untuk g_f6, g_f6_in, g_pindah, dan rgb_larik — bebas otomatis via Ext-Drop. */
+
+    stdio::cetak("stdgambar: ok\n")
+    kembalikan 0
+}

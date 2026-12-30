@@ -1,0 +1,94 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/a32_sempit_operand_bulat.hi — regresi untuk dua cacat codec
+ * a16/a32/a128 yang ditemukan 10-10-2026 (lihat 8501c61).
+ *
+ * Semua float Hinis (termasuk a32 yang penyimpanannya 4 byte) dihitung
+ * dalam f64. Dua lapis bisa bocor dan keduanya dulu senyap:
+ *
+ * 1. Cast int->float (EKSPRESI_SEBAGAI) hanya memicu SITOF bila targetnya
+ *    TEPAT A64. Cast ke A16/A32/A128 jatuh-through tanpa instruksi apa pun,
+ *    sehingga register i64 mentah masuk ke FSUB/FADD/FMUL dan dibaca sebagai
+ *    bit pecahan. Gejala: `a32 + 2` diam-diam mengembalikan operand kiri
+ *    (9.5 + 2 = 9.5, karena mantissa bawah 9.5 bernilai nol), sedangkan
+ *    `a32 * 2` menghasilkan denormal. Semuanya kompilasi bersih.
+ *
+ * 2. Backend x86_64 tidak pernah mengemitted MACH_INST_FCVT_F32_TO_F64 /
+ *    F64_TO_F32 walaupun keduanya didefinisikan di machir.hi dan sudah
+ *    diimplementasi untuk aarch64 + riscv64. Akibatnya f32 tidak pernah
+ *    jadi f64: stdvektor::ambil_a32 mengembalikan pola bit mentah
+ *    (2.08e-317), bukan nilainya.
+ *
+ * Cacat kedua hanya terlihat lewat stdvektor; skalar a32 yang dikembalikan
+ * dari fungsi sempat muncul benar karena register turnepat kebetulan tidak
+ * tersentuh. Karena itu kedua sisi diuji di berkas terpisah.
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ */
+
+/* Bentuk yang dulu salah: operand kanan literal BULAT pada konteks a32. */
+fs a32_kali_int() := a32 {
+    g: a32 = 9.5 sebagai a32
+    kembalikan g * 2 sebagai a32
+}
+
+fs a32_tambah_int() := a32 {
+    g: a32 = 9.5 sebagai a32
+    kembalikan g + 2 sebagai a32
+}
+
+fs a32_kurang_int() := a32 {
+    g: a32 = 9.5 sebagai a32
+    kembalikan g - 2 sebagai a32
+}
+
+fs a32_bagi_int() := a32 {
+    g: a32 = 9.5 sebagai a32
+    kembalikan g / 2 sebagai a32
+}
+
+/* Bentuk yang selalu benar (literal pecahan) — penanda bahwa regresi bukan
+ * "semua a32 rusak", melainkan spesifik ke literal bulat. */
+fs a32_kali_float() := a32 {
+    g: a32 = 9.5 sebagai a32
+    kembalikan g * 2.0 sebagai a32
+}
+
+fs a32_tambah_float() := a32 {
+    g: a32 = 9.5 sebagai a32
+    kembalikan g + 1.0 sebagai a32
+}
+
+fs utama() := b64 {
+    /* 1. lewat batas fungsi: nilai a32 harus bertahan sebagai f64 */
+    jika (a32_kali_int() != 19.0 sebagai a32) { kembalikan 1 }
+    jika (a32_tambah_int() != 11.5 sebagai a32) { kembalikan 2 }
+    jika (a32_kurang_int() != 7.5 sebagai a32) { kembalikan 3 }
+    jika (a32_bagi_int() != 4.75 sebagai a32) { kembalikan 4 }
+    /* 2. pembanding terhadap literal bulat (bukan hanya pembentuk nilai) */
+     banding: a32 = 9.5 sebagai a32
+    jika ((banding * 2) != (19 sebagai a32)) { kembalikan 5 }
+    /* 3. kontrol: literal pecahan tetap benar */
+    jika (a32_kali_float() != 19.0 sebagai a32) { kembalikan 6 }
+    jika (a32_tambah_float() != 10.5 sebagai a32) { kembalikan 7 }
+
+    stdio::cetak("a32 sempit operand bulat: ok\n")
+    kembalikan 0
+}

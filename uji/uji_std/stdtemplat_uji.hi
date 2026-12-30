@@ -1,0 +1,64 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdtemplat: ganti, tak-dikenal literal, tak-tertutup, kosong. */
+butuh "std/stdio"
+butuh "std/stdtemplat"
+
+fs nilai_uji(nama: rangkaian) := rangkaian {
+    jika nama == "nama" {
+        kembalikan "Budi"
+    }
+    jika nama == "kota" {
+        kembalikan "Bandung"
+    }
+    kembalikan ""
+}
+
+fs utama() := b64 {
+     s: rangkaian = stdtemplat::templat_ganti("Halo {{nama}} dari {{kota}}!", nilai_uji)
+    jika s != "Halo Budi dari Bandung!" { kembalikan 1 }
+    /* kunci tak dikenal → literal utuh */
+     t: rangkaian = stdtemplat::templat_ganti("{{asing}}", nilai_uji)
+    jika t != "{{asing}}" { kembalikan 2 }
+    /* tanpa penutup → literal */
+     u: rangkaian = stdtemplat::templat_ganti("buka {{nama", nilai_uji)
+    jika u != "buka {{nama" { kembalikan 3 }
+    /* tanpa templat → identik */
+     v: rangkaian = stdtemplat::templat_ganti("polos", nilai_uji)
+    jika v != "polos" { kembalikan 4 }
+    /* nama kosong → literal */
+     w: rangkaian = stdtemplat::templat_ganti("{{}}", nilai_uji)
+    jika w != "{{}}" { kembalikan 5 }
+     kunci: [rangkaian :> 4]
+     nilai_peta: [rangkaian :> 4]
+    kunci[0] = "nama"
+    nilai_peta[0] = "Budi"
+    kunci[1] = "kosong"
+    nilai_peta[1] = ""
+     peta: rangkaian = stdtemplat::templat_ganti_peta("{{nama}}/{{kosong}}/{{x}}", kunci, nilai_peta, 2)
+    jika peta != "Budi//{{x}}" { kembalikan 8 }
+     esc: rangkaian = stdtemplat::templat_lolos("a\\b")
+    jika (esc[1] sebagai b64) != 92 { kembalikan 6 }
+    jika (esc[2] sebagai b64) != 92 { kembalikan 7 }
+    jika (esc[3] sebagai b64) != 98 { kembalikan 9 }
+     esc_q: rangkaian = stdtemplat::templat_lolos("\"")
+    jika (esc_q[0] sebagai b64) != 92 || (esc_q[1] sebagai b64) != 34 { kembalikan 10 }
+     esc_n: rangkaian = stdtemplat::templat_lolos("\n")
+    jika (esc_n[0] sebagai b64) != 92 || (esc_n[1] sebagai b64) != 110 { kembalikan 11 }
+    stdio::cetak("templat: ok\n")
+    kembalikan 0
+}

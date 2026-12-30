@@ -1,0 +1,444 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Primitif sinkronisasi utas (mutex, variabel kondisi, penghalang/barrier). */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+
+
+fs coba_kunci(alamat_kunci: <b64>) := bensal {
+    status: b64 = 99
+
+    lakukan {
+        riskan {
+            st2: b64 = 1
+            @@jika (target.arch == __x86_64__) {
+                asm lincah "lock xchg %[init_status], (%[ptr])" {
+                    keluaran: [st2] "=r" (st2),
+                    masukan:  [ptr] "r" (alamat_kunci), [init_status] "0" (st2),
+                    rusak:    "memory"
+                }
+            } @@lainjika (target.arch == __aarch64__) {
+                asm lincah "1:\n\tldaxr x0, [%[ptr]]\n\tcbnz  x0, 2f\n\tstlxr w1, %[one], [%[ptr]]\n\tcbnz  w1, 1b\n\tmov   %[st2], #0\n\tb     3f\n2:\n\tmov   %[st2], #1\n3:" {
+                    keluaran: [st2] "=r" (st2),
+                    masukan:  [ptr] "r" (alamat_kunci), [one] "r" (1),
+                    rusak:    "x0", "w1", "memory"
+                }
+            } @@lainjika (target.arch == __riscv64__) {
+
+                asm lincah "amoswap.d.aqrl %[st2], %[one], (%[ptr])" {
+                    keluaran: [st2] "=r" (st2),
+                    masukan:  [ptr] "r" (alamat_kunci), [one] "r" (1),
+                    rusak:    "memory"
+                }
+            } @@lainnya {
+
+                st2 = (*alamat_kunci)
+                jika st2 == 0 {
+                    *alamat_kunci = 1
+                }
+            }
+            status = st2
+        }
+    } selagi (0) sebagai b64
+
+    kembalikan status == 0
+}
+
+
+fs kunci_masuk(alamat_kunci: <b64>) := kosong {
+    ulangi {
+        jika coba_kunci(alamat_kunci) == benar {
+            kembalikan
+        }
+    }
+}
+
+
+fs kunci_keluar(alamat_kunci: <b64>) := kosong {
+    riskan {
+        *alamat_kunci = 0
+    }
+}
+
+
+fs once_masuk(state: <b64>) := bensal {
+    riskan {
+        lama: b64 = *(state)
+        jika lama == 1 {
+            kembalikan salah
+        }
+        *state = 1
+    }
+
+    kembalikan benar
+}
+
+
+fs once_reset(state: <b64>) := kosong {
+    riskan { *state = 0 }
+}
+
+
+fs sem_turun_spin(sem: <b64>) := kosong {
+    ulangi {
+        v: b64 = *sem
+        jika v > 0 {
+
+            lama: b64 = sem_xchg(sem, v - 1)
+            jika lama == v {
+                kembalikan
+            }
+
+        } lainnya {
+            hentikan
+        }
+    }
+}
+
+
+fs sem_naik(sem: <b64>) := kosong {
+    riskan { *sem = (*sem) + 1 }
+}
+
+
+rahasia fs sem_xchg(p: <b64>, baru: b64) := b64 {
+    lama: b64 = baru
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "xchg %[nx], (%[pp])" {
+                keluaran: [lama] "=r" (lama),
+                masukan:  [pp] "r" (p), [nx] "0" (baru),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "1:\n\tldaxr x0, [%[pp]]\n\tstlxr w1, %[nx], [%[pp]]\n\tcbnz  w1, 1b\n\tmov   %[lama], x0" {
+                keluaran: [lama] "=r" (lama),
+                masukan:  [pp] "r" (p), [nx] "r" (baru),
+                rusak:    "x0", "w1", "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "amoswap.d.aqrl %[lama], %[nx], (%[pp])" {
+                keluaran: [lama] "=r" (lama),
+                masukan:  [pp] "r" (p), [nx] "r" (baru),
+                rusak:    "memory"
+            }
+        } @@lainnya {
+            lama = *p
+            *p = baru
+        }
+    }
+
+    kembalikan lama
+}
+
+
+fs futex_tunggu(alamat: <b64>, nilai_diharapkan: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__syscall3(osport::__SYS_futex_nomor(), alamat sebagai b64, 0, nilai_diharapkan)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs futex_bangun(alamat: <b64>, n: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__syscall3(osport::__SYS_futex_nomor(), alamat sebagai b64, 1, n)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+fs futex_bangun_semua(alamat: <b64>) := b64 {
+    kembalikan futex_bangun(alamat, 2147483647)
+}
+
+
+rahasia fs cas64(p: <b64>, berharap: b64, baru: b64) := bensal {
+    lama: b64 = berharap
+    lakukan {
+        riskan {
+            @@jika (target.arch == __x86_64__) {
+                asm lincah "lock cmpxchg %[bar], (%[ptr])" {
+                    keluaran: [hasil] "={rax}" (lama),
+                    masukan:  [modal] "{rax}" (berharap),
+                              [ptr] "r" (p), [bar] "r" (baru),
+                    rusak:    "memory"
+                }
+            } @@lainjika (target.arch == __aarch64__) {
+                asm lincah "1:\n\tldaxr x0, [%[ptr]]\n\tcmp x0, %[exp]\n\tb.ne 2f\n\tstlxr w1, %[bar], [%[ptr]]\n\tcbnz w1, 1b\n2:\n\tmov %[hasil], x0" {
+                    keluaran: [hasil] "=r" (lama),
+                    masukan:  [ptr] "r" (p), [exp] "r" (berharap), [bar] "r" (baru),
+                    rusak:    "x0", "w1", "memory"
+                }
+            } @@lainjika (target.arch == __riscv64__) {
+
+                asm lincah ".Lcas1:\n\tlr.d %[t], (%[ptr])\n\tbne %[t], %[exp], .Lcas2\n\tsc.d %[ok], %[bar], (%[ptr])\n\tbnez %[ok], .Lcas1\n.Lcas2:\n\tmv %[hasil], %[t]" {
+                    keluaran: [hasil] "=r" (lama),
+                    masukan:  [ptr] "r" (p), [exp] "r" (berharap),
+                              [bar] "r" (baru), [ok] "r" (1), [t] "r" (berharap),
+                    rusak:    "memory"
+                }
+            } @@lainnya {
+
+                lama = *p
+                jika lama == berharap {
+                    *p = baru
+                }
+            }
+        }
+    } selagi (0) sebagai b64
+
+    kembalikan lama == berharap
+}
+
+
+kekal RW_TULIS_BIT: b64 = 2147483648
+kekal RW_BACA_MAKS: b64 = 2147483647
+
+fs rw_baca_masuk(alamat_kunci: <b64>) := kosong {
+    ulangi {
+        lama: b64 = 0
+        riskan { lama = *alamat_kunci }
+        jika (lama & RW_TULIS_BIT) == 0 && lama < RW_BACA_MAKS {
+            jika cas64(alamat_kunci, lama, lama + 1) {
+                kembalikan
+            }
+        } lainnya {
+            futex_tunggu(alamat_kunci, lama)
+        }
+    }
+}
+
+fs rw_baca_keluar(alamat_kunci: <b64>) := kosong {
+    ulangi {
+        lama: b64 = 0
+        riskan { lama = *alamat_kunci }
+        jika lama > 0 && (lama & RW_TULIS_BIT) == 0 {
+            jika cas64(alamat_kunci, lama, lama - 1) {
+                futex_bangun_semua(alamat_kunci)
+                kembalikan
+            }
+        } lainnya {
+            kembalikan
+        }
+    }
+}
+
+fs rw_tulis_masuk(alamat_kunci: <b64>) := kosong {
+    ulangi {
+        lama: b64 = 0
+        riskan { lama = *alamat_kunci }
+        jika lama == 0 {
+            jika cas64(alamat_kunci, 0, RW_TULIS_BIT) {
+                kembalikan
+            }
+        } lainnya {
+            futex_tunggu(alamat_kunci, lama)
+        }
+    }
+}
+
+fs rw_tulis_keluar(alamat_kunci: <b64>) := kosong {
+    riskan { *alamat_kunci = 0 }
+    futex_bangun_semua(alamat_kunci)
+}
+
+
+fs kondisi_tunggu(tanda: <b64>, alamat_kunci: <b64>) := kosong {
+    seq: b64 = 0
+    riskan { seq = *tanda }
+    kunci_keluar(alamat_kunci)
+    @@jika (target.os == __os_linux__) {
+        futex_tunggu(tanda, seq)
+    }
+    kunci_masuk(alamat_kunci)
+}
+
+
+fs kondisi_beri(tanda: <b64>) := kosong {
+    riskan { *tanda = (*tanda) + 1 }
+    futex_bangun(tanda, 1)
+}
+
+
+fs kondisi_beri_semua(tanda: <b64>) := kosong {
+    riskan { *tanda = (*tanda) + 1 }
+    futex_bangun(tanda, 2147483647)
+}
+
+
+struktur JedaRaw { detik: b64, nano: b64 }
+
+
+fs futex_tunggu_ms(alamat: <b64>, nilai_diharapkan: b64, ms: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        jeda: JedaRaw
+        jeda.detik = ms / 1000
+        jeda.nano = (ms - (ms / 1000) * 1000) * 1000000
+        kembalikan osport::__syscall4(osport::__SYS_futex_nomor(), alamat sebagai b64, 0, nilai_diharapkan, (&jeda) sebagai b64)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+
+struktur Penghalang {
+    kunci: b64,
+    total: b64,
+    tiba:  b64,
+    rasa:  b64
+}
+
+
+fs penghalang_baru(n: b64) := <Penghalang> {
+    jika n <= 0 {
+        kembalikan nihil sebagai <Penghalang>
+    }
+    b: <Penghalang> = nihil sebagai <Penghalang>
+    riskan {
+        b = stdmemori::alokasi_nol(ukurandari(Penghalang)) sebagai <Penghalang>
+    }
+    jika b == (nihil sebagai <Penghalang>) {
+        kembalikan nihil sebagai <Penghalang>
+    }
+    riskan {
+        (*b).kunci = 0
+        (*b).total = n
+        (*b).tiba = 0
+        (*b).rasa = 0
+    }
+
+    kembalikan b
+}
+
+
+rahasia fs _penghalang_kunci(b: <Penghalang>) := <b64> {
+    kembalikan (&(*b).kunci) sebagai <b64>
+}
+
+
+rahasia fs _penghalang_rasa(b: <Penghalang>) := <b64> {
+    kembalikan (&(*b).rasa) sebagai <b64>
+}
+
+
+fs penghalang_lepas(b: <Penghalang>) := kosong {
+    jika b == (nihil sebagai <Penghalang>) {
+        kembalikan
+    }
+    riskan {
+        stdmemori::bebaskan(b sebagai <b8>)
+    }
+}
+
+
+fs penghalang_tunggu(b: <Penghalang>) := b64 {
+    jika b == (nihil sebagai <Penghalang>) {
+        kembalikan -1
+    }
+    lk: <b64> = _penghalang_kunci(b)
+    rs: <b64> = _penghalang_rasa(b)
+    kunci_masuk(lk)
+    milik: b64 = 0
+    total: b64 = 0
+    riskan {
+        milik = (*b).rasa
+        (*b).tiba = (*b).tiba + 1
+        total = (*b).total
+        jika (*b).tiba >= total {
+            (*b).tiba = 0
+            jika (*b).rasa == 0 {
+                (*b).rasa = 1
+            } lainnya {
+                (*b).rasa = 0
+            }
+            futex_bangun_semua(rs)
+            kunci_keluar(lk)
+            kembalikan 1
+        }
+    }
+    ulangi {
+        beda: bensal = salah
+        riskan {
+            beda = (*b).rasa != milik
+        }
+        jika beda {
+            hentikan
+        }
+        kondisi_tunggu(rs, lk)
+    }
+    kunci_keluar(lk)
+
+    kembalikan 0
+}
+
+
+fs penghalang_tunggu_batas(b: <Penghalang>, ms: b64) := b64 {
+    jika b == (nihil sebagai <Penghalang>) {
+        kembalikan -1
+    }
+    lk: <b64> = _penghalang_kunci(b)
+    rs: <b64> = _penghalang_rasa(b)
+    kunci_masuk(lk)
+    milik: b64 = 0
+    riskan {
+        milik = (*b).rasa
+        (*b).tiba = (*b).tiba + 1
+        jika (*b).tiba >= (*b).total {
+            (*b).tiba = 0
+            jika (*b).rasa == 0 {
+                (*b).rasa = 1
+            } lainnya {
+                (*b).rasa = 0
+            }
+            futex_bangun_semua(rs)
+            kunci_keluar(lk)
+            kembalikan 1
+        }
+    }
+    ulangi {
+        beda: bensal = salah
+        riskan {
+            beda = (*b).rasa != milik
+        }
+        jika beda {
+            kunci_keluar(lk)
+            kembalikan 0
+        }
+        kunci_keluar(lk)
+        w: b64 = futex_tunggu_ms(rs, milik, ms)
+        kunci_masuk(lk)
+        riskan {
+            beda = (*b).rasa != milik
+        }
+        jika beda {
+            kunci_keluar(lk)
+            kembalikan 0
+        }
+        jika w == -110 {
+            riskan {
+                (*b).tiba = (*b).tiba - 1
+            }
+            kunci_keluar(lk)
+            kembalikan -110
+        }
+    }
+}

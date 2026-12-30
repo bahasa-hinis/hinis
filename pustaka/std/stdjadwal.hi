@@ -1,0 +1,129 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Penjadwalan jeda dan eksekusi tugas berkala sederhana. */
+
+butuh "std/stdrangkaian"
+butuh "std/stdwaktu"
+
+rahasia fs _cron_cocok(medan: rangkaian, rendah: b64, tinggi: b64, nilai: b64) := bensal {
+    n: b64 = medan.panjang()
+    awal: b64 = 0
+    i: b64 = 0
+    selagi i <= n {
+        c: b64 = 44
+        jika i < n {
+            riskan {
+                c = (medan[i]) sebagai b64
+            }
+        }
+        jika c == 44 {
+            potong: rangkaian = stdrangkaian::salin_subrangkaian(medan, awal, i - awal)
+            ps: b64 = stdrangkaian::indeks_dari(potong, "/")
+            laju: b64 = 1
+            rentang: rangkaian = potong
+            jika ps > 0 {
+                rentang = stdrangkaian::salin_subrangkaian(potong, 0, ps)
+                teks_langkah: rangkaian = stdrangkaian::salin_subrangkaian(potong, ps + 1, potong.panjang() - ps - 1)
+                lv: b64 = 0
+                jika stdrangkaian::ke_b64_ketat(teks_langkah, 10, &lv) == salah || lv <= 0 {
+                    kembalikan salah
+                }
+                laju = lv
+            }
+            lo: b64 = rendah
+            hi: b64 = tinggi
+            jika stdrangkaian::erangkaian(rentang, "*") == salah {
+                pd: b64 = stdrangkaian::indeks_dari(rentang, "-")
+                jika pd > 0 {
+                    tl: rangkaian = stdrangkaian::salin_subrangkaian(rentang, 0, pd)
+                    tr: rangkaian = stdrangkaian::salin_subrangkaian(rentang, pd + 1, rentang.panjang() - pd - 1)
+                    vl: b64 = 0
+                    vr: b64 = 0
+                    jika stdrangkaian::ke_b64_ketat(tl, 10, &vl) == salah {
+                        kembalikan salah
+                    }
+                    jika stdrangkaian::ke_b64_ketat(tr, 10, &vr) == salah {
+                        kembalikan salah
+                    }
+                    lo = vl
+                    hi = vr
+                } lainnya {
+                    vv: b64 = 0
+                    jika stdrangkaian::ke_b64_ketat(rentang, 10, &vv) == salah {
+                        kembalikan salah
+                    }
+                    lo = vv
+                    hi = vv
+                }
+            }
+            jika nilai >= lo && nilai <= hi && ((nilai - lo) % laju) == 0 {
+                kembalikan benar
+            }
+            awal = i + 1
+        }
+        i = i + 1
+    }
+    kembalikan salah
+}
+
+rahasia fs _cron_medan(ungkapan: rangkaian, idx: b64) := rangkaian {
+    n: b64 = ungkapan.panjang()
+    field: b64 = 0
+    awal: b64 = 0
+    i: b64 = 0
+    selagi i <= n {
+        c: b64 = 32
+        jika i < n {
+            riskan {
+                c = (ungkapan[i]) sebagai b64
+            }
+        }
+        jika c == 32 || c == 9 {
+            jika i > awal {
+                jika field == idx {
+                    kembalikan stdrangkaian::salin_subrangkaian(ungkapan, awal, i - awal)
+                }
+                field = field + 1
+            }
+            awal = i + 1
+        }
+        i = i + 1
+    }
+    kembalikan ""
+}
+
+fs cron_berikutnya(ungkapan: rangkaian, kini_epoch: b64) := b64 {
+    mnt: rangkaian = _cron_medan(ungkapan, 0)
+    jam: rangkaian = _cron_medan(ungkapan, 1)
+    tgl: rangkaian = _cron_medan(ungkapan, 2)
+    bln: rangkaian = _cron_medan(ungkapan, 3)
+    hari: rangkaian = _cron_medan(ungkapan, 4)
+    jika mnt.panjang() == 0 {
+        kembalikan -1
+    }
+    t: b64 = ((kini_epoch / 60) + 1) * 60
+    batas: b64 = kini_epoch + (366 * 86400)
+    selagi t < batas {
+        d: stdwaktu::Tanggal = stdwaktu::urai_tanggal(t, "utc")
+        dow: b64 = stdwaktu::hari_dalam_minggu(t, "utc")
+        jika _cron_cocok(mnt, 0, 59, d.menit) && _cron_cocok(jam, 0, 23, d.jam) && _cron_cocok(tgl, 1, 31, d.hari) && _cron_cocok(bln, 1, 12, d.bulan) && _cron_cocok(hari, 0, 6, dow) {
+            kembalikan t
+        }
+        t = t + 60
+    }
+    kembalikan -1
+}

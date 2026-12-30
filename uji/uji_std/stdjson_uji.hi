@@ -1,0 +1,164 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdjson: parse skalar/larik/objek bersarang, escape \u + surrogate,
+ * tolak input salah, serializer roundtrip, json_lepas bebas memori. */
+butuh "std/stdjson"
+butuh "std/stdpeta"
+butuh "std/stddaftar"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* skalar */
+     j: <stdjson::Json> = stdjson::json_parse("42")
+    jika j == nihil || stdjson::json_ambil_angka(j) != 42.0 { kembalikan 1 }
+    stdjson::json_lepas(j)
+
+    j = stdjson::json_parse("-2.5e2")
+    jika j == nihil || !(stdjson::json_ambil_angka(j) == (0.0 - 250.0)) { kembalikan 2 }
+    stdjson::json_lepas(j)
+
+    j = stdjson::json_parse("true")
+    jika j == nihil || !stdjson::json_ambil_bensal(j) { kembalikan 3 }
+    stdjson::json_lepas(j)
+
+    j = stdjson::json_parse("null")
+    riskan {
+        jika j == nihil || (*j).jenis != stdjson::JSON_NIL { kembalikan 4 }
+    }
+    stdjson::json_lepas(j)
+
+    j = stdjson::json_parse("\"teks\\nbaris\"")
+    jika j == nihil { kembalikan 5 }
+    jika !stdrangkaian::erangkaian(stdjson::json_ambil_teks(j), "teks\nbaris") { kembalikan 6 }
+    stdjson::json_lepas(j)
+
+    /* escape unicode BMP & pasangan surrogate */
+    j = stdjson::json_parse("\"A\\u0041\\u00e9\\ud83d\\ude00\"")
+    jika j == nihil { kembalikan 7 }
+     teks_e: rangkaian = stdjson::json_ambil_teks(j)
+    /* A A é 😀(4 byte UTF-8) → panjang byte 8 */
+    jika stdrangkaian::prangkaian(teks_e) != 8 { kembalikan 8 }
+    stdjson::json_lepas(j)
+
+    /* struktur bersarang */
+     sumber: rangkaian = "{\"nama\":\"Budi\",\"umur\":30,\"nilai\":[1,2.5,-3],\"alamat\":{\"kota\":\"Depok\"},\"kosong\":{}}"
+    j = stdjson::json_parse(sumber)
+    jika j == nihil { kembalikan 9 }
+
+     m: <stdpeta::Peta> = stdjson::json_ambil_objek(j)
+    jika m == nihil || stdpeta::peta_jumlah(m) != 5 { kembalikan 10 }
+
+     kotak: [b64 :> 1] = [0]
+    stdpeta::peta_ambil(m, "alamat", kotak)
+     alamat: <stdjson::Json> = kotak[0] sebagai <stdjson::Json>
+     mkota: <stdpeta::Peta> = stdjson::json_ambil_objek(alamat)
+     kotak2: [b64 :> 1] = [0]
+    stdpeta::peta_ambil(mkota, "kota", kotak2)
+    jika !stdrangkaian::erangkaian(stdjson::json_ambil_teks(kotak2[0] sebagai <stdjson::Json>), "Depok") { kembalikan 11 }
+
+    /* larik nilai campur */
+    stdpeta::peta_ambil(m, "nilai", kotak)
+     larik: <stddaftar::Daftar> = stdjson::json_ambil_larik(kotak[0] sebagai <stdjson::Json>)
+    jika stddaftar_jumlah_helper(larik) != 3 { kembalikan 12 }
+
+    /* serializer roundtrip */
+     s1: rangkaian = stdjson::json_ke_rangkaian(j)
+     j2: <stdjson::Json> = stdjson::json_parse(s1)
+    jika j2 == nihil { kembalikan 13 }
+     s2: rangkaian = stdjson::json_ke_rangkaian(j2)
+    jika !stdrangkaian::erangkaian(s1, s2) { kembalikan 14 }
+
+    stdjson::json_lepas(j)
+    stdjson::json_lepas(j2)
+
+    /* konstruksi manual + serialisasi */
+     obj: <stdjson::Json> = stdjson::json_objek_baru()
+    stdjson::json_sisip(obj, "a", stdjson::json_angka(1 sebagai a64))
+     lari: <stdjson::Json> = stdjson::json_larik_baru()
+    stdjson::json_tambah(lari, stdjson::json_bensal(benar))
+    stdjson::json_tambah(lari, stdjson::json_nil())
+    stdjson::json_sisip(obj, "b", lari)
+     s3: rangkaian = stdjson::json_ke_rangkaian(obj)
+    jika !stdrangkaian::berisi(s3, "\"a\":1") || !stdrangkaian::berisi(s3, "\"b\":[true,null]") {
+        kembalikan 15
+    }
+    stdjson::json_lepas(obj)
+
+    /* input tidak valid ditolak */
+    jika stdjson::json_parse("") != nihil { kembalikan 16 }
+    jika stdjson::json_parse("{") != nihil { kembalikan 17 }
+    jika stdjson::json_parse("[1,]") != nihil { kembalikan 18 }      // koma menggantung
+    jika stdjson::json_parse("{\"a\":}") != nihil { kembalikan 19 }
+    jika stdjson::json_parse("01 x") != nihil { kembalikan 20 }       // sampah di akhir
+    jika stdjson::json_parse("\"tak tertutup") != nihil { kembalikan 21 }
+    jika stdjson::json_parse("tru") != nihil { kembalikan 22 }
+
+    /* angka bulat besar tetap tanpa ".0" */
+    j = stdjson::json_parse("{\"n\":123}")
+     sn: rangkaian = stdjson::json_ke_rangkaian(j)
+    jika !stdrangkaian::berisi(sn, "123") || stdrangkaian::berisi(sn, "123.0") { kembalikan 23 }
+    stdjson::json_lepas(j)
+
+    /* akses aman bertipe + pretty + berkas */
+    j = stdjson::json_parse("{\"nama\":\"Budi\",\"umur\":30,\"aktif\":true}")
+    jika j == nihil { kembalikan 24 }
+    jika stdjson::json_objek_teks(j, "nama", "?") != "Budi" { kembalikan 25 }
+    jika stdjson::json_objek_angka(j, "umur", 0.0) != 30.0 { kembalikan 26 }
+    jika stdjson::json_objek_bensal(j, "aktif", salah) != benar { kembalikan 27 }
+    jika stdjson::json_objek_teks(j, "umur", "?") != "?" { kembalikan 28 }
+    jika stdjson::json_objek_teks(j, "takada", "?") != "?" { kembalikan 29 }
+    jika stdjson::json_objek_angka(j, "nama", 7.0) != 7.0 { kembalikan 30 }
+     cantik: rangkaian = stdjson::json_ke_cantik(j, 0)
+    jika !stdrangkaian::berisi(cantik, "\"nama\": \"Budi\"") { kembalikan 31 }
+    jika !stdrangkaian::berisi(cantik, "\n  \"umur\": 30") { kembalikan 32 }
+     jcantik: <stdjson::Json> = stdjson::json_parse(cantik)
+    jika jcantik == nihil { kembalikan 33 }
+    jika stdjson::json_objek_angka(jcantik, "umur", 0.0) != 30.0 { kembalikan 34 }
+    stdjson::json_lepas(jcantik)
+    jika stdjson::json_simpan_berkas(j, "/tmp/json_uji_baru.json") < 0 { kembalikan 35 }
+     jberkas: <stdjson::Json> = stdjson::json_muat_berkas("/tmp/json_uji_baru.json")
+    jika jberkas == nihil { kembalikan 36 }
+    jika stdjson::json_objek_teks(jberkas, "nama", "?") != "Budi" { kembalikan 37 }
+    stdjson::json_lepas(jberkas)
+    stdjson::json_lepas(j)
+
+    /* Uji pembangun JSON ergonomis (json_objek_dari_teks & json_arik_dari_teks) */
+    nama_ergo: [rangkaian :> 4] = ["status", "kode"]
+    nilai_ergo: [rangkaian :> 4] = ["sukses", "200"]
+    j_ergo: <stdjson::Json> = stdjson::json_objek_dari_teks(nama_ergo, nilai_ergo, 2)
+    jika j_ergo == nihil { kembalikan 38 }
+    s_ergo: rangkaian = stdjson::json_ke_rangkaian(j_ergo)
+    jika !stdrangkaian::berisi(s_ergo, "\"status\":\"sukses\"") || !stdrangkaian::berisi(s_ergo, "\"kode\":\"200\"") {
+        kembalikan 39
+    }
+    stdjson::json_lepas(j_ergo)
+
+    isi_larik: [rangkaian :> 4] = ["satu", "dua"]
+    j_larik: <stdjson::Json> = stdjson::json_arik_dari_teks(isi_larik, 2)
+    jika j_larik == nihil { kembalikan 40 }
+    s_larik: rangkaian = stdjson::json_ke_rangkaian(j_larik)
+    jika !stdrangkaian::erangkaian(s_larik, "[\"satu\",\"dua\"]") {
+        kembalikan 41
+    }
+    stdjson::json_lepas(j_larik)
+
+    kembalikan 0
+}
+
+fs stddaftar_jumlah_helper(d: <stddaftar::Daftar>) := b64 {
+    kembalikan stddaftar::daftar_jumlah(d)
+}

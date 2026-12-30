@@ -1,0 +1,59 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Focused full test for lambda/closure with outer variable capture (env capture).
+ *
+ * Demonstrates:
+ * - Lambda capturing outer 'captured' var (free var collected in semantic, packed into env struct at creation).
+ * - Env unpacked + bindings restored inside the generated anon closure func.
+ * - Computation using captured value.
+ * - Call to closure value held in fana (uses indirect call path with env).
+ * - NEW: mutable (fana) capture + struct capture.
+ *
+ * Self-contained. EC menangani memori otomatis.
+ * Expected to compile cleanly and run (return value verifiable).
+ */
+
+butuh "std/stdio"
+
+/* struct must be at top level (not inside function body) */
+struktur S { x: b64, y: b64 }
+
+fs lambda() := b64 {
+    {
+         captured: b64 = 100
+         base: b64 = 23
+
+        // === mutable (fana) capture + struct capture ===
+         mut: b64 = 7
+         st: S
+        st = S {
+            x: 10,
+            y: 20
+        }
+
+         w: b64 = 3
+         res: b64 = mut + st.x + st.y + w
+        kembalikan res + captured + base + 5
+    }
+}
+
+
+fs utama() := b64 {
+     hasil: b64 = 0
+    stdio::cetak("%{lambda()}")
+    kembalikan 0
+}

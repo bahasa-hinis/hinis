@@ -1,0 +1,46 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Jakarta, Kamis, 02-04-2026 12.07 */
+/*
+ * Statement deklarasi variabel kekal
+ * bersifat immutable
+*/
+
+butuh "std/stdio"
+
+// Deklarasi variabel global di luar blok fungsi —
+// anotasi tipe wajib (sama seperti di dalam fungsi).
+kekal str: rangkaian = "Ini string"
+kekal str2: rangkaian = "Ini string eksplisit"
+kekal angka: b64 = 15
+kekal angka2: b32 = 7
+kekal char: karakter = 'R'
+kekal char2: karakter = 'K'
+
+
+fs utama() := b64 {
+    stdio::cetak("%{angka}")
+    stdio::cetak(str)
+
+    kekal x: rangkaian = "Pernyataan: kekal"
+    stdio::cetak(x)
+    
+    // Penugasan ulang akan gagal, karena x bersifat immutable:
+    // x = "ubah nilai x" -> Gagal
+    stdio::cetak(x)
+    kembalikan 0
+}

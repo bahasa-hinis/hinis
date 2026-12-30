@@ -1,0 +1,159 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/label_pergike.hi — cakupan `label` / `pergike` (STABIL).
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Meliputi:
+ *   - loncat maju, lewati dead code
+ *   - fall-through setelah tubuh label
+ *   - loncat dari dalam `jika`
+ *   - loncat mundur (ulang via label)
+ *   - label tubuh kosong `{}`
+ *   - beberapa label berurutan
+ *   - interaksi `tunda`: pergike TIDAK menjalankan tunda; tunda jalan saat keluar fungsi
+ *
+ * Grammar negatif: uji/bootstrap/grammar_{pergike_tanpa_nama,label_tanpa_nama,
+ *   label_tanpa_tubuh,pergike_label_tidak_ada,label_duplikat}.hi
+ *
+ * Non-goal: labeled break (`hentikan nama`); ARC cleanup otomatis pada goto
+ * arbitrer; loncat ke tengah deklarasi lokal yang belum diinisialisasi (UB user).
+ */
+
+ g_tunda_hit: b64 = 0
+
+fs uji_tunda_pergike() := kosong {
+    g_tunda_hit = 0
+    tunda {
+        g_tunda_hit = g_tunda_hit + 1
+    }
+    pergike lewati
+    g_tunda_hit = g_tunda_hit + 100
+    label lewati {
+    }
+    /* tunda belum jalan; baru saat keluar fungsi */
+}
+
+fs uji_tunda_mundur() := kosong {
+    g_tunda_hit = 0
+    tunda {
+        g_tunda_hit = g_tunda_hit + 10
+    }
+     n: b64 = 0
+    label ulang {
+        n = n + 1
+        jika n < 3 {
+            pergike ulang
+        }
+    }
+    /* 3 iterasi pergike mundur — tunda tetap sekali saat keluar (=10) */
+}
+
+fs utama() := b64 {
+    /* --- 1. loncat maju + skip dead --- */
+     tahap: b64 = 0
+    pergike lompat
+    tahap = 99
+    label lompat {
+        tahap = 1
+    }
+    jika tahap != 1 {
+        stdio::cetak("FAIL loncat_maju=%{tahap}")
+        kembalikan 1
+    }
+
+    /* --- 2. loncat dari dalam jika --- */
+     a: b64 = 10
+    jika a == 10 {
+        pergike akhir
+        tahap = 88
+    }
+    label akhir {
+        tahap = tahap + 1
+    }
+    jika tahap != 2 {
+        stdio::cetak("FAIL jika_pergike=%{tahap}")
+        kembalikan 2
+    }
+
+    /* --- 3. fall-through setelah label --- */
+    tahap = tahap + 1
+    jika tahap != 3 {
+        stdio::cetak("FAIL fall_through=%{tahap}")
+        kembalikan 3
+    }
+
+    /* --- 4. loncat mundur (loop label) --- */
+     g: b64 = 0
+    label mulai {
+        g = g + 1
+        jika g < 3 {
+            pergike mulai
+        }
+    }
+    jika g != 3 {
+        stdio::cetak("FAIL mundur=%{g}")
+        kembalikan 4
+    }
+
+    /* --- 5. label kosong + berurutan --- */
+     k: b64 = 0
+    pergike kosong1
+    k = 7
+    label kosong1 {
+    }
+    label kosong2 {
+        k = 5
+    }
+    jika k != 5 {
+        stdio::cetak("FAIL berurutan=%{k}")
+        kembalikan 5
+    }
+
+    /* --- 6. tunda + pergike maju: tunda sekali saat keluar, bukan di loncat --- */
+    uji_tunda_pergike()
+    jika g_tunda_hit != 1 {
+        stdio::cetak("FAIL tunda_maju=%{g_tunda_hit}")
+        kembalikan 6
+    }
+
+    /* --- 7. tunda + pergike mundur: tetap sekali --- */
+    uji_tunda_mundur()
+    jika g_tunda_hit != 10 {
+        stdio::cetak("FAIL tunda_mundur=%{g_tunda_hit}")
+        kembalikan 7
+    }
+
+    /* --- 8. pergike melewati beberapa stmt --- */
+     s: b64 = 0
+    pergike tujuan
+    s = s + 1
+    s = s + 2
+    s = s + 4
+    label tujuan {
+        s = s + 8
+    }
+    jika s != 8 {
+        stdio::cetak("FAIL skip_multi=%{s}")
+        kembalikan 8
+    }
+
+    stdio::cetak("OK_LABEL_PERGIKE")
+    kembalikan 0
+}

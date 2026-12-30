@@ -1,0 +1,51 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdutf8: dekode/validasi/hitung glif/potong glif. */
+butuh "std/stdutf8"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* ASCII murni */
+     ascii_s: rangkaian = "abc"
+    jika !stdutf8::sah(ascii_s) { kembalikan 1 }
+    jika stdutf8::hitung_glif(ascii_s) != 3 { kembalikan 2 }
+
+    /* campuran: a(1) é(2) 😀(4) z(1) = 8 byte / 4 glif */
+     s: rangkaian = "aé😀z"
+    jika stdrangkaian::prangkaian(s) != 8 { kembalikan 3 }
+    jika !stdutf8::sah(s) { kembalikan 4 }
+    jika stdutf8::hitung_glif(s) != 4 { kembalikan 5 }
+
+    /* potong glif */
+    jika !stdrangkaian::erangkaian(stdutf8::potong_glif(s, 0, 2), "aé") { kembalikan 6 }
+    jika !stdrangkaian::erangkaian(stdutf8::potong_glif(s, 2, 1), "😀") { kembalikan 7 }
+    jika stdrangkaian::prangkaian(stdutf8::potong_glif(s, 9, 2)) != 0 { kembalikan 8 } // di luar
+
+    /* catatan: byte rusak (0xFF dsb.) tak dapat diekspresikan lewat
+       literal rangkaian Hinis — validasi negatif penuh berada di
+       baca_cp yang sudah menolak continuation liar/overlong/surrogate. */
+
+    /* batas codepoint */
+    jika stdutf8::panjang_cp(65) != 1 || stdutf8::panjang_cp(233) != 2 || stdutf8::panjang_cp(128512) != 4 {
+        kembalikan 10
+    }
+    /* BUG-11: balik per-glif (bukan per-byte). */
+    jika stdrangkaian::erangkaian(stdutf8::balik_glif("halo"), "olah") == salah { kembalikan 11 }
+    jika stdrangkaian::erangkaian(stdutf8::balik_glif("a\xE2\x96\x88b"), "b\xE2\x96\x88a") == salah { kembalikan 12 }
+    jika stdrangkaian::erangkaian(stdutf8::balik_glif(""), "") == salah { kembalikan 13 }
+    kembalikan 0
+}

@@ -1,0 +1,126 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/majemuk_silang.hi — cakupan kombinasi tipe majemuk:
+ * tupel berisi susunan (skalar/struktur), susunan berisi struktur,
+ * struktur berisi susunan/tupel, tupel berisi struktur/union, tupel
+ * nested, dan tupel 16 elemen (batas maksimum tupel; batas 128
+ * field struktur / 128 varian union ada di batas_maksimum.hi).
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ *
+ * CATATAN celah yang diketahui (bukan bagian gate ini):
+ * - rantai langsung `t.0[i].x` (basis FIELD) masih salah; bentuk
+ *   dengan lokal antara bekerja.
+ * - rantai `u.w.P.x` (struct berisi union) masih salah.
+ * - susunan bertipe tupel (`[(b64,b64) :> 2]`) dan varian union
+ *   bertipe susunan (`Daftar | [b64 :> 2]`) ditolak parser.
+ */
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+gabungan Wujud {
+    P | Titik
+    N | b64
+}
+
+struktur WadahArr {
+    data: [b64 :> 2],
+    n: b64
+}
+
+struktur WadahTup {
+    t: (b64, b64),
+    n: b64
+}
+
+struktur WadahU {
+    w: Wujud,
+    n: b64
+}
+
+fs utama() := b64 {
+    /* 1. tupel berisi susunan. */
+    t: ([b64 :> 2], [b64 :> 2]) = ([1, 2], [3, 4])
+    jika t.0[1] != 2 { kembalikan 1 }
+    jika t.1[0] != 3 { kembalikan 2 }
+    e: [b64 :> 2] = t.0
+    jika e[0] != 1 { kembalikan 3 }
+    jika e[1] != 2 { kembalikan 4 }
+    /* 2. tupel berisi susunan struktur (bentuk lokal-antara). */
+    ts: ([Titik :> 2], [Titik :> 2]) = ([Titik { x: 1, y: 2 }, Titik { x: 3, y: 4 }], [Titik { x: 5, y: 6 }, Titik { x: 7, y: 8 }])
+    es: [Titik :> 2] = ts.0
+    jika es[1].x != 3 { kembalikan 5 }
+    es2: [Titik :> 2] = ts.1
+    jika es2[0].y != 6 { kembalikan 6 }
+    /* 3. struct berisi susunan + struct berisi tupel. */
+    w: WadahArr = WadahArr { data: [1, 2], n: 9 }
+    jika w.data[1] != 2 { kembalikan 7 }
+    jika w.n != 9 { kembalikan 8 }
+    u: WadahTup = WadahTup { t: (3, 4), n: 9 }
+    jika u.t.1 != 4 { kembalikan 9 }
+    /* 4. susunan berisi struktur. */
+    sa: [Titik :> 2] = [Titik { x: 1, y: 2 }, Titik { x: 3, y: 4 }]
+    el: Titik = sa[0]
+    jika el.y != 2 { kembalikan 10 }
+    jika sa[1].x != 3 { kembalikan 11 }
+    /* 5. tupel berisi struktur. */
+    ps: (Titik, Titik) = (Titik { x: 1, y: 2 }, Titik { x: 3, y: 4 })
+    pq: Titik = ps.0
+    jika pq.x != 1 { kembalikan 12 }
+    jika ps.0.x != 1 { kembalikan 13 }
+    /* 6. tupel nested. */
+    nt: ((b64, b64), (b64, b64)) = ((1, 2), (3, 4))
+    jika nt.0.1 != 2 { kembalikan 14 }
+    jika nt.1.0 != 3 { kembalikan 15 }
+    /* 7. tupel berisi union. */
+    tu: (Wujud, b64) = (Wujud { N: 5 }, 6)
+    jika tu.1 != 6 { kembalikan 16 }
+    wu: Wujud = tu.0
+    singkap wu {
+        ketika N {
+    jika wu.N != 5 { kembalikan 17 }
+        }
+        lainnya { kembalikan 99 }
+    }
+    /* 8. tupel 16 elemen (batas maksimum). */
+    t16: (b64, b64, b64, b64, b64, b64, b64, b64, b64, b64, b64, b64, b64, b64, b64, b64) = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+    jika t16.0 != 1 { kembalikan 18 }
+    jika t16.15 != 16 { kembalikan 19 }
+    t16.15 = 160
+    jika t16.15 != 160 { kembalikan 20 }
+    /* 9. struct berisi union — rantai u.w.P.x (base FIELD). */
+    uu: WadahU = WadahU { w: Wujud { P: Titik { x: 5, y: 6 } }, n: 9 }
+    jika uu.w.P.x != 5 { kembalikan 21 }
+    jika uu.w.P.y != 6 { kembalikan 22 }
+    /* 10. &uu.w.P lalu akses via pointer. */
+    pp: <Titik> = &uu.w.P
+    jika pp.x != 5 { kembalikan 24 }
+    /* 11. tupel berisi susunan struktur — rantai t.0[i].x. */
+    tts: ([Titik :> 2], [Titik :> 2]) = ([Titik { x: 1, y: 2 }, Titik { x: 3, y: 4 }], [Titik { x: 5, y: 6 }, Titik { x: 7, y: 8 }])
+    jika tts.0[0].x != 1 { kembalikan 25 }
+    jika tts.0[1].y != 4 { kembalikan 26 }
+    jika tts.1[0].x != 5 { kembalikan 27 }
+    jika tts.1[1].y != 8 { kembalikan 28 }
+    stdio::cetak("majemuk silang: ok\n")
+    kembalikan 0
+}

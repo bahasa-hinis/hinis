@@ -1,0 +1,47 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdx509"
+
+fs utama() := b64 {
+     n: b64 = 0
+     cert: <b8> = stdkode::heksa_dekod("3082017a3082012ca00302010202145a071b4d4107e5757c4b418e366d835cce3a2075300506032b657030173115301306035504030c0c556a692043412048696e6973301e170d3236303932343134353731385a170d3236303932363134353731385a30143112301006035504030c096c6f63616c686f7374302a300506032b6570032100964f0e0158f02debbd74854ab74a528161dcdfa4bde270ba6b53f465bacb6c50a3818c308189301a0603551d110413301182096c6f63616c686f737487047f00000130090603551d1304023000300b0603551d0f04040302078030130603551d25040c300a06082b06010505070301301d0603551d0e0416041409b0363ab906476e099a34d4be3e4d78a5682ff1301f0603551d2304183016801451ef83a8c92ccbcc2054ac0f760f420ae1fa557f300506032b6570034100136d507ed02bc487a2311d63ec98561b25a86b4e698446cac72fe3cbf1b9efd03e32fd4c90cf82e32b78c37a3e61b21334349d88e8f2c0cb32dd0c061b770f0b", &n)
+     pub: <b8> = nihil sebagai <b8>
+     sigcert: <b8> = nihil sebagai <b8>
+     tbs: <b8> = nihil sebagai <b8>
+     tn: b64 = 0
+     ctx: <b8> = nihil sebagai <b8>
+    riskan {
+        pub = stdmemori::alokasi_nol(32)
+        sigcert = stdmemori::alokasi_nol(64)
+        tbs = stdmemori::alokasi_nol(512)
+        ctx = stdmemori::alokasi_nol(130)
+    }
+     rc: b64 = stdx509::x509_ed25519_urai(cert, 382, &tbs, &tn, pub, &sigcert)
+    jika rc != 0 { kembalikan 1 }
+     hash: <b8> = stdkode::heksa_dekod("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", &n)
+     cx: b64 = stdx509::x509_cv_konteks(hash, ctx)
+    jika cx != 130 { kembalikan 2 }
+     harap: rangkaian = "20202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020544c5320312e332c2073657276657220436572746966696361746556657269667900ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+     hasil: rangkaian = stdkode::heksa_enkod(ctx, 130)
+    jika stdrangkaian::erangkaian(hasil, harap) == salah { kembalikan 3 }
+    stdio::cetak("x509-cv: ok\n")
+    kembalikan 0
+}

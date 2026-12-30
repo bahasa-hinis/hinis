@@ -1,0 +1,230 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas pengemasan dan pembongkaran paket data biner. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdarsip"
+butuh "std/stdungkit"
+butuh "std/stdformat"
+
+
+[[melempar]]
+fs kemas(keluar: <b8>, kapasitas: b64,
+         nama: [rangkaian :> 64], isi: [rangkaian :> 64],
+         jumlah_en: b64) := b64 {
+    jika keluar == nihil sebagai <b8> || jumlah_en < 0 {
+        lempar 1
+    }
+    perlu: b64 = stdarsip::butuh_ruang(nama, isi, jumlah_en)
+    t: <b8> = stdmemori::arc_alokasi(perlu + 1)
+    jika t == nihil sebagai <b8> {
+        lempar 1
+    }
+    tunda stdmemori::arc_bebaskan(t)
+    ntar: b64 = stdarsip::bangun(t, perlu + 1, nama, isi, jumlah_en)
+    jika ntar < 0 {
+        lempar 1
+    }
+    r: b64 = stdungkit::gzip_kembang(t, ntar, keluar, kapasitas)
+    kembalikan r
+}
+
+
+fs ukuran_tar(mampat: <b8>, n: b64) := b64 {
+    jika mampat == nihil sebagai <b8> || n < 18 {
+        kembalikan 0
+    }
+    riskan {
+        b0: b64 = (*(mampat + n - 4)) sebagai b64 & 255
+        b1: b64 = (*(mampat + n - 3)) sebagai b64 & 255
+        b2: b64 = (*(mampat + n - 2)) sebagai b64 & 255
+        b3: b64 = (*(mampat + n - 1)) sebagai b64 & 255
+        kembalikan b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+    }
+}
+
+
+[[melempar]]
+fs daftar(mampat: <b8>, n: b64,
+          nama_keluar: [rangkaian :> 64], kapasitas: b64,
+          jumlah_keluar: <b64>) := b64 {
+    *(jumlah_keluar) = 0
+    jika mampat == nihil sebagai <b8> || kapasitas <= 0 {
+        lempar 1
+    }
+    sz: b64 = ukuran_tar(mampat, n)
+    jika sz == 0 {
+        lempar 1
+    }
+    t: <b8> = stdmemori::arc_alokasi(sz + 1)
+    jika t == nihil sebagai <b8> {
+        lempar 1
+    }
+    tunda stdmemori::arc_bebaskan(t)
+    ntar: b64 = stdungkit::gzip_kuncup(mampat, n, t, sz + 1)
+    jml: b64 = stdarsip::jumlah(t, ntar)
+    jika jml > kapasitas {
+        jml = kapasitas
+    }
+    i: b64 = 0
+    selagi i < jml {
+        nm: rangkaian = ""
+        jika stdarsip::nama_ke(t, ntar, i, (&nm) sebagai <rangkaian>) {
+            nama_keluar[i sebagai tbmatra] = nm
+        }
+        i = i + 1
+    }
+    *(jumlah_keluar) = jml
+    kembalikan jml
+}
+
+
+[[melempar]]
+fs isi_ke(mampat: <b8>, n: b64, indeks: b64,
+          keluar_isi: <b8>, kapasitas: b64) := b64 {
+    jika mampat == nihil sebagai <b8> || keluar_isi == nihil sebagai <b8> {
+        lempar 1
+    }
+    sz: b64 = ukuran_tar(mampat, n)
+    jika sz == 0 {
+        lempar 1
+    }
+    t: <b8> = stdmemori::arc_alokasi(sz + 1)
+    jika t == nihil sebagai <b8> {
+        lempar 1
+    }
+    tunda stdmemori::arc_bebaskan(t)
+    ntar: b64 = stdungkit::gzip_kuncup(mampat, n, t, sz + 1)
+    r: b64 = stdarsip::baca_ke(t, ntar, indeks, keluar_isi, kapasitas)
+    jika r < 0 {
+        lempar 1
+    }
+    kembalikan r
+}
+
+
+[[melempar]]
+fs cari(mampat: <b8>, n: b64, nama_cari: rangkaian,
+        keluar_isi: <b8>, kapasitas: b64) := b64 {
+    jika mampat == nihil sebagai <b8> || keluar_isi == nihil sebagai <b8> {
+        lempar 1
+    }
+    sz: b64 = ukuran_tar(mampat, n)
+    jika sz == 0 {
+        lempar 1
+    }
+    t: <b8> = stdmemori::arc_alokasi(sz + 1)
+    jika t == nihil sebagai <b8> {
+        lempar 1
+    }
+    tunda stdmemori::arc_bebaskan(t)
+    ntar: b64 = stdungkit::gzip_kuncup(mampat, n, t, sz + 1)
+    jml: b64 = stdarsip::jumlah(t, ntar)
+    i: b64 = 0
+    selagi i < jml {
+        nm: rangkaian = ""
+        jika stdarsip::nama_ke(t, ntar, i, (&nm) sebagai <rangkaian>) {
+            jika stdrangkaian::erangkaian(nm, nama_cari) {
+                r: b64 = stdarsip::baca_ke(t, ntar, i, keluar_isi, kapasitas)
+                jika r < 0 {
+                    lempar 1
+                }
+                kembalikan r
+            }
+        }
+        i = i + 1
+    }
+    lempar 1
+}
+
+
+[[melempar]]
+fs isi_teks(mampat: <b8>, n: b64, nama_cari: rangkaian) := rangkaian {
+    jika mampat == nihil sebagai <b8> {
+        lempar 1
+    }
+    sz: b64 = ukuran_tar(mampat, n)
+    jika sz == 0 {
+        lempar 1
+    }
+    t: <b8> = stdmemori::arc_alokasi(sz + 1)
+    jika t == nihil sebagai <b8> {
+        lempar 1
+    }
+    tunda stdmemori::arc_bebaskan(t)
+    ntar: b64 = stdungkit::gzip_kuncup(mampat, n, t, sz + 1)
+    jml: b64 = stdarsip::jumlah(t, ntar)
+    out: rangkaian = ""
+    ketemu: bensal = salah
+    i: b64 = 0
+    selagi i < jml {
+        nm: rangkaian = ""
+        jika stdarsip::nama_ke(t, ntar, i, (&nm) sebagai <rangkaian>) {
+            jika stdrangkaian::erangkaian(nm, nama_cari) {
+                b: <b8> = stdmemori::arc_alokasi(sz + 1)
+                jika b != nihil sebagai <b8> {
+                    pn: b64 = stdarsip::baca_ke(t, ntar, i, b, sz + 1)
+                    jika pn >= 0 {
+                        riskan { *(b + pn) = 0 sebagai b8 }
+                        out = b sebagai rangkaian
+                        ketemu = benar
+                    } lainnya {
+                        stdmemori::arc_bebaskan(b)
+                    }
+                }
+                i = jml
+            }
+        }
+        i = i + 1
+    }
+    jika !ketemu {
+        lempar 1
+    }
+    kembalikan out
+}
+
+
+[[melempar]]
+fs isi_ke_pembangun(mampat: <b8>, n: b64, nama_cari: rangkaian, pb: <stdformat::Pembangun>) := b64 {
+    jika mampat == nihil sebagai <b8> || pb == (nihil sebagai <stdformat::Pembangun>) {
+        lempar 1
+    }
+    sz: b64 = ukuran_tar(mampat, n)
+    jika sz == 0 {
+        lempar 1
+    }
+    pj_awal: b64 = stdformat::pembangun_panjang(pb)
+    jika stdformat::pembangun_pastikan_kapasitas(pb, pj_awal + sz + 1) == salah {
+        lempar 1
+    }
+    ptr_out: <b8> = nihil sebagai <b8>
+    riskan {
+        ptr_out = ((*pb).buf sebagai b64 + pj_awal) sebagai <b8>
+    }
+    r: b64 = cari(mampat, n, nama_cari, ptr_out, sz + 1)
+    jika r < 0 {
+        lempar 1
+    }
+    riskan {
+        (*pb).panjang = pj_awal + r
+        p_nul: <b8> = ((*pb).buf sebagai b64 + pj_awal + r) sebagai <b8>
+        *p_nul = 0 sebagai b8
+    }
+    kembalikan r
+}

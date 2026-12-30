@@ -1,0 +1,112 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdantrean: heap min + max + intip + kosong + semantik ownership. */
+butuh "std/stdio"
+butuh "std/stdantrean"
+
+fs banding_naik(a: b64, b: b64) := b64 {
+    kembalikan a - b
+}
+
+fs banding_turun(a: b64, b: b64) := b64 {
+    kembalikan b - a
+}
+
+fs utama() := b64 {
+     h: stdantrean::Antrean = stdantrean::buat_antrean(4)
+    jika stdantrean::antrean_kapasitas(&h) == 0 { kembalikan 1 }
+    jika stdantrean::antrean_jumlah(&h) != 0 { kembalikan 2 }
+     v0: b64 = 0
+    jika stdantrean::antrean_keluar(&h, &v0, banding_naik) != (0 sebagai b8) { kembalikan 3 }
+     masuk: [b64 :> 7]
+    masuk[0 sebagai tbmatra] = 30
+    masuk[1 sebagai tbmatra] = 10
+    masuk[2 sebagai tbmatra] = 20
+    masuk[3 sebagai tbmatra] = 5
+    masuk[4 sebagai tbmatra] = 15
+    masuk[5 sebagai tbmatra] = 25
+    masuk[6 sebagai tbmatra] = 1
+     i: b64 = 0
+    selagi i < 7 {
+        jika stdantrean::antrean_dorong(&h, masuk[i sebagai tbmatra], banding_naik) != (1 sebagai b8) { kembalikan 4 }
+        i = i + 1
+    }
+    jika stdantrean::antrean_jumlah(&h) != 7 { kembalikan 5 }
+     atas: b64 = 0
+    jika stdantrean::antrean_intip(&h, &atas) != (1 sebagai b8) { kembalikan 6 }
+    jika atas != 1 { kembalikan 7 }
+     harap: [b64 :> 7]
+    harap[0 sebagai tbmatra] = 1
+    harap[1 sebagai tbmatra] = 5
+    harap[2 sebagai tbmatra] = 10
+    harap[3 sebagai tbmatra] = 15
+    harap[4 sebagai tbmatra] = 20
+    harap[5 sebagai tbmatra] = 25
+    harap[6 sebagai tbmatra] = 30
+    i = 0
+    selagi i < 7 {
+         v: b64 = 0
+        jika stdantrean::antrean_keluar(&h, &v, banding_naik) != (1 sebagai b8) { kembalikan 8 }
+        jika v != harap[i sebagai tbmatra] { kembalikan 9 }
+        i = i + 1
+    }
+    jika stdantrean::antrean_jumlah(&h) != 0 { kembalikan 10 }
+
+    /* max-heap via banding terbalik */
+     h2: stdantrean::Antrean = stdantrean::buat_antrean(2)
+    jika stdantrean::antrean_kapasitas(&h2) == 0 { kembalikan 11 }
+    stdantrean::antrean_dorong(&h2, 3, banding_turun)
+    stdantrean::antrean_dorong(&h2, 9, banding_turun)
+    stdantrean::antrean_dorong(&h2, 6, banding_turun)
+     w: b64 = 0
+    stdantrean::antrean_keluar(&h2, &w, banding_turun)
+    jika w != 9 { kembalikan 12 }
+    stdantrean::antrean_keluar(&h2, &w, banding_turun)
+    jika w != 6 { kembalikan 13 }
+    stdantrean::antrean_keluar(&h2, &w, banding_turun)
+    jika w != 3 { kembalikan 14 }
+
+    /* ── Uji Ownership Hinis (Move, Borrow, Copy) ── */
+     q: stdantrean::Antrean = stdantrean::buat_antrean(4)
+    stdantrean::antrean_dorong(&q, 50, banding_naik)
+    stdantrean::antrean_dorong(&q, 20, banding_naik)
+
+    // Move (:)
+     m: stdantrean::Antrean = :q
+    jika stdantrean::antrean_jumlah(&m) != 2 { kembalikan 15 }
+
+    // Borrow ($)
+     pj: stdantrean::Antrean = $m
+    stdantrean::antrean_dorong(&pj, 10, banding_naik)
+    jika stdantrean::antrean_jumlah(&m) != 3 { kembalikan 16 }
+     intip_pj: b64 = 0
+    stdantrean::antrean_intip(&m, &intip_pj)
+    jika intip_pj != 10 { kembalikan 17 }
+
+    // Deep Copy (=)
+     cp: stdantrean::Antrean = m
+    stdantrean::antrean_dorong(&cp, 5, banding_naik)
+    jika stdantrean::antrean_jumlah(&m) != 3 { kembalikan 18 } // m utuh
+    jika stdantrean::antrean_jumlah(&cp) != 4 { kembalikan 19 } // cp bertambah
+     intip_cp: b64 = 0
+    stdantrean::antrean_intip(&cp, &intip_cp)
+    jika intip_cp != 5 { kembalikan 20 }
+
+    // Seluruh antrean (h, h2, m, pj, cp) di-drop otomatis oleh Ext-Drop!
+    stdio::cetak("stdantrean_uji: SEMUA TES LULUS (Min/Max Heap + Ownership)\n")
+    kembalikan 0
+}

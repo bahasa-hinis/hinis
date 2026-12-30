@@ -1,0 +1,135 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdhttp: parse_request & bangun_respons (tanpa server jalan). */
+butuh "std/stdhttp"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+     req: stdhttp::Request = stdhttp::parse_request("GET /halo/dua?x=1 HTTP/1.1\r\nHost: contoh.id\r\n\r\n")
+    jika !stdrangkaian::erangkaian(req.metode, "GET") { kembalikan 1 }
+    jika !stdrangkaian::erangkaian(req.jalur, "/halo/dua?x=1") { kembalikan 2 }
+    jika !stdrangkaian::erangkaian(req.versi, "HTTP/1.1") { kembalikan 3 }
+
+    /* input rusak → default aman */
+     req2: stdhttp::Request = stdhttp::parse_request("rusak")
+    jika !stdrangkaian::erangkaian(req2.metode, "GET") { kembalikan 4 }
+    jika !stdrangkaian::erangkaian(req2.jalur, "/") { kembalikan 5 }
+
+    /* bangun_respons: header Content-Length pas */
+     body: rangkaian = "halo dunia"
+     resp: rangkaian = stdhttp::bangun_respons(body)
+    jika !stdrangkaian::mulai_dengan(resp, "HTTP/1.1 200 OK") { kembalikan 6 }
+    jika !stdrangkaian::berisi(resp, "Content-Length: 10") { kembalikan 7 }
+    jika !stdrangkaian::berakhiran(resp, body) { kembalikan 8 }
+    /* P2/R16: url_enkod */
+     url: rangkaian = stdhttp::url_enkod("a b&c=d/e")
+    jika !stdrangkaian::erangkaian(url, "a%20b%26c%3Dd%2Fe") { kembalikan 9 }
+
+    /* bangun_permintaan GET tanpa body */
+     req_get: rangkaian = stdhttp::bangun_permintaan("GET", "/", "srv:80", "", "")
+    jika !stdrangkaian::mulai_dengan(req_get, "GET / HTTP/1.1\r\n") { kembalikan 10 }
+    jika stdrangkaian::berisi(req_get, "Content-Length") { kembalikan 11 }
+    jika !stdrangkaian::berisi(req_get, "Connection: close") { kembalikan 12 }
+
+    /* body_dari_respons */
+     resp_contoh: rangkaian = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nHALO!"
+    jika !stdrangkaian::erangkaian(stdhttp::body_dari_respons(resp_contoh), "HALO!") { kembalikan 13 }
+
+    /* [P2/R16-lanjutan] urai_petak — chunked murni */
+     ut1: bensal = salah
+     d1: rangkaian = stdhttp::urai_petak("5\r\nhalo \r\n6\r\ndunia!\r\n0\r\n\r\n", &ut1)
+    jika !stdrangkaian::erangkaian(d1, "halo dunia!") { kembalikan 14 }
+    jika ut1 == salah { kembalikan 15 }
+
+    /* ukuran heksa besar + ekstensi + trailer */
+     ut2: bensal = salah
+     d2: rangkaian = stdhttp::urai_petak("A\r\n0123456789\r\n0;ext=1\r\nX-T: v\r\n\r\n", &ut2)
+    jika !stdrangkaian::erangkaian(d2, "0123456789") { kembalikan 16 }
+    jika ut2 == salah { kembalikan 17 }
+
+    /* aliran belum lengkap → hasil kosong, utuh salah */
+     ut3: bensal = benar
+     d3: rangkaian = stdhttp::urai_petak("9\r\nabc", &ut3)
+    jika stdrangkaian::prangkaian(d3) != 0 { kembalikan 18 }
+    jika ut3 != salah { kembalikan 19 }
+
+    /* chunk kosong utuh */
+     ut4: bensal = salah
+     d4: rangkaian = stdhttp::urai_petak("0\r\n\r\n", &ut4)
+    jika stdrangkaian::prangkaian(d4) != 0 || ut4 == salah { kembalikan 20 }
+
+    /* adalah_berpetak — case-insensitive */
+    jika stdhttp::adalah_berpetak("HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked") == salah { kembalikan 21 }
+    jika stdhttp::adalah_berpetak("HTTP/1.1 200 OK\r\nContent-Length: 4") != salah { kembalikan 22 }
+
+    /* status + kepala */
+     resp301: rangkaian = "HTTP/1.1 301 Moved\r\nContent-Type: text/html\r\nLocation: /baru\r\n\r\nisi"
+    jika stdhttp::status_dari_respons(resp301) != 301 { kembalikan 23 }
+    jika stdhttp::status_dari_respons("rusak") != 0 { kembalikan 24 }
+    jika !stdrangkaian::erangkaian(stdhttp::kepala_ambil(resp301, "location"), "/baru") { kembalikan 25 }
+    jika !stdrangkaian::erangkaian(stdhttp::kepala_ambil(resp301, "CONTENT-TYPE"), "text/html") { kembalikan 26 }
+    jika stdrangkaian::prangkaian(stdhttp::kepala_ambil(resp301, "tak-ada")) != 0 { kembalikan 27 }
+
+    /* opsi bertimeout ke port tertutup → "" cepat */
+    jika stdrangkaian::prangkaian(stdhttp::http_minta_opsi("127.0.0.1", 19931 sebagai tb16, "GET", "/", "", "", salah, 1000)) != 0 { kembalikan 28 }
+
+    /* mock transport: tanpa jaringan, hitung presisi */
+    stdhttp::http_mock_atur(200, "pong-palsu")
+     m1: rangkaian = stdhttp::http_minta_opsi("127.0.0.1", 19931 sebagai tb16, "GET", "/", "", "", salah, 1000)
+    jika stdhttp::status_dari_respons(m1) != 200 { kembalikan 29 }
+    jika !stdrangkaian::erangkaian(stdhttp::body_dari_respons(m1), "pong-palsu") { kembalikan 30 }
+    jika stdhttp::http_mock_hitung() != 1 { kembalikan 31 }
+     m2: rangkaian = stdhttp::http_minta_opsi("127.0.0.1", 19931 sebagai tb16, "GET", "/x", "", "", benar, 1000)
+    jika stdhttp::status_dari_respons(m2) != 200 { kembalikan 32 }
+    jika stdhttp::http_mock_hitung() != 2 { kembalikan 33 }
+    stdhttp::http_mock_atur(404, "tak-ada-palsu")
+    jika stdhttp::http_mock_hitung() != 0 { kembalikan 34 }
+     m3: rangkaian = stdhttp::http_minta_opsi("127.0.0.1", 19931 sebagai tb16, "GET", "/", "", "", salah, 1000)
+    jika stdhttp::status_dari_respons(m3) != 404 { kembalikan 35 }
+    jika !stdrangkaian::erangkaian(stdhttp::body_dari_respons(m3), "tak-ada-palsu") { kembalikan 36 }
+    stdhttp::http_mock_lepas()
+    /* jaringan nyata kembali: port tertutup → "" */
+    jika stdrangkaian::prangkaian(stdhttp::http_minta_opsi("127.0.0.1", 19931 sebagai tb16, "GET", "/", "", "", salah, 1000)) != 0 { kembalikan 37 }
+    jika stdhttp::http_mock_hitung() != 1 { kembalikan 38 }
+
+    /* Uji pengurai permintaan HTTP sisi server */
+    req_raw: rangkaian = "POST /api/paket?kategori=inti&halaman=2 HTTP/1.1\r\nHost: localhost\r\nCookie: auth=xyz789; tema=gelap\r\nContent-Type: application/json\r\n\r\n{}"
+    jika !stdrangkaian::erangkaian(stdhttp::http_kepala_ambil(req_raw, "content-type"), "application/json") { kembalikan 39 }
+    jika !stdrangkaian::erangkaian(stdhttp::http_query_ambil("/api/paket?kategori=inti&halaman=2", "kategori"), "inti") { kembalikan 40 }
+    jika !stdrangkaian::erangkaian(stdhttp::http_query_ambil("/api/paket?kategori=inti&halaman=2", "halaman"), "2") { kembalikan 41 }
+    jika !stdrangkaian::erangkaian(stdhttp::http_cookie_ambil(req_raw, "auth"), "xyz789") { kembalikan 42 }
+    jika !stdrangkaian::erangkaian(stdhttp::http_cookie_ambil(req_raw, "tema"), "gelap") { kembalikan 43 }
+
+    post1: rangkaian = "POST /u HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n12345"
+    jika stdhttp::http_permintaan_butuh(post1) <= post1.panjang() { kembalikan 44 }
+    jika stdhttp::http_permintaan_utuh(post1) != salah { kembalikan 45 }
+    post2: rangkaian = "POST /u HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n1234567890"
+    jika stdhttp::http_permintaan_butuh(post2) != post2.panjang() { kembalikan 46 }
+    jika stdhttp::http_permintaan_utuh(post2) != benar { kembalikan 47 }
+    post3: rangkaian = "POST /u HTTP/1.1\r\nHost: x\r\ncontent-length: 4 \r\n\r\nabcdef"
+    jika stdhttp::http_permintaan_butuh(post3) != post3.panjang() - 2 { kembalikan 48 }
+    jika stdhttp::http_permintaan_utuh(post3) != benar { kembalikan 49 }
+    jika stdhttp::http_permintaan_butuh("POST /u HTTP/1.1\r\nContent-Length: abc\r\n\r\n") != -2 { kembalikan 50 }
+    jika stdhttp::http_permintaan_butuh("POST /u HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n") != -3 { kembalikan 51 }
+    pot1: rangkaian = "POST /u HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nsal"
+    jika stdhttp::http_permintaan_utuh(pot1) != salah { kembalikan 52 }
+    pot2: rangkaian = "POST /u HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nsalam\r\n0\r\n\r\n"
+    jika stdhttp::http_permintaan_utuh(pot2) != benar { kembalikan 53 }
+    jika stdhttp::http_permintaan_utuh("GET / HTTP/1.1\r\nHost: x\r\n\r\n") != benar { kembalikan 54 }
+
+    kembalikan 0
+}

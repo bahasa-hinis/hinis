@@ -1,0 +1,91 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji unit pustaka standar stdmail.hi */
+butuh "std/stdio"
+butuh "std/stdmail"
+butuh "std/stdrangkaian"
+
+balasan: [rangkaian :> 16] = ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]
+jumlah_balasan: b64 = 0
+perintah: [rangkaian :> 16] = ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]
+jumlah_perintah: b64 = 0
+
+fs tiruan_kirim(teks: rangkaian) := b64 {
+    jika jumlah_perintah < 16 {
+        perintah[jumlah_perintah] = teks
+        jumlah_perintah = jumlah_perintah + 1
+    }
+    kembalikan stdrangkaian::prangkaian(teks)
+}
+
+fs tiruan_baca() := rangkaian {
+    jika jumlah_balasan >= 16 {
+        kembalikan ""
+    }
+    b: rangkaian = balasan[jumlah_balasan]
+    jumlah_balasan = jumlah_balasan + 1
+    kembalikan b
+}
+
+fs tiruan_tutup() := kosong {
+}
+
+fs isi_balasan(daftar: [rangkaian :> 8], n: b64) := kosong {
+    i: b64 = 0
+    selagi i < n {
+        balasan[i] = daftar[i]
+        i = i + 1
+    }
+    jumlah_balasan = 0
+    jumlah_perintah = 0
+}
+
+fs utama() := b64 {
+    s1: [rangkaian :> 8] = [
+        "220 mail.contoh ESMTP",
+        "250-mail.contoh",
+        "250 OK",
+        "250 OK",
+        "250 OK",
+        "354 Kirim data",
+        "250 OK",
+        "221 Bye"
+    ]
+    isi_balasan(s1, 8)
+    rc: b64 = stdmail::smtp_kirim(
+        tiruan_kirim, tiruan_baca, tiruan_tutup,
+        "mail.contoh", "a@contoh.id", "b@contoh.id", "Halo", "Isi pesan", "", ""
+    )
+
+    jika rc != 0 {
+        kembalikan 1
+    }
+    jika !stdrangkaian::berisi(perintah[0], "EHLO mail.contoh") {
+        kembalikan 2
+    }
+    jika !stdrangkaian::berisi(perintah[1], "MAIL FROM:<a@contoh.id>") {
+        kembalikan 3
+    }
+    jika !stdrangkaian::berisi(perintah[2], "RCPT TO:<b@contoh.id>") {
+        kembalikan 4
+    }
+    jika !stdrangkaian::berisi(perintah[3], "DATA") {
+        kembalikan 5
+    }
+
+    kembalikan 0
+}

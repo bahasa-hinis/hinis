@@ -1,0 +1,34 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdkode"
+butuh "std/stdx509"
+
+fs utama() := b64 {
+     n: b64 = 0
+     der: <b8> = stdkode::heksa_dekod("3082017a3082012ca00302010202145a071b4d4107e5757c4b418e366d835cce3a2075300506032b657030173115301306035504030c0c556a692043412048696e6973301e170d3236303932343134353731385a170d3236303932363134353731385a30143112301006035504030c096c6f63616c686f7374302a300506032b6570032100964f0e0158f02debbd74854ab74a528161dcdfa4bde270ba6b53f465bacb6c50a3818c308189301a0603551d110413301182096c6f63616c686f737487047f00000130090603551d1304023000300b0603551d0f04040302078030130603551d25040c300a06082b06010505070301301d0603551d0e0416041409b0363ab906476e099a34d4be3e4d78a5682ff1301f0603551d2304183016801451ef83a8c92ccbcc2054ac0f760f420ae1fa557f300506032b6570034100136d507ed02bc487a2311d63ec98561b25a86b4e698446cac72fe3cbf1b9efd03e32fd4c90cf82e32b78c37a3e61b21334349d88e8f2c0cb32dd0c061b770f0b", &n)
+    jika stdx509::x509_san_hostname(der, 382, "localhost") != 0 { kembalikan 1 }
+    jika stdx509::x509_san_hostname(der, 382, "LOCALHOST") != 0 { kembalikan 2 }
+    jika stdx509::x509_san_hostname(der, 382, "contoh.salah") == 0 { kembalikan 3 }
+     wild: <b8> = stdkode::heksa_dekod("3081f43081a7a003020102020101300506032b657030163114301206035504030c0b2a2e636f6e746f682e6964301e170d3236303130313030303030305a170d3236303133313030303030305a30163114301206035504030c0b2a2e636f6e746f682e6964302a300506032b6570032100bab2ab81e28cf89b59b072bdd2d3d65784ca0bbadb959dfe22e3000ecb58ea83a31a301830160603551d11040f300d820b2a2e636f6e746f682e6964300506032b6570034100131c236f7b88f129d92ad84f4ea0e9e6ea345e60df418f2d0b1952e05d1a4674fb1246978cfff5ddc2195667df590cc9cda007593b1b223856cb400cf2174b0e", &n)
+    jika stdx509::x509_san_hostname(wild, 247, "www.contoh.id") != 0 { kembalikan 4 }
+    jika stdx509::x509_san_hostname(wild, 247, "WWW.CONTOH.ID") != 0 { kembalikan 5 }
+    jika stdx509::x509_san_hostname(wild, 247, "a.b.contoh.id") == 0 { kembalikan 6 }
+    jika stdx509::x509_san_hostname(wild, 247, "contoh.id") == 0 { kembalikan 7 }
+    stdio::cetak("x509-san: ok\n")
+    kembalikan 0
+}

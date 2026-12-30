@@ -1,0 +1,99 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji coba kompilasi kompleks Hinis:
+ *   - Struct bersarang dengan method (Titik & Garis)
+ *   - Array statis & mutasi
+ *   - Blok lokal + penangkapan closure/lambda
+ *   - Loop & Modulo
+ */
+butuh "std/stdio"
+
+struktur Titik {
+    x: b64,
+    y: b64,
+    fs jumlahkan(diri: Titik) := b64 {
+        kembalikan diri.x + diri.y
+    }
+}
+
+struktur Garis {
+    p1: Titik,
+    p2: Titik,
+    fs hitung_panjang_manhattan(diri: Garis) := b64 {
+         dx : b64 = diri.p2.x - diri.p1.x
+        jika dx < 0 {
+            dx = 0 - dx
+        }
+         dy : b64 = diri.p2.y - diri.p1.y
+        jika dy < 0 {
+            dy = 0 - dy
+        }
+        kembalikan dx + dy
+    }
+}
+
+fs utama() := b64 {
+    stdio::cetak("=== Uji Kompleks Hinis Dimulai ===")
+
+    // 1. Uji Struct dan Struct Method dengan tipe eksplisit
+     t1: Titik = Titik { x: 10, y: 20 }
+     t2: Titik = Titik { x: 30, y: 50 }
+     g1: Garis = Garis { p1: t1, p2: t2 }
+
+     j1: b64 = t1.jumlahkan()
+     j2: b64 = t2.jumlahkan()
+     manhattan: b64 = g1.hitung_panjang_manhattan()
+
+    stdio::cetak("Jumlah t1 = %{j1}")       // 30
+    stdio::cetak("Jumlah t2 = %{j2}")       // 80
+    stdio::cetak("Manhattan = %{manhattan}") // (30-10) + (50-20) = 50
+
+    // 2. Uji Array Statis dalam blok lokal
+    {
+         matriks: [b64 :> 4] = [1, 2, 3, 4]
+         total: b64 = 0
+         i : b64 = 0
+        selagi i < 4 {
+            total = total + matriks[i]
+            i = i + 1
+        }
+        stdio::cetak("Total matriks = %{total}") // 10
+    }
+
+    // 3. Uji Lambda / Closure
+    {
+         multiplier : b64 = 5
+         n : b64 = 12
+         res_lambda : b64 = n * multiplier
+        stdio::cetak("Hasil lambda (12 * 5) = %{res_lambda}") // 60
+    }
+
+    // 4. Uji loop, condition, dan modulo operator (%)
+     loop_cnt : b64 = 0
+     sum_loop : b64 = 0
+    selagi loop_cnt < 10 {
+         sisa : b64 = loop_cnt % 2
+        jika sisa == 0 {
+            sum_loop = sum_loop + loop_cnt
+        }
+        loop_cnt = loop_cnt + 1
+    }
+    stdio::cetak("Jumlah genap 0..9 = %{sum_loop}") // 0 + 2 + 4 + 6 + 8 = 20
+
+    stdio::cetak("=== Uji Kompleks Hinis Selesai ===")
+    kembalikan 0
+}

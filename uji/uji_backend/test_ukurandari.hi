@@ -1,0 +1,37 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+fs utama() := b64 {
+    /* Primitif: ukurandari harus mengembalikan ukuran asli, bukan selalu 8 */
+    jika ukurandari(b8) != 1 { kembalikan 1 }
+    jika ukurandari(b16) != 2 { kembalikan 2 }
+    jika ukurandari(b32) != 4 { kembalikan 3 }
+    jika ukurandari(b64) != 8 { kembalikan 4 }
+    jika ukurandari(tb8) != 1 { kembalikan 5 }
+    jika ukurandari(tb16) != 2 { kembalikan 6 }
+    jika ukurandari(tb32) != 4 { kembalikan 7 }
+    jika ukurandari(tb64) != 8 { kembalikan 8 }
+    jika ukurandari(bensal) != 1 { kembalikan 9 }
+    jika ukurandari(karakter) != 1 { kembalikan 10 }
+    /* Struktur: 2 field b64 = 16 byte */
+    jika ukurandari(Titik) != 16 { kembalikan 11 }
+    kembalikan 0
+}

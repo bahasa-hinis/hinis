@@ -1,0 +1,79 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* milik_deref_nilai.hi — init/assign dari deref struct (salin-dalam).
+ *
+ *  1. `fana b: T = (*p)` menyalin isi blok (bukan word pertama).
+ *  2. Salinan independen (mutasi salinan tak merembes ke sumber).
+ *  3. `x = (*p)` (assign) sama: salin-dalam.
+ *  4. Deref dari hasil panggil `(*buat())` = transfer tanpa salin.
+ * Konvensi uji_campur: sukses = exit 0.
+ */
+butuh "std/stdio"
+butuh "std/stdmemori"
+
+struktur Gudang {
+    isi: b64,
+    jumlah: b64
+}
+
+fs buat_heap(isi: b64, jumlah: b64) := <Gudang> {
+     p: <Gudang> = nihil sebagai <Gudang>
+    riskan {
+        p = stdmemori::alokasi_nol(16) sebagai <Gudang>
+        (*p).isi = isi
+        (*p).jumlah = jumlah
+    }
+    kembalikan p
+}
+
+fs utama() := b64 {
+    /* 1. Init dari deref: nilai utuh tersalin. */
+     a: Gudang = Gudang { isi: 7, jumlah: 1 }
+     pa: <Gudang> = &a
+     b: Gudang = Gudang { isi: 0, jumlah: 0 }
+    riskan {
+        b = (*pa)
+    }
+    jika b.isi != 7 { kembalikan 1 }
+    jika b.jumlah != 1 { kembalikan 2 }
+
+    /* 2. Independen: mutasi salinan tak merembes. */
+    b.isi = 37
+    jika a.isi != 7 { kembalikan 3 }
+    jika b.isi != 37 { kembalikan 4 }
+
+    /* 3. Assign dari deref. */
+     x: Gudang = Gudang { isi: 0, jumlah: 0 }
+    riskan {
+        x = (*pa)
+    }
+    jika x.isi != 7 { kembalikan 5 }
+    jika x.jumlah != 1 { kembalikan 6 }
+    x.jumlah = 9
+    jika a.jumlah != 1 { kembalikan 7 }
+
+    /* 4. Deref hasil panggil langsung `(*f())` = transfer. */
+     t: Gudang = Gudang { isi: 0, jumlah: 0 }
+    riskan {
+        t = (*buat_heap(30, 4))
+    }
+    jika t.isi != 30 { kembalikan 8 }
+    jika t.jumlah != 4 { kembalikan 9 }
+
+    stdio::cetak("milik-deref-nilai: ok\n")
+    kembalikan 0
+}

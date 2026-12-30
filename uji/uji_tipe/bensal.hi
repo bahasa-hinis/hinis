@@ -1,0 +1,113 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* rapih/bensal.hi — cakupan menyeluruh tipe bensal.
+ *
+ * Kode balik != 0 = gagal (nomor = urutan pemeriksaan).
+ */
+butuh "std/stdio"
+
+ g_bensal: bensal = salah
+kekal K_BENSAL: bensal = benar
+
+fs bukan(b: bensal) := bensal {
+    kembalikan !b
+}
+
+fs dan_atau(a: bensal, b: bensal) := bensal {
+    kembalikan a && b || a
+}
+
+gabungan PilihanBensal {
+    Ya | bensal
+    Tidak | kosong
+}
+
+fs utama() := b64 {
+    /* 1. literal + kesetaraan */
+     a: bensal = benar
+     b: bensal = salah
+    jika a != benar { kembalikan 1 }
+    jika b != salah { kembalikan 2 }
+    jika (a == b) != salah { kembalikan 3 }
+
+    /* 2. negasi langsung + via fungsi */
+    jika (!a) != salah { kembalikan 4 }
+    jika (!b) != benar { kembalikan 5 }
+    jika bukan(a) != salah { kembalikan 6 }
+    jika bukan(b) != benar { kembalikan 7 }
+
+    /* 3. konjungsi + disjungsi */
+    jika (a && benar) != benar { kembalikan 8 }
+    jika (a && b) != salah { kembalikan 9 }
+    jika (b || b) != salah { kembalikan 10 }
+    jika (b || a) != benar { kembalikan 11 }
+    jika dan_atau(a, b) != benar { kembalikan 12 }
+    jika dan_atau(b, b) != salah { kembalikan 13 }
+
+    /* 4. kontrol alir */
+     s: b64 = 0
+    jika a {
+        s = 1
+    } lainnya {
+        s = 0 - 1
+    }
+    jika s != 1 { kembalikan 14 }
+
+     t: b64 = 0
+     jalan: bensal = benar
+    selagi jalan {
+        t = t + 1
+        jalan = salah
+    }
+    jika t != 1 { kembalikan 15 }
+
+    /* 5. global + kekal */
+    jika g_bensal != salah { kembalikan 16 }
+    g_bensal = benar
+    jika g_bensal != benar { kembalikan 17 }
+    jika K_BENSAL != benar { kembalikan 18 }
+
+    /* 6. gabungan bervarian bensal + singkap */
+     p: PilihanBensal = PilihanBensal { Ya: benar }
+    singkap p {
+        ketika Ya {
+            jika p.Ya != benar { kembalikan 19 }
+        }
+        lainnya {
+            kembalikan 20
+        }
+    }
+
+    /* 7. penunjuk baca/tulis */
+     v: bensal = benar
+     pp: <bensal> = &v
+    riskan {
+        *pp = salah
+        jika v != salah { kembalikan 21 }
+        jika *pp != salah { kembalikan 22 }
+    }
+
+    /* 8. susunan statis */
+     arr: [bensal :> 2] = [benar, salah]
+    jika arr[0] != benar { kembalikan 23 }
+    jika arr[1] != salah { kembalikan 24 }
+    arr[1] = benar
+    jika arr[1] != benar { kembalikan 25 }
+
+    stdio::cetak("rapih/bensal: ok\n")
+    kembalikan 0
+}

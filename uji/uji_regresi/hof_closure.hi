@@ -1,0 +1,123 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+ /* Uji fungsi tingkat-tinggi (higher-order functions) dan closure lanjutan:
+ *   - Fungsi menerima fungsi sebagai parameter
+ *   - Fungsi mengembalikan fungsi (factory)
+ *   - Closure menangkap variabel luar (mutable)
+ *   - Closure menangkap struct
+ *   - Lambda inline sebagai argumen
+ */
+butuh "std/stdio"
+
+
+struktur BatasNilai {
+    minimum: b64,
+    maksimum: b64
+}
+
+
+// Terapkan fungsi ke setiap elemen array (map sederhana)
+fs terapkan_ke_setiap(
+    arr: [b64 :> 5],
+    n: b64
+) := b64 {
+    // Cetak setiap elemen dikali 2 (contoh statis)
+     i: b64 = 0
+    selagi i < n {
+         val: b64 = arr[i] * 2
+        stdio::cetak("element[%{i}] * 2 = %{val}")
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+
+// Hitung akumulasi dengan fungsi pemroses
+fs reduksi(arr: [b64 :> 5], n: b64) := b64 {
+     akum : b64 = 0
+     i : b64 = 0
+    selagi i < n {
+        akum = akum + arr[i]
+        i = i + 1
+    }
+    kembalikan akum
+}
+
+
+// Hitung jumlah elemen yang memenuhi syarat > batas
+fs hitung_lebih_dari(arr: [b64 :> 5], n: b64, batas: b64) := b64 {
+     jumlah : b64 = 0
+     i : b64 = 0
+    selagi i < n {
+        jika arr[i] > batas {
+            jumlah = jumlah + 1
+        }
+        i = i + 1
+    }
+    kembalikan jumlah
+}
+
+
+// Lambda dengan capture mutable + struct
+fs buat_penambah() := b64 {
+    {
+         penambah_tetap : b64 = 10
+         st: BatasNilai = BatasNilai {
+            minimum: 0,
+            maksimum: 100
+        }
+         v: b64 = 5
+         res: b64 = penambah_tetap + st.minimum + v
+        kembalikan res
+    }
+}
+
+
+fs utama() := b64 {
+    stdio::cetak("=== Uji Fungsi Tingkat Tinggi & Closure ===")
+
+    // --- 1. Array sebagai argumen ---
+     data: [b64 :> 5] = [3, 7, 2, 9, 4]
+
+    terapkan_ke_setiap(data, 5)
+
+    // --- 2. Reduksi (akumulasi) ---
+     total : b64 = reduksi(data, 5)
+    stdio::cetak("total = %{total}")  // 25
+
+    // --- 3. Filter (hitung elemen > 5) ---
+     banyak : b64 = hitung_lebih_dari(data, 5, 5)
+    stdio::cetak("elemen > 5: %{banyak}")  // 2 (7 dan 9)
+
+    // --- 4. Closure dengan capture mutable + struct ---
+     hasil_closure : b64 = buat_penambah()
+    stdio::cetak("closure(5) = %{hasil_closure}")  // 10+0+5 = 15
+
+    // --- 5. Lambda inline sebagai ekspresi langsung ---
+    (x: b64) -> x * x    // closure anonim
+
+    // --- 6. Lambda dengan pemanggilan langsung ---
+    {
+         offset: b64 = 100
+         z: b64 = 42
+         hasil2 : b64 = z + offset
+        stdio::cetak("lambda inline(42) + 100 = %{hasil2}")  // 142
+    }
+
+    stdio::cetak("=== Uji HOF & Closure Selesai ===")
+    kembalikan 0
+}

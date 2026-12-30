@@ -1,0 +1,73 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji HOF generik dengan tubuh berlabel + lambda.
+ *
+ * Sebelumnya dua batas menutup kasus ini:
+ * 1. `label`/`pergike` tak ada di allowlist klon monomorph, jadi fungsi
+ *    generik yang memakai keluar-cepat gagal disintesis.
+ * 2. Setelah itu dibuka, `f: fs(T)->..` perlu substitusi agar dicek
+ *    dengan benar (sudah ada dari pekerjaan fs berssignature).
+ *
+ * Kedua pemanggil (lambda dan fungsi bernama) harus memberi nilai
+ * yang benar, bukan sekadar kompil.
+ */
+butuh "std/stdio"
+
+fs sampai<T>(arr: [T], f: fs(T) -> b64) := b64 {
+     i: b64 = 0
+     n: b64 = arr.panjang()
+    selagi i < n {
+        riskan {
+            jika f(arr[i]) != 0 {
+                pergike berhenti
+            }
+        }
+        i = i + 1
+    }
+    label berhenti {
+    }
+
+    kembalikan i
+}
+
+fs besar_dari_dua(x: b64) := b64 {
+    jika x > 2 {
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     b: [b64] = [1, 2, 3, 4, 5]
+    /* lambda: berhenti di indeks 2 (nilai 3) */
+     r1: b64 = sampai(b, (x: b64) -> (x - 1) * (x - 2))
+    jika r1 != 2 { kembalikan 1 }
+    stdio::cetak("lambda berhenti di %{r1}\n")
+
+    /* fungsi bernama: berhenti di indeks 2 */
+     r2: b64 = sampai(b, besar_dari_dua)
+    jika r2 != 2 { kembalikan 2 }
+    stdio::cetak("named berhenti di %{r2}\n")
+
+    /* tak ada yang cocok: habis semua (5) */
+     r3: b64 = sampai(b, (x: b64) -> 0)
+    jika r3 != 5 { kembalikan 3 }
+    stdio::cetak("tak ketemu, habis %{r3}\n")
+
+    stdio::cetak("hof_generik_label: ok\n")
+    kembalikan 0
+}

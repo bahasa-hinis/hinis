@@ -1,0 +1,81 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdtls"
+
+rahasia fs sama(a: <b8>, b: <b8>, n: b64) := b64 {
+     i: b64 = 0
+    selagi i < n {
+         x: b64 = 0
+         y: b64 = 0
+        riskan {
+            x = ((*((a sebagai b64 + i) sebagai <b8>)) sebagai b64)
+            y = ((*((b sebagai b64 + i) sebagai <b8>)) sebagai b64)
+        }
+        jika x != y {
+            kembalikan 1
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     n: b64 = 0
+     chs: <b8> = stdkode::heksa_dekod("69debf3da94cfc549bce3f3d5ee4c4fb40301ee0bff6e0c7f882ba10475a3ad8", &n)
+     hs: <b8> = stdkode::heksa_dekod("2ff83988ba1920003f1d1d55f95e8d5a871286d73bfde99c3255148be2b49ee3", &n)
+     hsf: <b8> = stdkode::heksa_dekod("3b2815e3c39c6a2cbd523c42cea9dbb21c506e894d6465a26974513434bbeb1c", &n)
+     fin_h: <b8> = stdkode::heksa_dekod("14000020f02dacc563f61bf4e36c848501b7845ac739d6da2d36a378e018c78cfeaa60f7", &n)
+     master_h: <b8> = stdkode::heksa_dekod("48aefb6c32dc9ae37507fdb5ea5d8897fab776bdd3f4206e7fd63cb0c3f221f5", &n)
+     cap_h: <b8> = stdkode::heksa_dekod("db457dd1b5ed7a3a9e0aa8532476327c02f722c8acc11d9de165055ed351cec5", &n)
+     sap_h: <b8> = stdkode::heksa_dekod("b69d4019e056ad22a69e21e50e552224f3ce7c2df0ba2d378d1f674054e36df5", &n)
+     master: <b8> = nihil sebagai <b8>
+     cap: <b8> = nihil sebagai <b8>
+     sap: <b8> = nihil sebagai <b8>
+     fin: <b8> = nihil sebagai <b8>
+    riskan {
+        master = stdmemori::alokasi_nol(32)
+        cap = stdmemori::alokasi_nol(32)
+        sap = stdmemori::alokasi_nol(32)
+        fin = stdmemori::alokasi_nol(36)
+    }
+    jika stdtls::tls13_finished_bangun(chs, hsf, fin) != 36 || sama(fin, fin_h, 36) != 0 {
+        kembalikan 1
+    }
+    stdtls::tls13_rahasia_master(hs, master)
+    stdtls::tls13_rahasia_trafik_aplikasi(master, hsf, cap, sap)
+    jika sama(master, master_h, 32) != 0 || sama(cap, cap_h, 32) != 0 || sama(sap, sap_h, 32) != 0 {
+        kembalikan 2
+    }
+    riskan {
+        stdmemori::bebaskan(chs)
+        stdmemori::bebaskan(hs)
+        stdmemori::bebaskan(hsf)
+        stdmemori::bebaskan(fin_h)
+        stdmemori::bebaskan(master_h)
+        stdmemori::bebaskan(cap_h)
+        stdmemori::bebaskan(sap_h)
+        stdmemori::bebaskan(master)
+        stdmemori::bebaskan(cap)
+        stdmemori::bebaskan(sap)
+        stdmemori::bebaskan(fin)
+    }
+    stdio::cetak("tls-finished: ok\n")
+    kembalikan 0
+}

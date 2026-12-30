@@ -1,0 +1,1023 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Aksesor baca bidang AST untuk tahap penurunan IR dan pembangkitan kode lintas modul. */
+
+butuh "./ast"
+butuh "../util/util"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+
+fs instr_jenis(st: <b8>) := b64 {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+
+        kembalikan (*x).jenis sebagai b64
+    }
+}
+
+
+fs instr_nama(st: <b8>) := rangkaian {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+
+        kembalikan (*x).nama
+    }
+}
+
+
+fs instr_baris(st: <b8>) := b64 {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+
+        kembalikan (*x).baris
+    }
+}
+
+
+fs instr_kolom(st: <b8>) := b64 {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+
+        kembalikan (*x).kolom
+    }
+}
+
+
+fs instr_jalur(st: <b8>) := rangkaian {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+
+        kembalikan (*x).jalur
+    }
+}
+
+
+fs instr_nama_tipe(st: <b8>) := rangkaian {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+
+        kembalikan (*x).nama_tipe
+    }
+}
+
+
+fs instr_set_nama(st: <b8>, v: rangkaian) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        (*x).nama = v
+    }
+}
+
+
+fs instr_set_jalur(st: <b8>, v: rangkaian) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        (*x).jalur = v
+    }
+}
+
+
+fs instr_set_nama_tipe(st: <b8>, v: rangkaian) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        (*x).nama_tipe = v
+    }
+}
+
+
+fs instr_abi_ffi(st: <b8>) := rangkaian {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+
+        kembalikan (*x).abi_ffi
+    }
+}
+
+
+fs instr_set_abi_ffi(st: <b8>, v: rangkaian) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        (*x).abi_ffi = v
+    }
+}
+
+
+fs instr_set_baris(st: <b8>, v: b64) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        (*x).baris = v
+    }
+}
+
+
+kekal UKURAN_PAYLOAD_BYTE: b64 = 32
+
+fs instr_isi_atau_buat(st: <b8>) := <b8> {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).isi == nihil sebagai <b8> {
+            (*x).isi = stdmemori::alokasi_nol(UKURAN_PAYLOAD_BYTE)
+        }
+
+        kembalikan (*x).isi
+    }
+
+    kembalikan nihil sebagai <b8>
+}
+
+
+g_f5_dispatch_galat: b64 = 0
+
+
+fs f5_dispatch_galat() := b64 {
+
+    kembalikan g_f5_dispatch_galat
+}
+
+
+fs parser_lapor_galat_dispatch(st: <b8>) := kosong {
+
+    g_f5_dispatch_galat = 1
+    riskan {  _x: <ast::Instruksi> = st sebagai <ast::Instruksi> }
+}
+
+
+fs instr_set_ekspresi(st: <b8>, v: <b8>) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TERIMA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) {
+            pk_e: <ast::InsKembali> = instr_isi_atau_buat(st) sebagai <ast::InsKembali>
+            (*pk_e).ekspresi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_PASTIKAN sebagai b64) {
+            pp_e: <ast::InsPastikan> = instr_isi_atau_buat(st) sebagai <ast::InsPastikan>
+            (*pp_e).ekspresi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_LEMPAR sebagai b64) {
+            pl_e: <ast::InsLempar> = instr_isi_atau_buat(st) sebagai <ast::InsLempar>
+            (*pl_e).ekspresi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            pkp_e: <ast::InsKepada> = instr_isi_atau_buat(st) sebagai <ast::InsKepada>
+            (*pkp_e).ekspresi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_SELAGI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TUNDA sebagai b64) {
+            ptd_e: <ast::InsTunda> = instr_isi_atau_buat(st) sebagai <ast::InsTunda>
+            (*ptd_e).ekspresi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_EKSPRESI sebagai b64) {
+            pe_e: <ast::InsEkspresiStmt> = instr_isi_atau_buat(st) sebagai <ast::InsEkspresiStmt>
+            (*pe_e).ekspresi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_FANA sebagai b64) {
+            pf_e: <ast::InsFanaKekal> = instr_isi_atau_buat(st) sebagai <ast::InsFanaKekal>
+            (*pf_e).init = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_KEKAL sebagai b64) {
+            pk2_e: <ast::InsFanaKekal> = instr_isi_atau_buat(st) sebagai <ast::InsFanaKekal>
+            (*pk2_e).init = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) {
+            pdt_e: <ast::InsFanaKekal> = instr_isi_atau_buat(st) sebagai <ast::InsFanaKekal>
+            (*pdt_e).init = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) {
+            pds_e: <ast::InsFanaKekal> = instr_isi_atau_buat(st) sebagai <ast::InsFanaKekal>
+            (*pds_e).init = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_JIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ULANGI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_COBA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_HENTIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LANJUTKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PERGIKE sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LABEL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_BLOK sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SEBUTAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TIPEDATA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_BUTUH sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_STRUKTUR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ENUM sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_GABUNGAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PERILAKU sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_RISKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAIN_JIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAINNYA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KETIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SINGKAP sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TANGKAP sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TERUSKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_NEURALTENSOR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_QBIT sebagai b64) { kembalikan }
+        riskan { parser_lapor_galat_dispatch(st) }
+
+    }
+}
+
+
+fs instr_set_kondisi(st: <b8>, v: <b8>) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).jenis == (ast::INSTRUKSI_SELAGI sebagai b64) || (*x).jenis == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) {
+            ps_k: <ast::InsSelagi> = instr_isi_atau_buat(st) sebagai <ast::InsSelagi>
+            (*ps_k).kondisi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_JIKA sebagai b64) {
+            pj_k: <ast::InsJika> = instr_isi_atau_buat(st) sebagai <ast::InsJika>
+            (*pj_k).kondisi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_EKSPRESI sebagai b64) {
+            pe_k: <ast::InsEkspresiStmt> = instr_isi_atau_buat(st) sebagai <ast::InsEkspresiStmt>
+            (*pe_k).kondisi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            pkp_k: <ast::InsKepada> = instr_isi_atau_buat(st) sebagai <ast::InsKepada>
+            (*pkp_k).kondisi = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TERIMA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TUNDA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_FANA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KEKAL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ULANGI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_COBA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PASTIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LEMPAR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_HENTIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LANJUTKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PERGIKE sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LABEL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_BLOK sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SEBUTAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TIPEDATA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_BUTUH sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_STRUKTUR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ENUM sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_GABUNGAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PERILAKU sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_RISKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAIN_JIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAINNYA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KETIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SINGKAP sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TANGKAP sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TERUSKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_NEURALTENSOR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_QBIT sebagai b64) { kembalikan }
+        riskan { parser_lapor_galat_dispatch(st) }
+
+    }
+}
+
+
+fs instr_set_tubuh(st: <b8>, v: <b8>) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).jenis == (ast::INSTRUKSI_JIKA sebagai b64) {
+            pj_t: <ast::InsJika> = instr_isi_atau_buat(st) sebagai <ast::InsJika>
+            (*pj_t).tubuh = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_SELAGI sebagai b64) || (*x).jenis == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) {
+            ps_t: <ast::InsSelagi> = instr_isi_atau_buat(st) sebagai <ast::InsSelagi>
+            (*ps_t).tubuh = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_ULANGI sebagai b64) {
+            pu_t: <ast::InsUlangi> = instr_isi_atau_buat(st) sebagai <ast::InsUlangi>
+            (*pu_t).tubuh = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_COBA sebagai b64) {
+            pc_t: <ast::InsCoba> = instr_isi_atau_buat(st) sebagai <ast::InsCoba>
+            (*pc_t).tubuh = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_RISKAN sebagai b64) {
+            pt_t: <ast::InsTubuh> = instr_isi_atau_buat(st) sebagai <ast::InsTubuh>
+            (*pt_t).tubuh = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_LABEL sebagai b64) || (*x).jenis == (ast::INSTRUKSI_BLOK sebagai b64) || (*x).jenis == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) || (*x).jenis == (ast::INSTRUKSI_TERIMA sebagai b64) {
+            ptr17_t: <ast::InsTubuh> = instr_isi_atau_buat(st) sebagai <ast::InsTubuh>
+            (*ptr17_t).tubuh = v
+
+            kembalikan
+        }
+
+        jika (*x).jenis == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PASTIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LEMPAR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_HENTIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LANJUTKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PERGIKE sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            pkp_t: <ast::InsKepada> = instr_isi_atau_buat(st) sebagai <ast::InsKepada>
+            (*pkp_t).tubuh = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_TUNDA sebagai b64) {
+            ptd2_t: <ast::InsTunda> = instr_isi_atau_buat(st) sebagai <ast::InsTunda>
+            (*ptd2_t).tubuh = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_EKSPRESI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_FANA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KEKAL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SEBUTAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TIPEDATA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_BUTUH sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_STRUKTUR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ENUM sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_GABUNGAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PERILAKU sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAIN_JIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAINNYA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KETIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SINGKAP sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TANGKAP sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TERUSKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_NEURALTENSOR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_QBIT sebagai b64) { kembalikan }
+        riskan { parser_lapor_galat_dispatch(st) }
+
+    }
+}
+
+
+fs instr_set_alternatif(st: <b8>, v: <b8>) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).jenis == (ast::INSTRUKSI_JIKA sebagai b64) {
+            pa_a: <ast::InsJika> = instr_isi_atau_buat(st) sebagai <ast::InsJika>
+            (*pa_a).alternatif = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_COBA sebagai b64) {
+            pt_a: <ast::InsCoba> = instr_isi_atau_buat(st) sebagai <ast::InsCoba>
+            (*pt_a).alternatif = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_ULANGI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PASTIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LEMPAR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_HENTIKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LANJUTKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PERGIKE sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LABEL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_BLOK sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_RISKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SELAGI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            pkp_a: <ast::InsKepada> = instr_isi_atau_buat(st) sebagai <ast::InsKepada>
+            (*pkp_a).alternatif = v
+
+            kembalikan
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TERIMA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TUNDA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_EKSPRESI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_FANA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KEKAL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SEBUTAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TIPEDATA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_BUTUH sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_STRUKTUR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_ENUM sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_GABUNGAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_PERILAKU sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAIN_JIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_LAINNYA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_KETIKA sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_SINGKAP sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_DI sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TANGKAP sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_TERUSKAN sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_NEURALTENSOR sebagai b64) { kembalikan }
+        jika (*x).jenis == (ast::INSTRUKSI_QBIT sebagai b64) { kembalikan }
+        riskan { parser_lapor_galat_dispatch(st) }
+
+    }
+}
+
+
+fs instr_nparam(st: <b8>) := b64 {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).jenis != (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan 0 }
+        jika (*x).isi == nihil sebagai <b8> { kembalikan 0 }
+        pk: <ast::InsLuar> = (*x).isi sebagai <ast::InsLuar>
+
+        kembalikan (*pk).nparam
+    }
+
+    kembalikan 0
+}
+
+
+fs instr_set_nparam(st: <b8>, v: b64) := kosong {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).jenis != (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan }
+        pk: <ast::InsLuar> = instr_isi_atau_buat(st) sebagai <ast::InsLuar>
+        (*pk).nparam = v
+    }
+}
+
+
+fs instr_ekspresi(st: <b8>) := <b8> {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TERIMA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pk: <ast::InsKembali> = (*x).isi sebagai <ast::InsKembali>
+
+            kembalikan (*pk).ekspresi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_PASTIKAN sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pp: <ast::InsPastikan> = (*x).isi sebagai <ast::InsPastikan>
+
+            kembalikan (*pp).ekspresi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_LEMPAR sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pl: <ast::InsLempar> = (*x).isi sebagai <ast::InsLempar>
+
+            kembalikan (*pl).ekspresi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pkp: <ast::InsKepada> = (*x).isi sebagai <ast::InsKepada>
+
+            kembalikan (*pkp).ekspresi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_SELAGI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_SEBUTAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_STRUKTUR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_ENUM sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_PERILAKU sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_GABUNGAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_BUTUH sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TIPEDATA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TUNDA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            ptd: <ast::InsTunda> = (*x).isi sebagai <ast::InsTunda>
+
+            kembalikan (*ptd).ekspresi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_EKSPRESI sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pe: <ast::InsEkspresiStmt> = (*x).isi sebagai <ast::InsEkspresiStmt>
+
+            kembalikan (*pe).ekspresi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_FANA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pf: <ast::InsFanaKekal> = (*x).isi sebagai <ast::InsFanaKekal>
+
+            kembalikan (*pf).init
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_KEKAL sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pk2: <ast::InsFanaKekal> = (*x).isi sebagai <ast::InsFanaKekal>
+
+            kembalikan (*pk2).init
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pdt: <ast::InsFanaKekal> = (*x).isi sebagai <ast::InsFanaKekal>
+
+            kembalikan (*pdt).init
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pds: <ast::InsFanaKekal> = (*x).isi sebagai <ast::InsFanaKekal>
+
+            kembalikan (*pds).init
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_JIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_ULANGI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_COBA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_HENTIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LANJUTKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_PERGIKE sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LABEL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_BLOK sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_RISKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).isi == nihil sebagai <b8> {
+
+            kembalikan nihil sebagai <b8>
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_LAIN_JIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LAINNYA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_KETIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_SINGKAP sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_DI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TANGKAP sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TERUSKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_NEURALTENSOR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_QBIT sebagai b64) { kembalikan nihil sebagai <b8> }
+        riskan { parser_lapor_galat_dispatch(st) }
+
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+
+fs instr_kondisi(st: <b8>) := <b8> {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        jika (*x).jenis == (ast::INSTRUKSI_SELAGI sebagai b64) || (*x).jenis == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            ps_k: <ast::InsSelagi> = (*x).isi sebagai <ast::InsSelagi>
+
+            kembalikan (*ps_k).kondisi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_JIKA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pj_k: <ast::InsJika> = (*x).isi sebagai <ast::InsJika>
+
+            kembalikan (*pj_k).kondisi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_EKSPRESI sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pe2: <ast::InsEkspresiStmt> = (*x).isi sebagai <ast::InsEkspresiStmt>
+
+            kembalikan (*pe2).kondisi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pkp2: <ast::InsKepada> = (*x).isi sebagai <ast::InsKepada>
+
+            kembalikan (*pkp2).kondisi
+        }
+        jika (*x).jenis == (ast::INSTRUKSI_SEBUTAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_STRUKTUR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_ENUM sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_PERILAKU sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_GABUNGAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_BUTUH sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TIPEDATA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TERIMA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TUNDA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_FANA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_KEKAL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_ULANGI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_COBA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_PASTIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LEMPAR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_HENTIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LANJUTKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_PERGIKE sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LABEL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_BLOK sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_RISKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LAIN_JIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LAINNYA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_KETIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_SINGKAP sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_DI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TANGKAP sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TERUSKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_NEURALTENSOR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_QBIT sebagai b64) { kembalikan nihil sebagai <b8> }
+        riskan { parser_lapor_galat_dispatch(st) }
+
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+
+fs instr_tubuh(st: <b8>) := <b8> {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        j: b64 = (*x).jenis sebagai b64
+        jika j == (ast::INSTRUKSI_JIKA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pj: <ast::InsJika> = (*x).isi sebagai <ast::InsJika>
+
+            kembalikan (*pj).tubuh
+        }
+        jika j == (ast::INSTRUKSI_SELAGI sebagai b64) || j == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            ps: <ast::InsSelagi> = (*x).isi sebagai <ast::InsSelagi>
+
+            kembalikan (*ps).tubuh
+        }
+        jika j == (ast::INSTRUKSI_ULANGI sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pu: <ast::InsUlangi> = (*x).isi sebagai <ast::InsUlangi>
+
+            kembalikan (*pu).tubuh
+        }
+        jika j == (ast::INSTRUKSI_COBA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pc: <ast::InsCoba> = (*x).isi sebagai <ast::InsCoba>
+
+            kembalikan (*pc).tubuh
+        }
+        jika j == (ast::INSTRUKSI_RISKAN sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            plb: <ast::InsTubuh> = (*x).isi sebagai <ast::InsTubuh>
+
+            kembalikan (*plb).tubuh
+        }
+
+        jika j == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_PASTIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LEMPAR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_HENTIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LANJUTKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_PERGIKE sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LABEL sebagai b64) || j == (ast::INSTRUKSI_BLOK sebagai b64) || j == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) || j == (ast::INSTRUKSI_TERIMA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pr17: <ast::InsTubuh> = (*x).isi sebagai <ast::InsTubuh>
+
+            kembalikan (*pr17).tubuh
+        }
+        jika j == (ast::INSTRUKSI_SEBUTAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_STRUKTUR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_ENUM sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_PERILAKU sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_GABUNGAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_BUTUH sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_TIPEDATA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pkp3: <ast::InsKepada> = (*x).isi sebagai <ast::InsKepada>
+
+            kembalikan (*pkp3).tubuh
+        }
+        jika j == (ast::INSTRUKSI_TUNDA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            ptd2: <ast::InsTunda> = (*x).isi sebagai <ast::InsTunda>
+
+            kembalikan (*ptd2).tubuh
+        }
+        jika j == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_EKSPRESI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_FANA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_KEKAL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LAIN_JIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_LAINNYA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_KETIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_SINGKAP sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_DI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TANGKAP sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_TERUSKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_NEURALTENSOR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).jenis == (ast::INSTRUKSI_QBIT sebagai b64) { kembalikan nihil sebagai <b8> }
+        riskan { parser_lapor_galat_dispatch(st) }
+
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+
+fs instr_alternatif(st: <b8>) := <b8> {
+    riskan {
+        x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        j: b64 = (*x).jenis sebagai b64
+        jika j == (ast::INSTRUKSI_JIKA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pa: <ast::InsJika> = (*x).isi sebagai <ast::InsJika>
+
+            kembalikan (*pa).alternatif
+        }
+        jika j == (ast::INSTRUKSI_COBA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pt: <ast::InsCoba> = (*x).isi sebagai <ast::InsCoba>
+
+            kembalikan (*pt).alternatif
+        }
+        jika j == (ast::INSTRUKSI_ULANGI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_PASTIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LEMPAR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_HENTIKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LANJUTKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_PERGIKE sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LABEL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_BLOK sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_SELAGI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_SEBUTAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_STRUKTUR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_ENUM sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_PERILAKU sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_GABUNGAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_BUTUH sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_TIPEDATA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_KEPADA sebagai b64) {
+            jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+            pkp4: <ast::InsKepada> = (*x).isi sebagai <ast::InsKepada>
+
+            kembalikan (*pkp4).alternatif
+        }
+        jika j == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_TERIMA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_TUNDA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_EKSPRESI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LUAR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_FANA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_KEKAL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_RISKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_TIDAK_DIKETAHUI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika (*x).isi == nihil sebagai <b8> { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LAIN_JIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_LAINNYA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_KETIKA sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_SINGKAP sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_DI sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_TANGKAP sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_TERUSKAN sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_NEURALTENSOR sebagai b64) { kembalikan nihil sebagai <b8> }
+        jika j == (ast::INSTRUKSI_QBIT sebagai b64) { kembalikan nihil sebagai <b8> }
+        riskan { parser_lapor_galat_dispatch(st) }
+
+        kembalikan nihil sebagai <b8>
+    }
+}
+
+
+fs expr_jenis(ex: <b8>) := b64 {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).jenis sebagai b64
+    }
+}
+
+
+fs expr_nama(ex: <b8>) := rangkaian {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).nama
+    }
+}
+
+
+fs expr_dalam(ex: <b8>) := <b8> {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).operan
+    }
+}
+
+
+fs expr_kiri(ex: <b8>) := <b8> {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).kiri
+    }
+}
+
+
+fs expr_kanan(ex: <b8>) := <b8> {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).kanan
+    }
+}
+
+
+fs expr_jumlah_argumen(ex: <b8>) := b64 {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).jumlah_argumen sebagai b64
+    }
+}
+
+
+fs expr_nilai_pecahan(ex: <b8>) := a64 {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).nilai_pecahan
+    }
+}
+
+
+fs expr_nilai_bilangan(ex: <b8>) := b64 {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).nilai_bilangan sebagai b64
+    }
+}
+
+
+fs expr_argumen(ex: <b8>) := <b8> {
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).argumen
+    }
+}
+
+
+fs blok_jumlah(bl: <b8>) := b64 {
+    riskan {
+        x: <ast::Blok> = bl sebagai <ast::Blok>
+
+        kembalikan (*x).jumlah sebagai b64
+    }
+}
+
+
+fs blok_item(bl: <b8>) := <b8> {
+    riskan {
+        x: <ast::Blok> = bl sebagai <ast::Blok>
+
+        kembalikan (*x).item
+    }
+}
+
+
+fs semai_expr_anak(ex: <b8>) := <b8> {
+    jika ex == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        x: <ast::Ekspresi> = ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).operan
+    }
+
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs semai_call_nama(call_ex: <b8>) := rangkaian {
+    jika call_ex == (nihil sebagai <b8>) {
+
+        kembalikan ""
+    }
+    riskan {
+        x: <ast::Ekspresi> = call_ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).nama
+    }
+
+    kembalikan ""
+}
+
+
+fs semai_call_jumlah_argumen(call_ex: <b8>) := b64 {
+    jika call_ex == (nihil sebagai <b8>) {
+
+        kembalikan 0
+    }
+    riskan {
+        x: <ast::Ekspresi> = call_ex sebagai <ast::Ekspresi>
+
+        kembalikan (*x).jumlah_argumen sebagai b64
+    }
+
+    kembalikan 0
+}
+
+
+fs semai_call_argumen(call_ex: <b8>, i: b64) := <b8> {
+    jika call_ex == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <b8>
+    }
+    n: b64 = semai_call_jumlah_argumen(call_ex)
+    jika i >= n {
+
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        x: <ast::Ekspresi> = call_ex sebagai <ast::Ekspresi>
+        jika i == 0 {
+            jika (*x).operan != (nihil sebagai <b8>) {
+
+                kembalikan (*x).operan
+            }
+        }
+        jika i == 1 {
+            jika (*x).kanan != (nihil sebagai <b8>) {
+
+                kembalikan (*x).kanan
+            }
+        }
+        jika (*x).argumen != (nihil sebagai <b8>) {
+            slot_native: <<b8>> = util::slot_pada((*x).argumen, i) sebagai <<b8>>
+            jika (*slot_native) != (nihil sebagai <b8>) {
+
+                kembalikan (*slot_native)
+            }
+        }
+    }
+
+    kembalikan nihil sebagai <b8>
+}

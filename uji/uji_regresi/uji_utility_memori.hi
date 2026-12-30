@@ -1,0 +1,192 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdmemori"
+butuh "std/stdio"
+
+fs utama() := b64 {
+    stdio::cetak("=== Uji Utility Memori stdmemori.hi ===")
+
+    // ─────────────────────────────────────────────────────────────
+    // 1. isi_memori (memset)
+    // ─────────────────────────────────────────────────────────────
+    stdio::cetak("")
+    stdio::cetak("--- 1. isi_memori ---")
+
+     blok: <b8>  = nihil sebagai <b8>
+    riskan {
+        blok = stdmemori::alokasi_nol(32)
+    }
+    jika blok == nihil {
+        stdio::cetak("GAGAL: alokasi blok 32 byte")
+        kembalikan 1
+    }
+
+    // Isi 32 byte dengan nilai 0x55 (85 desimal)
+    riskan {
+        stdmemori::isi_memori(blok, 85 sebagai b8, 32)
+    }
+
+    riskan {
+         ptr8 : <b8> = blok sebagai <b8>
+         v0 : b64 = (*(ptr8 + 0)) sebagai b64
+         v7 : b64 = (*(ptr8 + 7)) sebagai b64
+         v15 : b64 = (*(ptr8 + 15)) sebagai b64
+         v31 : b64 = (*(ptr8 + 31)) sebagai b64
+        stdio::cetak("isi_memori(85) byte 0=%{v0} byte 7=%{v7} byte 15=%{v15} byte 31=%{v31}")
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // 2. salin_memori (memcpy) — non-overlapping
+    // ─────────────────────────────────────────────────────────────
+    stdio::cetak("")
+    stdio::cetak("--- 2. salin_memori ---")
+
+     src : <b8>  = nihil sebagai <b8>
+     dst : <b8>  = nihil sebagai <b8>
+    riskan {
+        src = stdmemori::alokasi_nol(24)
+        dst = stdmemori::alokasi_nol(24)
+    }
+    jika src == nihil {
+        stdio::cetak("GAGAL: alokasi src")
+        kembalikan 1
+    }
+    jika dst == nihil {
+        stdio::cetak("GAGAL: alokasi dst")
+        kembalikan 1
+    }
+
+    // Isi src dengan pola: 10, 20, 30 (3 nilai b64)
+    riskan {
+         src64 : <b64> = src sebagai <b64>
+        *(src64 + 0) = 10
+        *(src64 + 1) = 20
+        *(src64 + 2) = 30
+    }
+
+    // Salin 24 byte (3 b64)
+    riskan {
+        stdmemori::salin_memori(dst, src, 24)
+    }
+
+    riskan {
+         dst64 : <b64> = dst sebagai <b64>
+         a : b64 = *(dst64 + 0)
+         b : b64 = *(dst64 + 1)
+         c : b64 = *(dst64 + 2)
+        stdio::cetak("salin_memori: dst[0]=%{a} dst[1]=%{b} dst[2]=%{c}")
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // 3. pindah_memori (memmove) — dengan overlap
+    // ─────────────────────────────────────────────────────────────
+    stdio::cetak("")
+    stdio::cetak("--- 3. pindah_memori (overlap test) ---")
+
+    // Alokasi buffer 40 byte, isi dengan 5 nilai b64: 1,2,3,4,5
+     buf : <b8>  = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(40)
+    }
+    jika buf == nihil {
+        stdio::cetak("GAGAL: alokasi buf")
+        kembalikan 1
+    }
+
+    riskan {
+         buf64 : <b64> = buf sebagai <b64>
+        *(buf64 + 0) = 1
+        *(buf64 + 1) = 2
+        *(buf64 + 2) = 3
+        *(buf64 + 3) = 4
+        *(buf64 + 4) = 5
+    }
+
+    // Pindah 3 elemen (24 byte) dari offset 0 ke offset 8 — overlap!
+    // Sebelum: [1, 2, 3, 4, 5]
+    // Setelah: [1, 1, 2, 3, 5] (geser 1 elemen ke kanan)
+    riskan {
+         buf8: <b8> = buf sebagai <b8>
+         src_overlap: <b8> = buf8
+         dst_overlap: <b8> = buf8 + 8
+        stdmemori::pindah_memori(dst_overlap, src_overlap, 24)
+
+         buf64 : <b64> = buf sebagai <b64>
+         p0 : b64 = *(buf64 + 0)
+         p1 : b64 = *(buf64 + 1)
+         p2 : b64 = *(buf64 + 2)
+         p3 : b64 = *(buf64 + 3)
+         p4 : b64 = *(buf64 + 4)
+        stdio::cetak("pindah_memori overlap: [%{p0}, %{p1}, %{p2}, %{p3}, %{p4}]")
+        stdio::cetak("(Harusnya: [1, 1, 2, 3, 5])")
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // 4. bandingkan_memori (memcmp)
+    // ─────────────────────────────────────────────────────────────
+    stdio::cetak("")
+    stdio::cetak("--- 4. bandingkan_memori ---")
+
+     reg_a : <b8>  = nihil sebagai <b8>
+     reg_b : <b8>  = nihil sebagai <b8>
+     reg_c : <b8>  = nihil sebagai <b8>
+    riskan {
+        reg_a = stdmemori::alokasi_nol(8)
+        reg_b = stdmemori::alokasi_nol(8)
+        reg_c = stdmemori::alokasi_nol(8)
+    }
+    jika reg_a == nihil {
+        stdio::cetak("GAGAL: alokasi reg_a")
+        kembalikan 1
+    }
+
+    riskan {
+         a_a64 : <b64> = reg_a sebagai <b64>
+         b_b64 : <b64> = reg_b sebagai <b64>
+         c_c64 : <b64> = reg_c sebagai <b64>
+
+        // a_a = 42, b_b = 42, c_c = 99
+        *(a_a64) = 42
+        *(b_b64) = 42
+        *(c_c64) = 99
+
+         cmp_ab : b64 = stdmemori::bandingkan_memori(reg_a, reg_b, 8)
+         cmp_ac : b64 = stdmemori::bandingkan_memori(reg_a, reg_c, 8)
+         cmp_ca : b64 = stdmemori::bandingkan_memori(reg_c, reg_a, 8)
+
+        stdio::cetak("cmp(42,42)=%{cmp_ab} (harusnya 0)")
+        stdio::cetak("cmp(42,99)=%{cmp_ac} (harusnya <0, yaitu negatif)")
+        stdio::cetak("cmp(99,42)=%{cmp_ca} (harusnya >0, yaitu positif)")
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Bersihkan semua alokasi
+    // ─────────────────────────────────────────────────────────────
+    riskan {
+        stdmemori::bebaskan(blok)
+        stdmemori::bebaskan(src)
+        stdmemori::bebaskan(dst)
+        stdmemori::bebaskan(buf)
+        stdmemori::bebaskan(reg_a)
+        stdmemori::bebaskan(reg_b)
+        stdmemori::bebaskan(reg_c)
+    }
+
+    stdio::cetak("")
+    stdio::cetak("=== Semua uji selesai dan sukses ===")
+    kembalikan 0
+}

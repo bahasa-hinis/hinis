@@ -1,0 +1,224 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai badan formulir HTTP (application/x-www-form-urlencoded). */
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+rahasia fs _form_hex(c: b64) := b64 {
+    jika c >= 48 && c <= 57 {
+        kembalikan c - 48
+    }
+    jika c >= 65 && c <= 70 {
+        kembalikan c - 55
+    }
+    jika c >= 97 && c <= 102 {
+        kembalikan c - 87
+    }
+    kembalikan -1
+}
+
+rahasia fs _form_jaga(c: b64) := bensal {
+    jika c >= 48 && c <= 57 {
+        kembalikan benar
+    }
+    jika c >= 65 && c <= 90 {
+        kembalikan benar
+    }
+    jika c >= 97 && c <= 122 {
+        kembalikan benar
+    }
+    jika c == 45 || c == 95 || c == 46 || c == 126 {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+fs form_enkod_nilai(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    digit: rangkaian = "0123456789ABCDEF"
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = (s[i]) sebagai b64
+        }
+        jika c == 32 {
+            hasil = stdrangkaian::gabung(hasil, "+")
+        } lain jika _form_jaga(c) {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(s, i, 1))
+        } lainnya {
+            atas: b64 = (c >> 4) & 15
+            bawah: b64 = c & 15
+            hasil = stdrangkaian::gabung(hasil, "%")
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(digit, atas, 1))
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(digit, bawah, 1))
+        }
+        i = i + 1
+    }
+    kembalikan hasil
+}
+
+fs form_dekod_nilai(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::arc_alokasi(n + 1)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    w: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = (s[i]) sebagai b64
+        }
+        jika c == 43 {
+            riskan {
+                *(buf + w) = 32 sebagai b8
+            }
+            w = w + 1
+            i = i + 1
+        } lain jika c == 37 && (i + 2) < n {
+            h: b64 = 0
+            l: b64 = 0
+            riskan {
+                h = (s[i + 1]) sebagai b64
+                l = (s[i + 2]) sebagai b64
+            }
+            hv: b64 = _form_hex(h)
+            lv: b64 = _form_hex(l)
+            jika hv < 0 || lv < 0 {
+                riskan {
+                    stdmemori::arc_bebaskan(buf)
+                }
+                kembalikan ""
+            }
+            riskan {
+                *(buf + w) = ((hv * 16) + lv) sebagai b8
+            }
+            w = w + 1
+            i = i + 3
+        } lainnya {
+            riskan {
+                *(buf + w) = c sebagai b8
+            }
+            w = w + 1
+            i = i + 1
+        }
+    }
+    riskan {
+        *(buf + w) = 0 sebagai b8
+    }
+    kembalikan buf sebagai rangkaian
+}
+
+fs form_enkod(nama: [rangkaian], nilai: [rangkaian], n: b64) := rangkaian {
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < n {
+        kn: rangkaian = ""
+        vn: rangkaian = ""
+        riskan {
+            kn = nama[i]
+            vn = nilai[i]
+        }
+        jika i > 0 {
+            hasil = stdrangkaian::gabung(hasil, "&")
+        }
+        hasil = stdrangkaian::gabung(hasil, form_enkod_nilai(kn))
+        hasil = stdrangkaian::gabung(hasil, "=")
+        hasil = stdrangkaian::gabung(hasil, form_enkod_nilai(vn))
+        i = i + 1
+    }
+    kembalikan hasil
+}
+
+fs form_dekod(kueri: rangkaian, nama_keluar: <rangkaian>, nilai_keluar: <rangkaian>, kapasitas: b64) := b64 {
+    n: b64 = kueri.panjang()
+    hitung: b64 = 0
+    awal: b64 = 0
+    i: b64 = 0
+    selagi i <= n {
+        c: b64 = 38
+        jika i < n {
+            riskan {
+                c = (kueri[i]) sebagai b64
+            }
+        }
+        jika c == 38 {
+            pasang: rangkaian = stdrangkaian::salin_subrangkaian(kueri, awal, i - awal)
+            ps: b64 = stdrangkaian::indeks_dari(pasang, "=")
+            kn: rangkaian = pasang
+            vn: rangkaian = ""
+            jika ps >= 0 {
+                kn = stdrangkaian::salin_subrangkaian(pasang, 0, ps)
+                vn = stdrangkaian::salin_subrangkaian(pasang, ps + 1, pasang.panjang() - ps - 1)
+            }
+            jika hitung >= kapasitas {
+                kembalikan -2
+            }
+            riskan {
+                nama_keluar[hitung] = form_dekod_nilai(kn)
+                nilai_keluar[hitung] = form_dekod_nilai(vn)
+            }
+            hitung = hitung + 1
+            awal = i + 1
+        }
+        i = i + 1
+    }
+    kembalikan hitung
+}
+
+fs form_multipart_bangun(batas: rangkaian, medan_nama: [rangkaian], medan_nilai: [rangkaian], jml_medan: b64, berkas_medan: rangkaian, berkas_nama: rangkaian, berkas_isi: <b8>, berkas_n: b64) := rangkaian {
+    hasil: rangkaian = ""
+    i: b64 = 0
+    selagi i < jml_medan {
+        kn: rangkaian = ""
+        vn: rangkaian = ""
+        riskan {
+            kn = medan_nama[i]
+            vn = medan_nilai[i]
+        }
+        hasil = stdrangkaian::gabung(hasil, "--%{batas}\r\nContent-Disposition: form-data; name=\"%{kn}\"\r\n\r\n%{vn}\r\n")
+        i = i + 1
+    }
+    jika berkas_medan.panjang() > 0 {
+        isi: rangkaian = ""
+        tmp: <b8> = nihil sebagai <b8>
+        riskan {
+            tmp = stdmemori::arc_alokasi(berkas_n + 1)
+        }
+        jika tmp == (nihil sebagai <b8>) {
+            kembalikan hasil
+        }
+        riskan {
+            stdmemori::salin_memori(tmp, berkas_isi, berkas_n)
+            *(tmp + berkas_n) = 0 sebagai b8
+            isi = tmp sebagai rangkaian
+        }
+        hasil = stdrangkaian::gabung(hasil, "--%{batas}\r\nContent-Disposition: form-data; name=\"%{berkas_medan}\"; filename=\"%{berkas_nama}\"\r\nContent-Type: application/octet-stream\r\n\r\n%{isi}\r\n")
+        riskan {
+            stdmemori::arc_bebaskan(tmp)
+        }
+    }
+    hasil = stdrangkaian::gabung(hasil, "--%{batas}--\r\n")
+    kembalikan hasil
+}

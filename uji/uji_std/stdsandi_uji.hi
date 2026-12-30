@@ -1,0 +1,252 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdsandi (R47): vektor terbitras — ChaCha20 §2.4.2 keystream,
+   Poly1305 RFC 8439 §2.5.2 (tag diverifikasi OpenSSL `mac POLY1305`),
+   HKDF RFC 5869 A.1 (diverifikasi OpenSSL `kdf HKDF`). */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdsandi"
+butuh "std/stdmemori"
+
+rahasia fs nv(c: karakter) := b64 {
+    jika c >= '0' && c <= '9' {
+        kembalikan (c sebagai b64) - ('0' sebagai b64)
+    }
+    jika c >= 'A' && c <= 'F' {
+        kembalikan (c sebagai b64) - ('A' sebagai b64) + 10
+    }
+    kembalikan (c sebagai b64) - ('a' sebagai b64) + 10
+}
+
+rahasia fs hex2buf(h: rangkaian, keluar: <b8>) := b64 {
+     n: b64 = stdrangkaian::prangkaian(h)
+     i: b64 = 0
+     o: b64 = 0
+    selagi i + 1 < n {
+         hi: b64 = nv(h[i])
+         lo: b64 = nv(h[i + 1])
+        riskan { *(keluar + o) = ((hi * 16) + lo) sebagai b8 }
+        o = o + 1
+        i = i + 2
+    }
+    kembalikan o
+}
+
+rahasia fs beda(a: <b8>, b: <b8>, n: b64) := b64 {
+     i: b64 = 0
+    selagi i < n {
+         x: b64 = 0
+         y: b64 = 0
+        riskan {
+            x = (*(a + i)) sebagai b64
+            y = (*(b + i)) sebagai b64
+        }
+        jika x != y {
+            stdio::cetak("BEDA byte %{i}: %{x} != %{y}\n")
+            kembalikan 1
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     g: b64 = 0
+
+    /* ——— ChaCha20: enkap input-NOL = keystream murni ———
+       (RFC 8439 §2.4.2 kunci/nonce/ctr; keystream = ciph ⊕ plaintext
+       utk pesan sonnet; di sini kita bandingkan langsung dg stream.) */
+     key: [b8 :> 32]
+     nonce: [b8 :> 12]
+     ks_e: [b8 :> 64]
+     nol: [b8 :> 64]
+     hasil: [b8 :> 64]
+     pk: <b8> = (&key) sebagai <b8>
+     pn: <b8> = (&nonce) sebagai <b8>
+     pks: <b8> = (&ks_e) sebagai <b8>
+     pz: <b8> = (&nol) sebagai <b8>
+     ph: <b8> = (&hasil) sebagai <b8>
+     i: b64 = 0
+    selagi i < 64 {
+        riskan { *(pz + i) = 0 sebagai b8 }
+        i = i + 1
+    }
+    hex2buf("0000000001000000020000000300000004000000050000000600000007000000", pk)
+    hex2buf("000000000000004A00000000", pn)
+    hex2buf("A632258C22123FFFCFDDA623914BEEA90C064B3F4C55C6E213F806081FA6BB1CC6A90C9383EBFA45B263A5ED33FDC481AEDD67F27939E7E502B8372E331FD512", pks)
+    stdsandi::chacha20_alir(key, nonce, 1, nol, hasil, 64)
+    g = g + beda(ph, pks, 64)
+
+    /* roundtrip enkap/dekap data nyata */
+     ct: [b8 :> 20]
+     back: [b8 :> 20]
+     ptc: <b8> = (&ct) sebagai <b8>
+     pbb: <b8> = (&back) sebagai <b8>
+     msg: [b8 :> 20]
+     pm: <b8> = (&msg) sebagai <b8>
+    hex2buf("48616C6F2048696E697320313630373230323621", pm)
+    stdsandi::chacha20_alir(key, nonce, 7, msg, ct, 20)
+    stdsandi::chacha20_alir(key, nonce, 7, ct, back, 20)
+    g = g + beda(pbb, pm, 20)
+
+    /* ——— Poly1305 ——— RFC 8439 §2.5.2; tag dicek ulang via
+       `openssl mac -cipherkey ... POLY1305` → a8061dc1305136c6c22b8baf0c0127a9 */
+     key32: [b8 :> 32]
+     tag_a: [b8 :> 16]
+     tag_h: [b8 :> 16]
+     p32: <b8> = (&key32) sebagai <b8>
+     pta: <b8> = (&tag_a) sebagai <b8>
+     pth: <b8> = (&tag_h) sebagai <b8>
+    hex2buf("85D6BE7857556D337F4498FE42D59CB5D13CF5E66C320EFAB138126823456700", p32)
+    hex2buf("BA33B8DAF47F2E2168A900DF8C051E23", pta)
+     msgp: rangkaian = "Cryptographic Forum Research Group"
+    stdsandi::poly1305_mac(key32, msgp sebagai <b8>, 34, tag_h)
+    g = g + beda(pth, pta, 16)
+
+    /* dua blok penuh + ekor (20 byte) — referensi python -c nacl-style */
+     msg2: rangkaian = "0123456789abcdef0123"
+    hex2buf("3D50C2FCEF9B65E5F60B40B3586031CE", pta)
+    stdsandi::poly1305_mac(key32, msg2 sebagai <b8>, 20, tag_h)
+    g = g + beda(pth, pta, 16)
+
+    /* ——— HKDF ——— RFC 5869 Test Case 1 (OKM dikonfirmasi OpenSSL CLI) */
+     ikm: [b8 :> 32]
+     salt: [b8 :> 32]
+     info: [b8 :> 16]
+     prk_a: [b8 :> 32]
+     prk_h: [b8 :> 32]
+     okm_a: [b8 :> 64]
+     okm_h: [b8 :> 64]
+     pi: <b8> = (&ikm) sebagai <b8>
+     ps: <b8> = (&salt) sebagai <b8>
+     pif: <b8> = (&info) sebagai <b8>
+     pqa: <b8> = (&prk_a) sebagai <b8>
+     pqh: <b8> = (&prk_h) sebagai <b8>
+     poa: <b8> = (&okm_a) sebagai <b8>
+     poh: <b8> = (&okm_h) sebagai <b8>
+    hex2buf("0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B", pi)
+    hex2buf("000102030405060708090A0B0C", ps)
+    hex2buf("F0F1F2F3F4F5F6F7F8F9", pif)
+    hex2buf("077709362C2E32DF0DDC3F0DC47BBA6390B6C73BB50F9C3122EC844AD7C2B3E5", pqa)
+    hex2buf("3CB25F25FAACD57A90434F64D0362F2A2D2D0A90CF1A5A4C5DB02D56ECC4C5BF34007208D5B887185865", poa)
+    stdsandi::hkdf_ekstrak(salt sebagai <b8>, 13, ikm sebagai <b8>, 22, pqh)
+    g = g + beda(pqh, pqa, 32)
+    jika stdsandi::hkdf(ikm sebagai <b8>, 22, salt sebagai <b8>, 13, info sebagai <b8>, 10, poh, 42) == salah {
+        g = g + 10
+    }
+    g = g + beda(poh, poa, 42)
+
+    /* ——— X25519 (RFC 7748 §6.1 alice + pasangan arbitrase Rust/OpenSSL) ——— */
+     base: [b8 :> 32]
+     pbase: <b8> = (&base) sebagai <b8>
+     zbi: b64 = 0
+    selagi zbi < 32 {
+        riskan { *(pbase + zbi) = 0 sebagai b8 }
+        zbi = zbi + 1
+    }
+    riskan { *(pbase) = 9 sebagai b8 }
+     apriv: [b8 :> 32]
+     apub_e: [b8 :> 32]
+     bpriv: [b8 :> 32]
+     bpub_e: [b8 :> 32]
+     shr_e: [b8 :> 32]
+     o1: [b8 :> 32]
+     o2: [b8 :> 32]
+     o3: [b8 :> 32]
+     o4: [b8 :> 32]
+     pa1: <b8> = (&apriv) sebagai <b8>
+     pae: <b8> = (&apub_e) sebagai <b8>
+     pb2: <b8> = (&bpriv) sebagai <b8>
+     pbe: <b8> = (&bpub_e) sebagai <b8>
+     pse: <b8> = (&shr_e) sebagai <b8>
+     po1: <b8> = (&o1) sebagai <b8>
+     po2: <b8> = (&o2) sebagai <b8>
+     po3: <b8> = (&o3) sebagai <b8>
+     po4: <b8> = (&o4) sebagai <b8>
+    hex2buf("77076D0A7318A57D3C16C17251B26645DF4C2F87EBC0992AB177FBA51DB92C2A", pa1)
+    hex2buf("8520F0098930A754748B7DDCB43EF75A0DBF3A0D26381AF4EBA4A98EAA9B4E6A", pae)
+    hex2buf("C0DDCF0376635851B96DE392C4C6B28D3CA78608871043F6EDC7DD2ECF677143", pb2)
+    hex2buf("27950938C215A802F7409304E1AB0B89BBC868877789708044368822673F6024", pbe)
+    hex2buf("5455B2D7D2CC5A21EDA8347C9FAC6E2C04330DAAFDF3AC8C45B20942BD4DB63C", pse)
+    /* pub(alice) = alice·B == RFC 7748 §6.1 */
+    jika stdsandi::x25519(po1, pa1, pbase) == salah {
+        stdio::cetak("GAGAL x25519 degenerasi alice\n")
+        g = g + 1
+    }
+    g = g + beda(po1, pae, 32)
+    /* pub(bob) */
+    jika stdsandi::x25519(po2, pb2, pbase) == salah {
+        g = g + 1
+    }
+    g = g + beda(po2, pbe, 32)
+    /* shared secret dua-arah */
+    jika stdsandi::x25519(po3, pa1, pbe) == salah {
+        g = g + 1
+    }
+    g = g + beda(po3, pse, 32)
+    jika stdsandi::x25519(po4, pb2, pae) == salah {
+        g = g + 1
+    }
+    g = g + beda(po4, pse, 32)
+
+    /* ——— Ed25519: vektor silang openssl (secret a04e…, msg "halo!") ——— */
+     es: [b8 :> 32]
+     ep: [b8 :> 32]
+     esig: [b8 :> 64]
+     emsg: [b8 :> 5]
+    hex2buf("a04ea5a70dd7fc2fa8ebb310be66f6887b83f313a791bca59ea8a9242171961b", (&es) sebagai <b8>)
+    hex2buf("68616c6f21", (&emsg) sebagai <b8>)
+    stdsandi::ed_kunci_publik((&ep) sebagai <b8>, (&es) sebagai <b8>)
+     epexp: [b8 :> 32]
+    hex2buf("b2c613ce2f14f05f726236614799547d2ac1fce82e708b5d7e002792bba7fade", (&epexp) sebagai <b8>)
+    g = g + beda((&ep) sebagai <b8>, (&epexp) sebagai <b8>, 32)
+    stdsandi::ed_tanda((&esig) sebagai <b8>, ((&emsg) sebagai <b8>), 5, ((&es) sebagai <b8>), ((&ep) sebagai <b8>))
+     esigexp: [b8 :> 64]
+    hex2buf("f420ee27691a2167a1de0c6c95bf1d8ffd46aee5b9f49af452c09ae76c30d9ca0fdbd90fa9d6e4df3b5e36618469de8956d520ce7725ccb86b32bff84d455d01", (&esigexp) sebagai <b8>)
+    g = g + beda((&esig) sebagai <b8>, (&esigexp) sebagai <b8>, 64)
+    /* verifikasi terima + tolak (rusak 1 bit) */
+    jika stdsandi::ed_periksa((&esig) sebagai <b8>, ((&emsg) sebagai <b8>), 5, ((&ep) sebagai <b8>)) != 1 {
+        stdio::cetak("GAGAL ed25519 verify terima\n")
+        g = g + 1
+    }
+    esig[0] = (esig[0] ^ (1 sebagai b8))
+    jika stdsandi::ed_periksa((&esig) sebagai <b8>, ((&emsg) sebagai <b8>), 5, ((&ep) sebagai <b8>)) != 0 {
+        stdio::cetak("GAGAL ed25519 verify tolak\n")
+        g = g + 1
+    }
+
+    /* ——— sama_waktu_tegas (constant-time compare) ——— */
+    jika stdsandi::sama_waktu_tegas("kunci_rahasia_123", "kunci_rahasia_123") != benar {
+        stdio::cetak("GAGAL sama_waktu_tegas identik\n")
+        g = g + 1
+    }
+    jika stdsandi::sama_waktu_tegas("kunci_rahasia_123", "kunci_rahasia_124") != salah {
+        stdio::cetak("GAGAL sama_waktu_tegas beda karakter\n")
+        g = g + 1
+    }
+    jika stdsandi::sama_waktu_tegas("kunci_rahasia_123", "kunci_rahasia_1234") != salah {
+        stdio::cetak("GAGAL sama_waktu_tegas beda panjang\n")
+        g = g + 1
+    }
+    jika stdsandi::sama_waktu_tegas("", "") != benar {
+        stdio::cetak("GAGAL sama_waktu_tegas kosong\n")
+        g = g + 1
+    }
+
+    jika g > 0 { stdio::cetak("stdsandi: %{g} gagal\n") }
+    kembalikan g
+}

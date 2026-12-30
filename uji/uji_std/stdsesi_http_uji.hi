@@ -1,0 +1,43 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdsesi_http"
+
+fs utama() := b64 {
+     s: <stdsesi_http::SesiHttp> = stdsesi_http::sesi_baru(3600)
+    jika s == (nihil sebagai <stdsesi_http::SesiHttp>) { kembalikan 1 }
+     id: rangkaian = stdsesi_http::sesi_buat(s, 0)
+    jika stdrangkaian::prangkaian(id) == 0 { kembalikan 2 }
+    jika stdsesi_http::sesi_hidup(s, id) == salah { kembalikan 3 }
+    jika stdsesi_http::sesi_hidup(s, "tak-ada") == benar { kembalikan 4 }
+    stdsesi_http::sesi_taruh(s, id, "nama", "Budi")
+    jika stdsesi_http::sesi_ambil(s, id, "nama") != "Budi" { kembalikan 5 }
+    jika stdsesi_http::sesi_ambil(s, id, "tak-ada") != "" { kembalikan 6 }
+    jika !stdrangkaian::berisi(stdsesi_http::sesi_cookie_keluar(id), "sesi=") { kembalikan 7 }
+     id2: rangkaian = stdsesi_http::sesi_buat(s, 0)
+    jika stdrangkaian::erangkaian(id, id2) { kembalikan 8 }
+    stdsesi_http::sesi_hapus(s, id)
+    jika stdsesi_http::sesi_hidup(s, id) == benar { kembalikan 9 }
+    jika stdsesi_http::sesi_ambil(s, id, "nama") != "" { kembalikan 10 }
+     id3: rangkaian = stdsesi_http::sesi_buat(s, 0 - 5)
+    jika stdsesi_http::sesi_hidup(s, id3) == benar { kembalikan 11 }
+    jika stdsesi_http::sesi_bersihkan(s) < 1 { kembalikan 12 }
+    stdsesi_http::sesi_lepas(s)
+    stdio::cetak("sesi-http: ok\n")
+    kembalikan 0
+}

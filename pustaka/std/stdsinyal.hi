@@ -1,0 +1,138 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pendaftaran dan penanganan sinyal POSIX (SIGINT, SIGTERM, dll.). */
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+
+kekal SINT_HUP: b64 = 1
+kekal SINT_INT: b64 = 2
+kekal SINT_QUIT: b64 = 3
+kekal SINT_ILL: b64 = 4
+kekal SINT_TRAP: b64 = 5
+kekal SINT_ABRT: b64 = 6
+kekal SINT_BUS: b64 = 7
+kekal SINT_FPE: b64 = 8
+kekal SINT_KILL: b64 = 9
+kekal SINT_USR1: b64 = 10
+kekal SINT_SEGV: b64 = 11
+kekal SINT_USR2: b64 = 12
+kekal SINT_PIPE: b64 = 13
+kekal SINT_ALRM: b64 = 14
+kekal SINT_TERM: b64 = 15
+kekal SINT_CHLD: b64 = 17
+kekal SINT_CONT: b64 = 18
+kekal SINT_STOP: b64 = 19
+
+luar fs __hinis_sig_pasang(sig: b64) := b64
+
+luar fs __hinis_sigflag_hentikan() := b64
+
+rahasia fs _didukung() := bensal {
+    @@jika (target.os == __os_linux__) {
+        @@jika (target.arch == __x86_64__) {
+            kembalikan benar
+        } @@lainjika (target.arch == __aarch64__) {
+            kembalikan benar
+        } @@lainjika (target.arch == __riscv64__) {
+            kembalikan benar
+        } @@lainnya {
+            kembalikan salah
+        }
+    } @@lainnya {
+        kembalikan salah
+    }
+}
+
+fs pasang(nomor: b64) := b64 {
+    jika _didukung() == salah {
+        kembalikan -95
+    }
+    jika nomor <= 0 || nomor > 64 {
+        kembalikan -22
+    }
+    rc: b64 = -1
+    riskan {
+        rc = __hinis_sig_pasang(nomor)
+    }
+    kembalikan rc
+}
+
+
+kekal SIGSETSZ_KERNEL: b64 = 8
+
+
+fs sigaksi_sz_kernel() := b64 {
+    @@jika (target.arch == __x86_64__) {
+        kembalikan 152
+    } @@lainnya {
+        kembalikan 32
+    }
+}
+
+
+fs abaikan(nomor: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        jika nomor <= 0 || nomor > 64 {
+            kembalikan -22
+        }
+        nkata: b64 = sigaksi_sz_kernel()
+        akta: <b8> = stdmemori::alokasi_nol(nkata)
+    riskan {
+        stdmemori::isi_memori(akta, 0 sebagai b8, nkata)
+        ah: <b64> = (akta) sebagai <b64>
+        ah[0] = 1
+        osport::__rt_sigaction(nomor, akta, nihil sebagai <b8>, SIGSETSZ_KERNEL)
+    }
+        stdmemori::bebaskan(akta)
+        kembalikan 0
+    } @@lainnya {
+        kembalikan -95
+    }
+}
+
+
+fs atur_ulang(nomor: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        jika nomor <= 0 || nomor > 64 {
+            kembalikan -22
+        }
+        nkata: b64 = sigaksi_sz_kernel()
+        akta: <b8> = stdmemori::alokasi_nol(nkata)
+    riskan {
+        stdmemori::isi_memori(akta, 0 sebagai b8, nkata)
+        ah: <b64> = (akta) sebagai <b64>
+        ah[0] = 0
+        osport::__rt_sigaction(nomor, akta, nihil sebagai <b8>, SIGSETSZ_KERNEL)
+    }
+        stdmemori::bebaskan(akta)
+        kembalikan 0
+    } @@lainnya {
+        kembalikan -95
+    }
+}
+
+fs diterima() := bensal {
+    jika _didukung() == salah {
+        kembalikan salah
+    }
+    v: b64 = 0
+    riskan {
+        v = __hinis_sigflag_hentikan()
+    }
+    kembalikan v != 0
+}

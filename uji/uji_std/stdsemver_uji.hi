@@ -1,0 +1,75 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdsemver: urai ketat, banding penuh, syarat tunggal. */
+butuh "std/stdrangkaian"
+butuh "std/stdsemver"
+
+fs cek_ok(teks: rangkaian, mayor: b64, minor: b64, patch: b64, pra: rangkaian) := b64 {
+     v: stdsemver::Semver = stdsemver::semver_urai(teks)
+    jika !v.ok { kembalikan 1 }
+    jika v.mayor != mayor || v.minor != minor || v.patch != patch { kembalikan 2 }
+    jika !stdrangkaian::erangkaian(v.pra, pra) { kembalikan 3 }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    jika cek_ok("1.2.3", 1, 2, 3, "") != 0 { kembalikan 1 }
+    jika cek_ok("0.0.0", 0, 0, 0, "") != 0 { kembalikan 2 }
+    jika cek_ok("10.20.30", 10, 20, 30, "") != 0 { kembalikan 3 }
+    jika cek_ok("1.0.0-alpha", 1, 0, 0, "alpha") != 0 { kembalikan 4 }
+    jika cek_ok("1.0.0-alpha.1", 1, 0, 0, "alpha.1") != 0 { kembalikan 5 }
+     b: stdsemver::Semver = stdsemver::semver_urai("1.0.0-alpha.1+build.5")
+    jika !b.ok { kembalikan 6 }
+    jika !stdrangkaian::erangkaian(b.bangun, "build.5") { kembalikan 7 }
+    /* tolak */
+     buruk: [rangkaian :> 10] = ["", "1.2", "1.2.3.4", "01.2.3", "1.2.3-", "1.2.3-a..b", "1.2.3-01", "v1.2.3", "1.2.3+", "a.b.c"]
+     i: b64 = 0
+    selagi i < 10 {
+         g: stdsemver::Semver = stdsemver::semver_urai(buruk[i])
+        jika g.ok { kembalikan 10 + i }
+        i = i + 1
+    }
+    /* banding */
+    jika stdsemver::semver_banding(stdsemver::semver_urai("1.0.0-alpha"), stdsemver::semver_urai("1.0.0")) != (0 - 1) { kembalikan 20 }
+    jika stdsemver::semver_banding(stdsemver::semver_urai("1.0.0-alpha"), stdsemver::semver_urai("1.0.0-alpha.1")) != (0 - 1) { kembalikan 21 }
+    jika stdsemver::semver_banding(stdsemver::semver_urai("1.0.0-alpha.1"), stdsemver::semver_urai("1.0.0-alpha.beta")) != (0 - 1) { kembalikan 22 }
+    jika stdsemver::semver_banding(stdsemver::semver_urai("1.0.0-beta"), stdsemver::semver_urai("1.0.0-beta.2")) != (0 - 1) { kembalikan 23 }
+    jika stdsemver::semver_banding(stdsemver::semver_urai("1.0.0-beta.11"), stdsemver::semver_urai("1.0.0-beta.2")) != 1 { kembalikan 24 }
+    jika stdsemver::semver_banding(stdsemver::semver_urai("1.0.0-rc.1"), stdsemver::semver_urai("1.0.0")) != (0 - 1) { kembalikan 25 }
+    jika stdsemver::semver_banding(stdsemver::semver_urai("1.0.0+a"), stdsemver::semver_urai("1.0.0+b")) != 0 { kembalikan 26 }
+    jika stdsemver::semver_banding(stdsemver::semver_urai("2.0.0"), stdsemver::semver_urai("1.99.99")) != 1 { kembalikan 27 }
+    /* syarat */
+    jika !stdsemver::semver_memenuhi("1.2.3", "1.2.3") { kembalikan 30 }
+    jika !stdsemver::semver_memenuhi("1.2.3", "=1.2.3") { kembalikan 31 }
+    jika stdsemver::semver_memenuhi("1.2.4", "=1.2.3") { kembalikan 32 }
+    jika !stdsemver::semver_memenuhi("1.5.0", ">=1.2.3") { kembalikan 33 }
+    jika stdsemver::semver_memenuhi("1.2.2", ">=1.2.3") { kembalikan 34 }
+    jika !stdsemver::semver_memenuhi("1.5.0", "^1.2.3") { kembalikan 35 }
+    jika stdsemver::semver_memenuhi("2.0.0", "^1.2.3") { kembalikan 36 }
+    jika stdsemver::semver_memenuhi("1.2.2", "^1.2.3") { kembalikan 37 }
+    jika !stdsemver::semver_memenuhi("0.2.9", "^0.2.3") { kembalikan 38 }
+    jika stdsemver::semver_memenuhi("0.3.0", "^0.2.3") { kembalikan 39 }
+    jika !stdsemver::semver_memenuhi("0.0.3", "^0.0.3") { kembalikan 40 }
+    jika stdsemver::semver_memenuhi("0.0.4", "^0.0.3") { kembalikan 41 }
+    jika !stdsemver::semver_memenuhi("1.2.9", "~1.2.3") { kembalikan 42 }
+    jika stdsemver::semver_memenuhi("1.3.0", "~1.2.3") { kembalikan 43 }
+    jika !stdsemver::semver_memenuhi("9.9.9", "*") { kembalikan 44 }
+    jika stdsemver::semver_memenuhi("1.2.3", ">=1.2.3, <2.0.0") { kembalikan 45 }
+    jika stdsemver::semver_memenuhi("bukan", ">=1.0.0") { kembalikan 46 }
+    jika stdsemver::semver_memenuhi("1.2.3", ">=bukan") { kembalikan 47 }
+    kembalikan 0
+}

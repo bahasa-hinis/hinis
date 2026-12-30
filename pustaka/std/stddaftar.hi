@@ -1,0 +1,382 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Struktur data daftar terurut/dinamis dengan pertumbuhan kapasitas otomatis. */
+
+
+butuh "std/stdmemori"
+
+
+kekal DAFTAR_UKURAN_BADAN:  b64 = 24
+kekal DAFTAR_KAPASITAS_MIN: b64 = 8
+
+
+struktur Daftar {
+    item:       <b64>,
+    jumlah:     b64,
+    kapasitas:  b64
+}
+
+
+fs buat_daftar(kapasitas_awal: b64) := Daftar {
+    kap: b64 = kapasitas_awal
+    jika kap < DAFTAR_KAPASITAS_MIN {
+        kap = DAFTAR_KAPASITAS_MIN
+    }
+    buf: <b64> = nihil sebagai <b64>
+    riskan {
+        buf = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+    }
+    jika buf == (nihil sebagai <b64>) {
+        kembalikan Daftar { item: nihil sebagai <b64>, jumlah: 0, kapasitas: 0 }
+    }
+
+    kembalikan Daftar { item: buf, jumlah: 0, kapasitas: kap }
+}
+
+
+fs daftar_baru(kapasitas_awal: b64) := <Daftar> {
+    kap: b64 = kapasitas_awal
+    jika kap < DAFTAR_KAPASITAS_MIN {
+        kap = DAFTAR_KAPASITAS_MIN
+    }
+    b: <Daftar> = stdmemori::ec_alokasi(DAFTAR_UKURAN_BADAN) sebagai <Daftar>
+    jika b == (nihil sebagai <Daftar>) {
+        kembalikan nihil sebagai <Daftar>
+    }
+    riskan {
+        (*b).item = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        jika (*b).item == (nihil sebagai <b64>) {
+            stdmemori::ec_bebaskan(b sebagai <b8>)
+            kembalikan nihil sebagai <Daftar>
+        }
+        (*b).jumlah = 0
+        (*b).kapasitas = kap
+    }
+
+    kembalikan b
+}
+
+
+fs Daftar_lepas(d: <Daftar>) := kosong {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan
+    }
+    riskan {
+        jika (*d).item != (nihil sebagai <b64>) {
+            stdmemori::bebaskan((*d).item sebagai <b8>)
+        }
+        stdmemori::ec_bebaskan(d sebagai <b8>)
+    }
+}
+
+
+fs daftar_lepas(d: <Daftar>) := kosong {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan
+    }
+    riskan {
+        jika (*d).item != (nihil sebagai <b64>) {
+            stdmemori::bebaskan((*d).item sebagai <b8>)
+        }
+        stdmemori::ec_bebaskan(d sebagai <b8>)
+    }
+}
+
+
+fs Daftar_klon(s: <Daftar>) := <Daftar> {
+    jika s == (nihil sebagai <Daftar>) {
+        kembalikan nihil sebagai <Daftar>
+    }
+    riskan {
+        kap: b64 = (*s).kapasitas
+        jml: b64 = (*s).jumlah
+        jika kap < DAFTAR_KAPASITAS_MIN {
+            kap = DAFTAR_KAPASITAS_MIN
+        }
+        dd: <Daftar> = stdmemori::ec_alokasi(DAFTAR_UKURAN_BADAN) sebagai <Daftar>
+        jika dd == (nihil sebagai <Daftar>) {
+            kembalikan nihil sebagai <Daftar>
+        }
+        nb: <b64> = stdmemori::alokasi_nol(kap * 8) sebagai <b64>
+        jika nb == (nihil sebagai <b64>) {
+            stdmemori::ec_bebaskan(dd sebagai <b8>)
+            kembalikan nihil sebagai <Daftar>
+        }
+        jika jml > kap {
+            jml = kap
+        }
+        n: b64 = jml * 8
+        jika n > 0 {
+            stdmemori::salin_memori(nb sebagai <b8>, (*s).item sebagai <b8>, n)
+        }
+        (*dd).item = nb
+        (*dd).jumlah = jml
+        (*dd).kapasitas = kap
+        kembalikan dd
+    }
+    kembalikan nihil sebagai <Daftar>
+}
+
+
+fs daftar_jumlah(d: <Daftar>) := b64 {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan 0
+    }
+
+    kembalikan (*d).jumlah
+}
+
+
+fs daftar_kapasitas(d: <Daftar>) := b64 {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan 0
+    }
+
+    kembalikan (*d).kapasitas
+}
+
+
+fs daftar_tambah(d: <Daftar>, v: b64) := b8 {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan 0 sebagai b8
+    }
+    jml: b64 = (*d).jumlah
+    kap: b64 = (*d).kapasitas
+
+    jika jml >= kap {
+        kap_baru: b64 = kap * 2
+        baru: <b64> = stdmemori::alokasi_ulang((*d).item sebagai <b8>, kap_baru * 8) sebagai <b64>
+        jika baru == (nihil sebagai <b64>) {
+            kembalikan 0 sebagai b8
+        }
+        riskan {
+            (*d).item = baru
+            (*d).kapasitas = kap_baru
+        }
+    }
+
+    riskan {
+        (*d).item[jml] = v
+        (*d).jumlah = jml + 1
+    }
+
+    kembalikan 1 sebagai b8
+}
+
+
+fs daftar_pop(d: <Daftar>, keluar: <b64>) := b8 {
+    jika d == (nihil sebagai <Daftar>) || keluar == (nihil sebagai <b64>) {
+        kembalikan 0 sebagai b8
+    }
+    jml: b64 = (*d).jumlah
+    jika jml <= 0 {
+        kembalikan 0 sebagai b8
+    }
+
+    riskan {
+        *keluar = ((*d).item + (jml - 1))[0]
+        (*d).jumlah = jml - 1
+    }
+
+    kembalikan 1 sebagai b8
+}
+
+
+fs daftar_ambil(d: <Daftar>, i: b64, keluar: <b64>) := b8 {
+    jika d == (nihil sebagai <Daftar>) || keluar == (nihil sebagai <b64>) {
+        kembalikan 0 sebagai b8
+    }
+    jml: b64 = (*d).jumlah
+    jika i < 0 || i >= jml {
+        kembalikan 0 sebagai b8
+    }
+
+    riskan {
+        *keluar = ((*d).item + i)[0]
+    }
+
+    kembalikan 1 sebagai b8
+}
+
+
+fs daftar_set(d: <Daftar>, i: b64, v: b64) := b8 {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan 0 sebagai b8
+    }
+    jika i < 0 || i >= (*d).jumlah {
+        kembalikan 0 sebagai b8
+    }
+
+    riskan {
+        ((*d).item + i)[0] = v
+    }
+
+    kembalikan 1 sebagai b8
+}
+
+
+fs daftar_sisip_di(d: <Daftar>, i: b64, v: b64) := b8 {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan 0 sebagai b8
+    }
+    jml: b64 = (*d).jumlah
+    jika i < 0 || i > jml {
+        kembalikan 0 sebagai b8
+    }
+
+    jika i == jml {
+        kembalikan daftar_tambah(d, v)
+    }
+
+    riskan {
+
+        jika jml >= (*d).kapasitas {
+            kap_baru: b64 = (*d).kapasitas * 2
+            baru: <b64> = stdmemori::alokasi_ulang((*d).item sebagai <b8>, kap_baru * 8) sebagai <b64>
+            jika baru == (nihil sebagai <b64>) {
+                kembalikan 0 sebagai b8
+            }
+            (*d).item = baru
+            (*d).kapasitas = kap_baru
+        }
+
+        k: b64 = jml
+        selagi k > i {
+            (*d).item[k] = (*d).item[k - 1]
+            k = k - 1
+        }
+        (*d).item[i] = v
+        (*d).jumlah = jml + 1
+    }
+
+    kembalikan 1 sebagai b8
+}
+
+
+fs daftar_hapus_di(d: <Daftar>, i: b64, keluar: <b64>) := b8 {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan 0 sebagai b8
+    }
+    jml: b64 = (*d).jumlah
+    jika i < 0 || i >= jml {
+        kembalikan 0 sebagai b8
+    }
+
+    riskan {
+        jika keluar != (nihil sebagai <b64>) {
+            *keluar = ((*d).item + i)[0]
+        }
+        k: b64 = i
+        selagi k < jml - 1 {
+            ((*d).item + k)[0] = ((*d).item + (k + 1))[0]
+            k = k + 1
+        }
+        (*d).jumlah = jml - 1
+    }
+
+    kembalikan 1 sebagai b8
+}
+
+
+fs daftar_bersihkan(d: <Daftar>) := kosong {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan
+    }
+
+    riskan {
+        (*d).jumlah = 0
+    }
+}
+
+
+fs daftar_balik(d: <Daftar>) := kosong {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan
+    }
+    jml: b64 = (*d).jumlah
+
+    riskan {
+        a: b64 = 0
+        b: b64 = jml - 1
+        selagi a < b {
+            tmp: b64 = ((*d).item + a)[0]
+            ((*d).item + a)[0] = ((*d).item + b)[0]
+            ((*d).item + b)[0] = tmp
+            a = a + 1
+            b = b - 1
+        }
+    }
+}
+
+
+fs daftar_cari(d: <Daftar>, v: b64) := b64 {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan -1
+    }
+    jml: b64 = (*d).jumlah
+    i: b64 = 0
+    selagi i < jml {
+        jika ((*d).item + i)[0] == v {
+            kembalikan i
+        }
+        i = i + 1
+    }
+    kembalikan -1
+}
+
+
+fs daftar_berisi(d: <Daftar>, v: b64) := bensal {
+    jika daftar_cari(d, v) < 0 {
+        kembalikan salah
+    }
+    kembalikan benar
+}
+
+
+fs daftar_tiap(d: <Daftar>, f: fs(b64) -> kosong) := kosong {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan
+    }
+    jml: b64 = (*d).jumlah
+    i: b64 = 0
+    selagi i < jml {
+        f(((*d).item + i)[0])
+        i = i + 1
+    }
+}
+
+
+fs daftar_urut(d: <Daftar>, banding: fs(b64, b64) -> b64) := kosong {
+    jika d == (nihil sebagai <Daftar>) {
+        kembalikan
+    }
+    jml: b64 = (*d).jumlah
+    i: b64 = 1
+    selagi i < jml {
+        kunci: b64 = ((*d).item + i)[0]
+        j: b64 = i - 1
+        selagi j >= 0 {
+            jika banding(((*d).item + j)[0], kunci) <= 0 {
+                hentikan
+            }
+            ((*d).item + j + 1)[0] = ((*d).item + j)[0]
+            j = j - 1
+        }
+        ((*d).item + j + 1)[0] = kunci
+        i = i + 1
+    }
+}

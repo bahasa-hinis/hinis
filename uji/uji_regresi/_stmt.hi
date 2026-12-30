@@ -1,0 +1,847 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * ============================================================
+ * Hinis — Official Syntax & Design Roadmap
+ * ============================================================
+ *
+ * File ini adalah referensi OTORITATIF untuk seluruh sintaks Hinis.
+ * Seluruh desain bahasa Hinis didokumentasikan di sini:
+ *   - Filosofi: C + Ruby + Zig + Erlang
+ *   - Memory model: EC (Pemungut Pembebasan) utk tipe struct
+ *     BUKAN GC dan BUKAN Rust-style ownership/borrow checker.
+ *   - Tidak ada blok "tidakaman" (unsafe).
+ *   - Tidak ada sintaks "terapkan" (impl Trait for Type).
+ *     Interface ala Go lebih disukai (perilaku + qualified calls, mix-in Ruby).
+ *   - Two-Pass compilation → deklarasi boleh maju-mundur.
+ *   - Top-level declarations (struktur, enum, perilaku, sebutan, tipedata, fs, luar fs, butuh, gabungan, fana, kekal)
+ *     boleh muncul di mana saja sebelum atau sesudah pemakaiannya.
+ *
+ * Tujuan file ini:
+ *   1. Menjadi "single source of truth" untuk syntax.
+ *   2. Menjadi test kasus untuk parser + semantic + codegen.
+ *   3. Menjelaskan mengapa suatu konstruksi ada atau tidak ada.
+ *
+ * CATATAN PENTING UNTUK PENGUJIAN:
+ *   - Baris yang diawali dengan "[ILUSTRASI]" atau dikomentari
+ *     adalah contoh sintaks murni, bukan kode yang dimaksudkan
+ *     untuk di-compile menjadi executable utuh.
+ *   - Impor relatif ke file yang tidak ada di disk sengaja
+ *     dibiarkan sebagai dokumentasi bentuk sintaks `butuh`.
+ *     Impor tersebut DIKOMENTARI agar tidak mengganggu
+ *     pengujian konstruksi lain.
+ *
+ * Terakhir diperbarui: saat pembersihan sisa-sisa gaya Rust
+ * (tidakaman + terapkan + ownership enforcement).
+ *
+ * Lihat juga: ROOT/ROADMAP.md untuk status implementasi, verifikasi,
+ * dan keterkaitan antar konstruksi dengan file-file di uji/statements/.
+ */
+
+//
+// === CATATAN TWO-PASS ===
+// Karena Hinis menerapkan sistem Two-Pass compilation,
+// seluruh top-level declaration (fs, struktur, enum, perilaku, dll.)
+// boleh dideklarasikan di mana saja. Fungsi di atas boleh
+// memanggil fungsi di bawahnya, begitu pula sebaliknya.
+//
+
+// ============================================================
+// FILOSOFI DESAIN HINIS (WAJIB DIBACA)
+// ============================================================
+// Hinis BUKAN Rust.
+// - Tidak ada blok `tidakaman {}`.
+// - Tidak ada `terapkan Trait untuk Type {}`.
+// - Tidak ada borrow checker / ownership move semantics yang
+//   wajib dilacak compiler secara ketat.
+//
+// Memory model utama:
+//   - EC (Pemungut Pembebasan): alokasi + pembebasan otomatis utk tipe
+//     EC di akhir scope; pindah = salin-dalam eksplisit
+//
+// Inspirasi utama:
+//   - C          (simplicity, control, FFI)
+//   - Ruby       (expressiveness, `singkap`/`ketika` pattern matching, mix-in)
+//   - Zig        (Arena, comptime-like target conditionals `@@jika`)
+//   - Erlang     (reliability, explicit error handling, concurrency, actor model)
+//
+// Tujuan: bahasa yang powerful untuk systems programming
+//         tapi tetap ramah dan tidak membebani programmer
+//         dengan aturan kepemilikan yang rumit.
+// ============================================================
+
+
+
+// STMT_IMPORT -> keyword 'butuh'
+// "butuh" adalah top-level declaration, maka tidak perlu ditandai dengan
+// enum di stmt.h dengan nama STMT_IMPORT.
+// Enum STMT_IMPORT akan segera dihapus di enum StmtType (stmt.h).
+
+/* Impor dari pustaka standar bawaan Hinis. */
+// Harus dimulai dengan kata std/
+// yang menunjukan ini merujuk ke pustaka standar bawaan compiler.
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+// ========================================================
+// FFI / LUAR (Binding ke C)
+// ========================================================
+// Semua fungsi dari luar HARUS dideklarasikan secara
+// eksplisit dengan `luar fs`. Compiler tidak otomatis
+// mengekspor simbol dari modul yang di-butuh.
+//
+// Nama setelah `::` harus persis sama dengan nama di
+// library pihak ketiga C agar linking berhasil.
+//
+// Contoh di bawah berperilaku ILUSTRATIF.
+// Mereka memerlukan header asli (ruby.h, llvm-c/Core.h, dll.)
+// + library yang sesuai saat linking.
+butuh "ruby-3.3.0/ruby.h"
+// butuh "llvm-c/Core.h"
+
+// Opaque FFI — wajib dideklarasikan sebelum dipakai di luar fs (tanpa namespace modul).
+tipedata LLVMContextRef
+tipedata LLVMModuleRef
+
+// PENTING! Deklarasi eksplisit dengan namespace wajib dilakukan pada fungsi yang akan digunakan.
+luar fs ruby::ruby_init() := kosong
+luar fs ruby::ruby_init_loadpath() := kosong
+luar fs ruby::rb_eval_string(str: rangkaian) := rangkaian
+// luar fs ruby::rb_string_value_cstr(val: b64) := rangkaian
+
+// luar fs Core::LLVMModuleCreateWithNameInContext(
+//     nama:   rangkaian,
+//     ctx:    LLVMContextRef
+// ) := LLVMModuleRef
+
+// Impor pustaka bawaan compiler C sendiri (flag -lc)
+// Karena pustaka bawaan compiler C (libc seperti stdio.h) tidak perlu diimpor secara eksplisit di Hinis,
+// hanya perlu ditandai seperti contoh ini:
+luar fs "C" printf(str: <b8>) := kosong
+
+fs c_printf() := kosong {
+    riskan {
+        printf("Cetak ke terminal dari fungsi printf milik C\n" sebagai <b8>)
+    }
+}
+
+// Fungsi dari luar yang didefinisikan sendiri (bukan dari pustaka bawaan compiler atau pustaka publik dari komunitas C)
+// lalu di-compile menjadi .o , .a atau .so dan di-link saat kompilasi.
+//luar fs binding_dari_file_objek_sendiri(a: b64) := b64
+
+// ========================================================
+// CONTOH ILUSTRATIF — RELATIVE IMPORT (DIKOMENTARI)
+// ========================================================
+// Bentuk sintaks `butuh` relatif didukung penuh.
+// Path-path di bawah sengaja TIDAK ADA di disk saat ini.
+// Mereka DIKOMENTARI supaya proses pengujian konstruksi
+// lain di file ini tidak terganggu error "modul tidak ditemukan".
+//
+// [ILUSTRASI SINTAKS SAJA — JANGAN DIHAPUS KOMENTAR]
+// butuh "./file"
+// butuh "./folder/file"
+// butuh "./semua/yang_diimpor"
+// butuh "./semua/stmt_impor"
+// butuh "../file"
+butuh "./campur/yang_diimpor"
+
+
+// STMT_RETURN -> kembalikan
+// Pada fungsi "utama" boleh ada maupun tidak,
+// compiler yang otomatis menangani (opsional).
+// Tipe data setelah tanda := harus sesuai
+// dengan nilai yang dikembalikan oleh blok fungsi tersebut.
+fs hai(teks: rangkaian) := rangkaian {
+    // Contoh penggunaan fungsi dari modul yang diimpor:
+    stdio::cetak("Halo, dari fungsi 'hai'")
+    
+    // Valid, karena parameter "teks"
+    // bertipe rangkaian sama seperti
+    // tipe kembalian fungsi "hai"
+    kembalikan teks
+}
+
+
+// Tandai fungsi ini sebagai private.
+// Jika file ini diimpor ke proyek lain, maka fungsi ini tidak bisa dipanggil,
+// karena sifatnya yang "rahasia".
+rahasia fs print_dari_fungsi_yang_diimpor(b: rangkaian) := {
+    stdio::cetak(b)
+
+     tambah: b64 = yang_diimpor::tambah(1, 1)
+    stdio::cetak("tambah: %{tambah}")
+
+     kali: b32 = yang_diimpor::kali(2 sebagai b32, 2 sebagai b32)
+    stdio::cetak("kali: %{kali}")
+
+     kurang: b64 = yang_diimpor::kurang(6, 3)
+    stdio::cetak("kurang: %{kurang}")
+
+     bagi: b32 = yang_diimpor::bagi(8 sebagai b32, 2 sebagai b32)
+    stdio::cetak("bagi: %{bagi}")
+}
+
+
+// Untuk simulasi "tunda"
+// yang akan dijalankan diakhir scope.
+fs defer(a: b32, b: b32) := b32 {
+    stdio::cetak("defer: Ini akan dieksekusi diakhir scope")
+    stdio::cetak("%{a + b}")
+    
+    kembalikan a + b
+}
+
+
+fs fn_break(j: b64) := b64 {
+    // STMT_BREAK -> hentikan
+    stdio::cetak("Ini dari fungsi 'break'")
+     curr_j: b64 = j
+    ulangi {
+        curr_j += 1
+        jika curr_j >= 5 {
+            hentikan
+        }
+        stdio::cetak("%{curr_j}")
+    }
+    
+    kembalikan curr_j
+}
+
+
+fs fn_continue(k: b64, l: b64) := b64 {
+    // STMT_CONTINUE -> lanjutkan
+    stdio::cetak("Ini dari fungsi 'continue'")
+     curr_k: b64 = k
+    ulangi {
+        curr_k += 1
+        jika curr_k == l {
+            lanjutkan
+        } lain jika curr_k >= 10 {
+            hentikan
+        }
+        stdio::cetak("%{curr_k}")
+    }
+    
+    kembalikan curr_k
+}
+
+
+fs fn_case(p: b64) := kosong {
+    // PATTERN MATCHING dan SWITCH:
+    stdio::cetak("Ini dari fungsi 'case'")
+    
+    singkap p {
+        ketika 20 {
+            stdio::cetak("p adalah 20")
+        }
+        ketika 15 {
+            stdio::cetak("p adalah 15")
+        }
+        lainnya {
+            stdio::cetak("Tidak ada yang cocok")
+        }
+    }
+}
+
+
+// Struktur di Hinis menggunakan konsep auto-pointer jika struktur yang didefinisikan
+// melebihi 32 byte. Tetapi, akses field struktur tetap menggunakan titik (.) bukan tanda panah (->) seperti di C
+// entah itu pada struktur yang return-by-value maupun return-by-pointer
+
+// Deklarasi struktur
+struktur Identitas {
+  
+    nama: rangkaian,
+    umur: b64
+    
+}
+
+/* Unique perilaku adoption (proposed to evolve beyond pure Go-style perilaku):
+ * Inside struct you can write `perilaku NamaSifat;` for explicit light adoption.
+ * This is the Hinis-specific hook (different from Go implicit, no Rust terapkan).
+ * Enables future mixin defaults from perilaku while methods live inside the struct.
+ */
+ /*
+struktur Burung {
+    kecepatan: b32,
+    perilaku BisaTerbang   // unique adoption syntax
+    fs terbang(diri: Burung) := b32 { kembalikan diri.kecepatan }
+}
+*/
+
+
+struktur User {
+    entry: [Identitas :> 2]
+}
+
+
+// Deklarasi enum
+enum Makanan {
+    Bakso = 5, // Otomatis dimulai dari angka 5
+    Bakwan,
+    Cireng,
+    Mie
+}
+
+
+struktur Orang {
+    data: Identitas,
+    lulus: bensal,
+    makananFavorit: Makanan
+}
+
+
+enum Minuman {
+    Teh, // Otomatis dimulai dari angka 0
+    AirPutih,
+    Jus
+}
+
+
+/* Deklarasi variabel tingkat tinggi -> fana-kekal */
+// Top-level (luar fs): boleh eksplisit, boleh inferensi.
+// Non-eksplisit (hanya top-level):
+ x: b64 = 10 // Jatuh ke dafault -> b64
+kekal y: b64 = 10 // Jatuh ke dafault -> b64
+// Eksplisit (top-level atau di dalam fs):
+ z: tb64 = 9
+ zx: bensal = benar
+// Di dalam blok fs { ... }: WAJIB tipe eksplisit — contoh: fana a: b64 = 1
+
+
+// Deklarasi tingkat atas -> tipedata
+// Khusus untuk tipe data opaque (handle FFI C, dll.). Wajib sebelum pemakaian.
+tipedata LLVMBuilderRef
+
+
+// Deklarasi tingkat atas -> sebutan
+// Nama alias atau sebutan.
+// Bisa didalam ataupun diluar blok fungsi.
+sebutan float = a32
+sebutan string = rangkaian
+sebutan long = b64
+
+
+// Entry point program.
+// Modul yang diimpor, tidak boleh memiliki fungsi "utama",
+// akan error compilation.
+fs utama() := b64 {
+    c_printf()
+
+    // STMT_KEKAL -> kekal
+    // "kekal" menunjukan deklarasi variabel
+    // yang berperilaku immutable atau tidak bisa diubah.
+    kekal a: rangkaian = "Ini kekal"
+    // Ini akan menyebabkan error kompilasi:
+    // a = "Nilai variabel 'a' tidak bisa diubah"
+    
+    
+    // STMT_FANA -> fana
+    // "fana" menunjukan deklarasi variabel
+    // yang bersifat mutable atau bisa diubah.
+     b: rangkaian = "Ini fana"
+    b = "Nilai variabel 'b' bisa diubah"
+    stdio::cetak(b)
+    
+    
+    /** PENTING!
+     * Seluruh deklarasi variabel didalam
+     *  sebuah blok fungsi, harus secara eksplisit
+     * ditulis tipe data apa yang akan digunakan.
+     * Kecuali, deklarasi "kekal" dan "fana"
+     * yang dibuat diluar blok fungsi,
+     * boleh eksplisit boleh tidak.
+     */
+     
+
+    // Tipe data:
+    // @{
+
+    // Penulisan angka di Hinis memperbolehkan penggunaan
+    // underscore (_) untuk kemudahan
+    // pembacaan nilai angka.
+    /* TYPE_I8 s/d TYPE_I128 dan TYPE_ISIZE */
+    /* Bisa positif dan negatif */
+    kekal i8: b8 = 127
+    kekal i16: b16 = 32_767
+    kekal i32: b32 = 2_147_483_647
+    kekal i64: b64 =
+        9_223_372_036_854_775_807
+    kekal i128: b128 =
+        170_141_183_460_469_231_731_687_303_715_884_105_727
+    // Batas max bmatra bergantung arsitektur
+    // Apakah itu 64-bit atau 32-bit.
+     isize: bmatra = 9223372036854775807
+
+    kekal i8_min: b8 = -128
+    kekal i16_min: b16 = -32_768
+    kekal i32_min: b32 = -2_147_483_648
+    kekal i64_min: b64 =
+        -9_223_372_036_854_775_807
+    kekal i128_min: b128 =
+        -170_141_183_460_469_231_731_687_303_715_884_105_728
+     isize_min: bmatra = -9223372036854775807
+
+
+    /* TYPE_U8 s/d TYPE_U128 dan TYPE_USIZE */
+    /* Tidak bisa negatif, hanya positif */
+    kekal u8: tb8 = 255
+    kekal u16: tb16 = 65_535
+    kekal u32: tb32 = 4_294_967_295
+    kekal u64: tb64 =
+        18_446_744_073_709_551_615
+    kekal u128: tb128 =
+        340_282_366_920_938_463_463_374_607_431_768_211_455
+
+
+    /* TYPE_F16, TYPE_F32, TYPE_F64 dan TYPE_F128 */
+    /* Bisa positif dan negatif */
+    kekal f16: a16 = 11.13
+    kekal f32: a32 = 3222.1414
+    kekal f64: a64 = 1_830_000.982727
+    kekal f128: a128 = 12345678.92828181
+
+    kekal f16_min: a16 = -12.13
+    kekal f32_min: a32 = -1234.1414
+    kekal f64_min: a64 = -123456.982727
+    kekal f128_min: a128 =
+        -12345678.92828181
+    
+
+    // rangkain -> TYPE_STRING
+     str: rangkaian = "rangkaian"
+     concat: rangkaian = "h" + "e" + "r" + "u" + " " + "Hinis"
+     interpolasi: rangkaian = "Ini interpolasi: %{concat}"
+     interpolasi2: rangkaian = "%{"String didalam interpolasi"}"
+    
+
+    // karakter -> TYPE_CHAR
+    kekal char: karakter = 'r'
+    kekal char2: karakter = 'H'
+    kekal char3: karakter = '9'
+    kekal char4: karakter = '\0'
+
+    // bensal -> TYPE_BOOL
+     true: bensal = benar
+    kekal false: bensal = salah
+    
+
+    // sususan (statis) -> TYPE_ARRAY
+     arr1: [b32 :> 3] = [1, 2, 3]
+    // Array of array (BELUM bisa):
+    //fana Array_Of_Array: susunan[susunan[b64 :> 3] :> 2] = [[1, 2, 3], [3, 4, 5]]
+    // Array of struct:
+     people: [Identitas :> 2] = [
+        Identitas {
+            nama: "Heru",
+            umur: 28
+        },
+        Identitas {
+          nama: "Alsyad",
+          umur: 3
+        }
+    ]
+    // Varibel user1 bertipe struktur, untuk mengisi field entry susunan di variabel input.
+     user1: Identitas = Identitas { nama: "Salas", umur: 24 }
+     user2: Identitas = Identitas { nama: "Dewi", umur: 25 }
+    
+    /*
+    fana input: User = User {
+        entry: [user1, user2]
+    }
+    */
+    
+    /*
+    fana input2: User = User {
+        entry: [
+            Identitas {
+                nama: "Heru",
+                umur: 28
+            },
+            Identitas {
+                nama: "Alsyad",
+                umur: 3
+            }
+        ]
+    }
+    */
+
+    // Array of hash:
+    // Hampir sama dengan Array of Struct,
+    // namun yang membedakan adalah nama struct-nya itu sendiri.
+    // BELUM ada implementasi untuk pasangan.
+    //fana Array_Of_Hash: susunan[pasangan => 2] = [ { "nama": "Andi", "umur": 25 }, { "nama": "Budi", "umur": 30 } ]
+    //stdio::cetak("%{Array_Of_Array[0][2]}") // -> 3
+
+    // susunan (dinamis) -> TYPE_ARRAY (BELUM bisa dinamis)
+    //fana arr2: susunan[b32] = [1, 2, 3, 4]
+    // Akses susunan:
+    stdio::cetak("%{arr1[0]}") // -> 1
+    stdio::cetak(people[0].nama) // -> Heru
+
+    // BELUM bisa:
+    //stdio::cetak("%{input.entry[0].umur}") // -> 24
+
+    // Destrukturisasi susunan:
+    // Jika variabel yang akan diiterasi bertipe susunan, maka variabel operan "kepada" otomatis menjadi penerima nilai isian susunan.
+    // Iterasi otomatis mengikuti jumlah isi susunan:
+    /* BELUM ada implementasi
+    kepada |elemen| di arr1 {
+        stdio::cetak("%{elemen}") // "elemen" otomatis menjadi nilai isian susunan
+    }
+    kepada |elem| di Array_Of_Hash {
+        stdio::cetak("%{elem}") // tidak bisa dicetak, karena tipe pasangan/peta, tidak bisa langsung di cetak, harus diiterasi.
+        kepada |k, v| di elem {
+            stdio::cetak("%{k}")
+            stdio::cetak("%{v}")
+        }
+    }
+    // Jika seperti ini,
+    // akan error kompilasi, karena akses array diluar jumlah array yang dideklarasikan.
+    kepada |i| di 0..100 {
+        stdio::cetak("%{arr1[i]}")
+    }
+    */
+    
+
+    // pasangan (key-value statis) -> TYPE_HASH
+    // Tidak ada batas saat deklarasi (seperti pada susunan), namun setelah dideklarasikan, tidak bisa ditambah tidak bisa dikurangi.
+    // Statis mengikuti deklarasi awal.
+    /* BELUM ada implementasi
+    fana h: pasangan[1] = { "key": "value", "key": 5 }
+    // Akses (jika satu variabel, selalu return key dari pasangan):
+    kepada |k| di h {
+        stdio::cetak("%{k}")
+    }
+    // Akses (jika dua variabel, selalu return key dan value dari pasangan):
+    // Variabel pertama otomatis selalu jadi kunci.
+    kepada |k, v| di h {
+        stdio::cetak("%{k}")
+        stdio::cetak("%{v}")
+    }
+    // Akses (jika tiga variabel -> error kompilasi).
+    
+    // peta (key-value dinamis) -> TYPE_MAP
+    // Akses sama seperti TYPE_HASH
+    fana h: peta = { "key1": "value", "key2": 5, "key3": 10 }
+
+
+    // tupel -> TYPE_TUPLE
+    fana t: (b64, rangkaian) = (10, "tupel")
+    // Akses tupel:
+    t.0
+    */
+
+    // }.
+    
+    
+    /** PENTING (Desain)!
+     * STMT_PRINT dan STMT_ERROR_PRINT sudah dihapus dari
+     * bahasa (lihat komentar di atas).
+     * Gunakan selalu stdio::cetak / stdio::cetakmasalah.
+     */
+    stdio::cetak("Ini adalah semua pernyataan (aka statements)")
+    
+    print_dari_fungsi_yang_diimpor("Ini dari fungsi yang diimpor")
+    
+    // Contoh error stdio::cetak("%{gunakan stdio::cetakmasalah}")
+    // stdio::cetakmasalah("Ini dari cetakmasalah")
+    
+    
+    // STMT_ASSERT -> pastikan (assertion untuk debugging)
+
+
+    // STMT_IF -> jika
+    // "lainnya" hanya muncul di "singkap" dan "jika".
+    jika benar == salah {
+        stdio::cetak("benar sama dengan salah")
+    }
+    
+    jika 10 >= 15 {
+        stdio::cetak("10 lebih besar atau sama dengan 5")
+    } lainnya {
+        stdio::cetak("10 tidak lebih besar dari 15")
+    }
+    
+    
+    // STMT_ELSE_IF -> lain jika
+    jika 10 <= 5 {
+        stdio::cetak("10 lebih kecil atau sama dengan 5")
+    } lain jika 10 == 10 {
+        stdio::cetak("10 sama dengan 10")
+    }
+    
+    
+    // STMT_LOOP -> ulangi
+    // Perulangan tanpa batas.
+    // Harus dihentikan secara eksplisit.
+     d: b64 = 0
+    ulangi {
+        d += 1
+        jika d >= 5 {
+            hentikan
+        }
+        stdio::cetak("%{d}")
+    }
+    
+    
+    // STMT_WHILE -> selagi
+     e: b64 = 0
+    selagi e < 100 {
+        e += 1
+    }
+    stdio::cetak("%{e}")
+    
+    
+    // STMT_DO_WHILE -> lakukan selagi
+     f: b64 = 0
+    lakukan {
+        f += 1
+        stdio::cetak("%{f}")
+    } selagi f < 5
+  
+    
+    // STMT_FOR_EACH -> kepada
+    // Keyword "kepada" dipilih untuk membedakannya
+    // dengan keyword "untuk",
+    // karena bentuk perulangannya hampir sama.
+    // Walaupun secara terjemahan berbeda, karena "for" artinya "untuk" bukan "kepada".
+    // Tapi ini untuk kejelasan dan kemudahan
+    // penggunaan serta pemeliharaannya.
+     h: b64 = 0
+    kepada |i: b64| di 0..10 {
+        h += 1
+        stdio::cetak("%{i}")
+    }
+    stdio::cetak("%{h}") // -> 10
+    
+    // STMT_RETURN -> kembalikan
+    // "kembalikan" hanya muncul pada fungsi
+    // yang dibuat pengguna, fungsi "utama"
+    // tidak memerlukan "kembalikan" (opsional).
+    // Contoh di fungsi:
+    // fs tambah(a: b32, b: b32) := b32 {
+    //      kembalikan a + b
+    // }
+    // Contoh panggil fungsi untuk "kembalikan":
+    stdio::cetak(hai("Hai, ini dari fungsi 'hai'"))
+    
+    
+    // STMT_BREAK -> hentikan
+    stdio::cetak("%{fn_break(0)}")
+     jm: b64 = 0
+    ulangi {
+        jm += 1
+        jika jm >= 5 {
+            hentikan
+        }
+        stdio::cetak("%{jm}")
+    }
+
+    
+    // STMT_CONTINUE -> lanjutkan
+    stdio::cetak("%{fn_continue(0, 6)}")
+     k: b64 = 0
+    kekal l: b64 = 6
+    ulangi {
+        k += 1
+        jika k == l {
+            lanjutkan
+        } lain jika k >= 10 {
+            hentikan
+        }
+        stdio::cetak("%{k}")
+    }
+    
+    
+    // PATTERN MATCHING dan SWITCH:
+    fn_case(15)
+     o: b64 = 10 + 5
+    singkap o {
+        ketika 20 { stdio::cetak("o adalah 20") }
+        ketika 15 { stdio::cetak("o adalah 15") }
+        lainnya { stdio::cetak("Tidak ada yang cocok") }
+    }
+
+    /*
+    singkap o {
+        // ketika dengan range
+        ketika 1..5 { stdio::cetak("o adalah antara 1 sampai 5") }
+        // ketika dengan || (atau)
+        ketika 401 || 403 || 500 { stdio::cetak("o adalah 401 atau 403 atau 500") }
+        ketika 15 { stdio::cetak("o adalah 15") }
+        lainnya { stdio::cetak("Tidak ada yang cocok") }
+    }
+    */
+
+    
+    // "sebagai" adalah keyword untuk casting tipe data.
+     float_n: a64 = 10.52
+     int_n: b32 = 5
+    // float_n -> b32
+    // Hasilnya: cast_to_i = b32
+     cast_to_i: b32 = int_n + float_n sebagai b32
+    // int_n -> a64
+    // Hasilnya: cast_to_f = a64
+     cast_to_f: a64 = float_n + int_n sebagai a64
+    stdio::cetak("%{cast_to_i}")
+    stdio::cetak("%{cast_to_f}")
+    
+
+    // Jalankan fungsi dari pustaka C jika di-link
+    riskan {
+        ruby::ruby_init()
+        ruby::ruby_init_loadpath()
+        ruby::rb_eval_string("puts 'Halo dari Ruby!'")
+    }
+    
+    
+
+    // STMT_LABEL -> label
+    // Lihat bagian akhir fungsi untuk
+    // implementasi yang sudah dilakukan.
+    
+
+    // STMT_DEFER -> tunda (defer execution)
+    // "tunda" bisa untuk ekspresi langsung
+    // dan juga bisa dibuat blok.
+    // Dalam blok:
+    tunda {
+        stdio::cetak("Ini dari STMT_DEFER!")
+        kekal m: b8 = 5
+        kekal n: b8 = 5
+        stdio::cetak("%{m + n}")
+        stdio::cetak("%{5 + 100}")
+    }
+    // Ekspresi langsung:
+    // Tunda panggilan fungsi:
+    tunda defer(2 sebagai b32, 2 sebagai b32)
+    
+
+
+    // ERROR HANDLING:
+    // @{
+    // STMT_TRY -> coba
+    // STMT_CATCH -> tangkap
+    // STMT_THROW -> lempar
+    //
+     xy : rangkaian = "Bisa"
+    coba {
+        stdio::cetak(xy)
+         yx: rangkaian = "Halo dari 'coba'"
+        stdio::cetak(yx)
+    } tangkap err {
+        stdio::cetakmasalah(err)
+    }
+    // }.
+
+
+    /* STMT_TYPE_ALIAS -> sebutan */
+    // sebutan long = b64 (dideklarasikan di tingkat atas)
+     angka: long = 378 // Otomatis b64
+     str2: string = "Ini nama alias dari rangkaian"
+    
+
+    /*
+     * Ini adalah kumpulan top-level declaration
+     * yang artinya hanya boleh dideklarasikan
+     * diluar blok fungsi.
+     * Maka dari itu, enum StmtType di stmt.h
+     * untuk kelima statements ini,
+     * akan segera dihapus, karena tidak
+     * sesuai dengan desain.
+     *
+     * STMT_STRUCT_DEF -> struktur
+     * STMT_ENUM_DEF -> enum
+     * STMT_TRAIT_DEF -> perilaku
+     * STMT_UNION_DEF -> gabungan
+     * STMT_GENERIC -> generik
+     */
+    
+
+    // STMT_NEURALTENSOR_INIT -> inisialisasi neuraltensor
+    // Untuk inisialisasi neuraltensor.
+    // Tunggu bootstrap untuk implementasinya.
+    
+
+    // STMT_QBIT_INIT -> inisialisasi qbit
+    // Untuk inisialisasi qbit.
+    // Tunggu bootstrap untuk implementasinya.
+
+
+    // STMT_EXPR -> expression
+    
+
+    // STMT_BLOCK -> { ... }
+    {
+       // Deklarasi varibel disini berperilaku isolasi
+        s: rangkaian = "Halo dari blok"
+       stdio::cetak(s)
+    }
+
+
+    /* Operasi aritmatika */
+    // Rantai operator didukung tanpa batas
+    kekal a1a: b64 = 3 + 3 // 6 (benar)
+    kekal b2a: b64 = 3 * 2 // 6 (benar)
+    kekal c2a: b64 = 8 - 2 // 6 (benar)
+    kekal d2a: b64 = 12 / 2 // 6 (benar)
+    kekal e2a: b64 = 2 + 2 * 2 // 2 + (2 * 2) -> 6 (benar)
+    kekal f2a: b64 = 10 - 2 / 2 // 10 - (2 / 2) -> 9 (benar)
+    kekal g2a: b64 = 1 + 2 + 2 * 5 - 1 + 100 / 2 * 9 // 462 (benar)
+     h2a: b64  = 1 * 4 + 10 - 5 / 2 // 12 (benar)
+     z2a: b64  = 3 ** 2 // 9 (benar)
+
+
+    /* STMT_ARENA -> fitur utama memori model Hinis */
+    /* Nilai memori dalam satuan byte */
+    /*
+     * Tipe data angka adalah b64.
+     * Guna mencegah nilai input negatif,
+     * kompilasi akan gagal.
+     * Compiler akan cek minimal alokasi memori adalah 1.
+     */
+     /* TOKEN_DOUBLE_QUESTION untuk ?? */
+
+    /* STMT_UNKNOWN -> tidak diketahui */
+    // Pernyataan ini digunakan untuk pesan
+    // error yang menunjukkan kesalahan dalam
+    // penggunaan kata kunci pernyataan.
+    // Contoh: pengguna menggunakan kata kunci
+    // yang tidak ada di Hinis akan otomatis
+    // muncul pesan error.
+
+    // STMT_GOTO -> pergike
+    pergike halo
+
+    stdio::cetak("Ini tidak akan dicetak")
+
+    
+    // STMT_LABEL -> keyword 'label'
+    // Ini adalah implementasi dari STMT_LABEL:
+label halo {
+    stdio::cetak("Halo, dari label")
+}
+
+kembalikan 0
+}
+
+// [AKHIR CONTOH UTAMA]
+// Semua konstruksi di atas adalah bagian dari desain Hinis.
+// Beberapa masih memerlukan penyempurnaan di semantic/codegen
+// (lihat komentar di awal file).
+

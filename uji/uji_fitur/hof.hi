@@ -1,0 +1,67 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/hof.hi — high-order function: param bertipe `fs`.
+ * Host: Linux x86_64.
+ *
+ * Meliputi (jalur STABIL):
+ *   - `fs hof(f: fs, …)` + panggil `f(…)`
+ *   - argumen = fungsi bernama
+ *   - argumen = lambda `(…) -> …`
+ *   - simpan ke `fana g: fs = …` lalu panggil
+ *
+ * Non-goal: env capture di dalam lambda yang di-pass; signature fs tip-param penuh.
+ */
+
+fs panggil_itu(f: fs(b64) -> b64, x: b64) := b64 {
+    kembalikan f(x)
+}
+
+fs kuadrat(x: b64) := b64 {
+    kembalikan x * x
+}
+
+fs tambah_satu(x: b64) := b64 {
+    kembalikan x + 1
+}
+
+fs utama() := b64 {
+    /* Fungsi bernama sebagai argumen. */
+     a: b64 = panggil_itu(kuadrat, 10)
+    jika a != 100 { kembalikan 1 }
+
+     b: b64 = panggil_itu(tambah_satu, 41)
+    jika b != 42 { kembalikan 2 }
+
+    /* Lambda langsung. */
+     c: b64 = panggil_itu((n: b64) -> n * 2, 21)
+    jika c != 42 { kembalikan 3 }
+
+    /* fana bertipe fs. */
+     g: fs(b64) -> b64 = kuadrat
+     d: b64 = panggil_itu(g, 5)
+    jika d != 25 { kembalikan 4 }
+
+     h: fs(b64) -> b64 = (n: b64) -> n + 7
+     e: b64 = panggil_itu(h, 35)
+    jika e != 42 { kembalikan 5 }
+
+    stdio::cetak("hof: ok")
+    kembalikan 0
+}

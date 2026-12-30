@@ -1,0 +1,212 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* rapih/gabungan.hi — cakupan menyeluruh tipe gabungan (union bertag).
+ *
+ * Kode balik != 0 = gagal (nomor = urutan pemeriksaan).
+ */
+butuh "std/stdio"
+
+gabungan Bentuk {
+    Bulat | b64
+    Pecahan | a64
+    Label | b64
+    Tanda | bensal
+    Kosong | kosong
+}
+
+gabungan Campur {
+    Struct | b64
+    Gabung | Bentuk
+    Kosong | kosong
+}
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+gabungan Wujud {
+    P | Titik
+    N | b64
+}
+
+fs nilai_bentuk(b: Bentuk) := b64 {
+    singkap b {
+        ketika Bulat {
+            kembalikan b.Bulat
+        }
+        ketika Pecahan {
+            kembalikan (b.Pecahan * 2.0) sebagai b64
+        }
+        ketika Label {
+            kembalikan b.Label
+        }
+        ketika Tanda {
+            jika b.Tanda { kembalikan 1 }
+            kembalikan 0
+        }
+        lainnya {
+            kembalikan 0 - 1
+        }
+    }
+}
+
+fs kirim(b: Bentuk) := b64 {
+    kembalikan nilai_bentuk(b)
+}
+
+fs buat_bulat(n: b64) := Bentuk {
+     b: Bentuk = Bentuk { Bulat: n }
+    kembalikan b
+}
+
+fs buat_kosong() := Bentuk {
+     b: Bentuk = Bentuk { Kosong: nihil }
+    kembalikan b
+}
+
+fs teruskan(b: Bentuk) := Bentuk {
+    kembalikan b
+}
+
+fs utama() := b64 {
+    /* 1. varian bulat */
+     a: Bentuk = Bentuk { Bulat: 42 }
+    singkap a {
+        ketika Bulat {
+            jika a.Bulat != 42 { kembalikan 1 }
+        }
+        lainnya {
+            kembalikan 2
+        }
+    }
+    jika nilai_bentuk(a) != 42 { kembalikan 3 }
+
+    /* 2. varian pecahan */
+     b: Bentuk = Bentuk { Pecahan: 1.5 }
+    singkap b {
+        ketika Pecahan {
+            jika b.Pecahan != 1.5 { kembalikan 4 }
+        }
+        lainnya {
+            kembalikan 5
+        }
+    }
+    jika nilai_bentuk(b) != 3 { kembalikan 6 }
+
+    /* 3. varian rangkaian */
+     c: Bentuk = Bentuk { Label: 5 }
+    jika nilai_bentuk(c) != 5 { kembalikan 7 }
+
+    /* 4. varian bensal */
+     d: Bentuk = Bentuk { Tanda: benar }
+    jika nilai_bentuk(d) != 1 { kembalikan 8 }
+     d2: Bentuk = Bentuk { Tanda: salah }
+    jika nilai_bentuk(d2) != 0 { kembalikan 9 }
+
+    /* 5. gabungan sebagai parameter fungsi */
+    jika kirim(a) != 42 { kembalikan 10 }
+
+    /* 6. gabungan pembawa gabungan (nested) */
+     e: Campur = Campur { Struct: 3 }
+    singkap e {
+        ketika Struct {
+            jika e.Struct != 3 { kembalikan 11 }
+        }
+        lainnya {
+            kembalikan 12
+        }
+    }
+
+    /* 7. gabungan sebagai argumen ke beberapa fungsi */
+    jika kirim(c) != 5 { kembalikan 13 }
+    jika kirim(d) != 1 { kembalikan 14 }
+    jika kirim(b) != 3 { kembalikan 16 }
+
+    /* 8. gabungan by-value sebagai nilai kembalian fungsi */
+     a2: Bentuk = Bentuk { Bulat: 9 }
+     r1: Bentuk = buat_bulat(7)
+    jika r1.Bulat != 7 { kembalikan 19 }
+     r2: Bentuk = teruskan(a)
+    jika r2.Bulat != 42 { kembalikan 20 }
+     r3: Bentuk = buat_kosong()
+    singkap r3 {
+        ketika Kosong { }
+        lainnya { kembalikan 21 }
+    }
+     r4: Bentuk = teruskan(c)
+    jika r4.Label != 5 { kembalikan 22 }
+
+    /* 9. kembalian union di dalam kontrol-alir */
+    jika r1.Bulat == 7 {
+         r5: Bentuk = teruskan(a2)
+        jika r5.Bulat != 9 { kembalikan 23 }
+    } lainnya {
+        kembalikan 24
+    }
+
+    /* 10. varian gabungan berisi struktur (akses field
+        * langsung di atas payload varian) */
+     st: Titik = Titik { x: 3, y: 4 }
+     w: Wujud = Wujud { P: st }
+    singkap w {
+        ketika P {
+            jika w.P.x != 3 { kembalikan 25 }
+            jika w.P.y != 4 { kembalikan 26 }
+        }
+        lainnya {
+            kembalikan 27
+        }
+    }
+     w2: Wujud = Wujud { N: 42 }
+    jika w2.N != 42 { kembalikan 28 }
+     w.P = Titik { x: 10, y: 20 }
+    jika w.P.x != 10 { kembalikan 29 }
+    jika w.P.y != 20 { kembalikan 30 }
+
+/* 11. susunan statik elemen gabungan. Elemen adalah blok union tersendiri;
+     varian struktur DI LUAR indeks 0 adalah kasus patah: f_off varian ikut
+     ditambah ke base_addr yang sudah memuat slot payload 8*(k+1) → alamat
+     di luar blok → SIGSEGV. Elemen diambil ke lokal dulu (pola yang
+     dipakai pengguna) lalu varian diakses dari situ. */
+    sa: [Wujud :> 3] = [
+        Wujud { P: Titik { x: 1, y: 2 } },
+        Wujud { N: 7 },
+        Wujud { P: Titik { x: 8, y: 9 } }
+    ]
+     sa0: Wujud = sa[0]
+     sa1: Wujud = sa[1]
+     sa2: Wujud = sa[2]
+    jika sa0.P.x != 1 { kembalikan 31 }
+    jika sa0.P.y != 2 { kembalikan 32 }
+    jika sa1.N != 7 { kembalikan 33 }
+    jika sa2.P.x != 8 { kembalikan 34 }
+    jika sa2.P.y != 9 { kembalikan 35 }
+
+    /* 12. tulis balik elemen susunan gabungan */
+    sa[1] = Wujud { N: 70 }
+     sa1b: Wujud = sa[1]
+    jika sa1b.N != 70 { kembalikan 36 }
+
+    /* CATATAN 1: akses RANTAI langsung `sa[0].P.x` (tanpa lokal antara)
+     * SUDAH DIPERBAIKI — lihat gate `uji_campur/rantai_union_indeks`.
+     * CATATAN 2: `gabungan<T>` generik SUDAH DIPERBAIKI — lihat gate
+     * `uji_campur/gabungan_generik. */
+
+    stdio::cetak("rapih/gabungan: ok\n")
+    kembalikan 0
+}

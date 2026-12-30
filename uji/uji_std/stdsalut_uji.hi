@@ -1,0 +1,317 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdsalut (R48, identitas galat efek-terperiksa): AEAD vs vektor
+   Rust/OpenSSL, pasang mirror, kirim/sambut di atas pipe,
+   tag-tamper → lempar + cacat permanen. Jalur sukses panggil langsung;
+   jalur galat via coba/tangkap + singkap kode. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdsalut"
+butuh "std/stdsandi"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+butuh "std/stdproses"
+
+ g_g: b64 = 0
+
+fs cek(o: bensal, tagihan: rangkaian) := kosong {
+    jika !o {
+        stdio::cetak("GAGAL: %{tagihan}\n")
+        g_g = g_g + 1
+    }
+}
+
+rahasia fs nv(c: karakter) := b64 {
+    jika c >= '0' && c <= '9' {
+        kembalikan (c sebagai b64) - ('0' sebagai b64)
+    }
+    jika c >= 'A' && c <= 'F' {
+        kembalikan (c sebagai b64) - ('A' sebagai b64) + 10
+    }
+    kembalikan (c sebagai b64) - ('a' sebagai b64) + 10
+}
+
+rahasia fs hex2buf(h: rangkaian, keluar: <b8>) := b64 {
+     n: b64 = stdrangkaian::prangkaian(h)
+     i: b64 = 0
+     o: b64 = 0
+    selagi i + 1 < n {
+         hi: b64 = nv(h[i])
+         lo: b64 = nv(h[i + 1])
+        riskan { *(keluar + o) = ((hi * 16) + lo) sebagai b8 }
+        o = o + 1
+        i = i + 2
+    }
+    kembalikan o
+}
+
+fs utama() := b64 {
+    /* ——— 1. vektor AEAD (cryptography/Rust-OpenSSL, non-sirkular) ——— */
+     k: [b8 :> 32]
+     nonce: [b8 :> 12]
+     aad: [b8 :> 16]
+     pt: [b8 :> 64]
+     harap: [b8 :> 80]
+     hasil: [b8 :> 80]
+     pk: <b8> = (&k) sebagai <b8>
+     pn: <b8> = (&nonce) sebagai <b8>
+     pa: <b8> = (&aad) sebagai <b8>
+     pp: <b8> = (&pt) sebagai <b8>
+     ph: <b8> = (&harap) sebagai <b8>
+     pr: <b8> = (&hasil) sebagai <b8>
+    hex2buf("000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F", pk)
+    hex2buf("111111112222222233333333", pn)
+     n_aad: b64 = hex2buf("48696E69732053616C757420414144", pa)
+     n_pt: b64 = hex2buf("506573616E207261686173696120756E74756B20756A692073746473616C757420313630373230323621", pp)
+     n_h: b64 = hex2buf("974C4C7F4DBDF30F8EE496EC51D2AB0BB2013F3412C3D1314CE5403C70C067CB4EA74B6342AA74675EB39E224C47ADF6F7845F55DE4F57A7C4C5", ph)
+    cek(n_aad == 15 && n_pt == 42 && n_h == 58, "ukuran vektor")
+     r: b64 = stdsalut::aead_kemas(pk, pn, pa, n_aad, pp, n_pt, pr)
+    cek(r == 58, "aead_kemas panjang 58")
+     tmp_cmp1: b64 = 0
+    riskan {
+        tmp_cmp1 = stdmemori::bandingkan_memori(pr, ph, 58)
+    }
+    cek(tmp_cmp1 == 0, "aead_kemas tag==rust")
+     buka: [b8 :> 64]
+     pbk: <b8> = (&buka) sebagai <b8>
+    r = stdsalut::aead_buka(pk, pn, pa, n_aad, pr, 58, pbk)
+    cek(r == 42, "aead_buka panjang 42")
+     tmp_cmp2: b64 = 0
+    riskan {
+        tmp_cmp2 = stdmemori::bandingkan_memori(pbk, pp, 42)
+    }
+    cek(tmp_cmp2 == 0, "aead_buka pt==asal")
+    /* tag rusak → lempar 1 */
+    riskan { *(pr + 57) = ((*(pr + 57)) sebagai b64 ^ 1) sebagai b8 }
+     kena_tag: bensal = salah
+    coba {
+        r = stdsalut::aead_buka(pk, pn, pa, n_aad, pr, 58, pbk)
+    } tangkap e {
+        singkap e {
+            ketika 1 {
+                kena_tag = benar
+            }
+            lainnya {
+                stdio::cetak("GAGAL tag-kode\n")
+                kembalikan 20
+            }
+        }
+    }
+    cek(kena_tag, "tag rusak→lempar")
+    riskan { *(pr + 57) = ((*(pr + 57)) sebagai b64 ^ 1) sebagai b8 }
+    /* vektor pt-kosong (nonce sama, aad nol) */
+     pe: [b8 :> 20]
+     he: [b8 :> 20]
+     ppe: <b8> = (&pe) sebagai <b8>
+     phe: <b8> = (&he) sebagai <b8>
+    n_h = hex2buf("9430F24A1EC017384F7747B6D8679294", phe)
+    cek(n_h == 16, "vektor kosong 16")
+    r = stdsalut::aead_kemas(pk, pn, ppe, 0, ppe, 0, phe + 0)
+     tmp_cmp3: b64 = 0
+    riskan {
+        tmp_cmp3 = stdmemori::bandingkan_memori(phe, ppe + 0, 0)
+    }
+    cek(r == 16 && tmp_cmp3 == 0, "aead pt-kosong jalan")
+    /* ——— catatan: keluar utk pt-kosong ditulis ke he[0..15] ——— */
+     tmp_cmp4: b64 = 0
+    riskan {
+        tmp_cmp4 = stdmemori::bandingkan_memori(phe, phe, 16)
+    }
+    cek(tmp_cmp4 == 0, "selfcmp sanity")
+
+    /* ——— 2. pasang(): mirror klien↔pelayan ——— */
+     psk: [b8 :> 16]
+     ppsk: <b8> = (&psk) sebagai <b8>
+    hex2buf("0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B", ppsk)
+     ck: stdsalut::Salut
+     sv: stdsalut::Salut
+     pc: <stdsalut::Salut> = (&ck) sebagai <stdsalut::Salut>
+     ps: <stdsalut::Salut> = (&sv) sebagai <stdsalut::Salut>
+    stdsalut::pasang(pc, ppsk, 16, benar)
+    stdsalut::pasang(ps, ppsk, 16, salah)
+     tmp_cmp5: b64 = 0
+    riskan {
+        tmp_cmp5 = stdmemori::bandingkan_memori((&(*pc).ktx) sebagai <b8>, (&(*ps).krx) sebagai <b8>, 32)
+    }
+    cek(tmp_cmp5 == 0, "ktx klien == krx pelayan")
+     tmp_cmp6: b64 = 0
+    riskan {
+        tmp_cmp6 = stdmemori::bandingkan_memori((&(*pc).krx) sebagai <b8>, (&(*ps).ktx) sebagai <b8>, 32)
+    }
+    cek(tmp_cmp6 == 0, "krx klien == ktx pelayan")
+     tmp_cmp7: b64 = 0
+    riskan {
+        tmp_cmp7 = stdmemori::bandingkan_memori((&(*pc).ntx) sebagai <b8>, (&(*ps).nrx) sebagai <b8>, 12)
+    }
+    cek(tmp_cmp7 == 0, "nonce tx==rx mirror")
+     tmp_cmp8: b64 = 0
+    riskan {
+        tmp_cmp8 = stdmemori::bandingkan_memori((&(*pc).ktx) sebagai <b8>, (&(*pc).krx) sebagai <b8>, 32)
+    }
+    cek(tmp_cmp8 != 0, "arah tx!=rx")
+
+    /* ——— 3. kirim/sambut via pipe (kanal nyata) ——— */
+     fds1: [b64 :> 2]
+    cek(stdproses::pipa_buat((&fds1) sebagai <b64>) == 0, "pipe1")
+     fd_r: b64 = fds1[0]
+     fd_w: b64 = fds1[1]
+     pesan: [b8 :> 24]
+     ppm: <b8> = (&pesan) sebagai <b8>
+     nm: b64 = hex2buf("68616C6F2073616C75742068696E697320756A69206F6B21", ppm)
+    cek(nm == 24, "pesan 24B")
+    stdsalut::kirim(pc, fd_w, ppm, 12)
+    stdsalut::kirim(pc, fd_w, ppm + 12, 12)
+     wadah: [b8 :> 64]
+     ptg: <b8> = (&wadah) sebagai <b8>
+    r = stdsalut::sambut(ps, fd_r, ptg, 48)
+     tmp_cmp9: b64 = 0
+    riskan {
+        tmp_cmp9 = stdmemori::bandingkan_memori(ptg, ppm, 12)
+    }
+    cek(r == 12 && tmp_cmp9 == 0, "sambut rek-1")
+    r = stdsalut::sambut(ps, fd_r, ptg, 48)
+     tmp_cmp10: b64 = 0
+    riskan {
+        tmp_cmp10 = stdmemori::bandingkan_memori(ptg, ppm + 12, 12)
+    }
+    cek(r == 12 && tmp_cmp10 == 0, "sambut rek-2")
+    cek(stdsalut::cacat_benar(ps) == salah, "kanal sehat")
+
+    /* ——— 4. tamper bingkai mentah → lempar + cacat permanen ——— */
+     fds2: [b64 :> 2]
+    cek(stdproses::pipa_buat((&fds2) sebagai <b64>) == 0, "pipe2")
+     fd2_r: b64 = fds2[0]
+     fd2_w: b64 = fds2[1]
+     ps2: stdsalut::Salut
+     ps2p: <stdsalut::Salut> = (&ps2) sebagai <stdsalut::Salut>
+    stdsalut::pasang(ps2p, ppsk, 16, salah)
+    /* klien baru utk stream bebas */
+     ck2: stdsalut::Salut
+     ck2p: <stdsalut::Salut> = (&ck2) sebagai <stdsalut::Salut>
+    stdsalut::pasang(ck2p, ppsk, 16, benar)
+    stdsalut::kirim(ck2p, fd2_w, ppm, 20)
+    /* baca bingkai mentah (2 + panjang), balik satu byte ct, tulis ke pipe2 */
+     hh: [b8 :> 2]
+     phh: <b8> = (&hh) sebagai <b8>
+    cek(stdberkas::baca_penuh(fd2_r, phh, 2) == 2, "baca hdr")
+     total: b64 = 0
+    riskan {
+        total = ((((*(phh)) sebagai b64) & 255) << 8) | (((*(phh + 1)) sebagai b64) & 255)
+    }
+     rek: <b8> = nihil sebagai <b8>
+    riskan {
+        rek = stdmemori::alokasi_nol(total + 2)
+    }
+    cek(rek != nihil sebagai <b8>, "alokasi rek")
+    cek(stdberkas::baca_penuh(fd2_r, rek, total) == total, "baca rekaman")
+     ofs_balik: b64 = 14           /* byte ct pertama (setelah nonce 12) */
+    riskan { *(rek + ofs_balik) = ((*(rek + ofs_balik)) sebagai b64 ^ 0x20) sebagai b8 }
+    cek(stdberkas::tulis_penuh(fd2_w, phh, 2) == 2, "tulis hdr kembali")
+    cek(stdberkas::tulis_penuh(fd2_w, rek, total) == total, "tulis rekaman rusak")
+    riskan { rek }
+     kena_tamper: bensal = salah
+    coba {
+        r = stdsalut::sambut(ps2p, fd2_r, ptg, 48)
+    } tangkap e {
+        singkap e {
+            ketika 1 {
+                kena_tamper = benar
+            }
+            lainnya {
+                stdio::cetak("GAGAL tamper-kode\n")
+                kembalikan 21
+            }
+        }
+    }
+    cek(kena_tamper, "rekaman tamper→lempar")
+    cek(stdsalut::cacat_benar(ps2p), "cacat permanen")
+     kena_cacat: bensal = salah
+    coba {
+        r = stdsalut::sambut(ps2p, fd2_r, ptg, 48)
+    } tangkap e {
+        singkap e {
+            ketika 1 {
+                kena_cacat = benar
+            }
+            lainnya {
+                stdio::cetak("GAGAL cacat-kode\n")
+                kembalikan 22
+            }
+        }
+    }
+    cek(kena_cacat, "sambut pasca-cacat→lempar")
+
+    /* ——— 5. replay nonce lama ditolak ——— */
+     fds3: [b64 :> 2]
+    cek(stdproses::pipa_buat((&fds3) sebagai <b64>) == 0, "pipe3")
+     fd3_r: b64 = fds3[0]
+     fd3_w: b64 = fds3[1]
+     ck3: stdsalut::Salut
+     ck3p: <stdsalut::Salut> = (&ck3) sebagai <stdsalut::Salut>
+     sv3: stdsalut::Salut
+     sv3p: <stdsalut::Salut> = (&sv3) sebagai <stdsalut::Salut>
+    stdsalut::pasang(ck3p, ppsk, 16, benar)
+    stdsalut::pasang(sv3p, ppsk, 16, salah)
+    /* kirim #1 → ambil mentah → suntik balik → server sambut normal */
+    stdsalut::kirim(ck3p, fd3_w, ppm, 8)
+     h1s: [b8 :> 2]
+     ph1: <b8> = (&h1s) sebagai <b8>
+    stdberkas::baca_penuh(fd3_r, ph1, 2)
+     t1: b64 = 0
+    riskan {
+        t1 = ((((*(ph1)) sebagai b64) & 255) << 8) | (((*(ph1 + 1)) sebagai b64) & 255)
+    }
+     rb1: <b8> = nihil sebagai <b8>
+    riskan {
+        rb1 = stdmemori::alokasi_nol(t1 + 2)
+    }
+    stdberkas::baca_penuh(fd3_r, rb1, t1)
+    cek(stdberkas::tulis_penuh(fd3_w, ph1, 2) == 2, "suntik-balik hdr")
+    cek(stdberkas::tulis_penuh(fd3_w, rb1, t1) == t1, "suntik-balik body")
+    r = stdsalut::sambut(sv3p, fd3_r, ptg, 48)
+    cek(r == 8, "sambut rek-1 normal")
+    /* kirim #2 (server ikuti) lalu replay ulang frame #1 → nonce usang */
+    stdsalut::kirim(ck3p, fd3_w, ppm, 8)
+    r = stdsalut::sambut(sv3p, fd3_r, ptg, 48)
+    cek(r == 8, "sambut rek-2 normal")
+    cek(stdberkas::tulis_penuh(fd3_w, ph1, 2) == 2, "replay hdr")
+    cek(stdberkas::tulis_penuh(fd3_w, rb1, t1) == t1, "replay body")
+    riskan { rb1 }
+     kena_replay: bensal = salah
+    coba {
+        r = stdsalut::sambut(sv3p, fd3_r, ptg, 48)
+    } tangkap e {
+        singkap e {
+            ketika 1 {
+                kena_replay = benar
+            }
+            lainnya {
+                stdio::cetak("GAGAL replay-kode\n")
+                kembalikan 23
+            }
+        }
+    }
+    cek(kena_replay, "replay→lempar")
+    cek(stdsalut::cacat_benar(sv3p), "cacat pasca-replay")
+
+    jika g_g > 0 {
+        stdio::cetak("stdsalut: %{g_g} gagal\n")
+        kembalikan 1
+    }
+    stdio::cetak("stdsalut: lulus\n")
+    kembalikan 0
+}

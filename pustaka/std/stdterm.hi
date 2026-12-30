@@ -1,0 +1,99 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Kontrol terminal dasar (mode mentah, ukuran layar, pembacaan tombol). */
+
+
+butuh "../internal/low/osport"
+
+
+kekal TIOCGWINSZ: b64 = 21523
+
+
+fs ukuran(fd: b64, baris_keluar: <b64>, kolom_keluar: <b64>) := bensal {
+    w: [b8 :> 8]
+    p: <b8> = (&w) sebagai <b8>
+    i: b64 = 0
+    selagi i < 8 {
+        riskan { *(p + i) = 0 sebagai b8 }
+        i = i + 1
+    }
+    r: b64 = osport::__ioctl(fd, TIOCGWINSZ, p)
+    jika r != 0 {
+        kembalikan salah
+    }
+    ba: b64 = 0
+    bo: b64 = 0
+    ka: b64 = 0
+    ko: b64 = 0
+    riskan {
+        ba = (*p) sebagai b64
+        bo = (*(p + 1)) sebagai b64
+        ka = (*(p + 2)) sebagai b64
+        ko = (*(p + 3)) sebagai b64
+    }
+    baris: b64 = (ba & 255) + ((bo & 255) * 256)
+    kolom: b64 = (ka & 255) + ((ko & 255) * 256)
+    jika baris_keluar != nihil sebagai <b64> {
+        *baris_keluar = baris
+    }
+    jika kolom_keluar != nihil sebagai <b64> {
+        *kolom_keluar = kolom
+    }
+    kembalikan benar
+}
+
+
+fs lebar(fd: b64) := b64 {
+    k: b64 = 0
+    b: b64 = 0
+    pk: <b64> = (&k) sebagai <b64>
+    pb: <b64> = (&b) sebagai <b64>
+    jika ukuran(fd, pb, pk) == salah {
+        kembalikan 0
+    }
+    kembalikan k
+}
+
+
+fs tinggi(fd: b64) := b64 {
+    k: b64 = 0
+    b: b64 = 0
+    pk: <b64> = (&k) sebagai <b64>
+    pb: <b64> = (&b) sebagai <b64>
+    jika ukuran(fd, pb, pk) == salah {
+        kembalikan 0
+    }
+    kembalikan b
+}
+
+
+fs lebar_stdout(cadangan: b64) := b64 {
+    k: b64 = lebar(1)
+    jika k == 0 {
+        kembalikan cadangan
+    }
+    kembalikan k
+}
+
+
+fs adalah_tty(fd: b64) := bensal {
+    k: b64 = 0
+    b: b64 = 0
+    pk: <b64> = (&k) sebagai <b64>
+    pb: <b64> = (&b) sebagai <b64>
+    kembalikan ukuran(fd, pb, pk)
+}

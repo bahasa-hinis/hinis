@@ -1,0 +1,51 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+fs simpan(buf: <rangkaian>, s: rangkaian) := kosong {
+    riskan {
+        *(buf) = s
+    }
+}
+
+fs utama() := b64 {
+     m1: b64 = 0
+     m2: b64 = 0
+    riskan {
+         x: rangkaian = ""
+         i: b64 = 0
+        m1 = stdmemori::profil_alokasi() - stdmemori::profil_bebas()
+        selagi i < 1000 {
+            x = stdrangkaian::gabung("nilai ", "panjang sekali")
+            i = i + 1
+        }
+        m2 = stdmemori::profil_alokasi() - stdmemori::profil_bebas()
+        stdio::cetak("VAR-assign delta=%{m2 - m1}\n")
+        m1 = m2
+        i = 0
+        selagi i < 1000 {
+             s: rangkaian = stdrangkaian::gabung("nilai ", "panjang sekali")
+            simpan(&x, s)
+            i = i + 1
+        }
+        m2 = stdmemori::profil_alokasi() - stdmemori::profil_bebas()
+        stdio::cetak("DEREF-store delta=%{m2 - m1}\n")
+    }
+    kembalikan 0
+}

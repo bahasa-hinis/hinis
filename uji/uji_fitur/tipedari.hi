@@ -1,0 +1,104 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+/*
+ * uji/x86_64/tipedari.hi — L6-D kontrak string tipedari(x).
+ *
+ * Aturan (docs/ADR_INTRINSIK_DAN_METHOD.md § tipedari):
+ *   - skalar / tip bawaan → nama sumber (`b64`, `tb8`, `a64`, `bensal`, …)
+ *   - penunjuk<T> → teks anotasi penuh (`penunjuk<b64>`)
+ *   - susunan[T :> N] → encode `susunan_N_<elemen>` (bersarang diizinkan)
+ *   - irisan[T] → `irisan_<T>` (atau bare bila tanpa elemen bernama)
+ *   - struktur / enum / gabungan bernama → nama tipe
+ *   - gagal resolve → `"tipe tidak dikenal"`
+ */
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+enum Warna {
+    Merah,
+    Hijau
+}
+
+gabungan Hasil {
+    Ok | b64
+    Err | rangkaian
+}
+
+fs utama() := b64 {
+    /* Skalar bertanda / takbertanda / apung / lain. */
+     a: b64 = 10
+    jika stdrangkaian::erangkaian(tipedari(a), "b64") == salah { kembalikan 1 }
+
+     i8v: b8 = 1
+    jika stdrangkaian::erangkaian(tipedari(i8v), "b8") == salah { kembalikan 11 }
+     u8v: tb8 = 1
+    jika stdrangkaian::erangkaian(tipedari(u8v), "tb8") == salah { kembalikan 12 }
+     f: a64 = 1.0
+    jika stdrangkaian::erangkaian(tipedari(f), "a64") == salah { kembalikan 13 }
+    /* Hindari init `sebagai` di sini — residual terpisah: tipedari(var)
+     * setelah `fana x: T = e sebagai T` masih bisa gagal resolve nama tip. */
+     f32v: a32 = 1.0
+    jika stdrangkaian::erangkaian(tipedari(f32v), "a32") == salah { kembalikan 14 }
+
+     s: rangkaian = "hi"
+    jika stdrangkaian::erangkaian(tipedari(s), "rangkaian") == salah { kembalikan 2 }
+
+     b: bensal = benar
+    jika stdrangkaian::erangkaian(tipedari(b), "bensal") == salah { kembalikan 21 }
+     c: karakter = 'A'
+    jika stdrangkaian::erangkaian(tipedari(c), "karakter") == salah { kembalikan 22 }
+
+    /* penunjuk<T> — anotasi penuh (tanpa cast init; lihat catatan a32 di atas). */
+     p: <b64> = nihil
+    jika stdrangkaian::erangkaian(tipedari(p), "penunjuk<b64>") == salah { kembalikan 23 }
+
+    /* Susunan: encode susunan_N_T (+ nested). */
+     arr: [b64 :> 2] = [1, 2]
+    jika stdrangkaian::erangkaian(tipedari(arr), "susunan_2_b64") == salah { kembalikan 3 }
+
+     arr3: [b64 :> 3]
+    jika stdrangkaian::erangkaian(tipedari(arr3), "susunan_3_b64") == salah { kembalikan 31 }
+
+     arr2: [[b64 :> 2] :> 2]
+    jika stdrangkaian::erangkaian(tipedari(arr2), "susunan_2_susunan_2_b64") == salah { kembalikan 32 }
+
+     arrs: [Titik :> 2]
+    jika stdrangkaian::erangkaian(tipedari(arrs), "susunan_2_Titik") == salah { kembalikan 33 }
+
+    /* Irisansus. */
+     ir: irisan[b64]
+    jika stdrangkaian::erangkaian(tipedari(ir), "irisan_b64") == salah { kembalikan 34 }
+
+    /* Struktur / enum / gabungan bernama. */
+     t: Titik = Titik{ x: 1, y: 2 }
+    jika stdrangkaian::erangkaian(tipedari(t), "Titik") == salah { kembalikan 4 }
+
+     w: Warna
+    jika stdrangkaian::erangkaian(tipedari(w), "Warna") == salah { kembalikan 41 }
+
+     h: Hasil = Hasil{ Ok: 1 }
+    jika stdrangkaian::erangkaian(tipedari(h), "Hasil") == salah { kembalikan 42 }
+
+    stdio::cetak("tipedari: ok")
+    kembalikan 0
+}

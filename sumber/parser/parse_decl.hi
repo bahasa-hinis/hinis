@@ -1,0 +1,2616 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai deklarasi tingkat atas (fungsi, struktur, enum, perilaku, konstanta, global). */
+
+butuh "../ast/token"
+butuh "../ast/ast"
+butuh "../ast/types"
+butuh "../ast/types_kind"
+butuh "../lexer/lexer"
+butuh "./parse_expr"
+butuh "./parse_stmt"
+butuh "./helpers_parser"
+butuh "../util/util"
+butuh "../ast/ast_codegen_access"
+butuh "../diag/diag"
+butuh "../modul/modul_loader_kind"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+kekal UKURAN_FUNGSI_BYTE: b64            = ukurandari(ast::Fungsi)
+kekal UKURAN_PARAMETER_BYTE: b64         = ukurandari(ast::Parameter)
+kekal UKURAN_INFO_FIELD_BYTE: b64        = ukurandari(ast::InfoField)
+kekal UKURAN_VARIAN_ENUM_BYTE: b64       = ukurandari(ast::VarianEnum)
+kekal UKURAN_VARIAN_GABUNGAN_BYTE: b64   = ukurandari(ast::VarianGabungan)
+kekal UKURAN_DEFINISI_STRUKTUR_BYTE: b64 = ukurandari(ast::DefinisiStruktur)
+kekal UKURAN_DEFINISI_ENUM_BYTE: b64     = ukurandari(ast::DefinisiEnum)
+kekal UKURAN_DEFINISI_GABUNGAN_BYTE: b64 = ukurandari(ast::DefinisiGabungan)
+
+g_fn_param_destruct_arr: [b64 :> 64]
+g_fn_param_destruct_count: b64 = 0
+
+fs fn_param_destruct_pastikan_alokasi() := kosong {
+}
+
+
+fs _program_tambah_deklarasi(prog: <b8>, d: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika d == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_deklarasi sebagai b64
+        jika n >= parse_stmt::MAKS_DEKLARASI_PER_MODUL {
+            diag::diag_fatal((*p).nama_berkas, "", "terlalu banyak deklarasi dalam satu modul")
+            kembalikan
+        }
+        kap: b64 = (*p).kapasitas_deklarasi sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kap * 2
+            jika kap_baru < 8 {
+                kap_baru = 8
+            }
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).deklarasi != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).deklarasi, n * 8)
+                }
+                stdmemori::bebaskan((*p).deklarasi)
+            }
+            (*p).deklarasi = arr_baru
+            (*p).kapasitas_deklarasi = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).deklarasi, n) sebagai <b64>
+        (*dest) = d sebagai b64
+        (*p).jumlah_deklarasi = (n + 1)
+    }
+}
+
+
+fs sebagai_pt(raw: <b8>) := <parse_stmt::ParserTerhubung> {
+
+    kembalikan raw sebagai <parse_stmt::ParserTerhubung>
+}
+
+
+fs deklarasi_baru(jenis_ord: b64) := <b8> {
+
+    kembalikan parse_stmt::instruksi_baru(jenis_ord)
+}
+
+
+fs deklarasi_bebaskan(d: <b8>) := kosong {
+    parse_stmt::instruksi_bebaskan(d)
+}
+
+
+fs fungsi_baru() := <b8> {
+    sz_fn: b64 = util::ukuran_wajib(UKURAN_FUNGSI_BYTE, "Fungsi")
+    slot: <b8> = stdmemori::alokasi_nol(sz_fn)
+    riskan {
+        f: <ast::Fungsi> = slot sebagai <ast::Fungsi>
+        (*f).nama                = ""
+        (*f).mangled             = ""
+        (*f).nama_berkualifikasi = ""
+        (*f).nama_link           = ""
+        (*f).parameter           = nihil sebagai <b8>
+        (*f).jumlah_parameter    = 0
+        (*f).tubuh               = nihil sebagai <b8>
+        (*f).jumlah_instruksi    = 0
+        (*f).tipe_kembalian      = types::KOSONG
+        (*f).nama_tipe_kembalian = ""
+        (*f).nama_tipe_channel   = ""
+        (*f).apakah_utama        = salah
+        (*f).apakah_luar         = salah
+        (*f).apakah_c            = salah
+        (*f).apakah_impor        = salah
+        (*f).apakah_rahasia      = salah
+        (*f).nama_berkas         = ""
+        (*f).jumlah_param_generik = 0
+        (*f).nama_param_generik  = nihil sebagai <b8>
+    }
+
+    kembalikan slot
+}
+
+
+fs fungsi_bebaskan(f: <b8>) := kosong {
+    jika f == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        x: <ast::Fungsi> = f sebagai <ast::Fungsi>
+        parse_stmt::blok_bebaskan((*x).tubuh)
+        (*x).tubuh = nihil sebagai <b8>
+        jika (*x).parameter != (nihil sebagai <b8>) {
+            np: b64 = (*x).jumlah_parameter sebagai b64
+            pi: b64 = 0
+            selagi pi < np {
+                pslot: <b64> = util::slot_pada((*x).parameter, pi) sebagai <b64>
+                jika (*pslot) != 0 {
+                    stdmemori::bebaskan((*pslot) sebagai <b8>)
+                }
+                pi = pi + 1
+            }
+            stdmemori::bebaskan((*x).parameter)
+            (*x).parameter = nihil sebagai <b8>
+        }
+    }
+    stdmemori::bebaskan(f)
+}
+
+
+fs tipe_kembalian_dari_nama(nama_tipe: rangkaian, apakah_utama: bensal) := types::JenisTipeData {
+    jika nama_tipe.panjang() == 0 {
+        jika apakah_utama {
+
+            kembalikan types::B64
+        }
+
+        kembalikan types::KOSONG
+    }
+    td: types::JenisTipeData = types_kind::teks_ke_tipe(nama_tipe)
+    jika td != types::TIDAK_DIKETAHUI {
+
+        kembalikan td
+    }
+    jika nama_tipe.panjang() > 0 {
+
+        kembalikan types::TIDAK_DIKETAHUI
+    }
+    jika apakah_utama {
+
+        kembalikan types::B64
+    }
+
+    kembalikan types::KOSONG
+}
+
+
+fs _program_tambah_definisi_struktur(prog: <b8>, ds: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika ds == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_struktur sebagai b64
+        kap: b64 = (*p).kapasitas_struktur sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kap * 2
+            jika kap_baru < 8 {
+                kap_baru = 8
+            }
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).definisi_struktur != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).definisi_struktur, n * 8)
+                }
+                stdmemori::bebaskan((*p).definisi_struktur)
+            }
+            (*p).definisi_struktur = arr_baru
+            (*p).kapasitas_struktur = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).definisi_struktur, n) sebagai <b64>
+        (*dest) = ds sebagai b64
+        (*p).jumlah_struktur = (n + 1)
+    }
+}
+
+
+fs _program_tambah_definisi_enum(prog: <b8>, de: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika de == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_enum sebagai b64
+        kap: b64 = (*p).kapasitas_enum sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kap * 2
+            jika kap_baru < 8 {
+                kap_baru = 8
+            }
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).definisi_enum != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).definisi_enum, n * 8)
+                }
+                stdmemori::bebaskan((*p).definisi_enum)
+            }
+            (*p).definisi_enum = arr_baru
+            (*p).kapasitas_enum = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).definisi_enum, n) sebagai <b64>
+        (*dest) = de sebagai b64
+        (*p).jumlah_enum = (n + 1)
+    }
+}
+
+
+fs _program_tambah_definisi_gabungan(prog: <b8>, dg: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika dg == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_gabungan sebagai b64
+        kap: b64 = (*p).kapasitas_gabungan sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kap * 2
+            jika kap_baru < 8 {
+                kap_baru = 8
+            }
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).definisi_gabungan != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).definisi_gabungan, n * 8)
+                }
+                stdmemori::bebaskan((*p).definisi_gabungan)
+            }
+            (*p).definisi_gabungan = arr_baru
+            (*p).kapasitas_gabungan = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).definisi_gabungan, n) sebagai <b64>
+        (*dest) = dg sebagai b64
+        (*p).jumlah_gabungan = (n + 1)
+    }
+}
+
+
+fs info_field_baru(csv_field: rangkaian) := <b8> {
+    sz_if: b64 = util::ukuran_wajib(parse_decl::UKURAN_INFO_FIELD_BYTE, "InfoField")
+    slot: <b8> = stdmemori::alokasi_nol(sz_if)
+    riskan {
+        f: <ast::InfoField> = slot sebagai <ast::InfoField>
+        idx_koma: b64 = stdrangkaian::indeks_dari(csv_field, ":")
+        jika idx_koma != ((0 sebagai b64) - 1) {
+            n: b64 = csv_field.panjang()
+            (*f).nama = stdrangkaian::salin_subrangkaian(csv_field, 0, idx_koma)
+            (*f).nama_tipe = stdrangkaian::salin_subrangkaian(csv_field, idx_koma + 1, n - idx_koma - 1)
+            (*f).jenis = tipe_kembalian_dari_nama((*f).nama_tipe, salah) sebagai b64
+        } lainnya {
+            (*f).nama = stdrangkaian::salin_rangkaian(csv_field)
+            (*f).nama_tipe = ""
+            (*f).jenis = types::TIDAK_DIKETAHUI sebagai b64
+        }
+        (*f).offset = 0
+        (*f).apakah_susunan = salah
+        (*f).apakah_susunan_dinamis = salah
+        (*f).ukuran_susunan = 0
+        (*f).nama_tipe_elemen_susunan = ""
+        (*f).tipe_elemen_susunan = types::TIDAK_DIKETAHUI sebagai b64
+    }
+
+    kembalikan slot
+}
+
+
+fs definisi_struktur_dari_instruksi(ins: <b8>) := <b8> {
+    jika ins == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <b8>
+    }
+    sz_ds: b64 = util::ukuran_wajib(UKURAN_DEFINISI_STRUKTUR_BYTE, "DefinisiStruktur")
+    slot: <b8> = stdmemori::alokasi_nol(sz_ds)
+    riskan {
+        ds: <ast::DefinisiStruktur> = slot sebagai <ast::DefinisiStruktur>
+        x: <ast::Instruksi> = ins sebagai <ast::Instruksi>
+        (*ds).nama = (*x).nama
+        (*ds).baris = (*x).baris
+        (*ds).kolom = (*x).kolom
+        (*ds).apakah_rahasia = (*x).apakah_rahasia
+
+        nama_asli: rangkaian = (*x).nama
+        pos_lt: b64 = stdrangkaian::indeks_dari(nama_asli, "<")
+        jika pos_lt != ((0 sebagai b64) - 1) {
+            nama_bersih: rangkaian = stdrangkaian::salin_subrangkaian(nama_asli, 0, pos_lt)
+            (*ds).nama = nama_bersih
+
+            pos_gt: b64 = stdrangkaian::indeks_dari(nama_asli, ">")
+            jika pos_gt > pos_lt + 1 {
+                isi_generik: rangkaian = stdrangkaian::salin_subrangkaian(
+                    nama_asli, pos_lt + 1, pos_gt - pos_lt - 1
+                )
+                n_param: b64 = helpers_parser::hitung_elemen_koma(isi_generik)
+                jika n_param > 0 {
+                    arr_param: <b8> = stdmemori::alokasi_nol(n_param * 8)
+                    ip: b64 = 0
+                    selagi ip < n_param {
+                        param: rangkaian = helpers_parser::elemen_koma(isi_generik, ip)
+                        dest: <b64> = util::slot_pada(arr_param, ip) sebagai <b64>
+                        (*dest) = stdrangkaian::salin_rangkaian(param) sebagai b64
+                        ip = ip + 1
+                    }
+                    (*ds).param_generik = arr_param
+                    (*ds).jumlah_generik = n_param
+                } lainnya {
+                    (*ds).param_generik = nihil sebagai <b8>
+                    (*ds).jumlah_generik = 0
+                }
+            } lainnya {
+                (*ds).param_generik = nihil sebagai <b8>
+                (*ds).jumlah_generik = 0
+            }
+        } lainnya {
+            (*ds).param_generik = nihil sebagai <b8>
+            (*ds).jumlah_generik = 0
+        }
+
+        csv: rangkaian = (*x).jalur
+        n_field: b64 = helpers_parser::hitung_elemen_koma(csv)
+        jika csv.panjang() == 0 {
+            n_field = 0
+        }
+        arr_bidang: <b8> = stdmemori::alokasi_nol(n_field * 8)
+        idx: b64 = 0
+        selagi idx < n_field {
+            elem: rangkaian = helpers_parser::elemen_koma(csv, idx)
+            field: <b8> = info_field_baru(elem)
+            dest: <b64> = util::slot_pada(arr_bidang, idx) sebagai <b64>
+            (*dest) = field sebagai b64
+            idx = idx + 1
+        }
+        (*ds).bidang = arr_bidang
+        (*ds).jumlah_bidang = n_field
+        (*ds).kapasitas_bidang = n_field
+        (*ds).metode = nihil sebagai <b8>
+        (*ds).jumlah_metode = 0
+        (*ds).kapasitas_metode = 0
+        csv_pr: rangkaian = (*x).nama_tipe
+        n_pr: b64 = 0
+        jika csv_pr.panjang() > 0 {
+            n_pr = helpers_parser::hitung_elemen_koma(csv_pr)
+        }
+        jika n_pr > 0 {
+            arr_pr: <b8> = stdmemori::alokasi_nol(n_pr * 8)
+            ip: b64 = 0
+            selagi ip < n_pr {
+                pn: rangkaian = helpers_parser::elemen_koma(csv_pr, ip)
+                dest: <b64> = util::slot_pada(arr_pr, ip) sebagai <b64>
+                (*dest) = stdrangkaian::salin_rangkaian(pn) sebagai b64
+                ip = ip + 1
+            }
+            (*ds).perilaku_diadopsi = arr_pr
+            (*ds).jumlah_perilaku = n_pr
+        } lainnya {
+            (*ds).perilaku_diadopsi = nihil sebagai <b8>
+            (*ds).jumlah_perilaku = 0
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs varian_enum_baru(nama: rangkaian, nilai: b64, eksplisit: bensal) := <b8> {
+    sz_ve: b64 = util::ukuran_wajib(UKURAN_VARIAN_ENUM_BYTE, "VarianEnum")
+    slot: <b8> = stdmemori::alokasi_nol(sz_ve)
+    riskan {
+        v: <ast::VarianEnum> = slot sebagai <ast::VarianEnum>
+        (*v).nama = stdrangkaian::salin_rangkaian(nama)
+        (*v).nilai = nilai
+        (*v).apakah_eksplisit = eksplisit
+    }
+
+    kembalikan slot
+}
+
+
+fs definisi_enum_dari_instruksi(ins: <b8>) := <b8> {
+    jika ins == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <b8>
+    }
+    sz_de: b64 = util::ukuran_wajib(UKURAN_DEFINISI_ENUM_BYTE, "DefinisiEnum")
+    slot: <b8> = stdmemori::alokasi_nol(sz_de)
+    riskan {
+        de: <ast::DefinisiEnum> = slot sebagai <ast::DefinisiEnum>
+        x: <ast::Instruksi> = ins sebagai <ast::Instruksi>
+        (*de).nama = (*x).nama
+        (*de).nama_modul = ""
+        (*de).baris = (*x).baris
+        (*de).kolom = (*x).kolom
+        (*de).apakah_rahasia = (*x).apakah_rahasia
+        (*de).varian = nihil sebagai <b8>
+        (*de).jumlah_varian = 0
+        (*de).kapasitas_varian = 0
+        (*de).nilai_selanjutnya = 0
+    }
+
+    kembalikan slot
+}
+
+
+fs definisi_enum_tambah_varian(de: <b8>, nama: rangkaian, nilai: b64) := kosong {
+    jika de == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        def: <ast::DefinisiEnum> = de sebagai <ast::DefinisiEnum>
+        n: b64 = (*def).jumlah_varian
+        kap: b64 = (*def).kapasitas_varian
+        jika n >= kap {
+            kap_baru: b64 = kap * 2
+            jika kap == 0 {
+                kap_baru = 4
+            }
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika n > 0 && (*def).varian != (nihil sebagai <b8>) {
+                stdmemori::salin_memori(arr_baru, (*def).varian, n * 8)
+            }
+            jika (*def).varian != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*def).varian)
+            }
+            (*def).varian = arr_baru
+            (*def).kapasitas_varian = kap_baru
+        }
+        v: <b8> = varian_enum_baru(nama, nilai, benar)
+        dest: <b64> = util::slot_pada((*def).varian, n) sebagai <b64>
+        (*dest) = v sebagai b64
+        (*def).jumlah_varian = (n + 1)
+        (*def).nilai_selanjutnya = nilai + 1
+    }
+}
+
+
+fs definisi_gabungan_dari_instruksi(ins: <b8>) := <b8> {
+    jika ins == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <b8>
+    }
+    sz_dg: b64 = util::ukuran_wajib(UKURAN_DEFINISI_GABUNGAN_BYTE, "DefinisiGabungan")
+    slot: <b8> = stdmemori::alokasi_nol(sz_dg)
+    stdmemori::isi_memori(slot, 0 sebagai b8, sz_dg)
+    riskan {
+        dg: <ast::DefinisiGabungan> = slot sebagai <ast::DefinisiGabungan>
+        x: <ast::Instruksi> = ins sebagai <ast::Instruksi>
+        (*dg).nama = (*x).nama
+        (*dg).baris = (*x).baris
+        (*dg).kolom = (*x).kolom
+        (*dg).apakah_rahasia = (*x).apakah_rahasia
+        (*dg).varian = nihil sebagai <b8>
+        (*dg).jumlah_varian = 0
+        (*dg).kapasitas_varian = 0
+    }
+
+    kembalikan slot
+}
+
+
+fs parameter_baru(nama: rangkaian, tip: rangkaian) := <b8> {
+    sz_pm: b64 = util::ukuran_wajib(UKURAN_PARAMETER_BYTE, "Parameter")
+    slot: <b8> = stdmemori::alokasi_nol(sz_pm)
+    stdmemori::isi_memori(slot, 0 sebagai b8, sz_pm)
+    riskan {
+        p: <ast::Parameter> = slot sebagai <ast::Parameter>
+        tip_bersih: rangkaian = tip
+        kekal_p: bensal = salah
+        jika stdrangkaian::mulai_dengan(tip, "kekal|") {
+            kekal_p = benar
+            n_tip: b64 = tip.panjang()
+            jika n_tip > 6 {
+                tip_bersih = stdrangkaian::salin_subrangkaian(tip, 6, n_tip - 6)
+            } lainnya {
+                tip_bersih = ""
+            }
+        }
+        (*p).nama            = nama
+        (*p).nama_tipe       = tip_bersih
+        (*p).tipe_data       = tipe_kembalian_dari_nama(tip_bersih, salah)
+        (*p).baris           = 0
+        (*p).apakah_fana     = salah
+        (*p).apakah_kekal    = kekal_p
+        (*p).apakah_penunjuk = salah
+        jika stdrangkaian::erangkaian(tip_bersih, "penunjuk") {
+            (*p).apakah_penunjuk = benar
+        }
+        jika stdrangkaian::mulai_dengan(tip_bersih, "penunjuk") {
+            p_lt: b64 = stdrangkaian::indeks_dari(tip_bersih, "<")
+            p_gt: b64 = stdrangkaian::indeks_dari(tip_bersih, ">")
+            jika p_lt >= 0 && p_gt > p_lt + 1 {
+                p_dalam: rangkaian = stdrangkaian::salin_subrangkaian(tip_bersih, p_lt + 1, p_gt - p_lt - 1)
+                jika p_dalam.panjang() > 0 {
+                    (*p).tipe_dasar_penunjuk = types_kind::teks_ke_tipe(p_dalam)
+                }
+            }
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs instruksi_ke_fungsi(s: <b8>) := <b8> {
+    jika s == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <b8>
+    }
+    slot: <b8> = fungsi_baru()
+    riskan {
+        fn: <ast::Fungsi> = slot sebagai <ast::Fungsi>
+        nama_ins: rangkaian = ast_codegen_access::instr_nama(s)
+        tubuh_ins: <b8> = ast_codegen_access::instr_tubuh(s)
+        nama_tipe_ins: rangkaian = ast_codegen_access::instr_nama_tipe(s)
+        (*fn).nama = nama_ins
+        (*fn).baris = ast_codegen_access::instr_baris(s)
+        (*fn).kolom = ast_codegen_access::instr_kolom(s)
+        (*fn).tubuh = tubuh_ins
+        ast_codegen_access::instr_set_tubuh(s, nihil sebagai <b8>)
+        (*fn).apakah_utama = salah
+        (*fn).apakah_c = salah
+        jika stdrangkaian::erangkaian(nama_ins, "utama") {
+            (*fn).apakah_utama = benar
+        }
+        jika stdrangkaian::mulai_dengan(nama_ins, "__hinis_") {
+            (*fn).apakah_c = benar
+        }
+        jika stdrangkaian::mulai_dengan(nama_ins, "__internal_hinis_host_") {
+            (*fn).apakah_c = benar
+        }
+        jika stdrangkaian::mulai_dengan(nama_ins, "__internal_hinis_") {
+            (*fn).apakah_c = benar
+        }
+        jalur: rangkaian = ast_codegen_access::instr_jalur(s)
+        np: b64 = 0
+        jika jalur.panjang() > 0 {
+            np = helpers_parser::hitung_elemen_koma_dalam(jalur)
+        }
+        jika np >= 1 {
+            names: rangkaian = ""
+            parr: <b8> = stdmemori::alokasi_nol(np * 8)
+            pi: b64 = 0
+            selagi pi < np {
+                pot: rangkaian = helpers_parser::elemen_koma_dalam(jalur, pi)
+                nm: rangkaian = pot
+                tip: rangkaian = ""
+                idx_at: b64 = stdrangkaian::indeks_dari(pot, "@")
+                jika idx_at != ((0 sebagai b64) - 1) {
+                    n_p: b64 = pot.panjang()
+                    nm = stdrangkaian::salin_subrangkaian(pot, 0, idx_at)
+                    tip = stdrangkaian::salin_subrangkaian(pot, idx_at + 1, n_p - idx_at - 1)
+                }
+                pslot: <b64> = util::slot_pada(parr, pi) sebagai <b64>
+                (*pslot) = parameter_baru(nm, tip) sebagai b64
+                jika pi == 0 {
+                    names = nm
+                } lainnya {
+                    names = helpers_parser::gabung_koma(names, nm)
+                }
+                pi = pi + 1
+            }
+            (*fn).parameter = parr
+            idx: b64 = stdrangkaian::indeks_dari(names, ",")
+            jika idx != ((0 sebagai b64) - 1) {
+                n_j: b64 = names.panjang()
+                (*fn).nama_link = stdrangkaian::salin_subrangkaian(names, 0, idx)
+                (*fn).nama_berkualifikasi = stdrangkaian::salin_subrangkaian(
+                    names,
+                    idx + 1,
+                    n_j - idx - 1
+                )
+                (*fn).jumlah_parameter = np
+            } lainnya {
+                (*fn).nama_link = names
+                (*fn).jumlah_parameter = 1
+            }
+            (*fn).nama_berkas = ""
+        }
+        (*fn).nama_tipe_kembalian = nama_tipe_ins
+        (*fn).tipe_kembalian = tipe_kembalian_dari_nama(nama_tipe_ins, (*fn).apakah_utama)
+        tip_ch: rangkaian = ast_codegen_access::instr_abi_ffi(s)
+        jika stdrangkaian::erangkaian(tip_ch, "C") {
+            tip_ch = ""
+        }
+        (*fn).nama_tipe_channel = tip_ch
+        ast_codegen_access::instr_set_abi_ffi(s, "")
+    }
+    riskan {
+        ins_ab: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        fn_ab: <ast::Fungsi> = slot sebagai <ast::Fungsi>
+        (*fn_ab).abaikan_warning = (*ins_ab).abaikan_warning
+        (*fn_ab).melempar_tanda = (*ins_ab).melempar_tanda
+        (*fn_ab).apakah_rahasia = (*ins_ab).apakah_rahasia
+        csv_g: rangkaian = (*ins_ab).generik_csv
+        jika csv_g.panjang() > 0 {
+            n_g: b64 = helpers_parser::hitung_elemen_koma_dalam(csv_g)
+            jika n_g > 0 {
+                arr_g: <b8> = stdmemori::alokasi_nol(n_g * 8)
+                ig: b64 = 0
+                selagi ig < n_g {
+                    elm: rangkaian = helpers_parser::elemen_koma_dalam(csv_g, ig)
+                    sl_g: <b64> = util::slot_pada(arr_g, ig) sebagai <b64>
+                    (*sl_g) = stdrangkaian::salin_rangkaian(elm) sebagai b64
+                    ig = ig + 1
+                }
+                (*fn_ab).jumlah_param_generik = n_g
+                (*fn_ab).nama_param_generik = arr_g
+            }
+        }
+    }
+
+    kembalikan slot
+}
+
+
+fs lewat_nama_berkualifikasi(raw: <b8>) := kosong {
+    _nm: rangkaian = baca_nama_berkualifikasi(raw)
+}
+
+
+fs baca_nama_berkualifikasi(raw: <b8>) := rangkaian {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    jika parse_stmt::lapor_modul_kata_kunci(pt) {
+
+        kembalikan ""
+    }
+    nama: rangkaian = ""
+    v: b64 = parse_stmt::pt_jenis(pt)
+    jika v == (token::PENGENAL sebagai b64) || v == (token::KATA_KUNCI sebagai b64) {
+        nama = parse_stmt::pt_nilai(pt)
+        parse_stmt::parser_maju(pt)
+        selagi parse_stmt::pt_jenis(pt) == (token::TITIK_DUA_GANDA sebagai b64) {
+            parse_stmt::parser_maju(pt)
+            v2: b64 = parse_stmt::pt_jenis(pt)
+            jika v2 == (token::PENGENAL sebagai b64) || v2 == (token::KATA_KUNCI sebagai b64) {
+                nama = parse_stmt::pt_nilai(pt)
+                parse_stmt::parser_maju(pt)
+            }
+        }
+    }
+
+    kembalikan nama
+}
+
+
+fs lewat_anotasi_tipe(raw: <b8>) := kosong {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    jika parse_stmt::lapor_modul_kata_kunci(pt) {
+
+        kembalikan
+    }
+    riskan {
+        v0: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+        jika v0 == (token::PENGENAL sebagai b64) || v0 == (token::KATA_KUNCI sebagai b64) {
+            nm0: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            jika stdrangkaian::erangkaian(nm0, "struktur") {
+                parse_stmt::parser_maju(pt)
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+                    parse_stmt::parser_maju(pt)
+                }
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                    dalam_st: b64 = 0
+                    selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+                        jt_st: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                        jika jt_st == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                            dalam_st = dalam_st + 1
+                        }
+                        jika jt_st == (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                            dalam_st = dalam_st - 1
+                            parse_stmt::parser_maju(pt)
+                            jika dalam_st == 0 {
+                                hentikan
+                            }
+                            lanjutkan
+                        }
+                        parse_stmt::parser_maju(pt)
+                    }
+                }
+                kembalikan
+            }
+            jika stdrangkaian::erangkaian(nm0, "kekal") {
+                parse_stmt::parser_maju(pt)
+                lewat_anotasi_tipe(raw)
+
+                kembalikan
+            }
+            _buang: rangkaian = parse_stmt::baca_encode_tip_saat_ini(pt, 1)
+
+            kembalikan
+        }
+    }
+}
+
+
+fs baca_anotasi_tipe_nama(raw: <b8>) := rangkaian {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    tip: rangkaian = ""
+    riskan {
+        v0: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+        jika v0 == (token::PENGENAL sebagai b64) || v0 == (token::KATA_KUNCI sebagai b64) {
+            tip = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            parse_stmt::parser_maju(pt)
+            jika stdrangkaian::erangkaian(tip, "kekal") {
+                vk: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                jika vk == (token::PENGENAL sebagai b64) || vk == (token::KATA_KUNCI sebagai b64) {
+                    tip = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                    parse_stmt::parser_maju(pt)
+                }
+            }
+            tip = parse_stmt::baca_lanjut_encode_tip(pt, tip, 1)
+        } lain jika v0 == (token::KURUNG_BUKA sebagai b64) {
+            suf_tup: rangkaian = parse_stmt::baca_suffix_tupel_dalam(pt, 1, 1)
+            jika suf_tup.panjang() > 0 {
+                tip = stdrangkaian::gabung("tupel", suf_tup)
+            }
+        } lain jika v0 == (token::KURUNG_SIKU_BUKA sebagai b64) {
+            tip = parse_stmt::baca_encode_susunan_dalam(pt, 1, 1)
+        } lain jika v0 == (token::LEBIH_KECIL sebagai b64) || v0 == (token::GESER_KIRI sebagai b64) {
+            tip = parse_stmt::baca_encode_tip_saat_ini(pt, 1)
+        } lainnya {
+            lewat_anotasi_tipe(raw)
+        }
+    }
+
+    kembalikan tip
+}
+
+
+fs isi_param0_dan_lewat(raw: <b8>, ins: <b8>) := kosong {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    riskan {
+        ast_codegen_access::instr_set_jalur(ins, "")
+        ast_codegen_access::instr_set_baris(ins, 0)
+    }
+    v0: b64 = parse_stmt::pt_jenis(pt)
+    jika v0 != (token::KURUNG_BUKA sebagai b64) {
+
+
+        kembalikan
+    }
+    parse_stmt::parser_maju(pt)
+    n_param: b64 = 0
+    baru_koma: bensal = salah
+    jalan: bensal = benar
+    selagi jalan {
+        jika parse_stmt::pt_selesai(pt) {
+            parse_stmt::parser_lapor(pt, "Diharapkan ')' setelah daftar parameter")
+            jalan = salah
+        } lainnya {
+            v: b64 = parse_stmt::pt_jenis(pt)
+            jika v == (token::KURUNG_TUTUP sebagai b64) {
+                parse_stmt::parser_maju(pt)
+                jalan = salah
+            } lain jika v == (token::BARIS_BARU sebagai b64) {
+                parse_stmt::parser_maju(pt)
+            } lain jika v == (token::KOMA sebagai b64) {
+                jika n_param == 0 || baru_koma {
+                    parse_stmt::parser_lapor(pt, "Koma tidak valid pada daftar parameter")
+                }
+                baru_koma = benar
+                parse_stmt::parser_maju(pt)
+            } lainnya {
+                nm: rangkaian = ""
+                nama_dari_kw: bensal = salah
+                param_kekal: bensal = salah
+                is_tupel_param: bensal = salah
+                csv_tupel_param: rangkaian = ""
+                jika v == (token::PENGENAL sebagai b64) || v == (token::KATA_KUNCI sebagai b64) {
+                    nm0: rangkaian = parse_stmt::pt_nilai(pt)
+                    jika stdrangkaian::erangkaian(nm0, "kekal") {
+                        parse_stmt::parser_maju(pt)
+                        v_after: b64 = parse_stmt::pt_jenis(pt)
+                        jika v_after == (token::PENGENAL sebagai b64) {
+                            nm = parse_stmt::pt_nilai(pt)
+                            parse_stmt::parser_maju(pt)
+                            nama_dari_kw = salah
+                            param_kekal = benar
+                        } lain jika v_after == (token::KATA_KUNCI sebagai b64) {
+                            nm = parse_stmt::pt_nilai(pt)
+                            parse_stmt::parser_maju(pt)
+                            nama_dari_kw = benar
+                            param_kekal = benar
+                        } lain jika v_after == (token::KURUNG_BUKA sebagai b64) {
+                            param_kekal = benar
+                            is_tupel_param = benar
+                        } lainnya {
+                            nm = nm0
+                            nama_dari_kw = benar
+                        }
+                    } lainnya {
+                        nm = nm0
+                        parse_stmt::parser_maju(pt)
+                        jika v == (token::KATA_KUNCI sebagai b64) {
+                            nama_dari_kw = benar
+                        }
+                    }
+                } lain jika v == (token::KURUNG_BUKA sebagai b64) {
+                    is_tupel_param = benar
+                } lainnya {
+                    q1_teks_pd: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                    parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(
+                        q1_teks_pd, "nama parameter"))
+                    selagi parse_stmt::pt_selesai(pt) == 0 {
+                        j_px: b64 = parse_stmt::pt_jenis(pt)
+                        jika j_px == (token::KOMA sebagai b64) {
+                            hentikan
+                        }
+                        jika j_px == (token::KURUNG_TUTUP sebagai b64) {
+                            hentikan
+                        }
+                        parse_stmt::parser_maju(pt)
+                    }
+                }
+
+                jika is_tupel_param {
+                    parse_stmt::parser_maju(pt)
+                    selagi parse_stmt::pt_jenis(pt) != (token::KURUNG_TUTUP sebagai b64) && parse_stmt::pt_selesai(pt) == 0 {
+                        nm_elem: rangkaian = ""
+                        jika parse_stmt::pt_jenis(pt) == (token::PENGENAL sebagai b64) || parse_stmt::pt_jenis(pt) == (token::KATA_KUNCI sebagai b64) {
+                            nm_elem = parse_stmt::pt_nilai(pt)
+                            jika parse_stmt::pt_jenis(pt) == (token::KATA_KUNCI sebagai b64) {
+                                parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(nm_elem, "nama parameter"))
+                            }
+                            parse_stmt::parser_maju(pt)
+                        }
+                        jika csv_tupel_param.panjang() == 0 {
+                            csv_tupel_param = stdrangkaian::salin_rangkaian(nm_elem)
+                        } lainnya {
+                            csv_tupel_param = stdrangkaian::gabung(stdrangkaian::gabung(csv_tupel_param, ","), nm_elem)
+                        }
+                        parse_stmt::parser_lewat_baris_baru(pt)
+                        jika parse_stmt::pt_jenis(pt) == (token::KOMA sebagai b64) {
+                            parse_stmt::parser_maju(pt)
+                            parse_stmt::parser_lewat_baris_baru(pt)
+                        } lainnya {
+                            hentikan
+                        }
+                    }
+                    jika parse_stmt::pt_jenis(pt) == (token::KURUNG_TUTUP sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                    }
+                    nm = stdrangkaian::gabung(stdrangkaian::gabung(stdrangkaian::gabung("__hinis_fp_", stdrangkaian::b64_ke_rangkaian(ast_codegen_access::instr_baris(ins), 10)), "_"), stdrangkaian::b64_ke_rangkaian(n_param, 10))
+                }
+
+                jika nm.panjang() > 0 {
+                    jika stdrangkaian::erangkaian(nm, "target") {
+                        parse_stmt::parser_lapor(
+                            pt,
+                            "'target' adalah kata kunci (hanya target.* di kondisi @@jika)"
+                        )
+                        nm = ""
+                    } lain jika stdrangkaian::erangkaian(nm, "diri") {
+                        jika n_param != 0 {
+                            parse_stmt::parser_lapor(
+                                pt,
+                                "'diri' hanya boleh sebagai parameter pertama (receiver)"
+                            )
+                            nm = ""
+                        }
+                    } lain jika nama_dari_kw {
+                        q1_kw: rangkaian = helpers_parser::pesan_pengenal_buruk(
+                            nm, "nama parameter")
+                        parse_stmt::parser_lapor(pt, q1_kw)
+
+                    }
+                }
+
+                jika nm.panjang() > 0 {
+                    riskan {
+                        jika n_param == 0 {
+                            ast_codegen_access::instr_set_jalur(ins, nm)
+                        } lainnya {
+                            cur: rangkaian = ast_codegen_access::instr_jalur(ins)
+                            ast_codegen_access::instr_set_jalur(ins, helpers_parser::gabung_koma(cur, nm))
+                        }
+                    }
+                    n_param = n_param + 1
+                    baru_koma = salah
+
+                    tip: rangkaian = ""
+                    jika parse_stmt::pt_jenis(pt) == (token::TITIK_DUA sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                        tip = baca_anotasi_tipe_nama(raw)
+                        jika tip.panjang() > 0 {
+                            tip_enc: rangkaian = tip
+                            jika param_kekal {
+                                tip_enc = stdrangkaian::gabung("kekal|", tip)
+                            }
+                            riskan {
+                                cur2: rangkaian = ast_codegen_access::instr_jalur(ins)
+                                s1: rangkaian = stdrangkaian::gabung(cur2, "@")
+                                ast_codegen_access::instr_set_jalur(ins, stdrangkaian::gabung(s1, tip_enc))
+                            }
+                            parse_stmt::var_tip_tambah(pt, nm, tip)
+                        } lainnya {
+                            parse_stmt::parser_lapor(pt, "Diharapkan tipe data setelah ':'")
+                        }
+                    } lainnya {
+                        jika is_tupel_param {
+                            tip = "tupel"
+                            tip_enc_t: rangkaian = tip
+                            jika param_kekal {
+                                tip_enc_t = stdrangkaian::gabung("kekal|", tip)
+                            }
+                            riskan {
+                                cur2_t: rangkaian = ast_codegen_access::instr_jalur(ins)
+                                s1_t: rangkaian = stdrangkaian::gabung(cur2_t, "@")
+                                ast_codegen_access::instr_set_jalur(ins, stdrangkaian::gabung(s1_t, tip_enc_t))
+                            }
+                            parse_stmt::var_tip_tambah(pt, nm, tip)
+                        } lainnya {
+                            parse_stmt::parser_lapor(pt, "Diharapkan ':' setelah pengenal pada parameter")
+                        }
+                    }
+                    jika is_tupel_param {
+                        fn_param_destruct_pastikan_alokasi()
+                        jika g_fn_param_destruct_count < 64 {
+                            stmt_d: <b8> = parse_stmt::buat_instruksi_destruktur_tupel(csv_tupel_param, nm, tip, ast_codegen_access::instr_baris(ins), 0)
+                            jika param_kekal {
+                                riskan {
+                                    xd: <ast::Instruksi> = stmt_d sebagai <ast::Instruksi>
+                                    (*xd).abi_ffi = "kekal"
+                                }
+                            }
+                            g_fn_param_destruct_arr[g_fn_param_destruct_count] = stmt_d sebagai b64
+                            g_fn_param_destruct_count = g_fn_param_destruct_count + 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    riskan {
+        jika ast_codegen_access::instr_jenis(ins) == (ast::INSTRUKSI_LUAR sebagai b64) {
+            ast_codegen_access::instr_set_nparam(ins, n_param)
+        } lainnya {
+            ast_codegen_access::instr_set_baris(ins, n_param)
+        }
+    }
+}
+
+
+fs lewat_daftar_parameter(raw: <b8>) := kosong {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    riskan {
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) != (token::KURUNG_BUKA sebagai b64) {
+
+            kembalikan
+        }
+        parse_stmt::parser_maju(pt)
+        selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_TUTUP sebagai b64) {
+                parse_stmt::parser_maju(pt)
+                hentikan
+            }
+            parse_stmt::parser_maju(pt)
+        }
+    }
+}
+
+
+kekal KONTEKS_FS_BIASA: b64    = 0
+kekal KONTEKS_FS_STRUKTUR: b64 = 1
+kekal KONTEKS_FS_PERILAKU: b64 = 2
+
+fs sebutan_konteks_fs(k: b64) := rangkaian {
+    jika k == KONTEKS_FS_STRUKTUR {
+        kembalikan "metode struktur"
+    }
+    jika k == KONTEKS_FS_PERILAKU {
+        kembalikan "metode perilaku"
+    }
+    kembalikan "fungsi"
+}
+
+
+fs parse_fungsi_konteks(raw: <b8>, konteks: b64) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    baris_d: b64 = parse_stmt::ringkas_baris(parse_stmt::ringkas_dari(pt))
+    kolom_d: b64 = parse_stmt::ringkas_kolom(parse_stmt::ringkas_dari(pt))
+    jika parse_stmt::apakah_kata(pt, "fs") {
+        parse_stmt::parser_maju(pt)
+    }
+
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_BLOK sebagai b64)
+    riskan {
+        x_pos: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x_pos).baris = baris_d
+        (*x_pos).kolom = kolom_d
+    }
+    baris_fs: b64 = ast_codegen_access::instr_baris(s)
+    tubuh: <b8> = nihil sebagai <b8>
+
+    nama_fn: rangkaian = ""
+    v0: b64 = parse_stmt::pt_jenis(pt)
+    jika v0 == (token::PENGENAL sebagai b64) {
+        nama_fn = parse_stmt::pt_nilai(pt)
+        parse_stmt::parser_maju(pt)
+    } lainnya {
+        jika v0 == (token::KATA_KUNCI sebagai b64) {
+            parse_stmt::parser_lapor(pt, helpers_parser::pesan_kw_nama_deklarasi(parse_stmt::pt_nilai(pt)))
+            parse_stmt::parser_maju(pt)
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah 'fs'")
+        }
+    }
+    v1: b64 = parse_stmt::pt_jenis(pt)
+    csv_gen: rangkaian = ""
+    gen_bersih: bensal = benar
+    jika v1 == (token::LEBIH_KECIL sebagai b64) {
+        tingkat_gen: b64 = 0
+        jalan_gen: bensal = benar
+        selagi jalan_gen {
+            jika parse_stmt::pt_selesai(pt) {
+                jalan_gen = salah
+            } lainnya {
+                vg: b64 = parse_stmt::pt_jenis(pt)
+                jika vg == (token::LEBIH_KECIL sebagai b64) {
+                    tingkat_gen = tingkat_gen + 1
+                    jika tingkat_gen > 1 {
+                        gen_bersih = salah
+                    }
+                    parse_stmt::parser_maju(pt)
+                } lain jika vg == (token::LEBIH_BESAR sebagai b64) {
+                    tingkat_gen = tingkat_gen - 1
+                    parse_stmt::parser_maju(pt)
+                    jika tingkat_gen == 0 {
+                        jalan_gen = salah
+                    }
+                } lain jika vg == (token::GESER_KANAN sebagai b64) {
+                    tingkat_gen = tingkat_gen - 2
+                    parse_stmt::parser_maju(pt)
+                    jika tingkat_gen <= 0 {
+                        jalan_gen = salah
+                    }
+                    gen_bersih = salah
+                } lain jika vg == (token::PENGENAL sebagai b64) && tingkat_gen == 1 {
+                    nm_g: rangkaian = parse_stmt::pt_nilai(pt)
+                    jika helpers_parser::apakah_kata_kunci(nm_g) {
+                        parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(nm_g, "parameter tipe generik"))
+                        gen_bersih = salah
+                    } lainnya {
+                        jika csv_gen.panjang() > 0 {
+                            csv_gen = stdrangkaian::gabung(csv_gen, ",")
+                        }
+                        csv_gen = stdrangkaian::gabung(csv_gen, nm_g)
+                    }
+                    parse_stmt::parser_maju(pt)
+                } lain jika vg == (token::KATA_KUNCI sebagai b64) && tingkat_gen == 1 {
+                    nm_kw_g: rangkaian = parse_stmt::pt_nilai(pt)
+                    parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(nm_kw_g, "parameter tipe generik"))
+                    gen_bersih = salah
+                    parse_stmt::parser_maju(pt)
+                } lainnya {
+                    jika vg != (token::KOMA sebagai b64) {
+                        gen_bersih = salah
+                    }
+                    parse_stmt::parser_maju(pt)
+                }
+            }
+        }
+        jika gen_bersih == salah {
+            csv_gen = ""
+        }
+    }
+
+    riskan {
+        ast_codegen_access::instr_set_nama(s, nama_fn)
+        ast_codegen_access::instr_set_nama_tipe(s, "")
+        ast_codegen_access::instr_set_jalur(s, "")
+        jika csv_gen.panjang() > 0 {
+            x_gen: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            (*x_gen).generik_csv = stdrangkaian::salin_rangkaian(csv_gen)
+        }
+    }
+
+    jika parse_stmt::pt_jenis(pt) != (token::KURUNG_BUKA sebagai b64) {
+        parse_stmt::parser_lapor(pt, "Diharapkan '(' setelah nama fungsi")
+    }
+    g_fn_param_destruct_count = 0
+    isi_param0_dan_lewat(raw, s)
+    ast_codegen_access::instr_set_baris(s, baris_fs)
+
+    target_fs: rangkaian = sebutan_konteks_fs(konteks)
+    tipe_ret: rangkaian = ""
+    v2: b64 = parse_stmt::pt_jenis(pt)
+    jika v2 == (token::TITIK_DUA_SAMA sebagai b64) || v2 == (token::PANAH sebagai b64) || v2 == (token::SAMA_DENGAN sebagai b64) {
+        jika v2 == (token::PANAH sebagai b64) {
+            msg_panah: rangkaian = stdrangkaian::gabung("simbol '->' khusus untuk lambda — gunakan ':=' untuk tipe kembalian ", target_fs)
+            parse_stmt::parser_lapor(pt, msg_panah)
+        } lain jika v2 == (token::SAMA_DENGAN sebagai b64) {
+            msg_sama: rangkaian = stdrangkaian::gabung("simbol '=' tidak valid untuk tipe kembalian ", target_fs)
+            msg_sama = stdrangkaian::gabung(msg_sama, " — gunakan ':='")
+            parse_stmt::parser_lapor(pt, msg_sama)
+        }
+        parse_stmt::parser_maju(pt)
+        v3: b64 = parse_stmt::pt_jenis(pt)
+        jika v3 == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+            tipe_ret = "kosong"
+        } lainnya {
+            jika v3 == (token::PENGENAL sebagai b64) || v3 == (token::KATA_KUNCI sebagai b64) {
+                tipe_ret = baca_anotasi_tipe_nama(raw)
+                jika tipe_ret.panjang() == 0 {
+                    parse_stmt::parser_lapor(pt, "Diharapkan tipe hasil atau '{' setelah ':='")
+                }
+            } lain jika v3 == (token::KURUNG_BUKA sebagai b64) {
+                tipe_ret = baca_anotasi_tipe_nama(raw)
+                jika tipe_ret.panjang() == 0 {
+                    parse_stmt::parser_lapor(pt, "Diharapkan tipe hasil setelah ':='")
+                }
+            } lain jika v3 == (token::KURUNG_SIKU_BUKA sebagai b64) {
+                tipe_ret = parse_stmt::baca_encode_susunan_dalam(pt, 1, 1)
+            } lain jika v3 == (token::LEBIH_KECIL sebagai b64) || v3 == (token::GESER_KIRI sebagai b64) {
+                tipe_ret = parse_stmt::baca_encode_tip_saat_ini(pt, 1)
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan tipe hasil atau '{' setelah ':='")
+                lewat_anotasi_tipe(raw)
+            }
+        }
+    } lainnya {
+        msg_harap: rangkaian = stdrangkaian::gabung("Diharapkan ':=' setelah daftar parameter ", target_fs)
+        parse_stmt::parser_lapor(pt, msg_harap)
+    }
+
+    tip_channel: rangkaian = ""
+    jika parse_stmt::pt_jenis(pt) == (token::KIRIM sebagai b64) {
+        parse_stmt::parser_maju(pt)
+        parse_stmt::parser_lewat_baris_baru(pt)
+        tip_channel = baca_anotasi_tipe_nama(raw)
+        jika tip_channel.panjang() == 0 {
+            parse_stmt::parser_lapor(pt, "Diharapkan tipe channel setelah '<-' pada 'fs'")
+        }
+    }
+
+    v4: b64 = parse_stmt::pt_jenis(pt)
+    jika v4 == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+        parse_stmt::parser_tubuh_fungsi_dorong()
+        tubuh = parse_stmt::parse_blok(pt)
+        parse_stmt::parser_tubuh_fungsi_tarik()
+        jika g_fn_param_destruct_count > 0 && tubuh != (nihil sebagai <b8>) {
+            idx_pd: b64 = g_fn_param_destruct_count
+            selagi idx_pd > 0 {
+                idx_pd = idx_pd - 1
+                stmt_pd: <b8> = g_fn_param_destruct_arr[idx_pd] sebagai <b8>
+                parse_stmt::blok_sisip_awal(tubuh, stmt_pd)
+            }
+            g_fn_param_destruct_count = 0
+        }
+    } lainnya {
+        parse_stmt::parser_lapor(pt, "Diharapkan '{' pada tubuh fungsi")
+        g_fn_param_destruct_count = 0
+    }
+    riskan {
+        ast_codegen_access::instr_set_tubuh(s, tubuh)
+        ast_codegen_access::instr_set_nama_tipe(s, tipe_ret)
+        ast_codegen_access::instr_set_abi_ffi(s, tip_channel)
+    }
+
+    kembalikan s
+}
+
+
+fs parse_fungsi(raw: <b8>) := <b8> {
+    kembalikan parse_fungsi_konteks(raw, KONTEKS_FS_BIASA)
+}
+
+
+fs parse_fungsi_luar(raw: <b8>) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    baris_d: b64 = parse_stmt::ringkas_baris(parse_stmt::ringkas_dari(pt))
+    kolom_d: b64 = parse_stmt::ringkas_kolom(parse_stmt::ringkas_dari(pt))
+    jika parse_stmt::apakah_kata(pt, "luar") {
+        parse_stmt::parser_maju(pt)
+    }
+    jika parse_stmt::apakah_kata(pt, "fs") {
+        parse_stmt::parser_maju(pt)
+    } lainnya {
+        parse_stmt::parser_lapor(pt, "Diharapkan 'fs' setelah 'luar'")
+    }
+
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_LUAR sebagai b64)
+    riskan {
+        x_pos: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x_pos).baris = baris_d
+        (*x_pos).kolom = kolom_d
+    }
+    abi: rangkaian = ""
+    jika parse_stmt::pt_jenis(pt) == (token::RANGKAIAN_KATA sebagai b64) {
+        abi = parse_stmt::pt_nilai(pt)
+        parse_stmt::parser_maju(pt)
+        jika stdrangkaian::erangkaian(abi, "C") == salah {
+            parse_stmt::parser_lapor(pt, "Diharapkan \"C\" setelah 'fs' untuk FFI pustaka standar C (atau hilangkan tag untuk simbol user-link)")
+            abi = ""
+        }
+    }
+    riskan {
+        x: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x).abi_ffi = abi
+        (*x).nama = ""
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+            parse_stmt::parser_lapor(pt, helpers_parser::pesan_kw_nama_deklarasi(parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))))
+            parse_stmt::parser_maju(pt)
+        } lainnya {
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+            (*x).nama = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            parse_stmt::parser_maju(pt)
+            selagi parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::TITIK_DUA_GANDA sebagai b64) {
+                parse_stmt::parser_maju(pt)
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) || parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+                    (*x).nama = helpers_parser::gabung_kualifikasi((*x).nama, parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt)))
+                    parse_stmt::parser_maju(pt)
+                }
+            }
+        } lainnya {
+            jika abi.panjang() > 0 {
+                parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah '\"C\"'")
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah 'fs'")
+            }
+        }
+        }
+    }
+    jika parse_stmt::pt_jenis(pt) != (token::KURUNG_BUKA sebagai b64) {
+        parse_stmt::parser_lapor(pt, "Diharapkan '(' setelah nama fungsi")
+    }
+    isi_param0_dan_lewat(raw, s)
+    riskan {
+        tipe_ret: rangkaian = ""
+        v_ret: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+        jika v_ret == (token::TITIK_DUA_SAMA sebagai b64) || v_ret == (token::PANAH sebagai b64) || v_ret == (token::SAMA_DENGAN sebagai b64) {
+            jika v_ret == (token::PANAH sebagai b64) {
+                parse_stmt::parser_lapor(pt, "simbol '->' khusus untuk lambda — gunakan ':=' untuk tipe kembalian fungsi")
+            } lain jika v_ret == (token::SAMA_DENGAN sebagai b64) {
+                parse_stmt::parser_lapor(pt, "simbol '=' tidak valid untuk tipe kembalian fungsi — gunakan ':='")
+            }
+            parse_stmt::parser_maju(pt)
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                parse_stmt::parser_lapor(pt, "luar fs tidak boleh memiliki tubuh")
+                junk_luar: <b8> = parse_stmt::parse_blok_kontrol(pt)
+                parse_stmt::blok_bebaskan(junk_luar)
+                tipe_ret = "kosong"
+            } lain jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) || parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) || parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_BUKA sebagai b64) || parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_SIKU_BUKA sebagai b64) || parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::LEBIH_KECIL sebagai b64) || parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::GESER_KIRI sebagai b64) {
+                tipe_ret = baca_anotasi_tipe_nama(raw)
+                jika tipe_ret.panjang() == 0 {
+                    parse_stmt::parser_lapor(pt, "Diharapkan tipe hasil setelah ':='")
+                }
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                    parse_stmt::parser_lapor(pt, "luar fs tidak boleh memiliki tubuh")
+                    junk_luar2: <b8> = parse_stmt::parse_blok_kontrol(pt)
+                    parse_stmt::blok_bebaskan(junk_luar2)
+                }
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan tipe hasil setelah ':='")
+                lewat_anotasi_tipe(raw)
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                    parse_stmt::parser_lapor(pt, "luar fs tidak boleh memiliki tubuh")
+                    junk_luar3: <b8> = parse_stmt::parse_blok_kontrol(pt)
+                    parse_stmt::blok_bebaskan(junk_luar3)
+                }
+            }
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan ':=' setelah daftar parameter fungsi")
+            tipe_ret = "b64"
+        }
+        x2: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x2).nama_tipe = tipe_ret
+    }
+    jika stdrangkaian::erangkaian(abi, "C") {
+        riskan {
+            prog: <b8> = (*pt).program_sasaran
+            jika prog != nihil sebagai <b8> {
+                p: <ast::Program> = prog sebagai <ast::Program>
+                (*p).butuh_libc = benar
+            }
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs struk_metode_sisip(pt: <parse_stmt::ParserTerhubung>, fn: <b8>) := kosong {
+    jika fn == nihil sebagai <b8> {
+
+        kembalikan
+    }
+    riskan {
+        prog: <b8> = (*pt).program_sasaran
+        jika prog == nihil sebagai <b8> {
+
+            kembalikan
+        }
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_fungsi sebagai b64
+        kap: b64 = (*p).kapasitas_fungsi sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kap * 2
+            jika kap_baru < 8 {
+                kap_baru = 8
+            }
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika n > 0 && (*p).fungsi != (nihil sebagai <b8>) {
+                stdmemori::salin_memori(arr_baru, (*p).fungsi, n * 8)
+            }
+            jika (*p).fungsi != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*p).fungsi)
+            }
+            (*p).fungsi = arr_baru
+            (*p).kapasitas_fungsi = kap_baru
+        }
+        slot: <b64> = util::slot_pada((*p).fungsi, n) sebagai <b64>
+        (*slot) = fn sebagai b64
+        (*p).jumlah_fungsi = n + 1
+    }
+}
+
+
+fs daftarkan_struktur_nested_anon(
+    raw:        <b8>,
+    nama_induk: rangkaian,
+    nama_field: rangkaian,
+    kedalaman:  b64
+) := rangkaian {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    jika kedalaman > (types::MAKS_KEDALAMAN_STRUKTUR sebagai b64) {
+        parse_stmt::parser_lapor(pt, "Kedalaman struktur nested melebihi batas")
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+            dalam0: b64 = 0
+            selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+                jt0: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                jika jt0 == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                    dalam0 = dalam0 + 1
+                }
+                jika jt0 == (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                    dalam0 = dalam0 - 1
+                    parse_stmt::parser_maju(pt)
+                    jika dalam0 == 0 {
+                        hentikan
+                    }
+                    lanjutkan
+                }
+                parse_stmt::parser_maju(pt)
+            }
+        }
+
+        kembalikan ""
+    }
+    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) != (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+        parse_stmt::parser_lapor(pt, "Diharapkan '{' setelah 'struktur' pada tipe field nested")
+
+        kembalikan ""
+    }
+    parse_stmt::parser_maju(pt)
+
+    nama_sint: rangkaian = stdrangkaian::gabung(nama_induk, "__")
+    nama_sint = stdrangkaian::gabung(nama_sint, nama_field)
+
+    jalur_n: rangkaian = ""
+    n_field_n: b64 = 0
+    selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+        parse_stmt::parser_lewat_baris_baru(pt)
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+            parse_stmt::parser_maju(pt)
+            hentikan
+        }
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+            fname: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            parse_stmt::parser_maju(pt)
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::TITIK_DUA sebagai b64) {
+                parse_stmt::parser_maju(pt)
+                tipe_f: rangkaian = baca_anotasi_tipe_nama(raw)
+                jika stdrangkaian::erangkaian(tipe_f, "struktur") {
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                        tipe_f = daftarkan_struktur_nested_anon(raw, nama_sint, fname, kedalaman + 1)
+                    }
+                }
+                jika tipe_f.panjang() > 0 {
+                    n_field_n = n_field_n + 1
+                    jika n_field_n > parse_stmt::MAKS_FIELD_STRUKTUR_PARSER {
+                        parse_stmt::parser_lapor(pt, "field struktur melebihi batas 128")
+                    } lainnya {
+                        entri: rangkaian = stdrangkaian::gabung(fname, ":")
+                        entri = stdrangkaian::gabung(entri, tipe_f)
+                        jika jalur_n.panjang() == 0 {
+                            jalur_n = entri
+                        } lainnya {
+                            jalur_n = helpers_parser::gabung_koma(jalur_n, entri)
+                        }
+                    }
+                } lainnya {
+                    parse_stmt::parser_lapor(pt, "Diharapkan tipe data setelah ':'")
+                }
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan ':' setelah pengenal pada field struktur")
+            }
+            parse_stmt::parser_lewat_baris_baru(pt)
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                parse_stmt::parser_maju(pt)
+            } lain jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) != (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                parse_stmt::parser_lapor(pt, "Diharapkan ',' setelah field struktur")
+            }
+        } lain jika parse_stmt::pt_jenis(pt) == (token::KATA_KUNCI sebagai b64) {
+            kw_txt2: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(kw_txt2, "nama field struktur"))
+            parse_stmt::parser_maju(pt)
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::TITIK_DUA sebagai b64) {
+                parse_stmt::parser_maju(pt)
+                lewat_anotasi_tipe(raw)
+            }
+            parse_stmt::parser_lewat_baris_baru(pt)
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                parse_stmt::parser_maju(pt)
+            }
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan field pada tubuh struktur nested")
+            parse_stmt::parser_maju(pt)
+        }
+    }
+
+    s_n: <b8> = deklarasi_baru(ast::INSTRUKSI_STRUKTUR sebagai b64)
+    riskan {
+        xn: <ast::Instruksi> = s_n sebagai <ast::Instruksi>
+        (*xn).nama = stdrangkaian::salin_rangkaian(nama_sint)
+        (*xn).jalur = jalur_n
+        (*xn).nama_tipe = ""
+    }
+    parse_stmt::struk_tip_tambah(pt, nama_sint)
+    riskan {
+        prog: <b8> = (*pt).program_sasaran
+        jika prog != (nihil sebagai <b8>) {
+            _program_tambah_deklarasi(prog, s_n)
+            ds: <b8> = definisi_struktur_dari_instruksi(s_n)
+            _program_tambah_definisi_struktur(prog, ds)
+        }
+    }
+
+    kembalikan nama_sint
+}
+
+
+fs parse_struktur(raw: <b8>) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    baris_d: b64 = parse_stmt::ringkas_baris(parse_stmt::ringkas_dari(pt))
+    kolom_d: b64 = parse_stmt::ringkas_kolom(parse_stmt::ringkas_dari(pt))
+    jika parse_stmt::apakah_kata(pt, "struktur") {
+        parse_stmt::parser_maju(pt)
+    }
+
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_STRUKTUR sebagai b64)
+    riskan {
+        x_pos: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x_pos).baris = baris_d
+        (*x_pos).kolom = kolom_d
+    }
+    riskan {
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+            x: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            (*x).nama = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            (*x).jalur = ""
+            (*x).nama_tipe = ""
+            parse_stmt::parser_maju(pt)
+
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::LEBIH_KECIL sebagai b64) {
+                isi_g: rangkaian = ""
+                tingkat_gen: b64 = 0
+                selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+                    jt_s: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                    jika jt_s == (token::LEBIH_KECIL sebagai b64) {
+                        tingkat_gen = tingkat_gen + 1
+                        jika tingkat_gen == 1 {
+                            parse_stmt::parser_maju(pt)
+                            lanjutkan
+                        }
+                    }
+                    jika jt_s == (token::GESER_KANAN sebagai b64) {
+                        tingkat_gen = tingkat_gen - 2
+                        parse_stmt::parser_maju(pt)
+                        jika tingkat_gen <= 0 { hentikan }
+                        lanjutkan
+                    }
+                    jika jt_s == (token::LEBIH_BESAR sebagai b64) {
+                        tingkat_gen = tingkat_gen - 1
+                        parse_stmt::parser_maju(pt)
+                        jika tingkat_gen == 0 { hentikan }
+                        lanjutkan
+                    }
+                    jika tingkat_gen >= 1 {
+                        tok_g: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                        jika tingkat_gen == 1 && (jt_s == (token::KATA_KUNCI sebagai b64) || helpers_parser::apakah_kata_kunci(tok_g)) {
+                            parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(tok_g, "parameter tipe generik"))
+                        }
+                        jika jt_s == (token::KOMA sebagai b64) {
+                            isi_g = stdrangkaian::gabung(isi_g, ",")
+                        } lain jika tok_g.panjang() > 0 {
+                            isi_g = stdrangkaian::gabung(isi_g, tok_g)
+                        }
+                    }
+                    parse_stmt::parser_maju(pt)
+                }
+                jika isi_g.panjang() > 0 {
+                    nm_g: rangkaian = stdrangkaian::gabung((*x).nama, "<")
+                    nm_g = stdrangkaian::gabung(nm_g, isi_g)
+                    nm_g = stdrangkaian::gabung(nm_g, ">")
+                    (*x).nama = nm_g
+                }
+            }
+            nm_tip: rangkaian = (*x).nama
+            pos_lt0: b64 = stdrangkaian::indeks_dari(nm_tip, "<")
+            jika pos_lt0 != ((0 sebagai b64) - 1) {
+                jika pos_lt0 > 0 {
+                    parse_stmt::struk_tip_tambah(pt, stdrangkaian::salin_subrangkaian(nm_tip, 0, pos_lt0))
+                }
+            }
+            parse_stmt::struk_tip_tambah(pt, nm_tip)
+        } lainnya {
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+                parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(
+                    parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt)), "nama struktur"))
+                parse_stmt::parser_maju(pt)
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah 'struktur'")
+            }
+        }
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+            parse_stmt::parser_maju(pt)
+            n_field_s: b64 = 0
+            selagi benar {
+                parse_stmt::parser_lewat_baris_baru(pt)
+                jt_st2: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                jika jt_st2 == (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                    parse_stmt::parser_maju(pt)
+                    hentikan
+                }
+                jika jt_st2 == (token::AKHIR_BERKAS sebagai b64) {
+                    parse_stmt::parser_lapor(pt, "Diharapkan '}' untuk menutup struktur")
+                    hentikan
+                }
+                jika parse_stmt::apakah_kata(pt, "fs") {
+                    m: <b8> = parse_fungsi_konteks(raw, KONTEKS_FS_STRUKTUR)
+                    xs: <ast::Instruksi> = s sebagai <ast::Instruksi>
+                    nama_struk: rangkaian = (*xs).nama
+                    pos_mg: b64 = stdrangkaian::indeks_dari(nama_struk, "<")
+                    jika pos_mg != ((0 sebagai b64) - 1) {
+                        jika pos_mg > 0 {
+                            nama_struk = stdrangkaian::salin_subrangkaian(nama_struk, 0, pos_mg)
+                        }
+                    }
+                    fn: <b8> = nihil sebagai <b8>
+                    riskan {
+
+                        xm: <ast::Instruksi> = m sebagai <ast::Instruksi>
+                        non: rangkaian = (*xs).nama
+                        p1: b64 = stdrangkaian::indeks_dari(non, "<")
+                        jika p1 >= 0 {
+                            n_non: b64 = non.panjang()
+                            dalam_m: b64 = 0
+                            p2: b64 = -1
+                            qm: b64 = p1
+                            selagi qm < n_non {
+                                jika non[qm] == '<' {
+                                    dalam_m = dalam_m + 1
+                                } lain jika non[qm] == '>' {
+                                    dalam_m = dalam_m - 1
+                                    jika dalam_m == 0 {
+                                        p2 = qm
+                                        qm = n_non
+                                    }
+                                }
+                                qm = qm + 1
+                            }
+                            jika p2 > p1 {
+                                (*xm).generik_csv = stdrangkaian::salin_subrangkaian(non, p1 + 1, p2 - p1 - 1)
+                            }
+                        }
+                        fn = instruksi_ke_fungsi(m)
+                    }
+                    deklarasi_bebaskan(m)
+                    jika fn != nihil sebagai <b8> {
+                        riskan {
+                            xf: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+                            nm_met: rangkaian = (*xf).nama
+                            mangled: rangkaian = util::util_mangle_nama_fungsi(nama_struk, nm_met)
+                            (*xf).nama = mangled
+                            (*xf).mangled = mangled
+                        }
+                        struk_metode_sisip(pt, fn)
+                    }
+
+                    parse_stmt::parser_lewat_baris_baru(pt)
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                    } lain jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) != (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                        parse_stmt::parser_lapor(pt, "Diharapkan ',' setelah metode struktur")
+                    }
+                } lain jika parse_stmt::apakah_kata(pt, "perilaku") {
+                    parse_stmt::parser_maju(pt)
+                    pn: rangkaian = ""
+                    jn_pn: b64 = parse_stmt::pt_jenis(pt)
+                    jika jn_pn == (token::PENGENAL sebagai b64) || jn_pn == (token::KATA_KUNCI sebagai b64) {
+                        pn = parse_stmt::pt_nilai(pt)
+                        parse_stmt::parser_maju(pt)
+                        selagi parse_stmt::pt_jenis(pt) == (token::TITIK_DUA_GANDA sebagai b64) {
+                            parse_stmt::parser_maju(pt)
+                            vs_pn: b64 = parse_stmt::pt_jenis(pt)
+                            jika vs_pn == (token::PENGENAL sebagai b64) || vs_pn == (token::KATA_KUNCI sebagai b64) {
+                                pn = helpers_parser::gabung_kualifikasi(pn, parse_stmt::pt_nilai(pt))
+                                parse_stmt::parser_maju(pt)
+                            } lainnya {
+                                parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah '::' pada nama perilaku")
+                                hentikan
+                            }
+                        }
+                    }
+                    jika pn.panjang() > 0 {
+                        xs: <ast::Instruksi> = s sebagai <ast::Instruksi>
+                        jika (*xs).nama_tipe.panjang() == 0 {
+                            (*xs).nama_tipe = stdrangkaian::salin_rangkaian(pn)
+                        } lainnya {
+                            (*xs).nama_tipe = helpers_parser::gabung_koma((*xs).nama_tipe, pn)
+                        }
+                    } lainnya {
+                        parse_stmt::parser_lapor(pt, "Diharapkan nama perilaku setelah 'perilaku'")
+                    }
+                    parse_stmt::parser_lewat_baris_baru(pt)
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                        parse_stmt::parser_lapor(pt, "Tidak boleh ada ',' setelah adopsi 'perilaku'")
+                        parse_stmt::parser_maju(pt)
+                    }
+                } lain jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+                    fname: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                    parse_stmt::parser_maju(pt)
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_BUKA sebagai b64) {
+                        parse_stmt::parser_lapor(pt, "Diharapkan 'fs' sebelum metode pada tubuh struktur")
+                        parse_stmt::parser_maju(pt)
+                        selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+                            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_TUTUP sebagai b64) {
+                                parse_stmt::parser_maju(pt)
+                                hentikan
+                            }
+                            parse_stmt::parser_maju(pt)
+                        }
+                        v_st_ret: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                        jika v_st_ret == (token::TITIK_DUA_SAMA sebagai b64) || v_st_ret == (token::PANAH sebagai b64) || v_st_ret == (token::SAMA_DENGAN sebagai b64) {
+                            jika v_st_ret == (token::PANAH sebagai b64) {
+                                parse_stmt::parser_lapor(pt, "simbol '->' khusus untuk lambda — gunakan ':=' untuk tipe kembalian metode struktur")
+                            } lain jika v_st_ret == (token::SAMA_DENGAN sebagai b64) {
+                                parse_stmt::parser_lapor(pt, "simbol '=' tidak valid untuk tipe kembalian metode struktur — gunakan ':='")
+                            }
+                            parse_stmt::parser_maju(pt)
+                            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) != (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                                lewat_anotasi_tipe(raw)
+                            }
+                            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                                junk: <b8> = parse_stmt::parse_blok_kontrol(pt)
+                                parse_stmt::blok_bebaskan(junk)
+                            }
+                        }
+                        parse_stmt::parser_lewat_baris_baru(pt)
+                        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                            parse_stmt::parser_maju(pt)
+                        }
+                    } lain jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::TITIK_DUA sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                        tipe_f: rangkaian = baca_anotasi_tipe_nama(raw)
+                        jika stdrangkaian::erangkaian(tipe_f, "struktur") {
+                            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                                xs0: <ast::Instruksi> = s sebagai <ast::Instruksi>
+                                tipe_f = daftarkan_struktur_nested_anon(raw, (*xs0).nama, fname, 2)
+                            }
+                        }
+                        jika tipe_f.panjang() > 0 {
+                            n_field_s = n_field_s + 1
+                            jika n_field_s > parse_stmt::MAKS_FIELD_STRUKTUR_PARSER {
+                                parse_stmt::parser_lapor(pt, "field struktur melebihi batas 128")
+                            } lainnya {
+                                entri: rangkaian = stdrangkaian::gabung(fname, ":")
+                                entri = stdrangkaian::gabung(entri, tipe_f)
+                                xs: <ast::Instruksi> = s sebagai <ast::Instruksi>
+                                jika (*xs).jalur.panjang() == 0 {
+                                    (*xs).jalur = entri
+                                } lainnya {
+                                    (*xs).jalur = helpers_parser::gabung_koma((*xs).jalur, entri)
+                                }
+                            }
+                        } lainnya {
+                            parse_stmt::parser_lapor(pt, "Diharapkan tipe data setelah ':'")
+                        }
+
+                        parse_stmt::parser_lewat_baris_baru(pt)
+                        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                            parse_stmt::parser_maju(pt)
+                        } lain jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) != (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                            parse_stmt::parser_lapor(pt, "Diharapkan ',' setelah field struktur")
+                        }
+                    } lainnya {
+                        parse_stmt::parser_lapor(pt, "Diharapkan ':' setelah pengenal pada field struktur")
+                    }
+                } lain jika parse_stmt::pt_jenis(pt) == (token::KATA_KUNCI sebagai b64) {
+                    kw_txt: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                    parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(kw_txt, "nama field struktur"))
+                    parse_stmt::parser_maju(pt)
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::TITIK_DUA sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                        lewat_anotasi_tipe(raw)
+                    }
+                    parse_stmt::parser_lewat_baris_baru(pt)
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                    }
+                } lainnya {
+                    parse_stmt::parser_lapor(pt, "Diharapkan field, 'fs', atau 'perilaku' pada tubuh struktur")
+                    parse_stmt::parser_maju(pt)
+                }
+            }
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan '{' setelah nama struktur")
+        }
+    }
+
+    riskan {
+        prog: <b8> = (*pt).program_sasaran
+        jika prog != (nihil sebagai <b8>) {
+            ds: <b8> = definisi_struktur_dari_instruksi(s)
+            _program_tambah_definisi_struktur(prog, ds)
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs parse_enum(raw: <b8>, privat: bensal) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    baris_d: b64 = parse_stmt::ringkas_baris(parse_stmt::ringkas_dari(pt))
+    kolom_d: b64 = parse_stmt::ringkas_kolom(parse_stmt::ringkas_dari(pt))
+    jika parse_stmt::apakah_kata(pt, "enum") {
+        parse_stmt::parser_maju(pt)
+    }
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_ENUM sebagai b64)
+    riskan {
+        x_pos: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x_pos).baris = baris_d
+        (*x_pos).kolom = kolom_d
+    }
+    riskan {
+        x0: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x0).apakah_rahasia = privat
+    }
+    nama_enum: rangkaian = ""
+    de_aktif: <b8> = nihil sebagai <b8>
+    riskan {
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+            x: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            nama_enum = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            (*x).nama = nama_enum
+            parse_stmt::parser_maju(pt)
+            parse_stmt::enum_nama_tip_tambah(pt, nama_enum)
+            de_aktif = definisi_enum_dari_instruksi(s)
+        } lainnya {
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+                parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(
+                    parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt)), "nama enum"))
+                parse_stmt::parser_maju(pt)
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah 'enum'")
+            }
+        }
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+            parse_stmt::parser_maju(pt)
+            next_ord: b64 = 0
+            selagi benar {
+                parse_stmt::parser_lewat_baris_baru(pt)
+                jt_enum: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                jika jt_enum == (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                    parse_stmt::parser_maju(pt)
+                    hentikan
+                }
+                jika jt_enum == (token::AKHIR_BERKAS sebagai b64) {
+                    parse_stmt::parser_lapor(pt, "Diharapkan '}' untuk menutup enum")
+                    hentikan
+                }
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                    parse_stmt::parser_maju(pt)
+                    lanjutkan
+                }
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::BIT_ATAU sebagai b64) {
+                    parse_stmt::parser_lapor(pt, "Diharapkan nama varian pada tubuh enum (payload pakai 'gabungan')")
+                    parse_stmt::parser_maju(pt)
+                    lanjutkan
+                }
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+                    parse_stmt::parser_lapor(pt, helpers_parser::pesan_kw_nama_varian(parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))))
+                    parse_stmt::parser_maju(pt)
+                    lanjutkan
+                }
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+                    nama_v: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                    parse_stmt::parser_maju(pt)
+                    ord_v: b64 = next_ord
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::SAMA_DENGAN sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::ANGKA sebagai b64) {
+                            teks_a: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                            ord_v = helpers_parser::parse_integer_teks(teks_a)
+                            parse_stmt::parser_maju(pt)
+                        } lainnya {
+                            parse_stmt::parser_lapor(pt, "Diharapkan angka setelah '=' pada varian enum")
+                        }
+                    }
+                    jika parse_stmt::enum_tip_varian_enum_sudah_ada(pt, nama_v) {
+                        parse_stmt::parser_lapor(pt, "Nama varian enum sudah dipakai")
+                    } lainnya {
+                        jika de_aktif != (nihil sebagai <b8>) {
+                            riskan {
+                                de_ord: <ast::DefinisiEnum> = de_aktif sebagai <ast::DefinisiEnum>
+                                io_ord: b64 = 0
+                                selagi io_ord < (*de_ord).jumlah_varian {
+                                    sl_ord: <b64> = util::slot_pada((*de_ord).varian, io_ord) sebagai <b64>
+                                    ve_ord: <ast::VarianEnum> = (*sl_ord) sebagai <ast::VarianEnum>
+                                    jika (*ve_ord).nilai == ord_v {
+                                        pesan_od: rangkaian = "ordinal '"
+                                        pesan_od = stdrangkaian::gabung(pesan_od, (*ve_ord).nama)
+                                        pesan_od = stdrangkaian::gabung(pesan_od, "' sudah memakai nilai yang sama — ordinal varian wajib unik")
+                                        parse_stmt::parser_lapor(pt, pesan_od)
+                                        hentikan
+                                    }
+                                    io_ord = io_ord + 1
+                                }
+                            }
+                        }
+                        parse_stmt::enum_tip_tambah_di(pt, nama_enum, nama_v, ord_v)
+                        jika de_aktif != (nihil sebagai <b8>) {
+                            definisi_enum_tambah_varian(de_aktif, nama_v, ord_v)
+                        }
+                    }
+                    next_ord = ord_v + 1
+                    jt_v: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                    jika jt_v != (token::KOMA sebagai b64) && jt_v != (token::KURUNG_KURAWAL_TUTUP sebagai b64) && jt_v != (token::BARIS_BARU sebagai b64) && jt_v != (token::AKHIR_BERKAS sebagai b64) {
+                        parse_stmt::parser_lapor(pt, "Diharapkan ',' atau baris baru setelah nama varian enum")
+                        parse_stmt::parser_maju(pt)
+                    }
+                } lainnya {
+                    parse_stmt::parser_lapor(pt, "Diharapkan nama varian pada tubuh enum")
+                    parse_stmt::parser_maju(pt)
+                }
+                jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                    parse_stmt::parser_maju(pt)
+                }
+            }
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan '{' setelah nama enum")
+        }
+    }
+
+    riskan {
+        prog: <b8> = (*pt).program_sasaran
+        jika prog != (nihil sebagai <b8>) {
+            jika de_aktif != (nihil sebagai <b8>) {
+                _program_tambah_definisi_enum(prog, de_aktif)
+            } lainnya {
+                de: <b8> = definisi_enum_dari_instruksi(s)
+                _program_tambah_definisi_enum(prog, de)
+            }
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs parse_perilaku(raw: <b8>) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    baris_d: b64 = parse_stmt::ringkas_baris(parse_stmt::ringkas_dari(pt))
+    kolom_d: b64 = parse_stmt::ringkas_kolom(parse_stmt::ringkas_dari(pt))
+    jika parse_stmt::apakah_kata(pt, "perilaku") {
+        parse_stmt::parser_maju(pt)
+    }
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_PERILAKU sebagai b64)
+    riskan {
+        x_pos: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x_pos).baris = baris_d
+        (*x_pos).kolom = kolom_d
+    }
+    riskan {
+        nama_pr: rangkaian = ""
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+            x: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            nama_pr = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            (*x).nama = nama_pr
+            parse_stmt::parser_maju(pt)
+        } lainnya {
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+                parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(
+                    parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt)), "nama perilaku"))
+                parse_stmt::parser_maju(pt)
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah 'perilaku'")
+            }
+        }
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+            parse_stmt::parser_maju(pt)
+            selagi benar {
+                parse_stmt::parser_lewat_baris_baru(pt)
+                jt_gab: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                jika jt_gab == (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                    parse_stmt::parser_maju(pt)
+                    hentikan
+                }
+                jika jt_gab == (token::AKHIR_BERKAS sebagai b64) {
+                    parse_stmt::parser_lapor(pt, "Diharapkan '}' untuk menutup gabungan")
+                    hentikan
+                }
+                jika parse_stmt::apakah_kata(pt, "fs") {
+                    m: <b8> = parse_fungsi_konteks(raw, KONTEKS_FS_PERILAKU)
+                    fn: <b8> = instruksi_ke_fungsi(m)
+                    deklarasi_bebaskan(m)
+                    jika fn != nihil sebagai <b8> {
+                        jika nama_pr.panjang() > 0 {
+                            riskan {
+                                xf: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+                                nm_met: rangkaian = (*xf).nama
+                                mangled: rangkaian = util::util_mangle_nama_fungsi(nama_pr, nm_met)
+                                (*xf).nama = mangled
+                                (*xf).mangled = mangled
+                            }
+                        }
+                        struk_metode_sisip(pt, fn)
+                    }
+                    parse_stmt::parser_lewat_baris_baru(pt)
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KOMA sebagai b64) {
+                        parse_stmt::parser_lapor(pt, "Tidak boleh ada ',' antar metode pada tubuh perilaku")
+                        parse_stmt::parser_maju(pt)
+                    }
+                } lain jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+                    fname_pr: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                    parse_stmt::parser_maju(pt)
+                    jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_BUKA sebagai b64) {
+                        parse_stmt::parser_lapor(pt, "Diharapkan 'fs' sebelum metode pada tubuh perilaku")
+                        parse_stmt::parser_maju(pt)
+                        selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+                            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_TUTUP sebagai b64) {
+                                parse_stmt::parser_maju(pt)
+                                hentikan
+                            }
+                            parse_stmt::parser_maju(pt)
+                        }
+                        v_pr_ret: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                        jika v_pr_ret == (token::TITIK_DUA_SAMA sebagai b64) || v_pr_ret == (token::PANAH sebagai b64) || v_pr_ret == (token::SAMA_DENGAN sebagai b64) {
+                            jika v_pr_ret == (token::PANAH sebagai b64) {
+                                parse_stmt::parser_lapor(pt, "simbol '->' khusus untuk lambda — gunakan ':=' untuk tipe kembalian metode perilaku")
+                            } lain jika v_pr_ret == (token::SAMA_DENGAN sebagai b64) {
+                                parse_stmt::parser_lapor(pt, "simbol '=' tidak valid untuk tipe kembalian metode perilaku — gunakan ':='")
+                            }
+                            parse_stmt::parser_maju(pt)
+                            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) != (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                                lewat_anotasi_tipe(raw)
+                            }
+                            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                                junk_pr: <b8> = parse_stmt::parse_blok_kontrol(pt)
+                                parse_stmt::blok_bebaskan(junk_pr)
+                            }
+                        }
+                    } lainnya {
+                        parse_stmt::parser_lapor(pt, "Diharapkan 'fs' pada tubuh perilaku")
+                    }
+                } lainnya {
+                    parse_stmt::parser_lapor(pt, "Diharapkan 'fs' pada tubuh perilaku")
+                    parse_stmt::parser_maju(pt)
+                }
+            }
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan '{' setelah nama perilaku")
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs parse_butuh(raw: <b8>) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    jika parse_stmt::apakah_kata(pt, "butuh") {
+        parse_stmt::parser_maju(pt)
+    }
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_BUTUH sebagai b64)
+    riskan {
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::RANGKAIAN_KATA sebagai b64) {
+            x: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            (*x).jalur = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            parse_stmt::parser_maju(pt)
+            jlr: rangkaian = (*x).jalur
+            jika modul_loader_kind::module_loader_adalah_header_c(jlr) {
+                prog_b: <b8> = (*pt).program_sasaran
+                jika prog_b != (nihil sebagai <b8>) {
+                    pb: <ast::Program> = prog_b sebagai <ast::Program>
+                    (*pb).butuh_libc = benar
+                    cand_lib: rangkaian = modul_loader_kind::module_loader_c_header_pkg_candidate(jlr)
+                    jika cand_lib.panjang() > 0 {
+                        flag_l: rangkaian = stdrangkaian::gabung("-l", cand_lib)
+                        jika (*pb).link_flags_c.panjang() == 0 {
+                            (*pb).link_flags_c = flag_l
+                        } lain jika stdrangkaian::indeks_dari((*pb).link_flags_c, flag_l) < 0 {
+                            (*pb).link_flags_c = stdrangkaian::gabung(stdrangkaian::gabung((*pb).link_flags_c, " "), flag_l)
+                        }
+                    }
+                }
+            }
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan rangkaian jalur setelah 'butuh'")
+        }
+        jika parse_stmt::apakah_kata(pt, "as") {
+            parse_stmt::parser_lapor(pt, helpers_parser::pesan_as_bukan_kata_kunci("alias modul"))
+            parse_stmt::parser_maju(pt)
+            t_seb_as: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+            jika t_seb_as == (token::PENGENAL sebagai b64) {
+                x2_as: <ast::Instruksi> = s sebagai <ast::Instruksi>
+                (*x2_as).nama = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                parse_stmt::parser_maju(pt)
+            } lain jika t_seb_as == (token::KATA_KUNCI sebagai b64) {
+                nm_kw_as: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                parse_stmt::parser_lapor(pt, stdrangkaian::gabung(stdrangkaian::gabung("alias '", nm_kw_as), "' adalah kata kunci — namespace tak dapat dipakai dgn '::'; pilih alias lain"))
+                parse_stmt::parser_maju(pt)
+            }
+        } lain jika parse_stmt::apakah_kata(pt, "sebagai") {
+            parse_stmt::parser_maju(pt)
+            t_seb: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+            jika t_seb == (token::PENGENAL sebagai b64) {
+                x2: <ast::Instruksi> = s sebagai <ast::Instruksi>
+                (*x2).nama = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                parse_stmt::parser_maju(pt)
+            } lain jika t_seb == (token::KATA_KUNCI sebagai b64) {
+                nm_kw: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                parse_stmt::parser_lapor(pt, stdrangkaian::gabung(stdrangkaian::gabung("alias '", nm_kw), "' adalah kata kunci — namespace tak dapat dipakai dgn '::'; pilih alias lain"))
+                parse_stmt::parser_maju(pt)
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan pengenal alias setelah 'sebagai'")
+            }
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs parse_sebutan_decl(raw: <b8>) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    baris_d: b64 = parse_stmt::ringkas_baris(parse_stmt::ringkas_dari(pt))
+    kolom_d: b64 = parse_stmt::ringkas_kolom(parse_stmt::ringkas_dari(pt))
+    jika parse_stmt::apakah_kata(pt, "sebutan") {
+        parse_stmt::parser_maju(pt)
+    }
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_SEBUTAN sebagai b64)
+    riskan {
+        x_pos: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x_pos).baris = baris_d
+        (*x_pos).kolom = kolom_d
+    }
+    riskan {
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+            x: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            (*x).nama = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            parse_stmt::struk_tip_tambah(pt, (*x).nama)
+            parse_stmt::parser_maju(pt)
+        } lainnya {
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+                parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(
+                    parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt)), "nama sebutan"))
+                parse_stmt::parser_maju(pt)
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah 'sebutan'")
+            }
+        }
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::SAMA_DENGAN sebagai b64) {
+            parse_stmt::parser_maju(pt)
+            x2: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            (*x2).nama_tipe = baca_anotasi_tipe_nama(raw)
+            jika (*x2).nama_tipe.panjang() == 0 {
+                parse_stmt::parser_lapor(pt, "Diharapkan tipe data setelah '='")
+            }
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan '=' setelah nama sebutan")
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs parse_tipedata_decl(raw: <b8>) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    baris_d: b64 = parse_stmt::ringkas_baris(parse_stmt::ringkas_dari(pt))
+    kolom_d: b64 = parse_stmt::ringkas_kolom(parse_stmt::ringkas_dari(pt))
+    jika parse_stmt::apakah_kata(pt, "tipedata") {
+        parse_stmt::parser_maju(pt)
+    }
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_TIPEDATA sebagai b64)
+    riskan {
+        x_pos: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x_pos).baris = baris_d
+        (*x_pos).kolom = kolom_d
+    }
+    riskan {
+        x: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x).nama = ""
+        (*x).nama_tipe = ""
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+            (*x).nama = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            parse_stmt::parser_maju(pt)
+        } lainnya {
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+                parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(
+                    parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt)), "nama tipedata"))
+                parse_stmt::parser_maju(pt)
+            } lainnya {
+                parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah 'tipedata'")
+            }
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs parse_gabungan(raw: <b8>, privat: bensal) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    baris_d: b64 = parse_stmt::ringkas_baris(parse_stmt::ringkas_dari(pt))
+    kolom_d: b64 = parse_stmt::ringkas_kolom(parse_stmt::ringkas_dari(pt))
+    jika parse_stmt::apakah_kata(pt, "gabungan") {
+        parse_stmt::parser_maju(pt)
+    }
+    s: <b8> = deklarasi_baru(ast::INSTRUKSI_GABUNGAN sebagai b64)
+    riskan {
+        x_pos: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x_pos).baris = baris_d
+        (*x_pos).kolom = kolom_d
+    }
+    riskan {
+        x0: <ast::Instruksi> = s sebagai <ast::Instruksi>
+        (*x0).apakah_rahasia = privat
+    }
+    jalur_g: rangkaian = ""
+    nama_gabungan: rangkaian = ""
+    riskan {
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::PENGENAL sebagai b64) {
+            x: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            nama_gabungan = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+            (*x).nama = nama_gabungan
+            parse_stmt::struk_tip_tambah(pt, nama_gabungan)
+            parse_stmt::parser_maju(pt)
+
+            jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::LEBIH_KECIL sebagai b64) {
+                isi_gg: rangkaian = ""
+                dalam_gg: b64 = 0
+                selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+                    jt_gg: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                    jika jt_gg == (token::LEBIH_KECIL sebagai b64) {
+                        dalam_gg = dalam_gg + 1
+                        jika dalam_gg == 1 {
+                            parse_stmt::parser_maju(pt)
+                            lanjutkan
+                        }
+                    }
+                    jika jt_gg == (token::GESER_KANAN sebagai b64) {
+                        dalam_gg = dalam_gg - 2
+                        parse_stmt::parser_maju(pt)
+                        jika dalam_gg <= 0 { hentikan }
+                        lanjutkan
+                    }
+                    jika jt_gg == (token::LEBIH_BESAR sebagai b64) {
+                        dalam_gg = dalam_gg - 1
+                        parse_stmt::parser_maju(pt)
+                        jika dalam_gg == 0 { hentikan }
+                        lanjutkan
+                    }
+                    jika dalam_gg >= 1 {
+                        tok_gg: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                        jika dalam_gg == 1 && (jt_gg == (token::KATA_KUNCI sebagai b64) || helpers_parser::apakah_kata_kunci(tok_gg)) {
+                            parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(tok_gg, "parameter tipe generik"))
+                        }
+                        jika jt_gg == (token::KOMA sebagai b64) {
+                            isi_gg = stdrangkaian::gabung(isi_gg, ",")
+                        } lain jika tok_gg.panjang() > 0 {
+                            isi_gg = stdrangkaian::gabung(isi_gg, tok_gg)
+                        }
+                    }
+                    parse_stmt::parser_maju(pt)
+                }
+                jika isi_gg.panjang() > 0 {
+                    x_gg: <ast::Instruksi> = s sebagai <ast::Instruksi>
+                    nm_gg: rangkaian = stdrangkaian::gabung((*x_gg).nama, "<")
+                    nm_gg = stdrangkaian::gabung(nm_gg, isi_gg)
+                    nm_gg = stdrangkaian::gabung(nm_gg, ">")
+                    (*x_gg).nama = nm_gg
+                    (*x_gg).generik_csv = isi_gg
+                    parse_stmt::struk_tip_tambah(pt, nm_gg)
+                    nama_gabungan = nm_gg
+                }
+            }
+        } lain jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KATA_KUNCI sebagai b64) {
+            parse_stmt::parser_lapor(pt, helpers_parser::pesan_pengenal_buruk(
+                parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt)), "nama gabungan"))
+            parse_stmt::parser_maju(pt)
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan pengenal setelah 'gabungan'")
+        }
+        jika parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt)) == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+            tingkat_varian: b64 = 0
+            nama_v: rangkaian = ""
+            tip_v: rangkaian = ""
+            setelah_pipe: bensal = salah
+            selagi !parse_stmt::ringkas_selesai(parse_stmt::ringkas_dari(pt)) {
+                jt: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+                jika jt == (token::KURUNG_KURAWAL_BUKA sebagai b64) {
+                    tingkat_varian = tingkat_varian + 1
+                    parse_stmt::parser_maju(pt)
+                    lanjutkan
+                }
+                jika jt == (token::KURUNG_KURAWAL_TUTUP sebagai b64) {
+                    tingkat_varian = tingkat_varian - 1
+                    parse_stmt::parser_maju(pt)
+                    jika tingkat_varian == 0 {
+                        jika setelah_pipe {
+                            parse_stmt::parser_lapor(pt, "Diharapkan tipe payload setelah '|'")
+                            setelah_pipe = salah
+                        }
+                        jika nama_v.panjang() > 0 {
+                            jika jalur_g.panjang() > 0 {
+                                jalur_g = stdrangkaian::gabung(jalur_g, ",")
+                            }
+                            jalur_g = stdrangkaian::gabung(jalur_g, nama_v)
+                            jalur_g = stdrangkaian::gabung(jalur_g, ":")
+                            jika tip_v.panjang() > 0 {
+                                jalur_g = stdrangkaian::gabung(jalur_g, tip_v)
+                            } lainnya {
+                                jalur_g = stdrangkaian::gabung(jalur_g, "b64")
+                            }
+                        }
+                        hentikan
+                    }
+                    lanjutkan
+                }
+                jika tingkat_varian == 1 {
+                    jika jt == (token::BARIS_BARU sebagai b64) || jt == (token::KOMA sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                        lanjutkan
+                    }
+                    jika jt == (token::TITIK_DUA sebagai b64) {
+                        parse_stmt::parser_lapor(pt, "Diharapkan nama varian pada tubuh gabungan (bentuk: Varian | Tipe)")
+                        parse_stmt::parser_maju(pt)
+                        lanjutkan
+                    }
+                    jt_pipe_tipe: bensal = (jt == (token::LEBIH_KECIL sebagai b64) || jt == (token::GESER_KIRI sebagai b64) || jt == (token::KURUNG_SIKU_BUKA sebagai b64) || jt == (token::KURUNG_BUKA sebagai b64))
+                    jika (jt == (token::PENGENAL sebagai b64) || jt == (token::KATA_KUNCI sebagai b64) || (setelah_pipe && jt_pipe_tipe)) {
+                        jika setelah_pipe {
+                            tip_v = parse_stmt::baca_encode_tip_saat_ini(pt, 1)
+                            setelah_pipe = salah
+                        } lainnya {
+                            tok: rangkaian = parse_stmt::ringkas_nilai(parse_stmt::ringkas_dari(pt))
+                            jika jt == (token::KATA_KUNCI sebagai b64) {
+                                parse_stmt::parser_lapor(pt, helpers_parser::pesan_kw_nama_varian(tok))
+                            }
+                            jika nama_v.panjang() > 0 {
+                                jika jalur_g.panjang() > 0 {
+                                    jalur_g = stdrangkaian::gabung(jalur_g, ",")
+                                }
+                                jalur_g = stdrangkaian::gabung(jalur_g, nama_v)
+                                jalur_g = stdrangkaian::gabung(jalur_g, ":")
+                                jika tip_v.panjang() > 0 {
+                                    jalur_g = stdrangkaian::gabung(jalur_g, tip_v)
+                                } lainnya {
+                                    jalur_g = stdrangkaian::gabung(jalur_g, "b64")
+                                }
+                            }
+                            nama_v = tok
+                            tip_v = ""
+                            setelah_pipe = salah
+                            parse_stmt::parser_maju(pt)
+                        }
+                        lanjutkan
+                    }
+                    jika jt == (token::BIT_ATAU sebagai b64) {
+                        jika nama_v.panjang() == 0 {
+                            parse_stmt::parser_lapor(pt, "Diharapkan nama varian pada tubuh gabungan")
+                        }
+                        setelah_pipe = benar
+                        parse_stmt::parser_maju(pt)
+
+                        parse_stmt::parser_lewat_baris_baru(pt)
+                        jt2: b64 = parse_stmt::ringkas_jenis(parse_stmt::ringkas_dari(pt))
+
+                        jt2_tipe: bensal = (jt2 == (token::PENGENAL sebagai b64) || jt2 == (token::KATA_KUNCI sebagai b64) || jt2 == (token::LEBIH_KECIL sebagai b64) || jt2 == (token::GESER_KIRI sebagai b64) || jt2 == (token::KURUNG_SIKU_BUKA sebagai b64) || jt2 == (token::KURUNG_BUKA sebagai b64))
+                        jika jt2_tipe == salah {
+                            parse_stmt::parser_lapor(pt, "Diharapkan tipe payload setelah '|'")
+                            setelah_pipe = salah
+                        }
+                        lanjutkan
+                    }
+                    parse_stmt::parser_lapor(pt, "Diharapkan nama varian pada tubuh gabungan")
+                    parse_stmt::parser_maju(pt)
+                    lanjutkan
+                }
+                parse_stmt::parser_maju(pt)
+            }
+        } lainnya {
+            parse_stmt::parser_lapor(pt, "Diharapkan '{' setelah nama gabungan")
+        }
+        jika jalur_g.panjang() > 0 {
+            xj: <ast::Instruksi> = s sebagai <ast::Instruksi>
+            (*xj).jalur = jalur_g
+            nv: b64 = helpers_parser::hitung_elemen_koma(jalur_g)
+            jika nv > parse_stmt::MAKS_VARIAN_GABUNGAN_PARSER {
+                parse_stmt::parser_lapor(pt, "varian gabungan melebihi batas 128")
+            }
+            iv: b64 = 0
+            selagi iv < nv {
+                pot: rangkaian = helpers_parser::elemen_koma(jalur_g, iv)
+                nm_v: rangkaian = pot
+                pcol: b64 = stdrangkaian::indeks_dari(pot, ":")
+                jika pcol != ((0 sebagai b64) - 1) {
+                    jika pcol > 0 {
+                        nm_v = stdrangkaian::salin_subrangkaian(pot, 0, pcol)
+                    }
+                }
+                jika nm_v.panjang() > 0 {
+                    parse_stmt::enum_tip_tambah_di(pt, nama_gabungan, nm_v, iv)
+                }
+                iv = iv + 1
+            }
+        }
+    }
+
+    riskan {
+        prog: <b8> = (*pt).program_sasaran
+        jika prog != (nihil sebagai <b8>) {
+            dg: <b8> = definisi_gabungan_dari_instruksi(s)
+            _program_tambah_definisi_gabungan(prog, dg)
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs lewat_cte_jika_cabang(raw: <b8>) := kosong {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    parse_stmt::lewat_cte_jika_cabang_pt(pt)
+}
+
+
+fs parse_deklarasi(raw: <b8>) := <b8> {
+    pt: <parse_stmt::ParserTerhubung> = sebagai_pt(raw)
+    parse_stmt::parser_lewat_baris_baru(pt)
+
+    jika parse_stmt::pt_selesai(pt) {
+
+        kembalikan nihil sebagai <b8>
+    }
+
+    abaikan: bensal = salah
+    tanda_melempar: bensal = salah
+    jika parse_stmt::pt_jenis(pt) == (token::KURUNG_SIKU_BUKA sebagai b64) {
+        parse_stmt::parser_maju(pt)
+        jika parse_stmt::pt_jenis(pt) == (token::KURUNG_SIKU_BUKA sebagai b64) {
+            parse_stmt::parser_maju(pt)
+            nama_atr: rangkaian = ""
+            jika parse_stmt::apakah_kata(pt, "abaikan") {
+                nama_atr = "abaikan"
+            }
+            jika parse_stmt::apakah_kata(pt, "melempar") {
+                nama_atr = "melempar"
+            }
+            jika nama_atr.panjang() > 0 {
+                parse_stmt::parser_maju(pt)
+                jika parse_stmt::pt_jenis(pt) == (token::KURUNG_SIKU_TUTUP sebagai b64) {
+                    parse_stmt::parser_maju(pt)
+                    jika parse_stmt::pt_jenis(pt) == (token::KURUNG_SIKU_TUTUP sebagai b64) {
+                        parse_stmt::parser_maju(pt)
+                        jika nama_atr == "abaikan" {
+                            abaikan = benar
+                        }
+                        jika nama_atr == "melempar" {
+                            tanda_melempar = benar
+                        }
+                        parse_stmt::parser_lewat_baris_baru(pt)
+                    }
+                }
+            }
+        }
+        jika abaikan == salah && tanda_melempar == salah {
+            parse_stmt::parser_lapor(pt, "atribut tidak dikenal: dukung [[abaikan]] / [[melempar]]")
+
+            kembalikan nihil sebagai <b8>
+        }
+    }
+
+    privat: bensal = salah
+    jika parse_stmt::apakah_kata(pt, "rahasia") {
+        parse_stmt::parser_maju(pt)
+        privat = benar
+    }
+
+    jika parse_stmt::pt_jenis(pt) == (token::CTE_JIKA sebagai b64) {
+
+        kembalikan nihil sebagai <b8>
+    }
+
+
+    jika parse_stmt::apakah_kata(pt, "butuh") {
+        jika privat != salah {
+            parse_stmt::parser_lapor(pt, "'rahasia' tidak berlaku untuk deklarasi 'butuh'")
+        }
+
+        kembalikan parse_butuh(raw)
+    }
+    jika parse_stmt::apakah_kata(pt, "fs") {
+        h_fs: <b8> = parse_fungsi(pt)
+        jika privat != salah && h_fs != (nihil sebagai <b8>) {
+            riskan {
+                st_fs: <ast::Instruksi> = h_fs sebagai <ast::Instruksi>
+                (*st_fs).apakah_rahasia = benar
+            }
+        }
+        jika abaikan != salah && h_fs != (nihil sebagai <b8>) {
+            riskan {
+                st_fs: <ast::Instruksi> = h_fs sebagai <ast::Instruksi>
+                (*st_fs).abaikan_warning = 1
+            }
+        }
+        jika tanda_melempar != salah && h_fs != (nihil sebagai <b8>) {
+            riskan {
+                st_mm: <ast::Instruksi> = h_fs sebagai <ast::Instruksi>
+                (*st_mm).melempar_tanda = 1
+            }
+        }
+
+        kembalikan h_fs
+    }
+    jika parse_stmt::apakah_kata(pt, "luar") {
+        h_lr: <b8> = parse_fungsi_luar(raw)
+        jika privat != salah && h_lr != (nihil sebagai <b8>) {
+            riskan {
+                st_lr: <ast::Instruksi> = h_lr sebagai <ast::Instruksi>
+                (*st_lr).apakah_rahasia = benar
+            }
+        }
+
+        kembalikan h_lr
+    }
+    jika parse_stmt::apakah_kata(pt, "struktur") {
+        h_st: <b8> = parse_struktur(raw)
+        jika privat != salah && h_st != (nihil sebagai <b8>) {
+            riskan {
+                st_st: <ast::Instruksi> = h_st sebagai <ast::Instruksi>
+                (*st_st).apakah_rahasia = benar
+            }
+        }
+
+        kembalikan h_st
+    }
+    jika parse_stmt::apakah_kata(pt, "gabungan") {
+        h_gg: <b8> = parse_gabungan(raw, privat)
+
+        kembalikan h_gg
+    }
+    jika parse_stmt::apakah_kata(pt, "enum") {
+        h_en: <b8> = parse_enum(raw, privat)
+
+        kembalikan h_en
+    }
+    jika parse_stmt::apakah_kata(pt, "perilaku") {
+        h_pr: <b8> = parse_perilaku(raw)
+        jika privat != salah && h_pr != (nihil sebagai <b8>) {
+            riskan {
+                st_pr: <ast::Instruksi> = h_pr sebagai <ast::Instruksi>
+                (*st_pr).apakah_rahasia = benar
+            }
+        }
+
+        kembalikan h_pr
+    }
+    jika parse_stmt::apakah_kata(pt, "sebutan") {
+        h_sb: <b8> = parse_sebutan_decl(raw)
+        jika privat != salah && h_sb != (nihil sebagai <b8>) {
+            riskan {
+                st_sb: <ast::Instruksi> = h_sb sebagai <ast::Instruksi>
+                (*st_sb).apakah_rahasia = benar
+            }
+        }
+
+        kembalikan h_sb
+    }
+    jika parse_stmt::apakah_kata(pt, "tipedata") {
+        h_td: <b8> = parse_tipedata_decl(raw)
+        jika privat != salah && h_td != (nihil sebagai <b8>) {
+            riskan {
+                st_td: <ast::Instruksi> = h_td sebagai <ast::Instruksi>
+                (*st_td).apakah_rahasia = benar
+            }
+        }
+
+        kembalikan h_td
+    }
+    jika parse_stmt::apakah_kata(pt, "kekal") {
+        parse_stmt::parser_maju(pt)
+        h_kk: <b8> = parse_stmt::parse_deklarasi_var_privat(pt, ast::INSTRUKSI_KEKAL sebagai b64, privat)
+        jika abaikan != salah && h_kk != (nihil sebagai <b8>) {
+            riskan {
+                st_kk: <ast::Instruksi> = h_kk sebagai <ast::Instruksi>
+                (*st_kk).abaikan_warning = 1
+            }
+        }
+
+        kembalikan h_kk
+    }
+    jika parse_stmt::pt_jenis(pt) == (token::PENGENAL sebagai b64) || parse_stmt::pt_jenis(pt) == (token::KATA_KUNCI sebagai b64) {
+        jika parse_stmt::peek_jenis_berikut(pt) == (token::TITIK_DUA sebagai b64) {
+            h_tl: <b8> = parse_stmt::parse_deklarasi_var_privat(pt, ast::INSTRUKSI_FANA sebagai b64, privat)
+            jika abaikan != salah && h_tl != (nihil sebagai <b8>) {
+                riskan {
+                    st_tl: <ast::Instruksi> = h_tl sebagai <ast::Instruksi>
+                    (*st_tl).abaikan_warning = 1
+                }
+            }
+
+            kembalikan h_tl
+        }
+    }
+    jika parse_stmt::apakah_kata(pt, "riskan") {
+        jika privat != salah {
+            parse_stmt::parser_lapor(pt, "'rahasia' tidak berlaku untuk blok 'riskan'")
+        }
+
+        kembalikan parse_stmt::parse_instruksi(pt)
+    }
+
+    jika parse_stmt::parser_tolak_titik_koma(pt) {
+
+        kembalikan nihil sebagai <b8>
+    }
+
+    tok_err: rangkaian = parse_stmt::pt_nilai(pt)
+
+    jika tok_err == "+" || tok_err == "-" || tok_err == "*" || tok_err == "/" ||
+       tok_err == "==" || tok_err == "||" || tok_err == "&&" || tok_err == "|" ||
+       tok_err == "&" || tok_err == "^" || tok_err == "<" || tok_err == ">" {
+        parse_stmt::parser_lapor(pt, stdrangkaian::gabung(
+            "operator '", stdrangkaian::gabung(tok_err,
+            "' di awal baris tidak memulai pernyataan — akhiri baris sebelumnya dengan operator untuk melanjutkan ekspresi")))
+
+        kembalikan nihil sebagai <b8>
+    }
+
+    jika tok_err.panjang() > 0 {
+        parse_stmt::parser_lapor(pt, stdrangkaian::gabung("token tidak dikenal sebagai deklarasi: '", stdrangkaian::gabung(tok_err, "'")))
+    } lainnya {
+        parse_stmt::parser_lapor(pt, "token tidak dikenal sebagai deklarasi")
+    }
+
+    kembalikan nihil sebagai <b8>
+}

@@ -1,0 +1,46 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+/* Regresi mem2reg address-taken (laporan miscompile_rilis_0926, repro A):
+ * callee menulis string lewat penunjuk<rangkaian>; caller membaca lokal
+ * itu setelah call. Tanpa guard address-taken, mem2reg mengganti LOAD
+ * dengan nilai pra-call ("") sehingga hasil kosong. Exit 0 = lolos. */
+rahasia fs isi_lewat_ptr(keluar: <rangkaian>) := b64 {
+    riskan {
+        *(keluar) = "AKTIF"
+    }
+    kembalikan 1
+}
+
+fs baca_fp(surel: rangkaian) := rangkaian {
+     fp: rangkaian = ""
+    jika isi_lewat_ptr(&fp) == 1 {
+        kembalikan fp
+    }
+    kembalikan ""
+}
+
+fs utama() := b64 {
+     dapat: rangkaian = baca_fp("e2e@uji.dev")
+    stdio::cetak("dapat=%{dapat}\n")
+    jika stdrangkaian::erangkaian(dapat, "AKTIF") {
+        kembalikan 0
+    }
+    kembalikan 1
+}

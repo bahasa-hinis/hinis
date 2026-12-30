@@ -1,0 +1,2459 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Manajemen cache hasil analisis semantik lintas sesi kompilasi. */
+
+
+butuh "./ast_bin_buf"
+butuh "./ast_bin_tulis"
+butuh "./ast_bin_baca"
+butuh "./semk2_simbol"
+butuh "./cache"
+butuh "../ast/ast"
+butuh "../simbol/simbol"
+butuh "../util/util"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+butuh "std/stdwaktu"
+
+
+g_bk_n: b64 = 0
+g_bk_stab: b64 = 0
+g_bk_snap: b64 = 0
+g_bk_tree: b64 = 0
+g_bk_rest: b64 = 0
+g_bk_c_snap: b64 = 0
+g_bk_c_acara: b64 = 0
+g_bk_c_sym: b64 = 0
+
+
+g_semk2_dir: rangkaian = ""
+g_semk2_kompiler: rangkaian = ""
+g_semk2_triple: rangkaian = ""
+g_semk2_inkremental: bensal = salah
+g_semk2_sig_sama: bensal = salah
+
+
+fs semk2_atur(dir: rangkaian, kompiler_hex: rangkaian, triple: rangkaian) := kosong {
+    g_semk2_dir = dir
+    g_semk2_kompiler = kompiler_hex
+    n: b64 = triple.panjang()
+    i: b64 = 0
+    keluar: rangkaian = ""
+    selagi i < n {
+        c: karakter = triple[i]
+        jika c == '|' {
+            keluar = stdrangkaian::gabung(keluar, "-")
+        } lainnya {
+            satu: rangkaian = stdrangkaian::salin_subrangkaian(triple, i, 1)
+            keluar = stdrangkaian::gabung(keluar, satu)
+        }
+        i = i + 1
+    }
+    g_semk2_triple = keluar
+}
+
+
+fs semk2_aktif() := bensal {
+    jika g_semk2_dir.panjang() == 0 {
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs semk2_jalur_sig() := rangkaian {
+    d: rangkaian = stdberkas::gabung_jalur(g_semk2_dir, "sem")
+    d = stdberkas::gabung_jalur(d, g_semk2_triple)
+
+    kembalikan stdberkas::gabung_jalur(d, "sig")
+}
+
+
+rahasia fs semk2_fnv1_str(h: b64, s: rangkaian) := b64 {
+    n: b64 = s.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan { c = ((s[i]) sebagai b64) & 255 }
+        h = (h * cache::CACHE_FNV_PRIMA) ^ c
+        i = i + 1
+    }
+
+    kembalikan h
+}
+
+
+rahasia fs semk2_fnv1_b64(h: b64, v: b64) := b64 {
+    k: b64 = 0
+    selagi k < 8 {
+        h = (h * cache::CACHE_FNV_PRIMA) ^ ((v >> (k * 8)) & 255)
+        k = k + 1
+    }
+
+    kembalikan h
+}
+
+
+fs semk2_siduk_kepala(fn: <b8>) := rangkaian {
+    t: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+    h1: b64 = cache::cache_fnv_mulai()
+    h2: b64 = cache::CACHE_FNV_BASIS
+    riskan {
+        h1 = cache::cache_fnv_rangkaian(h1, (*t).nama)
+        h2 = semk2_fnv1_str(h2, (*t).nama)
+        h1 = cache::cache_fnv_rangkaian(h1, (*t).mangled)
+        h2 = semk2_fnv1_str(h2, (*t).mangled)
+        h1 = cache::cache_fnv_rangkaian(h1, (*t).nama_berkualifikasi)
+        h2 = semk2_fnv1_str(h2, (*t).nama_berkualifikasi)
+        h1 = cache::cache_fnv_rangkaian(h1, (*t).nama_link)
+        h2 = semk2_fnv1_str(h2, (*t).nama_link)
+        h1 = cache::cache_fnv_int(h1, (*t).baris)
+        h2 = semk2_fnv1_b64(h2, (*t).baris)
+        h1 = cache::cache_fnv_int(h1, (*t).kolom)
+        h2 = semk2_fnv1_b64(h2, (*t).kolom)
+        h1 = cache::cache_fnv_int(h1, (*t).jumlah_parameter)
+        h2 = semk2_fnv1_b64(h2, (*t).jumlah_parameter)
+        h1 = cache::cache_fnv_int(h1, (*t).jumlah_instruksi)
+        h2 = semk2_fnv1_b64(h2, (*t).jumlah_instruksi)
+        h1 = cache::cache_fnv_int(h1, (*t).tipe_kembalian sebagai b64)
+        h2 = semk2_fnv1_b64(h2, (*t).tipe_kembalian sebagai b64)
+        h1 = cache::cache_fnv_rangkaian(h1, (*t).nama_tipe_kembalian)
+        h2 = semk2_fnv1_str(h2, (*t).nama_tipe_kembalian)
+        h1 = cache::cache_fnv_rangkaian(h1, (*t).nama_tipe_channel)
+        h2 = semk2_fnv1_str(h2, (*t).nama_tipe_channel)
+        h1 = cache::cache_fnv_int(h1, (*t).apakah_utama sebagai b64)
+        h2 = semk2_fnv1_b64(h2, (*t).apakah_utama sebagai b64)
+        h1 = cache::cache_fnv_int(h1, (*t).apakah_luar sebagai b64)
+        h2 = semk2_fnv1_b64(h2, (*t).apakah_luar sebagai b64)
+        h1 = cache::cache_fnv_int(h1, (*t).apakah_c sebagai b64)
+        h2 = semk2_fnv1_b64(h2, (*t).apakah_c sebagai b64)
+        h1 = cache::cache_fnv_int(h1, (*t).apakah_impor sebagai b64)
+        h2 = semk2_fnv1_b64(h2, (*t).apakah_impor sebagai b64)
+        h1 = cache::cache_fnv_int(h1, (*t).apakah_rahasia sebagai b64)
+        h2 = semk2_fnv1_b64(h2, (*t).apakah_rahasia sebagai b64)
+        h1 = cache::cache_fnv_int(h1, (*t).apakah_internal_runtime)
+        h2 = semk2_fnv1_b64(h2, (*t).apakah_internal_runtime)
+        h1 = cache::cache_fnv_rangkaian(h1, (*t).nama_berkas)
+        h2 = semk2_fnv1_str(h2, (*t).nama_berkas)
+        h1 = cache::cache_fnv_int(h1, (*t).dipakai)
+        h2 = semk2_fnv1_b64(h2, (*t).dipakai)
+        h1 = cache::cache_fnv_int(h1, (*t).boleh_dce)
+        h2 = semk2_fnv1_b64(h2, (*t).boleh_dce)
+        h1 = cache::cache_fnv_int(h1, (*t).peringati_tak_dipakai)
+        h2 = semk2_fnv1_b64(h2, (*t).peringati_tak_dipakai)
+        h1 = cache::cache_fnv_int(h1, (*t).abaikan_warning)
+        h2 = semk2_fnv1_b64(h2, (*t).abaikan_warning)
+        h1 = cache::cache_fnv_int(h1, (*t).melempar_tanda)
+        h2 = semk2_fnv1_b64(h2, (*t).melempar_tanda)
+        h1 = cache::cache_fnv_int(h1, (*t).jumlah_param_generik)
+        h2 = semk2_fnv1_b64(h2, (*t).jumlah_param_generik)
+    }
+    np: b64 = 0
+    parameter: <b8> = nihil sebagai <b8>
+    riskan {
+        np = (*t).jumlah_parameter
+        parameter = (*t).parameter
+    }
+    jika np > 0 && parameter == (nihil sebagai <b8>) {
+        jika ast_bin_buf::ast_bin_profil() {
+            stdio::cetakmasalah("SEMK2-DBG kepala param-nil\n")
+        }
+
+        kembalikan ""
+    }
+    i: b64 = 0
+    selagi i < np {
+        psrc: <ast::Parameter> = nihil sebagai <ast::Parameter>
+        riskan {
+            sl: <b64> = util::slot_pada(parameter, i) sebagai <b64>
+            psrc = (*sl) sebagai <ast::Parameter>
+        }
+        riskan {
+            h1 = cache::cache_fnv_rangkaian(h1, (*psrc).nama)
+            h2 = semk2_fnv1_str(h2, (*psrc).nama)
+            h1 = cache::cache_fnv_int(h1, (*psrc).tipe_data sebagai b64)
+            h2 = semk2_fnv1_b64(h2, (*psrc).tipe_data sebagai b64)
+            h1 = cache::cache_fnv_rangkaian(h1, (*psrc).nama_tipe)
+            h2 = semk2_fnv1_str(h2, (*psrc).nama_tipe)
+            h1 = cache::cache_fnv_int(h1, (*psrc).baris)
+            h2 = semk2_fnv1_b64(h2, (*psrc).baris)
+            h1 = cache::cache_fnv_int(h1, (*psrc).apakah_fana sebagai b64)
+            h2 = semk2_fnv1_b64(h2, (*psrc).apakah_fana sebagai b64)
+            h1 = cache::cache_fnv_int(h1, (*psrc).apakah_kekal sebagai b64)
+            h2 = semk2_fnv1_b64(h2, (*psrc).apakah_kekal sebagai b64)
+            h1 = cache::cache_fnv_int(h1, (*psrc).apakah_penunjuk sebagai b64)
+            h2 = semk2_fnv1_b64(h2, (*psrc).apakah_penunjuk sebagai b64)
+            h1 = cache::cache_fnv_int(h1, (*psrc).kedalaman_penunjuk)
+            h2 = semk2_fnv1_b64(h2, (*psrc).kedalaman_penunjuk)
+            h1 = cache::cache_fnv_int(h1, (*psrc).tipe_dalam_penunjuk sebagai b64)
+            h2 = semk2_fnv1_b64(h2, (*psrc).tipe_dalam_penunjuk sebagai b64)
+            h1 = cache::cache_fnv_rangkaian(h1, (*psrc).nama_tipe_dalam_penunjuk)
+            h2 = semk2_fnv1_str(h2, (*psrc).nama_tipe_dalam_penunjuk)
+            h1 = cache::cache_fnv_int(h1, (*psrc).tipe_dasar_penunjuk sebagai b64)
+            h2 = semk2_fnv1_b64(h2, (*psrc).tipe_dasar_penunjuk sebagai b64)
+            h1 = cache::cache_fnv_rangkaian(h1, (*psrc).nama_tipe_dasar_penunjuk)
+            h2 = semk2_fnv1_str(h2, (*psrc).nama_tipe_dasar_penunjuk)
+        }
+        i = i + 1
+    }
+    ng: b64 = 0
+    nama_generik: <b8> = nihil sebagai <b8>
+    riskan {
+        ng = (*t).jumlah_param_generik
+        nama_generik = (*t).nama_param_generik
+    }
+    jika ng > 0 && nama_generik == (nihil sebagai <b8>) {
+        jika ast_bin_buf::ast_bin_profil() {
+            stdio::cetakmasalah("SEMK2-DBG kepala generik-nil\n")
+        }
+
+        kembalikan ""
+    }
+    k: b64 = 0
+    selagi k < ng {
+        g_src: rangkaian = ""
+        riskan {
+            sl_g: <b64> = util::slot_pada(nama_generik, k) sebagai <b64>
+            g_src = (*sl_g) sebagai rangkaian
+        }
+        h1 = cache::cache_fnv_rangkaian(h1, g_src)
+        h2 = semk2_fnv1_str(h2, g_src)
+        k = k + 1
+    }
+
+    kembalikan stdrangkaian::gabung(cache::cache_hex64(h1), cache::cache_hex64(h2))
+}
+
+
+fs semk2_siduk_badan(fn: <b8>) := rangkaian {
+    t: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+    tubuh: <b8> = nihil sebagai <b8>
+    riskan {
+        tubuh = (*t).tubuh
+    }
+    b: <ast_bin_buf::PembinaBin> = ast_bin_buf::bin_baru()
+    jika b == (nihil sebagai <ast_bin_buf::PembinaBin>) {
+        kembalikan ""
+    }
+    jika ast_bin_tulis::tab_mulai() == salah {
+        ast_bin_buf::bin_bebaskan(b)
+
+        kembalikan ""
+    }
+    ada: bensal = salah
+    riskan {
+        jika tubuh != (nihil sebagai <b8>) {
+            ada = benar
+        }
+    }
+    ok: bensal = benar
+    jika ada {
+        ok = ast_bin_tulis::abit_tulis_blok(b, tubuh)
+    } lainnya {
+        ok = ast_bin_buf::bin_tulis_b64(b, 0)
+    }
+    keluar: rangkaian = ""
+    jika ok {
+        riskan {
+            keluar = ast_bin_buf::ast_bin_hash_ganda(ast_bin_buf::bin_bahan_ptr(b), ast_bin_buf::bin_bahan_len(b))
+        }
+    }
+    ast_bin_tulis::tab_bebaskan()
+    ast_bin_buf::bin_bebaskan(b)
+
+    kembalikan keluar
+}
+
+
+fs semk2_siduk_global(program: <b8>) := rangkaian {
+    p: <ast::Program> = program sebagai <ast::Program>
+    h1: b64 = cache::cache_fnv_mulai()
+    h2: b64 = cache::CACHE_FNV_BASIS
+    nf: b64 = 0
+    fungsi: <b8> = nihil sebagai <b8>
+    riskan {
+        nf = (*p).jumlah_fungsi
+        fungsi = (*p).fungsi
+    }
+    i: b64 = 0
+    selagi i < nf {
+        fn: <b8> = nihil sebagai <b8>
+        riskan {
+            sl: <b64> = util::slot_pada(fungsi, i) sebagai <b64>
+            fn = (*sl) sebagai <b8>
+        }
+        fn_nama_dbg: rangkaian = ""
+        riskan {
+            fndbg: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+            fn_nama_dbg = (*fndbg).nama
+        }
+        jika ast_bin_buf::ast_bin_profil() {
+            stdio::cetakmasalah("SEMK2-DBG siduk fn=%{fn_nama_dbg}\n")
+        }
+        kh: rangkaian = semk2_siduk_kepala(fn)
+        h1 = cache::cache_fnv_rangkaian(h1, kh)
+        h2 = semk2_fnv1_str(h2, kh)
+        ng: b64 = 0
+        riskan {
+            tf: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+            ng = (*tf).jumlah_param_generik
+        }
+        jika ng > 0 {
+            bh: rangkaian = semk2_siduk_badan(fn)
+            h1 = cache::cache_fnv_rangkaian(h1, bh)
+            h2 = semk2_fnv1_str(h2, bh)
+        }
+        i = i + 1
+    }
+    b: <ast_bin_buf::PembinaBin> = ast_bin_buf::bin_baru()
+    jika b == (nihil sebagai <ast_bin_buf::PembinaBin>) {
+        kembalikan ""
+    }
+    jika ast_bin_tulis::tab_mulai() == salah {
+        ast_bin_buf::bin_bebaskan(b)
+
+        kembalikan ""
+    }
+    ok: bensal = semk2_tulis_definisi(b, program)
+    jika ok {
+        riskan {
+            gh: rangkaian = ast_bin_buf::ast_bin_hash_ganda(ast_bin_buf::bin_bahan_ptr(b), ast_bin_buf::bin_bahan_len(b))
+            h1 = cache::cache_fnv_rangkaian(h1, gh)
+            h2 = semk2_fnv1_str(h2, gh)
+        }
+    }
+    ast_bin_tulis::tab_bebaskan()
+    ast_bin_buf::bin_bebaskan(b)
+    jika ok == salah {
+        kembalikan ""
+    }
+    h1 = cache::cache_fnv_rangkaian(h1, g_semk2_kompiler)
+    h2 = semk2_fnv1_str(h2, g_semk2_kompiler)
+
+    kembalikan stdrangkaian::gabung(cache::cache_hex64(h1), cache::cache_hex64(h2))
+}
+
+
+fs semk2_tulis_definisi(b: <ast_bin_buf::PembinaBin>, program: <b8>) := bensal {
+    p: <ast::Program> = program sebagai <ast::Program>
+    ns: b64 = 0
+    defs: <b8> = nihil sebagai <b8>
+    ne: b64 = 0
+    defe: <b8> = nihil sebagai <b8>
+    ngb: b64 = 0
+    defg: <b8> = nihil sebagai <b8>
+    nd: b64 = 0
+    deklarasi: <b8> = nihil sebagai <b8>
+    riskan {
+        ns = (*p).jumlah_struktur
+        defs = (*p).definisi_struktur
+        ne = (*p).jumlah_enum
+        defe = (*p).definisi_enum
+        ngb = (*p).jumlah_gabungan
+        defg = (*p).definisi_gabungan
+        nd = (*p).jumlah_deklarasi
+        deklarasi = (*p).deklarasi
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    jika ast_bin_buf::bin_tulis_b64(bb, ns) == salah {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < ns {
+        d: <b8> = nihil sebagai <b8>
+        riskan {
+            sl: <b64> = util::slot_pada(defs, i) sebagai <b64>
+            d = (*sl) sebagai <b8>
+        }
+        jika ast_bin_tulis::abit_tulis_defstruktur(bb, d) == salah {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, ne) == salah {
+        kembalikan salah
+    }
+    j: b64 = 0
+    selagi j < ne {
+        e: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_e: <b64> = util::slot_pada(defe, j) sebagai <b64>
+            e = (*sl_e) sebagai <b8>
+        }
+        jika ast_bin_tulis::abit_tulis_defenum(bb, e) == salah {
+            kembalikan salah
+        }
+        j = j + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, ngb) == salah {
+        kembalikan salah
+    }
+    k: b64 = 0
+    selagi k < ngb {
+        g: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_g: <b64> = util::slot_pada(defg, k) sebagai <b64>
+            g = (*sl_g) sebagai <b8>
+        }
+        jika ast_bin_tulis::abit_tulis_defgabungan(bb, g) == salah {
+            kembalikan salah
+        }
+        k = k + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, nd) == salah {
+        kembalikan salah
+    }
+    l: b64 = 0
+    selagi l < nd {
+        dd: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_d: <b64> = util::slot_pada(deklarasi, l) sebagai <b64>
+            dd = (*sl_d) sebagai <b8>
+        }
+        jika ast_bin_tulis::abit_tulis_instruksi(bb, dd) == salah {
+            kembalikan salah
+        }
+        l = l + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs semk2_putuskan(program: <b8>) := bensal {
+    g_semk2_inkremental = salah
+    g_semk2_sig_sama = salah
+    semk2_cap_reset()
+    jika semk2_aktif() == salah {
+        kembalikan salah
+    }
+    sig: rangkaian = semk2_siduk_global(program)
+    jika sig.panjang() == 0 {
+        kembalikan salah
+    }
+    jl: rangkaian = semk2_jalur_sig()
+    lama: rangkaian = stdberkas::bacaberkas(jl)
+    sama: bensal = salah
+    jika lama.panjang() > 0 {
+        jika stdrangkaian::erangkaian(lama, sig) {
+            sama = benar
+        }
+    }
+    ast_bin_buf::ast_pastikan_induk(jl)
+    fd: b64 = stdberkas::buka_tulis(jl)
+    jika fd >= 0 {
+        riskan {
+            stdberkas::tulis_penuh(fd, sig sebagai <b8>, sig.panjang())
+            stdberkas::tutup(fd)
+        }
+    }
+    jika ast_bin_buf::ast_bin_profil() {
+        jika sama {
+            stdio::cetak("SEMK2-SIG-SAMA (inkremental)\n")
+        } lainnya {
+            stdio::cetak("SEMK2-SIG-BEDA (analisis penuh)\n")
+        }
+    }
+    g_semk2_sig_terakhir = sig
+    jika sama {
+        g_semk2_inkremental = benar
+        g_semk2_sig_sama = benar
+    }
+    kembalikan sama
+}
+
+
+g_semk2_sig_terakhir: rangkaian = ""
+
+g_cap_nama: <b8> = nihil sebagai <b8>
+g_cap_d0: <b8> = nihil sebagai <b8>
+g_cap_kepala: <b8> = nihil sebagai <b8>
+g_cap_badan: <b8> = nihil sebagai <b8>
+g_cap_n: b64 = 0
+
+kekal SEMK2_CAP_MAKS: b64 = 128
+
+g_pinta_peminta: <b8> = nihil sebagai <b8>
+g_pinta_tmpl: <b8> = nihil sebagai <b8>
+g_pinta_args: <b8> = nihil sebagai <b8>
+g_pinta_tfp: <b8> = nihil sebagai <b8>
+g_pinta_nama_inst: <b8> = nihil sebagai <b8>
+g_pinta_d0: <b8> = nihil sebagai <b8>
+g_pinta_d1: <b8> = nihil sebagai <b8>
+g_pinta_n: b64 = 0
+
+kekal SEMK2_PINTA_MAKS: b64 = 4096
+
+g_stg_nama: <b8> = nihil sebagai <b8>
+g_stg_kepala: <b8> = nihil sebagai <b8>
+g_stg_badan: <b8> = nihil sebagai <b8>
+g_stg_blob: <b8> = nihil sebagai <b8>
+g_stg_n: b64 = 0
+
+kekal SEMK2_STG_MAKS: b64 = 8192
+kekal SEMK2_TULIS_MAKS: b64 = 8192
+
+
+rahasia fs semk2_ajaib_entri() := b64 {
+    kembalikan 4842940576823220034
+}
+
+
+rahasia fs semk2_versi_entri() := b64 {
+    kembalikan 2
+}
+
+
+rahasia fs semk2_ajaib_kontainer() := b64 {
+    kembalikan 4842940576823220051
+}
+
+
+rahasia fs semk2_versi_kontainer() := b64 {
+    kembalikan 1
+}
+
+
+rahasia fs semk2_cap_reset() := kosong {
+    g_cap_n = 0
+    g_pinta_n = 0
+    g_stg_n = 0
+}
+
+
+rahasia fs semk2_alokasi_pasang(tujuan: <b8>, n_slot: b64) := bensal {
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = stdmemori::alokasi_nol(n_slot * 8)
+    }
+    jika p == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    riskan {
+        tp: <b64> = tujuan sebagai <b64>
+        (*tp) = p sebagai b64
+    }
+
+    kembalikan benar
+}
+
+
+fs semk2_catat_mulai(nama: rangkaian, d0: b64, kepala: rangkaian, badan: rangkaian) := kosong {
+    jika semk2_aktif() == salah {
+        kembalikan
+    }
+    jika g_cap_n < 0 || g_cap_n > SEMK2_CAP_MAKS {
+        kembalikan
+    }
+    jika g_cap_nama == (nihil sebagai <b8>) {
+        jika semk2_alokasi_pasang((&g_cap_nama) sebagai <b8>, SEMK2_CAP_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_cap_d0) sebagai <b8>, SEMK2_CAP_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_cap_kepala) sebagai <b8>, SEMK2_CAP_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_cap_badan) sebagai <b8>, SEMK2_CAP_MAKS) == salah {
+            kembalikan
+        }
+    }
+    jika g_cap_n >= SEMK2_CAP_MAKS {
+        kembalikan
+    }
+    riskan {
+        sl_n: <b64> = util::slot_pada(g_cap_nama, g_cap_n) sebagai <b64>
+        (*sl_n) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+        sl_d: <b64> = util::slot_pada(g_cap_d0, g_cap_n) sebagai <b64>
+        (*sl_d) = d0
+        sl_k: <b64> = util::slot_pada(g_cap_kepala, g_cap_n) sebagai <b64>
+        (*sl_k) = stdrangkaian::salin_rangkaian(kepala) sebagai b64
+        sl_b: <b64> = util::slot_pada(g_cap_badan, g_cap_n) sebagai <b64>
+        (*sl_b) = stdrangkaian::salin_rangkaian(badan) sebagai b64
+    }
+    g_cap_n = g_cap_n + 1
+}
+
+
+fs semk2_catat_pinta(peminta: rangkaian, tmpl: rangkaian, args: rangkaian, nama_inst: rangkaian, tmpl_fn: <b8>, d0: b64, d1: b64) := kosong {
+    jika semk2_aktif() == salah {
+        kembalikan
+    }
+    jika g_pinta_n < 0 || g_pinta_n >= SEMK2_PINTA_MAKS {
+        kembalikan
+    }
+    jika g_pinta_peminta == (nihil sebagai <b8>) {
+        jika semk2_alokasi_pasang((&g_pinta_peminta) sebagai <b8>, SEMK2_PINTA_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_pinta_tmpl) sebagai <b8>, SEMK2_PINTA_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_pinta_args) sebagai <b8>, SEMK2_PINTA_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_pinta_tfp) sebagai <b8>, SEMK2_PINTA_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_pinta_nama_inst) sebagai <b8>, SEMK2_PINTA_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_pinta_d0) sebagai <b8>, SEMK2_PINTA_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_pinta_d1) sebagai <b8>, SEMK2_PINTA_MAKS) == salah {
+            kembalikan
+        }
+    }
+    tfp: rangkaian = semk2_siduk_badan(tmpl_fn)
+    riskan {
+        i: b64 = g_pinta_n
+        s1: <b64> = util::slot_pada(g_pinta_peminta, i) sebagai <b64>
+        (*s1) = stdrangkaian::salin_rangkaian(peminta) sebagai b64
+        s2: <b64> = util::slot_pada(g_pinta_tmpl, i) sebagai <b64>
+        (*s2) = stdrangkaian::salin_rangkaian(tmpl) sebagai b64
+        s3: <b64> = util::slot_pada(g_pinta_args, i) sebagai <b64>
+        (*s3) = stdrangkaian::salin_rangkaian(args) sebagai b64
+        s4: <b64> = util::slot_pada(g_pinta_tfp, i) sebagai <b64>
+        (*s4) = stdrangkaian::salin_rangkaian(tfp) sebagai b64
+        s7: <b64> = util::slot_pada(g_pinta_nama_inst, i) sebagai <b64>
+        (*s7) = stdrangkaian::salin_rangkaian(nama_inst) sebagai b64
+        s5: <b64> = util::slot_pada(g_pinta_d0, i) sebagai <b64>
+        (*s5) = d0
+        s6: <b64> = util::slot_pada(g_pinta_d1, i) sebagai <b64>
+        (*s6) = d1
+    }
+    g_pinta_n = g_pinta_n + 1
+}
+
+
+rahasia fs semk2_diagd_baca(daftar: <b8>, i: b64, keluar_jenis: <b64>, keluar_berkas: <rangkaian>, keluar_baris: <b64>, keluar_kolom: <b64>, keluar_pesan: <rangkaian>) := bensal {
+    ok: bensal = salah
+    riskan {
+        slot: <util::Kesalahan> = (daftar sebagai b64 + i * util::UKURAN_SLOT_KESALAHAN) sebagai <util::Kesalahan>
+        (*keluar_jenis) = (*slot).jenis sebagai b64
+        (*keluar_berkas) = (*slot).berkas
+        (*keluar_baris) = (*slot).baris
+        (*keluar_kolom) = (*slot).kolom
+        (*keluar_pesan) = (*slot).pesan
+        ok = benar
+    }
+
+    kembalikan ok
+}
+
+
+rahasia fs semk2_tulis_acara(b: <ast_bin_buf::PembinaBin>, daftar: <b8>, d0: b64, d1: b64, rq_idx: <b8>, rq_n: b64) := bensal {
+    bb: <ast_bin_buf::PembinaBin> = b
+    n_diag: b64 = d1 - d0
+    jika n_diag < 0 {
+        n_diag = 0
+    }
+    qi: b64 = 0
+    span_rq: b64 = 0
+    selagi qi < rq_n {
+        rgi: b64 = 0
+        riskan {
+            sl_q: <b64> = util::slot_pada(rq_idx, qi) sebagai <b64>
+            rgi = (*sl_q)
+        }
+        a: b64 = 0
+        cc: b64 = 0
+        riskan {
+            sa: <b64> = util::slot_pada(g_pinta_d0, rgi) sebagai <b64>
+            a = (*sa)
+            sc: <b64> = util::slot_pada(g_pinta_d1, rgi) sebagai <b64>
+            cc = (*sc)
+        }
+        rentang_sah: bensal = benar
+        jika a < d0 || cc > d1 || cc < a {
+            rentang_sah = salah
+        }
+        jika rentang_sah {
+            span_rq = span_rq + (cc - a)
+        }
+        qi = qi + 1
+    }
+    n_sendiri: b64 = n_diag - span_rq
+    jika n_sendiri < 0 {
+        n_sendiri = 0
+    }
+    n_acara: b64 = n_sendiri + rq_n
+    jika ast_bin_buf::bin_tulis_b64(bb, n_acara) == salah {
+        kembalikan salah
+    }
+    pos: b64 = d0
+    qj: b64 = 0
+    qkonsumsi: b64 = 0
+    selagi pos < d1 {
+        ketemu_rq: bensal = salah
+        rk: b64 = qkonsumsi
+        selagi rk < rq_n {
+            rgi2: b64 = 0
+            riskan {
+                sl_q2: <b64> = util::slot_pada(rq_idx, rk) sebagai <b64>
+                rgi2 = (*sl_q2)
+            }
+            a2: b64 = 0
+            riskan {
+                sa2: <b64> = util::slot_pada(g_pinta_d0, rgi2) sebagai <b64>
+                a2 = (*sa2)
+            }
+            jika a2 == pos {
+                ketemu_rq = benar
+                qj = rgi2
+                qkonsumsi = rk + 1
+                pergike keluar_rq
+            }
+            rk = rk + 1
+        }
+        label keluar_rq {
+        }
+        jika ketemu_rq {
+            b2: b64 = 0
+            riskan {
+                sb: <b64> = util::slot_pada(g_pinta_d1, qj) sebagai <b64>
+                b2 = (*sb)
+            }
+            jika b2 < pos {
+                b2 = pos
+            }
+            jika b2 > d1 {
+                b2 = d1
+            }
+            jika ast_bin_buf::bin_tulis_b64(bb, 1) == salah {
+                kembalikan salah
+            }
+            riskan {
+                s_t: <b64> = util::slot_pada(g_pinta_tmpl, qj) sebagai <b64>
+                jika ast_bin_tulis::tab_tulis_sref(bb, (*s_t) sebagai rangkaian) == salah {
+                    kembalikan salah
+                }
+            }
+            riskan {
+                s_a: <b64> = util::slot_pada(g_pinta_args, qj) sebagai <b64>
+                jika ast_bin_tulis::tab_tulis_sref(bb, (*s_a) sebagai rangkaian) == salah {
+                    kembalikan salah
+                }
+            }
+            pos = b2
+        } lainnya {
+            ej: b64 = 0
+            eb: rangkaian = ""
+            er: b64 = 0
+            ek: b64 = 0
+            ep: rangkaian = ""
+            jika semk2_diagd_baca(daftar, pos, (&ej) sebagai <b64>, (&eb) sebagai <rangkaian>, (&er) sebagai <b64>, (&ek) sebagai <b64>, (&ep) sebagai <rangkaian>) == salah {
+                kembalikan salah
+            }
+            jika ast_bin_buf::bin_tulis_b64(bb, 0) == salah {
+                kembalikan salah
+            }
+            jika ast_bin_buf::bin_tulis_b64(bb, ej) == salah {
+                kembalikan salah
+            }
+            jika ast_bin_tulis::tab_tulis_sref(bb, eb) == salah {
+                kembalikan salah
+            }
+            jika ast_bin_buf::bin_tulis_b64(bb, er) == salah {
+                kembalikan salah
+            }
+            jika ast_bin_buf::bin_tulis_b64(bb, ek) == salah {
+                kembalikan salah
+            }
+            jika ast_bin_tulis::tab_tulis_sref(bb, ep) == salah {
+                kembalikan salah
+            }
+            pos = pos + 1
+        }
+    }
+
+    kembalikan benar
+}
+fs semk2_beku(nama: rangkaian, fn: <b8>, sym_sendiri: <b8>, d1: b64, daftar: <b8>) := kosong {
+    jika semk2_aktif() == salah {
+        kembalikan
+    }
+    jika g_cap_n <= 0 {
+        kembalikan
+    }
+    d0: b64 = 0
+    nm0: rangkaian = ""
+    kepala: rangkaian = ""
+    badan: rangkaian = ""
+    riskan {
+        top: b64 = g_cap_n - 1
+        s_n: <b64> = util::slot_pada(g_cap_nama, top) sebagai <b64>
+        nm0 = (*s_n) sebagai rangkaian
+        s_d: <b64> = util::slot_pada(g_cap_d0, top) sebagai <b64>
+        d0 = (*s_d)
+        s_k: <b64> = util::slot_pada(g_cap_kepala, top) sebagai <b64>
+        kepala = (*s_k) sebagai rangkaian
+        s_b: <b64> = util::slot_pada(g_cap_badan, top) sebagai <b64>
+        badan = (*s_b) sebagai rangkaian
+    }
+    jika stdrangkaian::erangkaian(nm0, nama) == salah {
+        g_cap_n = 0
+
+        kembalikan
+    }
+    g_cap_n = g_cap_n - 1
+
+    jika d1 != d0 {
+        kembalikan
+    }
+    jika d1 < d0 {
+        kembalikan
+    }
+    rq_idx: <b8> = nihil sebagai <b8>
+    rq_n: b64 = 0
+    riskan {
+        rq_idx = stdmemori::alokasi_nol(g_pinta_n * 8)
+    }
+    jika rq_idx == (nihil sebagai <b8>) {
+        jika g_pinta_n > 0 {
+            kembalikan
+        }
+    }
+    ri: b64 = 0
+    selagi ri < g_pinta_n {
+        rp: rangkaian = ""
+        riskan {
+            sl: <b64> = util::slot_pada(g_pinta_peminta, ri) sebagai <b64>
+            rp = (*sl) sebagai rangkaian
+        }
+        jika stdrangkaian::erangkaian(rp, nama) {
+            riskan {
+                sl_d: <b64> = util::slot_pada(rq_idx, rq_n) sebagai <b64>
+                (*sl_d) = ri
+            }
+            rq_n = rq_n + 1
+        }
+        ri = ri + 1
+    }
+    jika ast_bin_tulis::tab_mulai() == salah {
+        kembalikan
+    }
+    ast_bin_tulis::abit_mode_anotasi(benar)
+    jika ast_bin_tulis::abit_symtab_mulai() == salah {
+        ast_bin_tulis::abit_mode_anotasi(salah)
+        ast_bin_tulis::tab_bebaskan()
+
+        kembalikan
+    }
+    b: <ast_bin_buf::PembinaBin> = ast_bin_buf::bin_baru()
+    jika b == (nihil sebagai <ast_bin_buf::PembinaBin>) {
+        ast_bin_tulis::abit_mode_anotasi(salah)
+        ast_bin_tulis::abit_symtab_bebaskan()
+        ast_bin_tulis::tab_bebaskan()
+
+        kembalikan
+    }
+    ok: bensal = benar
+    pos_snap: b64 = -1
+    pos_tree: b64 = -1
+    pos_tab: b64 = -1
+    pos_sym: b64 = -1
+    off_tree_ini: b64 = -1
+    riskan {
+        ok = ast_bin_buf::bin_tulis_b64(b, semk2_ajaib_entri())
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, semk2_versi_entri()) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(b, g_semk2_kompiler) }
+        jika ok {
+            pos_snap = ast_bin_buf::bin_pos_tulis(b)
+            ok = ast_bin_buf::bin_tulis_b64(b, 0)
+        }
+        jika ok {
+            pos_tree = ast_bin_buf::bin_pos_tulis(b)
+            ok = ast_bin_buf::bin_tulis_b64(b, 0)
+        }
+        jika ok {
+            pos_tab = ast_bin_buf::bin_pos_tulis(b)
+            ok = ast_bin_buf::bin_tulis_b64(b, 0)
+        }
+        jika ok {
+            pos_sym = ast_bin_buf::bin_pos_tulis(b)
+            ok = ast_bin_buf::bin_tulis_b64(b, 0)
+        }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(b, kepala) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(b, badan) }
+        jika ok {
+            off_tree_ini = ast_bin_buf::bin_pos_tulis(b)
+            ok = ast_bin_tulis::abit_tulis_fungsi(b, fn)
+        }
+    }
+    n_snap: b64 = 0
+    jika ok {
+        n_snap = ast_bin_tulis::abit_symtab_jumlah()
+    }
+    jika ok {
+        ok = semk2_tulis_acara(b, daftar, d0, d1, rq_idx, rq_n)
+    }
+    jika ok {
+        ok = ast_bin_buf::bin_tulis_b64(b, rq_n)
+    }
+    qi: b64 = 0
+    selagi qi < rq_n && ok {
+        rgi: b64 = 0
+        riskan {
+            sl_q: <b64> = util::slot_pada(rq_idx, qi) sebagai <b64>
+            rgi = (*sl_q)
+        }
+        riskan {
+            s_t: <b64> = util::slot_pada(g_pinta_tmpl, rgi) sebagai <b64>
+            ok = ast_bin_tulis::tab_tulis_sref(b, (*s_t) sebagai rangkaian)
+            jika ok {
+                s_a: <b64> = util::slot_pada(g_pinta_args, rgi) sebagai <b64>
+                ok = ast_bin_tulis::tab_tulis_sref(b, (*s_a) sebagai rangkaian)
+            }
+            jika ok {
+                s_f: <b64> = util::slot_pada(g_pinta_tfp, rgi) sebagai <b64>
+                ok = ast_bin_buf::bin_tulis_rangkaian(b, (*s_f) sebagai rangkaian)
+            }
+        }
+        qi = qi + 1
+    }
+    off_sym_ini: b64 = -1
+    jika ok {
+        off_sym_ini = ast_bin_buf::bin_pos_tulis(b)
+        jika sym_sendiri == (nihil sebagai <b8>) {
+            ok = ast_bin_buf::bin_tulis_b64(b, 0)
+        } lainnya {
+            ok = ast_bin_buf::bin_tulis_b64(b, 1)
+            jika ok {
+                ok = semk2_simbol::semk2_tulis_simbol(b, sym_sendiri sebagai <simbol::Simbol>)
+            }
+        }
+    }
+
+    off_snap: b64 = 0
+    off_tab: b64 = 0
+    jika ok {
+        off_snap = ast_bin_buf::bin_pos_tulis(b)
+        ok = ast_bin_buf::bin_tulis_b64(b, n_snap)
+    }
+    sj: b64 = 0
+    selagi sj < n_snap && ok {
+        sym2: <b8> = ast_bin_tulis::abit_symtab_ambil(sj)
+        jika semk2_simbol::semk2_tulis_simbol(b, sym2 sebagai <simbol::Simbol>) == salah {
+            ok = salah
+        }
+        sj = sj + 1
+    }
+    jika ok {
+        off_tab = ast_bin_tulis::tab_emit(b)
+        jika off_tab < 0 {
+            ok = salah
+        }
+    }
+    jika ok {
+        ok = ast_bin_buf::bin_backpatch_b64(b, pos_snap, off_snap)
+        jika ok {
+            ok = ast_bin_buf::bin_backpatch_b64(b, pos_tree, off_tree_ini)
+        }
+        jika ok {
+            ok = ast_bin_buf::bin_backpatch_b64(b, pos_tab, off_tab)
+        }
+        jika ok {
+            ok = ast_bin_buf::bin_backpatch_b64(b, pos_sym, off_sym_ini)
+        }
+    }
+    ast_bin_tulis::abit_mode_anotasi(salah)
+    ast_bin_tulis::abit_symtab_bebaskan()
+    ast_bin_tulis::tab_bebaskan()
+    jika rq_idx != (nihil sebagai <b8>) {
+        riskan {
+            stdmemori::bebaskan(rq_idx)
+        }
+    }
+    jika ok == salah {
+        ast_bin_buf::bin_bebaskan(b)
+
+        kembalikan
+    }
+    semk2_staging_tambah(nama, kepala, badan, b)
+}
+
+
+rahasia fs semk2_staging_tambah(nama: rangkaian, kepala: rangkaian, badan: rangkaian, b: <ast_bin_buf::PembinaBin>) := kosong {
+    jika semk2_aktif() == salah {
+        kembalikan
+    }
+    jika g_stg_n < 0 || g_stg_n >= SEMK2_STG_MAKS {
+        kembalikan
+    }
+    jika g_stg_nama == (nihil sebagai <b8>) {
+        jika semk2_alokasi_pasang((&g_stg_nama) sebagai <b8>, SEMK2_STG_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_stg_kepala) sebagai <b8>, SEMK2_STG_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_stg_badan) sebagai <b8>, SEMK2_STG_MAKS) == salah {
+            kembalikan
+        }
+        jika semk2_alokasi_pasang((&g_stg_blob) sebagai <b8>, SEMK2_STG_MAKS) == salah {
+            kembalikan
+        }
+    }
+    riskan {
+        i: b64 = g_stg_n
+        s1: <b64> = util::slot_pada(g_stg_nama, i) sebagai <b64>
+        (*s1) = stdrangkaian::salin_rangkaian(nama) sebagai b64
+        s2: <b64> = util::slot_pada(g_stg_kepala, i) sebagai <b64>
+        (*s2) = stdrangkaian::salin_rangkaian(kepala) sebagai b64
+        s3: <b64> = util::slot_pada(g_stg_badan, i) sebagai <b64>
+        (*s3) = stdrangkaian::salin_rangkaian(badan) sebagai b64
+        s4: <b64> = util::slot_pada(g_stg_blob, i) sebagai <b64>
+        (*s4) = b sebagai b64
+    }
+    g_stg_n = g_stg_n + 1
+}
+
+
+fs semk2_jalur_fungsi() := rangkaian {
+    d: rangkaian = stdberkas::gabung_jalur(g_semk2_dir, "sem")
+    d = stdberkas::gabung_jalur(d, g_semk2_triple)
+
+    kembalikan stdberkas::gabung_jalur(d, "fungsi.bin")
+}
+
+
+fs semk2_simpan_akhir(bersih: bensal) := kosong {
+    jika semk2_aktif() == salah {
+        semk2_cap_reset()
+
+        kembalikan
+    }
+    jika bersih == salah {
+        semk2_cap_reset()
+
+        kembalikan
+    }
+    lama_ok: bensal = semk2_muat()
+    n_lama: b64 = 0
+    jika lama_ok {
+        n_lama = g_k2c_n
+    }
+    batas_lama: b64 = SEMK2_TULIS_MAKS - g_stg_n
+    jika batas_lama < 0 {
+        batas_lama = 0
+    }
+    jika n_lama > batas_lama {
+        n_lama = batas_lama
+    }
+    kekal_n: b64 = 0
+    li: b64 = 0
+    selagi li < n_lama {
+        lm_nama: rangkaian = ""
+        lm_kind: b64 = 0
+        riskan {
+            sl_k: <b64> = util::slot_pada(g_k2c_kind, li) sebagai <b64>
+            lm_kind = (*sl_k)
+            jika lm_kind == 0 {
+                sl_1: <b64> = util::slot_pada(g_k2c_s1, li) sebagai <b64>
+                lm_nama = (*sl_1) sebagai rangkaian
+            } lainnya {
+                lm_nama = ""
+            }
+        }
+        ditimpa: bensal = salah
+        jika lm_kind == 0 {
+            si2: b64 = 0
+            selagi si2 < g_stg_n {
+                sn: rangkaian = ""
+                riskan {
+                    sl_n: <b64> = util::slot_pada(g_stg_nama, si2) sebagai <b64>
+                    sn = (*sl_n) sebagai rangkaian
+                }
+                jika stdrangkaian::erangkaian(sn, lm_nama) {
+                    ditimpa = benar
+                    si2 = g_stg_n
+                }
+                si2 = si2 + 1
+            }
+        }
+        jika ditimpa == salah {
+            kekal_n = kekal_n + 1
+        }
+        li = li + 1
+    }
+    total: b64 = kekal_n + g_stg_n
+    jika total <= 0 {
+        semk2_cap_reset()
+
+        kembalikan
+    }
+    jl: rangkaian = semk2_jalur_fungsi()
+    ast_bin_buf::ast_pastikan_induk(jl)
+    fd: b64 = stdberkas::buka_tulis(jl)
+    jika fd < 0 {
+        semk2_cap_reset()
+
+        kembalikan
+    }
+    c: <ast_bin_buf::PembinaBin> = ast_bin_buf::bin_baru()
+    jika c == (nihil sebagai <ast_bin_buf::PembinaBin>) {
+        riskan {
+            stdberkas::tutup(fd)
+        }
+        semk2_cap_reset()
+
+        kembalikan
+    }
+    ok: bensal = benar
+    riskan {
+        ok = ast_bin_buf::bin_tulis_b64(c, semk2_ajaib_kontainer())
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(c, semk2_versi_kontainer()) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(c, g_semk2_kompiler) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(c, g_semk2_sig_terakhir) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(c, total) }
+    }
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetakmasalah("SEMK2-DBG simpan pasca-tajuk ok=%{ok} total=%{total}\n")
+    }
+    wi: b64 = 0
+    lj: b64 = 0
+    selagi lj < n_lama && ok {
+        lm_kind2: b64 = 0
+        lm_nama2: rangkaian = ""
+        riskan {
+            sl_k2: <b64> = util::slot_pada(g_k2c_kind, lj) sebagai <b64>
+            lm_kind2 = (*sl_k2)
+            jika lm_kind2 == 0 {
+                sl_12: <b64> = util::slot_pada(g_k2c_s1, lj) sebagai <b64>
+                lm_nama2 = (*sl_12) sebagai rangkaian
+            }
+        }
+        timpa2: bensal = salah
+        jika lm_kind2 == 0 {
+            sk: b64 = 0
+            selagi sk < g_stg_n {
+                sn2: rangkaian = ""
+                riskan {
+                    sl_n2: <b64> = util::slot_pada(g_stg_nama, sk) sebagai <b64>
+                    sn2 = (*sl_n2) sebagai rangkaian
+                }
+                jika stdrangkaian::erangkaian(sn2, lm_nama2) {
+                    timpa2 = benar
+                    sk = g_stg_n
+                }
+                sk = sk + 1
+            }
+        }
+        jika timpa2 == salah {
+            po: b64 = 0
+            pl: b64 = 0
+            riskan {
+                ok = ast_bin_buf::bin_tulis_b64(c, lm_kind2)
+                jika ok {
+                    sl_a: <b64> = util::slot_pada(g_k2c_s1, lj) sebagai <b64>
+                    ok = ast_bin_buf::bin_tulis_rangkaian(c, (*sl_a) sebagai rangkaian)
+                }
+                jika ok {
+                    sl_b: <b64> = util::slot_pada(g_k2c_s2, lj) sebagai <b64>
+                    ok = ast_bin_buf::bin_tulis_rangkaian(c, (*sl_b) sebagai rangkaian)
+                }
+                jika ok {
+                    sl_c: <b64> = util::slot_pada(g_k2c_s3, lj) sebagai <b64>
+                    ok = ast_bin_buf::bin_tulis_rangkaian(c, (*sl_c) sebagai rangkaian)
+                }
+                jika ok {
+                    sl_d: <b64> = util::slot_pada(g_k2c_kh, lj) sebagai <b64>
+                    ok = ast_bin_buf::bin_tulis_rangkaian(c, (*sl_d) sebagai rangkaian)
+                }
+                jika ok {
+                    sl_e: <b64> = util::slot_pada(g_k2c_bd, lj) sebagai <b64>
+                    ok = ast_bin_buf::bin_tulis_rangkaian(c, (*sl_e) sebagai rangkaian)
+                }
+                jika ok {
+                    po = ast_bin_buf::bin_pos_tulis(c)
+                    ok = ast_bin_buf::bin_tulis_b64(c, 0)
+                }
+                jika ok {
+                    pl = ast_bin_buf::bin_pos_tulis(c)
+                    ok = ast_bin_buf::bin_tulis_b64(c, 0)
+                }
+            }
+            jika ok {
+                bo: b64 = 0
+                bl: b64 = 0
+                riskan {
+                    sl_o: <b64> = util::slot_pada(g_k2c_off, lj) sebagai <b64>
+                    bo = (*sl_o)
+                    sl_l: <b64> = util::slot_pada(g_k2c_len, lj) sebagai <b64>
+                    bl = (*sl_l)
+                }
+                jika bo < 0 || bl <= 0 || bo + bl > g_k2c_buf_n {
+                    ok = salah
+                }
+                new_off: b64 = ast_bin_buf::bin_pos_tulis(c)
+                riskan {
+                    ok = ast_bin_buf::bin_tulis_bytes(c, g_k2c_buf + bo, bl)
+                }
+                jika ok {
+                    ok = ast_bin_buf::bin_backpatch_b64(c, po, new_off)
+                }
+                jika ok {
+                    ok = ast_bin_buf::bin_backpatch_b64(c, pl, bl)
+                }
+                jika ok {
+                    wi = wi + 1
+                }
+            }
+        }
+        lj = lj + 1
+    }
+    si3: b64 = 0
+    selagi si3 < g_stg_n && ok {
+        nm3: rangkaian = ""
+        kh3: rangkaian = ""
+        bd3: rangkaian = ""
+        eb3: <ast_bin_buf::PembinaBin> = nihil sebagai <ast_bin_buf::PembinaBin>
+        riskan {
+            s1: <b64> = util::slot_pada(g_stg_nama, si3) sebagai <b64>
+            nm3 = (*s1) sebagai rangkaian
+            s2: <b64> = util::slot_pada(g_stg_kepala, si3) sebagai <b64>
+            kh3 = (*s2) sebagai rangkaian
+            s3: <b64> = util::slot_pada(g_stg_badan, si3) sebagai <b64>
+            bd3 = (*s3) sebagai rangkaian
+            s4: <b64> = util::slot_pada(g_stg_blob, si3) sebagai <b64>
+            eb3 = (*s4) sebagai <ast_bin_buf::PembinaBin>
+        }
+        kind3: b64 = 0
+        k1: rangkaian = nm3
+        k2: rangkaian = ""
+        k3: rangkaian = ""
+        ri3: b64 = 0
+        selagi ri3 < g_pinta_n {
+            inama3: rangkaian = ""
+            riskan {
+                sl_in: <b64> = util::slot_pada(g_pinta_nama_inst, ri3) sebagai <b64>
+                inama3 = (*sl_in) sebagai rangkaian
+            }
+            jika stdrangkaian::erangkaian(inama3, nm3) {
+                kind3 = 1
+                riskan {
+                    sl_t: <b64> = util::slot_pada(g_pinta_tmpl, ri3) sebagai <b64>
+                    k1 = (*sl_t) sebagai rangkaian
+                    sl_a: <b64> = util::slot_pada(g_pinta_args, ri3) sebagai <b64>
+                    k2 = (*sl_a) sebagai rangkaian
+                    sl_f: <b64> = util::slot_pada(g_pinta_tfp, ri3) sebagai <b64>
+                    k3 = (*sl_f) sebagai rangkaian
+                }
+                ri3 = g_pinta_n
+            }
+            ri3 = ri3 + 1
+        }
+        po3: b64 = 0
+        pl3: b64 = 0
+        riskan {
+            ok = ast_bin_buf::bin_tulis_b64(c, kind3)
+            jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(c, k1) }
+            jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(c, k2) }
+            jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(c, k3) }
+            jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(c, kh3) }
+            jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(c, bd3) }
+            jika ok {
+                po3 = ast_bin_buf::bin_pos_tulis(c)
+                ok = ast_bin_buf::bin_tulis_b64(c, 0)
+            }
+            jika ok {
+                pl3 = ast_bin_buf::bin_pos_tulis(c)
+                ok = ast_bin_buf::bin_tulis_b64(c, 0)
+            }
+        }
+        jika ok && si3 == 0 {
+            jika ast_bin_buf::ast_bin_profil() {
+                stdio::cetakmasalah("SEMK2-DBG blob pertama\n")
+            }
+        }
+        jika ok {
+            new_off3: b64 = 0
+            new_len3: b64 = 0
+            riskan {
+                new_off3 = ast_bin_buf::bin_pos_tulis(c)
+                new_len3 = ast_bin_buf::bin_bahan_len(eb3)
+                ok = ast_bin_buf::bin_tulis_bytes(c, ast_bin_buf::bin_bahan_ptr(eb3), new_len3)
+            }
+            jika ok {
+                ok = ast_bin_buf::bin_backpatch_b64(c, po3, new_off3)
+            }
+            jika ok {
+                ok = ast_bin_buf::bin_backpatch_b64(c, pl3, new_len3)
+            }
+            jika ok {
+                wi = wi + 1
+            }
+        }
+        ast_bin_buf::bin_bebaskan(eb3)
+        si3 = si3 + 1
+    }
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetakmasalah("SEMK2-DBG simpan pasca-indeks ok=%{ok} wi=%{wi}\n")
+    }
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetakmasalah("SEMK2-DBG simpan pasca-blob ok=%{ok} wi=%{wi}\n")
+    }
+    jika ok && wi != total {
+        ok = salah
+    }
+    jika ok {
+        riskan {
+            n: b64 = ast_bin_buf::bin_bahan_len(c)
+            jika ast_bin_buf::ast_bin_profil() {
+                stdio::cetakmasalah("SEMK2-DBG tulis-penuh n=%{n}\n")
+            }
+            nw: b64 = stdberkas::tulis_penuh(fd, ast_bin_buf::bin_bahan_ptr(c), n)
+            jika nw != n {
+                ok = salah
+            }
+        }
+    }
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetak("SEMK2-SIMPAN total=%{total} putar=%{g_semk2_n_putar}\n")
+        stdio::cetak("SEMK2-GAGAL cari=%{g_gagal_cari} buka=%{g_gagal_buka} pohon=%{g_gagal_pohon} pend=%{g_gagal_pend} sym=%{g_gagal_sym} inst=%{g_gagal_inst} komit=%{g_gagal_komit}\n")
+    }
+    ast_bin_buf::bin_bebaskan(c)
+    riskan {
+        stdberkas::tutup(fd)
+    }
+    semk2_cap_reset()
+}
+
+
+g_k2c_buf: <b8> = nihil sebagai <b8>
+g_k2c_buf_n: b64 = 0
+g_k2c_sig: rangkaian = ""
+g_k2c_kind: <b8> = nihil sebagai <b8>
+g_k2c_s1: <b8> = nihil sebagai <b8>
+g_k2c_s2: <b8> = nihil sebagai <b8>
+g_k2c_s3: <b8> = nihil sebagai <b8>
+g_k2c_kh: <b8> = nihil sebagai <b8>
+g_k2c_bd: <b8> = nihil sebagai <b8>
+g_k2c_off: <b8> = nihil sebagai <b8>
+g_k2c_len: <b8> = nihil sebagai <b8>
+g_k2c_n: b64 = 0
+
+
+fs semk2_muat_bebaskan() := kosong {
+    riskan {
+        jika g_k2c_buf != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_buf)
+            g_k2c_buf = nihil sebagai <b8>
+        }
+        g_k2c_buf_n = 0
+        jika g_k2c_kind != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_kind)
+            g_k2c_kind = nihil sebagai <b8>
+        }
+        jika g_k2c_s1 != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_s1)
+            g_k2c_s1 = nihil sebagai <b8>
+        }
+        jika g_k2c_s2 != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_s2)
+            g_k2c_s2 = nihil sebagai <b8>
+        }
+        jika g_k2c_s3 != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_s3)
+            g_k2c_s3 = nihil sebagai <b8>
+        }
+        jika g_k2c_kh != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_kh)
+            g_k2c_kh = nihil sebagai <b8>
+        }
+        jika g_k2c_bd != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_bd)
+            g_k2c_bd = nihil sebagai <b8>
+        }
+        jika g_k2c_off != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_off)
+            g_k2c_off = nihil sebagai <b8>
+        }
+        jika g_k2c_len != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(g_k2c_len)
+            g_k2c_len = nihil sebagai <b8>
+        }
+        g_k2c_n = 0
+    }
+}
+
+
+fs semk2_muat() := bensal {
+    jika g_k2c_buf != (nihil sebagai <b8>) {
+        kembalikan benar
+    }
+    jika semk2_aktif() == salah {
+        kembalikan salah
+    }
+    jl: rangkaian = semk2_jalur_fungsi()
+    n: b64 = stdberkas::ukuran_berkas(jl)
+    jika n <= 0 || n > 1073741824 {
+        jika ast_bin_buf::ast_bin_profil() {
+            stdio::cetakmasalah("SEMK2-DBG muat gagal-ukuran n=%{n}\n")
+        }
+
+        kembalikan salah
+    }
+    fd: b64 = stdberkas::buka_baca(jl)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(n)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        riskan {
+            stdberkas::tutup(fd)
+        }
+
+        kembalikan salah
+    }
+    terbaca: b64 = 0
+    ok: bensal = benar
+    riskan {
+        selagi terbaca < n {
+            nr: b64 = stdberkas::baca(fd, buf + terbaca, n - terbaca)
+            jika nr < 0 {
+                ok = salah
+                hentikan
+            }
+            jika nr == 0 {
+                hentikan
+            }
+            terbaca = terbaca + nr
+        }
+        stdberkas::tutup(fd)
+    }
+    jika ok == salah || terbaca != n {
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    r: <ast_bin_buf::PembacaBin> = ast_bin_buf::bin_baca_buka(buf, n)
+    jika r == (nihil sebagai <ast_bin_buf::PembacaBin>) {
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    rr: <ast_bin_buf::PembacaBin> = r
+    jika ast_bin_buf::bin_baca_b64(rr) != semk2_ajaib_kontainer() {
+        ast_bin_buf::bin_baca_bebaskan(rr)
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    jika ast_bin_buf::bin_baca_b64(rr) != semk2_versi_kontainer() {
+        ast_bin_buf::bin_baca_bebaskan(rr)
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    kh: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetakmasalah("SEMK2-DBG muat kh=%{kh}\n")
+    }
+    jika stdrangkaian::erangkaian(kh, g_semk2_kompiler) == salah {
+        ast_bin_buf::bin_baca_bebaskan(rr)
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    sg: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetakmasalah("SEMK2-DBG muat sg=%{sg}\n")
+    }
+    jika stdrangkaian::erangkaian(sg, g_semk2_sig_terakhir) == salah {
+        ast_bin_buf::bin_baca_bebaskan(rr)
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    cnt: b64 = ast_bin_buf::bin_baca_b64(rr)
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetakmasalah("SEMK2-DBG muat cnt=%{cnt}\n")
+    }
+    jika cnt < 0 || cnt > SEMK2_STG_MAKS {
+        ast_bin_buf::bin_baca_bebaskan(rr)
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    g_k2c_kind = nihil sebagai <b8>
+    g_k2c_s1 = nihil sebagai <b8>
+    g_k2c_s2 = nihil sebagai <b8>
+    g_k2c_s3 = nihil sebagai <b8>
+    g_k2c_kh = nihil sebagai <b8>
+    g_k2c_bd = nihil sebagai <b8>
+    g_k2c_off = nihil sebagai <b8>
+    g_k2c_len = nihil sebagai <b8>
+    riskan {
+        g_k2c_kind = stdmemori::alokasi_nol(cnt * 8)
+        g_k2c_s1 = stdmemori::alokasi_nol(cnt * 8)
+        g_k2c_s2 = stdmemori::alokasi_nol(cnt * 8)
+        g_k2c_s3 = stdmemori::alokasi_nol(cnt * 8)
+        g_k2c_kh = stdmemori::alokasi_nol(cnt * 8)
+        g_k2c_bd = stdmemori::alokasi_nol(cnt * 8)
+        g_k2c_off = stdmemori::alokasi_nol(cnt * 8)
+        g_k2c_len = stdmemori::alokasi_nol(cnt * 8)
+    }
+    jika g_k2c_kind == (nihil sebagai <b8>) {
+        ast_bin_buf::bin_baca_bebaskan(rr)
+        riskan {
+            stdmemori::bebaskan(buf)
+        }
+
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < cnt {
+        kk: b64 = ast_bin_buf::bin_baca_b64(rr)
+        a1: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+        a2: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+        a3: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+        hk: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+        bd: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+        oo: b64 = ast_bin_buf::bin_baca_b64(rr)
+        ll: b64 = ast_bin_buf::bin_baca_b64(rr)
+        jika ast_bin_buf::bin_baca_gagal(rr) {
+            jika ast_bin_buf::ast_bin_profil() {
+                ps: b64 = ast_bin_buf::bin_baca_pos(rr)
+                stdio::cetakmasalah("SEMK2-DBG muat gagal-rec idx=%{i} pos=%{ps}\n")
+            }
+            ast_bin_buf::bin_baca_bebaskan(rr)
+            riskan {
+                stdmemori::bebaskan(buf)
+            }
+
+            kembalikan salah
+        }
+        riskan {
+            d0: <b64> = util::slot_pada(g_k2c_kind, i) sebagai <b64>
+            (*d0) = kk
+            d1: <b64> = util::slot_pada(g_k2c_s1, i) sebagai <b64>
+            (*d1) = stdrangkaian::salin_rangkaian(a1) sebagai b64
+            d2: <b64> = util::slot_pada(g_k2c_s2, i) sebagai <b64>
+            (*d2) = stdrangkaian::salin_rangkaian(a2) sebagai b64
+            d3: <b64> = util::slot_pada(g_k2c_s3, i) sebagai <b64>
+            (*d3) = stdrangkaian::salin_rangkaian(a3) sebagai b64
+            d4: <b64> = util::slot_pada(g_k2c_kh, i) sebagai <b64>
+            (*d4) = stdrangkaian::salin_rangkaian(hk) sebagai b64
+            d5: <b64> = util::slot_pada(g_k2c_bd, i) sebagai <b64>
+            (*d5) = stdrangkaian::salin_rangkaian(bd) sebagai b64
+            d6: <b64> = util::slot_pada(g_k2c_off, i) sebagai <b64>
+            (*d6) = oo
+            d7: <b64> = util::slot_pada(g_k2c_len, i) sebagai <b64>
+            (*d7) = ll
+        }
+        jika oo < 0 || ll <= 0 || oo + ll > n {
+            ast_bin_buf::bin_tandai_gagal(rr)
+        } lainnya {
+            jika ast_bin_buf::bin_lompat(rr, oo + ll) == salah {
+                ast_bin_buf::bin_tandai_gagal(rr)
+            }
+        }
+        jika ast_bin_buf::bin_baca_gagal(rr) {
+            ast_bin_buf::bin_baca_bebaskan(rr)
+            riskan {
+                stdmemori::bebaskan(buf)
+            }
+
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    ast_bin_buf::bin_baca_bebaskan(rr)
+    g_k2c_buf = buf
+    g_k2c_buf_n = n
+    g_k2c_sig = sg
+    g_k2c_n = cnt
+
+    kembalikan benar
+}
+
+
+fs semk2_cari(nama_jenis: b64, s1: rangkaian, s2: rangkaian, s3: rangkaian, kepala: rangkaian, perlu_badan: bensal, badan: rangkaian) := b64 {
+    jika semk2_muat() == salah {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < g_k2c_n {
+        kk: b64 = 0
+        a1: rangkaian = ""
+        riskan {
+            sl_k: <b64> = util::slot_pada(g_k2c_kind, i) sebagai <b64>
+            kk = (*sl_k)
+            sl_1: <b64> = util::slot_pada(g_k2c_s1, i) sebagai <b64>
+            a1 = (*sl_1) sebagai rangkaian
+        }
+        jika kk == nama_jenis && stdrangkaian::erangkaian(a1, s1) {
+            cocok: bensal = benar
+            riskan {
+                jika nama_jenis == 1 {
+                    sl_2: <b64> = util::slot_pada(g_k2c_s2, i) sebagai <b64>
+                    jika stdrangkaian::erangkaian((*sl_2) sebagai rangkaian, s2) == salah {
+                        cocok = salah
+                    }
+                    sl_3: <b64> = util::slot_pada(g_k2c_s3, i) sebagai <b64>
+                    jika stdrangkaian::erangkaian((*sl_3) sebagai rangkaian, s3) == salah {
+                        cocok = salah
+                    }
+                }
+                sl_h: <b64> = util::slot_pada(g_k2c_kh, i) sebagai <b64>
+                jika stdrangkaian::erangkaian((*sl_h) sebagai rangkaian, kepala) == salah {
+                    cocok = salah
+                }
+                jika perlu_badan {
+                    sl_b: <b64> = util::slot_pada(g_k2c_bd, i) sebagai <b64>
+                    jika stdrangkaian::erangkaian((*sl_b) sebagai rangkaian, badan) == salah {
+                        cocok = salah
+                    }
+                }
+            }
+            jika cocok {
+                kembalikan i
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan -1
+}
+
+
+struktur HdlK2 {
+    pohon: <b8>,
+    acara_jenis: <b8>,
+    acara_djenis: <b8>,
+    acara_berkas: <b8>,
+    acara_baris: <b8>,
+    acara_kolom: <b8>,
+    acara_pesan: <b8>,
+    acara_tmpl: <b8>,
+    acara_args: <b8>,
+    acara_n: b64,
+    pend_node: <b8>,
+    pend_nama: <b8>,
+    pend_n: b64,
+    ownsym: <b8>,
+    ownsym_ada: bensal,
+    kh_simpan: rangkaian,
+    bd_simpan: rangkaian
+}
+
+
+g_hdl: <b8> = nihil sebagai <b8>
+g_hdl_n: b64 = 0
+
+g_hdl_bebas: <b8> = nihil sebagai <b8>
+g_hdl_bebas_n: b64 = 0
+
+kekal SEMK2_HDL_MAKS: b64 = 64
+
+
+rahasia fs semk2_hdl_slot(h: b64) := <HdlK2> {
+    jika h < 0 || h >= g_hdl_n {
+        kembalikan nihil sebagai <HdlK2>
+    }
+    p: <HdlK2> = nihil sebagai <HdlK2>
+    riskan {
+        sl: <b64> = util::slot_pada(g_hdl, h) sebagai <b64>
+        p = (*sl) sebagai <HdlK2>
+    }
+
+    kembalikan p
+}
+
+
+fs semk2_hdl_badan(h: b64) := rangkaian {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan ""
+    }
+    keluar: rangkaian = ""
+    riskan {
+        keluar = (*hd).bd_simpan
+    }
+
+    kembalikan keluar
+}
+
+
+fs semk2_cetak_stat_buka() := kosong {
+    util::cetak_rinci("TIMER sem buka-rinci: n=%{g_bk_n} stab=%{g_bk_stab}ms snap=%{g_bk_snap}ms tree=%{g_bk_tree}ms rest=%{g_bk_rest}ms c-snap=%{g_bk_c_snap} c-acara=%{g_bk_c_acara} c-sym=%{g_bk_c_sym}\n")
+}
+
+
+fs semk2_hdl_buka(idx_entri: b64) := b64 {
+    jika idx_entri < 0 || idx_entri >= g_k2c_n {
+        kembalikan -1
+    }
+    jika g_hdl_n < 0 {
+        kembalikan -1
+    }
+    jika g_hdl == (nihil sebagai <b8>) {
+        riskan {
+            g_hdl = stdmemori::alokasi_nol(SEMK2_HDL_MAKS * 8)
+            g_hdl_bebas = stdmemori::alokasi_nol(SEMK2_HDL_MAKS * 8)
+        }
+        jika g_hdl == (nihil sebagai <b8>) {
+            kembalikan -1
+        }
+        jika g_hdl_bebas == (nihil sebagai <b8>) {
+            kembalikan -1
+        }
+    }
+    off: b64 = 0
+    len: b64 = 0
+    riskan {
+        sl_o: <b64> = util::slot_pada(g_k2c_off, idx_entri) sebagai <b64>
+        off = (*sl_o)
+        sl_l: <b64> = util::slot_pada(g_k2c_len, idx_entri) sebagai <b64>
+        len = (*sl_l)
+    }
+    jika off < 0 || len <= 0 || off + len > g_k2c_buf_n {
+        kembalikan -1
+    }
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetakmasalah("SEMK2-DBG buka off=%{off} len=%{len}\n")
+    }
+    r: <ast_bin_buf::PembacaBin> = ast_bin_buf::bin_baca_buka(g_k2c_buf + off, len)
+    jika r == (nihil sebagai <ast_bin_buf::PembacaBin>) {
+        kembalikan -1
+    }
+    rr: <ast_bin_buf::PembacaBin> = r
+    gagal: bensal = salah
+    jika ast_bin_buf::bin_baca_b64(rr) != semk2_ajaib_entri() {
+        gagal = benar
+    }
+    jika gagal == salah && ast_bin_buf::bin_baca_b64(rr) != semk2_versi_entri() {
+        gagal = benar
+    }
+    kh: rangkaian = ""
+    jika gagal == salah {
+        kh = ast_bin_buf::bin_baca_rangkaian(rr)
+        jika stdrangkaian::erangkaian(kh, g_semk2_kompiler) == salah {
+            gagal = benar
+        }
+    }
+    off_snap: b64 = 0
+    off_tree: b64 = 0
+    off_tab: b64 = 0
+    off_sym: b64 = 0
+    jika gagal == salah {
+        off_snap = ast_bin_buf::bin_baca_b64(rr)
+        off_tree = ast_bin_buf::bin_baca_b64(rr)
+        off_tab = ast_bin_buf::bin_baca_b64(rr)
+        off_sym = ast_bin_buf::bin_baca_b64(rr)
+    }
+    h1_simpan: rangkaian = ""
+    h2_simpan: rangkaian = ""
+    jika gagal == salah {
+        h1: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+        h2: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+        h1_simpan = h1
+        h2_simpan = h2
+    }
+    bk_t0: b64 = stdwaktu::waktu_monotonik_ms()
+    jika gagal == salah {
+        jika ast_bin_baca::stab_muat(rr, off_tab) == salah {
+            gagal = benar
+        } lainnya {
+            jika ast_bin_buf::ast_bin_profil() {
+                stdio::cetakmasalah("SEMK2-DBG buka tab-ok\n")
+            }
+        }
+    }
+    bk_t1: b64 = stdwaktu::waktu_monotonik_ms()
+    g_bk_stab = g_bk_stab + (bk_t1 - bk_t0)
+    snap_arr: <b8> = nihil sebagai <b8>
+    snap_n: b64 = 0
+    jika gagal == salah {
+        jika ast_bin_buf::bin_lompat(rr, off_snap) == salah {
+            gagal = benar
+        } lainnya {
+            jika ast_bin_buf::ast_bin_profil() {
+                stdio::cetakmasalah("SEMK2-DBG buka lompat-snap ok\n")
+            }
+            snap_n = ast_bin_buf::bin_baca_b64(rr)
+            jika snap_n < 0 || snap_n > 100000 {
+                gagal = benar
+            } lainnya {
+                riskan {
+                    snap_arr = stdmemori::alokasi_nol((snap_n + 1) * 8)
+                }
+                jika snap_arr == (nihil sebagai <b8>) {
+                    jika snap_n > 0 {
+                        gagal = benar
+                    }
+                } lainnya {
+                    si: b64 = 0
+                    selagi si < snap_n {
+                        jika ast_bin_buf::ast_bin_profil() {
+                            stdio::cetakmasalah("SEMK2-DBG buka snap si=%{si}\n")
+                        }
+                        sm: <simbol::Simbol> = semk2_simbol::semk2_baca_simbol(rr)
+                        jika ast_bin_buf::bin_baca_gagal(rr) {
+                            gagal = benar
+                            si = snap_n
+                        } lainnya {
+                            riskan {
+                                sl_s: <b64> = util::slot_pada(snap_arr, si) sebagai <b64>
+                                (*sl_s) = sm sebagai b64
+                            }
+                            si = si + 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    jika gagal == salah && ast_bin_buf::ast_bin_profil() {
+        stdio::cetakmasalah("SEMK2-DBG buka snap-ok n=%{snap_n}\n")
+    }
+    bk_t2: b64 = stdwaktu::waktu_monotonik_ms()
+    g_bk_snap = g_bk_snap + (bk_t2 - bk_t1)
+    jika snap_n > 0 {
+        g_bk_c_snap = g_bk_c_snap + 1
+    }
+    pohon: <b8> = nihil sebagai <b8>
+    jika gagal == salah {
+        ast_bin_baca::abir_mode_anotasi(benar)
+        ast_bin_baca::abir_pasang_snapshot(snap_arr, snap_n)
+        jika ast_bin_baca::abir_pend_mulai() == salah {
+            gagal = benar
+        } lainnya {
+            jika ast_bin_buf::bin_lompat(rr, off_tree) == salah {
+                gagal = benar
+            } lainnya {
+                pohon = ast_bin_baca::abir_baca_fungsi(rr)
+                jika ast_bin_buf::bin_baca_gagal(rr) {
+                    gagal = benar
+                }
+            }
+        }
+    }
+    bk_t3: b64 = stdwaktu::waktu_monotonik_ms()
+    g_bk_tree = g_bk_tree + (bk_t3 - bk_t2)
+    g_bk_n = g_bk_n + 1
+    hd: <HdlK2> = nihil sebagai <HdlK2>
+    jika gagal == salah {
+        riskan {
+            hd = stdmemori::alokasi_nol(ukurandari(HdlK2)) sebagai <HdlK2>
+        }
+        jika hd == (nihil sebagai <HdlK2>) {
+            gagal = benar
+        }
+    }
+    jika gagal == salah {
+        pn: b64 = ast_bin_baca::abir_pend_jumlah()
+        riskan {
+            (*hd).pohon = pohon
+            (*hd).pend_n = pn
+            (*hd).kh_simpan = stdrangkaian::salin_rangkaian(h1_simpan)
+            (*hd).bd_simpan = stdrangkaian::salin_rangkaian(h2_simpan)
+        }
+        jika pn > 0 {
+            an: <b8> = nihil sebagai <b8>
+            am: <b8> = nihil sebagai <b8>
+            riskan {
+                an = stdmemori::alokasi_nol(pn * 8)
+                am = stdmemori::alokasi_nol(pn * 8)
+            }
+            jika an == (nihil sebagai <b8>) {
+                gagal = benar
+            } lainnya {
+                pi2: b64 = 0
+                selagi pi2 < pn {
+                    riskan {
+                        sl_n: <b64> = util::slot_pada(an, pi2) sebagai <b64>
+                        (*sl_n) = ast_bin_baca::abir_pend_node(pi2) sebagai b64
+                        sl_m: <b64> = util::slot_pada(am, pi2) sebagai <b64>
+                        (*sl_m) = stdrangkaian::salin_rangkaian(ast_bin_baca::abir_pend_nama(pi2)) sebagai b64
+                    }
+                    pi2 = pi2 + 1
+                }
+                riskan {
+                    (*hd).pend_node = an
+                    (*hd).pend_nama = am
+                }
+            }
+        }
+    }
+    jika gagal == salah {
+        na: b64 = ast_bin_buf::bin_baca_b64(rr)
+        jika na > 0 {
+            g_bk_c_acara = g_bk_c_acara + 1
+        }
+        jika na < 0 || na > 1000000 {
+            gagal = benar
+        } lainnya {
+            riskan {
+                (*hd).acara_n = na
+            }
+            jika na > 0 {
+                ak: <b8> = nihil sebagai <b8>
+                ab: <b8> = nihil sebagai <b8>
+                ar: <b8> = nihil sebagai <b8>
+                al: <b8> = nihil sebagai <b8>
+                ap: <b8> = nihil sebagai <b8>
+                at: <b8> = nihil sebagai <b8>
+                aa: <b8> = nihil sebagai <b8>
+                adj: <b8> = nihil sebagai <b8>
+                riskan {
+                    ak = stdmemori::alokasi_nol(na * 8)
+                    ab = stdmemori::alokasi_nol(na * 8)
+                    ar = stdmemori::alokasi_nol(na * 8)
+                    al = stdmemori::alokasi_nol(na * 8)
+                    ap = stdmemori::alokasi_nol(na * 8)
+                    at = stdmemori::alokasi_nol(na * 8)
+                    aa = stdmemori::alokasi_nol(na * 8)
+                    adj = stdmemori::alokasi_nol(na * 8)
+                }
+                jika ak == (nihil sebagai <b8>) {
+                    gagal = benar
+                } lainnya {
+                    jika adj == (nihil sebagai <b8>) {
+                        gagal = benar
+                    }
+                }
+                jika gagal == salah {
+                    ei: b64 = 0
+                    selagi ei < na {
+                        ek: b64 = ast_bin_buf::bin_baca_b64(rr)
+                        jika ek == 0 {
+                            ej: b64 = ast_bin_buf::bin_baca_b64(rr)
+                            eb: rangkaian = ast_bin_baca::stab_baca_sref(rr)
+                            er: b64 = ast_bin_buf::bin_baca_b64(rr)
+                            el: b64 = ast_bin_buf::bin_baca_b64(rr)
+                            ep: rangkaian = ast_bin_baca::stab_baca_sref(rr)
+                            riskan {
+                                s0: <b64> = util::slot_pada(ak, ei) sebagai <b64>
+                                (*s0) = ek
+                                s1: <b64> = util::slot_pada(ab, ei) sebagai <b64>
+                                (*s1) = stdrangkaian::salin_rangkaian(eb) sebagai b64
+                                s2: <b64> = util::slot_pada(ar, ei) sebagai <b64>
+                                (*s2) = er
+                                s3: <b64> = util::slot_pada(al, ei) sebagai <b64>
+                                (*s3) = el
+                                s4: <b64> = util::slot_pada(ap, ei) sebagai <b64>
+                                (*s4) = stdrangkaian::salin_rangkaian(ep) sebagai b64
+                                sd: <b64> = util::slot_pada(adj, ei) sebagai <b64>
+                                (*sd) = ej
+                                s5z: <b64> = util::slot_pada(at, ei) sebagai <b64>
+                                (*s5z) = 0
+                                s6z: <b64> = util::slot_pada(aa, ei) sebagai <b64>
+                                (*s6z) = 0
+                            }
+                        } lainnya {
+                            jika ek != 1 {
+                                gagal = benar
+                                ei = na
+                            } lainnya {
+                                et: rangkaian = ast_bin_baca::stab_baca_sref(rr)
+                                ea: rangkaian = ast_bin_baca::stab_baca_sref(rr)
+                                riskan {
+                                    s0b: <b64> = util::slot_pada(ak, ei) sebagai <b64>
+                                    (*s0b) = ek
+                                    s5b: <b64> = util::slot_pada(at, ei) sebagai <b64>
+                                    (*s5b) = stdrangkaian::salin_rangkaian(et) sebagai b64
+                                    s6: <b64> = util::slot_pada(aa, ei) sebagai <b64>
+                                    (*s6) = stdrangkaian::salin_rangkaian(ea) sebagai b64
+                                }
+                            }
+                        }
+                        jika ast_bin_buf::bin_baca_gagal(rr) {
+                            gagal = benar
+                            ei = na
+                        }
+                        ei = ei + 1
+                    }
+                }
+                jika gagal == salah {
+                riskan {
+                    (*hd).acara_jenis = ak
+                    (*hd).acara_djenis = adj
+                    (*hd).acara_berkas = ab
+                    (*hd).acara_baris = ar
+                    (*hd).acara_kolom = al
+                    (*hd).acara_pesan = ap
+                    (*hd).acara_tmpl = at
+                    (*hd).acara_args = aa
+                    (*hd).acara_n = na
+                }
+                }
+            }
+        }
+    }
+    jika gagal == salah {
+        nq: b64 = ast_bin_buf::bin_baca_b64(rr)
+        jika nq < 0 || nq > 100000 {
+            gagal = benar
+        } lainnya {
+            qi2: b64 = 0
+            selagi qi2 < nq {
+                qt: rangkaian = ast_bin_baca::stab_baca_sref(rr)
+                qa: rangkaian = ast_bin_baca::stab_baca_sref(rr)
+                qf: rangkaian = ast_bin_buf::bin_baca_rangkaian(rr)
+                qi2 = qi2 + 1
+            }
+        }
+    }
+    jika gagal == salah {
+        ada_sym: b64 = ast_bin_buf::bin_baca_b64(rr)
+        jika ada_sym != 0 {
+            jika ada_sym != 1 {
+                gagal = benar
+            } lainnya {
+                sym: <simbol::Simbol> = semk2_simbol::semk2_baca_simbol(rr)
+                jika ast_bin_buf::bin_baca_gagal(rr) {
+                    gagal = benar
+                } lainnya {
+                    riskan {
+                        (*hd).ownsym = sym sebagai <b8>
+                        (*hd).ownsym_ada = benar
+                        g_bk_c_sym = g_bk_c_sym + 1
+                    }
+                }
+            }
+        }
+    }
+    ast_bin_baca::abir_pend_bebaskan()
+    ast_bin_baca::stab_bebaskan()
+    ast_bin_baca::abir_mode_anotasi(salah)
+    ast_bin_buf::bin_baca_bebaskan(rr)
+    jika gagal {
+        kembalikan -1
+    }
+    hout: b64 = -1
+    riskan {
+        jika g_hdl_bebas_n > 0 {
+            g_hdl_bebas_n = g_hdl_bebas_n - 1
+            sl_b: <b64> = util::slot_pada(g_hdl_bebas, g_hdl_bebas_n) sebagai <b64>
+            hout = (*sl_b)
+        } lainnya {
+            jika g_hdl_n >= SEMK2_HDL_MAKS {
+                hout = -1
+            } lainnya {
+                hout = g_hdl_n
+                g_hdl_n = g_hdl_n + 1
+            }
+        }
+    }
+    jika hout < 0 || hout >= SEMK2_HDL_MAKS {
+        kembalikan -1
+    }
+    riskan {
+        sl_h: <b64> = util::slot_pada(g_hdl, hout) sebagai <b64>
+        (*sl_h) = hd sebagai b64
+    }
+    bk_t4: b64 = stdwaktu::waktu_monotonik_ms()
+    g_bk_rest = g_bk_rest + (bk_t4 - bk_t3)
+
+    kembalikan hout
+}
+
+
+fs semk2_hdl_pohon(h: b64) := <b8> {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan nihil sebagai <b8>
+    }
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = (*hd).pohon
+    }
+
+    kembalikan p
+}
+
+
+fs semk2_hdl_n_acara(h: b64) := b64 {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan -1
+    }
+    n: b64 = 0
+    riskan {
+        n = (*hd).acara_n
+    }
+
+    kembalikan n
+}
+
+
+rahasia fs semk2_hdl_ev_b64(h: b64, bidang: b64, i: b64) := b64 {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan 0
+    }
+    v: b64 = 0
+    riskan {
+        arr: <b8> = nihil sebagai <b8>
+        jika bidang == 0 {
+            arr = (*hd).acara_jenis
+        } lain jika bidang == 1 {
+            arr = (*hd).acara_baris
+        } lain jika bidang == 2 {
+            arr = (*hd).acara_kolom
+        }
+        jika arr != (nihil sebagai <b8>) {
+            sl: <b64> = util::slot_pada(arr, i) sebagai <b64>
+            v = (*sl)
+        }
+    }
+
+    kembalikan v
+}
+
+
+rahasia fs semk2_hdl_ev_str(h: b64, bidang: b64, i: b64) := rangkaian {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan ""
+    }
+    s: rangkaian = ""
+    riskan {
+        arr: <b8> = nihil sebagai <b8>
+        jika bidang == 0 {
+            arr = (*hd).acara_berkas
+        } lain jika bidang == 1 {
+            arr = (*hd).acara_pesan
+        } lain jika bidang == 2 {
+            arr = (*hd).acara_tmpl
+        } lain jika bidang == 3 {
+            arr = (*hd).acara_args
+        }
+        jika arr != (nihil sebagai <b8>) {
+            sl: <b64> = util::slot_pada(arr, i) sebagai <b64>
+            s = (*sl) sebagai rangkaian
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs semk2_hdl_acara_jenis(h: b64, i: b64) := b64 {
+    kembalikan semk2_hdl_ev_b64(h, 0, i)
+}
+
+
+fs semk2_hdl_acara_djenis(h: b64, i: b64) := b64 {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan -1
+    }
+    v: b64 = 0
+    riskan {
+        jika (*hd).acara_djenis != (nihil sebagai <b8>) {
+            sl: <b64> = util::slot_pada((*hd).acara_djenis, i) sebagai <b64>
+            v = (*sl)
+        }
+    }
+
+    kembalikan v
+}
+
+
+fs semk2_hdl_acara_berkas(h: b64, i: b64) := rangkaian {
+    kembalikan semk2_hdl_ev_str(h, 0, i)
+}
+
+
+fs semk2_hdl_acara_baris(h: b64, i: b64) := b64 {
+    kembalikan semk2_hdl_ev_b64(h, 1, i)
+}
+
+
+fs semk2_hdl_acara_kolom(h: b64, i: b64) := b64 {
+    kembalikan semk2_hdl_ev_b64(h, 2, i)
+}
+
+
+fs semk2_hdl_acara_pesan(h: b64, i: b64) := rangkaian {
+    kembalikan semk2_hdl_ev_str(h, 1, i)
+}
+
+
+fs semk2_hdl_acara_tmpl(h: b64, i: b64) := rangkaian {
+    kembalikan semk2_hdl_ev_str(h, 2, i)
+}
+
+
+fs semk2_hdl_acara_args(h: b64, i: b64) := rangkaian {
+    kembalikan semk2_hdl_ev_str(h, 3, i)
+}
+
+
+fs semk2_hdl_pend_n(h: b64) := b64 {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan -1
+    }
+    n: b64 = 0
+    riskan {
+        n = (*hd).pend_n
+    }
+
+    kembalikan n
+}
+
+
+fs semk2_hdl_pend_node(h: b64, i: b64) := <b8> {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan nihil sebagai <b8>
+    }
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        jika (*hd).pend_node != (nihil sebagai <b8>) {
+            sl: <b64> = util::slot_pada((*hd).pend_node, i) sebagai <b64>
+            p = (*sl) sebagai <b8>
+        }
+    }
+
+    kembalikan p
+}
+
+
+fs semk2_hdl_pend_nama(h: b64, i: b64) := rangkaian {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan ""
+    }
+    s: rangkaian = ""
+    riskan {
+        jika (*hd).pend_nama != (nihil sebagai <b8>) {
+            sl: <b64> = util::slot_pada((*hd).pend_nama, i) sebagai <b64>
+            s = (*sl) sebagai rangkaian
+        }
+    }
+
+    kembalikan s
+}
+
+
+fs semk2_hdl_ownsym_ada(h: b64) := bensal {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan salah
+    }
+    v: bensal = salah
+    riskan {
+        v = (*hd).ownsym_ada
+    }
+
+    kembalikan v
+}
+
+
+fs semk2_hdl_ownsym(h: b64) := <b8> {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan nihil sebagai <b8>
+    }
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = (*hd).ownsym
+    }
+
+    kembalikan p
+}
+
+
+fs semk2_hdl_tutup(h: b64) := kosong {
+    hd: <HdlK2> = semk2_hdl_slot(h)
+    jika hd == (nihil sebagai <HdlK2>) {
+        kembalikan
+    }
+    riskan {
+        (*hd).pohon = nihil sebagai <b8>
+        (*hd).acara_jenis = nihil sebagai <b8>
+        (*hd).acara_djenis = nihil sebagai <b8>
+        (*hd).acara_berkas = nihil sebagai <b8>
+        (*hd).acara_baris = nihil sebagai <b8>
+        (*hd).acara_kolom = nihil sebagai <b8>
+        (*hd).acara_pesan = nihil sebagai <b8>
+        (*hd).acara_tmpl = nihil sebagai <b8>
+        (*hd).acara_args = nihil sebagai <b8>
+        (*hd).acara_n = 0
+        (*hd).pend_node = nihil sebagai <b8>
+        (*hd).pend_nama = nihil sebagai <b8>
+        (*hd).pend_n = 0
+        (*hd).ownsym = nihil sebagai <b8>
+        (*hd).ownsym_ada = salah
+
+        stdmemori::bebaskan(hd sebagai <b8>)
+        sl_h: <b64> = util::slot_pada(g_hdl, h) sebagai <b64>
+        (*sl_h) = 0
+        jika g_hdl_bebas != (nihil sebagai <b8>) && g_hdl_bebas_n < SEMK2_HDL_MAKS {
+            sl_b: <b64> = util::slot_pada(g_hdl_bebas, g_hdl_bebas_n) sebagai <b64>
+            (*sl_b) = h
+            g_hdl_bebas_n = g_hdl_bebas_n + 1
+        }
+    }
+}
+
+
+fs semk2_inkremental_aktif() := bensal {
+    jika semk2_aktif() == salah {
+        kembalikan salah
+    }
+
+    kembalikan g_semk2_inkremental
+}
+
+
+fs semk2_sig_sama() := bensal {
+    jika semk2_aktif() == salah {
+        kembalikan salah
+    }
+
+    kembalikan g_semk2_sig_sama
+}
+
+
+fs semk2_bunuh_inkremental() := kosong {
+    g_semk2_inkremental = salah
+}
+
+
+g_semk2_n_putar: b64 = 0
+g_gagal_cari: b64 = 0
+g_gagal_buka: b64 = 0
+g_gagal_pohon: b64 = 0
+g_gagal_pend: b64 = 0
+g_gagal_sym: b64 = 0
+g_gagal_inst: b64 = 0
+g_gagal_komit: b64 = 0
+
+
+fs semk2_cacah_putar() := kosong {
+    g_semk2_n_putar = g_semk2_n_putar + 1
+}
+
+
+fs semk2_cacah_gagal(tahap: b64) := kosong {
+    jika tahap == 0 {
+        g_gagal_cari = g_gagal_cari + 1
+    } lain jika tahap == 1 {
+        g_gagal_buka = g_gagal_buka + 1
+    } lain jika tahap == 2 {
+        g_gagal_pohon = g_gagal_pohon + 1
+    } lain jika tahap == 3 {
+        g_gagal_pend = g_gagal_pend + 1
+    } lain jika tahap == 4 {
+        g_gagal_sym = g_gagal_sym + 1
+    } lain jika tahap == 5 {
+        g_gagal_inst = g_gagal_inst + 1
+    } lainnya {
+        g_gagal_komit = g_gagal_komit + 1
+    }
+}
+
+
+fs semk2_berkas_berubah(jalur: rangkaian) := bensal {
+    jika semk2_aktif() == salah {
+        kembalikan benar
+    }
+    jika jalur.panjang() == 0 {
+        kembalikan benar
+    }
+
+    kembalikan ast_bin_buf::ast_bin_miss_apakah(jalur)
+}
+
+
+fs semk2_stg_kh(nama: rangkaian) := rangkaian {
+    jika semk2_aktif() == salah {
+        kembalikan ""
+    }
+    jika nama.panjang() == 0 {
+        kembalikan ""
+    }
+    i: b64 = 0
+    selagi i < g_stg_n {
+        ada: rangkaian = ""
+        riskan {
+            sl: <b64> = util::slot_pada(g_stg_nama, i) sebagai <b64>
+            ada = (*sl) sebagai rangkaian
+        }
+        jika stdrangkaian::erangkaian(ada, nama) {
+            keluar: rangkaian = ""
+            riskan {
+                sk: <b64> = util::slot_pada(g_stg_kepala, i) sebagai <b64>
+                keluar = (*sk) sebagai rangkaian
+            }
+
+            kembalikan keluar
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs semk2_stg_bd(nama: rangkaian) := rangkaian {
+    jika semk2_aktif() == salah {
+        kembalikan ""
+    }
+    jika nama.panjang() == 0 {
+        kembalikan ""
+    }
+    i: b64 = 0
+    selagi i < g_stg_n {
+        ada: rangkaian = ""
+        riskan {
+            sl: <b64> = util::slot_pada(g_stg_nama, i) sebagai <b64>
+            ada = (*sl) sebagai rangkaian
+        }
+        jika stdrangkaian::erangkaian(ada, nama) {
+            keluar: rangkaian = ""
+            riskan {
+                sb: <b64> = util::slot_pada(g_stg_badan, i) sebagai <b64>
+                keluar = (*sb) sebagai rangkaian
+            }
+
+            kembalikan keluar
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}

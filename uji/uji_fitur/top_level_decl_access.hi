@@ -1,0 +1,173 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "./top_level/top_level_decl"
+butuh "./top_level/fol/top_level_decl" sebagai tld
+butuh "./top_level/program"
+
+/*
+ * uji/x86_64/top_level_decl_access.hi — SSOT akses deklarasi top-level dari modul impor.
+ *
+ * Kontrak: setiap simbol publik modul wajib lewat `modul::nama` (TOKEN_DOUBLE_COLON).
+ *
+ * Matriks:
+ *   fana / kekal / sebutan / struktur / enum+varian / gabungan /
+ *   perilaku (adopsi) / fs / tipedata (opaque + cast program::)
+ */
+
+/* --- fana / kekal (init global) --- */
+ akses_FANA: rangkaian = top_level_decl::FANA
+kekal akses_KEKAL: b64 = top_level_decl::KEKAL
+
+/* --- sebutan --- */
+sebutan S3 = top_level_decl::STRUK
+
+/* --- struktur / enum sebagai field --- */
+struktur AksesSTRUK {
+    data: top_level_decl::STRUK
+}
+
+struktur AksesENUM {
+    angka: top_level_decl::ENUM
+}
+
+/* --- perilaku: adopsi mixin impor (diri tip = pengadopsi lokal) --- */
+struktur Segitiga {
+    perilaku top_level_decl::Bentuk
+}
+
+/* --- enum varian (init global) --- */
+ akses_ENUM_a: top_level_decl::ENUM = top_level_decl::Satu
+ akses_ENUM_b: top_level_decl::ENUM = top_level_decl::Dua
+ akses_ENUM_c: top_level_decl::ENUM = top_level_decl::Tiga
+
+/* --- gabungan (init global) --- */
+ akses_GAB: top_level_decl::GABUNGAN = top_level_decl::GABUNGAN { Ok: 7 }
+
+
+fs tambah(a: b64, b: b64) := b64 {
+    stdio::cetak("Dari entry modul")
+    kembalikan a + b
+}
+
+
+fs utama() := b64 {
+    /* sebutan i64 */
+     x: top_level_decl::i64 = 7
+    stdio::cetak("%{x}")
+
+    /* fana */
+    stdio::cetak(akses_FANA)
+    stdio::cetak("%{top_level_decl::FANA}")
+
+    /* kekal */
+    stdio::cetak("%{akses_KEKAL}")
+    stdio::cetak("%{top_level_decl::KEKAL}")
+
+    /* fs */
+    stdio::cetak("%{top_level_decl::tambah(10, 2)}")
+
+    /* enum */
+    stdio::cetak("%{akses_ENUM_a}")
+    stdio::cetak("%{top_level_decl::Satu}")
+    stdio::cetak("%{akses_ENUM_b}")
+    stdio::cetak("%{top_level_decl::Dua}")
+    stdio::cetak("%{akses_ENUM_c}")
+    stdio::cetak("%{top_level_decl::Tiga}")
+
+    /* struktur literal */
+     obj3: AksesSTRUK = AksesSTRUK {
+        data: top_level_decl::STRUK {
+            nama: "Budi",
+            umur: 20
+        }
+    }
+    stdio::cetak("AksesSTRUK: %{obj3.data.nama}, %{obj3.data.umur}")
+
+     obj4: AksesENUM = AksesENUM {
+        angka: top_level_decl::Satu
+    }
+    stdio::cetak("AksesENUM: %{obj4.angka}")
+
+    /* gabungan + singkap */
+    stdio::cetak("GAB.Ok=%{akses_GAB.Ok}")
+
+    /* --- method dalam struktur (receiver diri) --- */
+     m1: top_level_decl::STRUK = top_level_decl::STRUK {
+        nama: "Budi",
+        umur: 20
+    }
+    stdio::cetak(m1.sapaan())
+    stdio::cetak("%{m1.umur_tambah(5)}")
+    stdio::cetak(m1.deskripsi())
+
+    /* struktur terkualifikasi + method (path tld::) */
+     m2: tld::STRUK = tld::STRUK {
+        nama: "Citra",
+        umur: 35
+    }
+    stdio::cetak(m2.sapaan())
+    stdio::cetak("%{m2.umur_tambah(10)}")
+
+    /* Titik3D: aritmetika + method */
+     t3: top_level_decl::Titik3D = top_level_decl::Titik3D {
+        x: 3,
+        y: 4,
+        z: 12
+    }
+    stdio::cetak("Titik3D total=%{t3.total()}")
+    stdio::cetak("Titik3D norm^2=%{t3.norm_kuadrat()}")
+
+    /* PersegiPanjang: dua method */
+     pp: top_level_decl::PersegiPanjang = top_level_decl::PersegiPanjang {
+        panjang: 7,
+        lebar: 5
+    }
+    stdio::cetak("Luas=%{pp.luas()}")
+    stdio::cetak("Keliling=%{pp.keliling()}")
+
+    /* Bundle: nested struct — method memanggil method STRUK */
+     bd: top_level_decl::Bundle = top_level_decl::Bundle {
+        judul: "paket",
+        data: top_level_decl::STRUK {
+            nama: "Dewi",
+            umur: 28
+        }
+    }
+    stdio::cetak(bd.info_lengkap())
+    stdio::cetak("umur_naik=%{bd.umur_naik(12)}")
+
+    /* perilaku: adopsi mixin impor (tanpa panggil metode — mangling ns:: vs mixin) */
+     s: Segitiga = Segitiga {}
+    stdio::cetak("Segitiga adopsi OK")
+
+    /* perilaku kompleks: dipanggil lewat fungsi modul (uji internal) */
+     r_pr: b64 = top_level_decl::uji_perilaku()
+    stdio::cetak("uji_perilaku total=%{r_pr}")
+
+    /* tipedata opaque + cast dengan program::Program konkret */
+     p: <program::Program> = program::buat_program("Hinis Compiler", 2)
+    program::tampilkan_program(p)
+    top_level_decl::cetak_program(p sebagai <top_level_decl::Program>)
+    program::bebaskan_program(p)
+
+    stdio::cetak("%{top_level_decl::tambah(10, 2)}")
+    stdio::cetak("%{tambah(10, 2)}")
+    stdio::cetak("%{tld::tambah(10, 2)}")
+
+    kembalikan 0
+}

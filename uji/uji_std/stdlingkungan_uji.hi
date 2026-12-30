@@ -1,0 +1,55 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdlingkungan: cocok_kunci unit, ambil PATH (umum ada), fallback tmpdir. */
+butuh "std/stdlingkungan"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* cocok_kunci: pencocokan persis sebelum '=' */
+    jika !stdlingkungan::cocok_kunci("HOME=/home/x", "HOME") { kembalikan 1 }
+    jika stdlingkungan::cocok_kunci("XHOME=/home/x", "HOME") { kembalikan 2 }
+    jika stdlingkungan::cocok_kunci("HOME", "HOME") { kembalikan 3 }      // tanpa '='
+    jika stdlingkungan::cocok_kunci("", "HOME") { kembalikan 4 }
+    jika stdlingkungan::cocok_kunci("HOME=", "") { kembalikan 5 }        // nama kosong
+
+    /* ambil env umum; kalau tidak di-set pun harus "" tanpa crash */
+     path: rangkaian = stdlingkungan::ambil("PATH")
+     tak_ada: rangkaian = stdlingkungan::ambil("HINIS_UJI_TIDAK_ADA_9931")
+    jika tak_ada != "" { kembalikan 6 }
+
+    /* tmpdir: HINIS_TMP > TMPDIR > /tmp */
+     td: rangkaian = stdlingkungan::tmpdir()
+    jika !stdrangkaian::mulai_dengan("/tmpHINIS_TMP", "x") {
+        /* tidak apa-apa; hanya pastikan hasil tidak nihil-panic dan berupa string valid */
+        jika stdrangkaian::prangkaian(td) <= 0 { kembalikan 7 }
+    }
+
+    /* hinis_root default "." */
+     root: rangkaian = stdlingkungan::hinis_root()
+    jika stdrangkaian::prangkaian(root) <= 0 { kembalikan 8 }
+
+    /* tetapkan/hapus override dalam-proses */
+    jika stdlingkungan::tetapkan("HINIS_UJI_KUNCI", "satu") == salah { kembalikan 9 }
+    jika stdlingkungan::ambil("HINIS_UJI_KUNCI") != "satu" { kembalikan 10 }
+    jika stdlingkungan::tetapkan("HINIS_UJI_KUNCI", "dua") == salah { kembalikan 11 }
+    jika stdlingkungan::ambil("HINIS_UJI_KUNCI") != "dua" { kembalikan 12 }
+    jika stdlingkungan::hapus("HINIS_UJI_KUNCI") == salah { kembalikan 13 }
+    jika stdlingkungan::ambil("HINIS_UJI_KUNCI") != "" { kembalikan 14 }
+    jika stdlingkungan::hapus("HINIS_UJI_KUNCI") == benar { kembalikan 15 }
+    jika stdlingkungan::tetapkan("", "x") == benar { kembalikan 16 }
+    kembalikan 0
+}

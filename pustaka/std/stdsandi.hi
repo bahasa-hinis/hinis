@@ -1,0 +1,2284 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Primitif kriptografi kunci publik dan simetris (kurva eliptik, reduksi modular, tanda tangan). */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdhashkripto"
+
+
+rahasia fs c32(v: b64) := b64 {
+    kembalikan v & 4294967295
+}
+
+rahasia fs rotl32(v: b64, n: b64) := b64 {
+    kembalikan c32((c32(v) << n)) | (c32(v) >> (32 - n))
+}
+
+rahasia fs le32(p: [b8 :> 1], i: b64) := b64 {
+    b0: b64 = p[i sebagai tbmatra] sebagai b64
+    b1: b64 = p[(i + 1) sebagai tbmatra] sebagai b64
+    b2: b64 = p[(i + 2) sebagai tbmatra] sebagai b64
+    b3: b64 = p[(i + 3) sebagai tbmatra] sebagai b64
+    riskan {
+        b0 = b0
+    }
+    kembalikan ((b0 & 255) | ((b1 & 255) << 8)) | (((b2 & 255) << 16) | ((b3 & 255) << 24))
+}
+
+rahasia fs st32(p: [b8 :> 1], i: b64, v: b64) := kosong {
+    x: b64 = c32(v)
+    riskan {
+        p[i sebagai tbmatra] = (x & 255) sebagai b8
+        p[(i + 1) sebagai tbmatra] = ((x >> 8) & 255) sebagai b8
+        p[(i + 2) sebagai tbmatra] = ((x >> 16) & 255) sebagai b8
+        p[(i + 3) sebagai tbmatra] = ((x >> 24) & 255) sebagai b8
+    }
+}
+
+rahasia fs st32p(p: <b8>, i: b64, v: b64) := kosong {
+    x: b64 = c32(v)
+    riskan {
+        *(p + i) = (x & 255) sebagai b8
+        *(p + i + 1) = ((x >> 8) & 255) sebagai b8
+        *(p + i + 2) = ((x >> 16) & 255) sebagai b8
+        *(p + i + 3) = ((x >> 24) & 255) sebagai b8
+    }
+}
+
+rahasia fs le32p(p: <b8>, i: b64) := b64 {
+    b0: b64 = 0
+    b1: b64 = 0
+    b2: b64 = 0
+    b3: b64 = 0
+    riskan {
+        b0 = (*(p + i)) sebagai b64
+        b1 = (*(p + i + 1)) sebagai b64
+        b2 = (*(p + i + 2)) sebagai b64
+        b3 = (*(p + i + 3)) sebagai b64
+    }
+    kembalikan ((b0 & 255) | ((b1 & 255) << 8)) | (((b2 & 255) << 16) | ((b3 & 255) << 24))
+}
+
+rahasia fs qr(s: <b64>, ia: b64, ib: b64, ic: b64, id: b64) := kosong {
+    a: b64 = 0
+    b: b64 = 0
+    x: b64 = 0
+    d: b64 = 0
+    riskan {
+        a = *(s + ia)
+        b = *(s + ib)
+        x = *(s + ic)
+        d = *(s + id)
+    }
+    a = c32(a + b)
+    d = rotl32(d ^ a, 16)
+    x = c32(x + d)
+    b = rotl32(b ^ x, 12)
+    a = c32(a + b)
+    d = rotl32(d ^ a, 8)
+    x = c32(x + d)
+    b = rotl32(b ^ x, 7)
+    riskan {
+        *(s + ia) = a
+        *(s + ib) = b
+        *(s + ic) = x
+        *(s + id) = d
+    }
+}
+
+rahasia fs chacha_blok(kunci32: [b8 :> 1], nonce12: [b8 :> 1], counter: b64, keluar64: [b8 :> 1]) := kosong {
+    s: [b64 :> 16]
+    ps: <b64> = (&s) sebagai <b64>
+    i: b64 = 0
+    riskan {
+        s[0 sebagai tbmatra] = 1634760805
+        s[1 sebagai tbmatra] = 857760878
+        s[2 sebagai tbmatra] = 2036477234
+        s[3 sebagai tbmatra] = 1797285236
+    }
+    i = 0
+    selagi i < 8 {
+        wv: b64 = le32p(kunci32 sebagai <b8>, i * 4)
+        slot: b64 = 4 + i
+        riskan { s[slot sebagai tbmatra] = wv }
+        i = i + 1
+    }
+    n0: b64 = le32p(nonce12 sebagai <b8>, 0)
+    n1: b64 = le32p(nonce12 sebagai <b8>, 4)
+    n2: b64 = le32p(nonce12 sebagai <b8>, 8)
+    riskan {
+        s[12 sebagai tbmatra] = c32(counter)
+        s[13 sebagai tbmatra] = n0
+        s[14 sebagai tbmatra] = n1
+        s[15 sebagai tbmatra] = n2
+    }
+
+    o: [b64 :> 16]
+    po: <b64> = (&o) sebagai <b64>
+    i = 0
+    selagi i < 16 {
+        vi: b64 = s[i sebagai tbmatra]
+        riskan { o[i sebagai tbmatra] = vi }
+        i = i + 1
+    }
+    bulat: b64 = 0
+    selagi bulat < 10 {
+        qr(ps, 0, 4, 8, 12)
+        qr(ps, 1, 5, 9, 13)
+        qr(ps, 2, 6, 10, 14)
+        qr(ps, 3, 7, 11, 15)
+        qr(ps, 0, 5, 10, 15)
+        qr(ps, 1, 6, 11, 12)
+        qr(ps, 2, 7, 8, 13)
+        qr(ps, 3, 4, 9, 14)
+        bulat = bulat + 1
+    }
+    i = 0
+    selagi i < 16 {
+        xi: b64 = s[i sebagai tbmatra]
+        oi: b64 = o[i sebagai tbmatra]
+        st32p(keluar64 sebagai <b8>, i * 4, c32(xi + oi))
+        i = i + 1
+    }
+}
+
+fs chacha20_alir(kunci32: [b8 :> 1], nonce12: [b8 :> 1], counter_awal: b64, data: [b8 :> 1], keluar: [b8 :> 1], n: b64) := kosong {
+    blok: [b8 :> 64]
+    pb: <b8> = (&blok) sebagai <b8>
+    pdata: <b8> = data sebagai <b8>
+    pout: <b8> = keluar sebagai <b8>
+    sisa: b64 = n
+    ofs: b64 = 0
+    ctr: b64 = counter_awal
+    selagi sisa > 0 {
+        chacha_blok(kunci32, nonce12, ctr, blok)
+        ambil: b64 = 64
+        jika sisa < 64 {
+            ambil = sisa
+        }
+        i: b64 = 0
+        selagi i < ambil {
+            m: b64 = 0
+            k: b64 = 0
+            riskan {
+                m = (*(pdata + ofs + i)) sebagai b64
+                k = (*(pb + i)) sebagai b64
+            }
+            o: b64 = m ^ k
+            riskan { *(pout + ofs + i) = (o & 255) sebagai b8 }
+            i = i + 1
+        }
+        ofs = ofs + ambil
+        sisa = sisa - ambil
+        ctr = ctr + 1
+    }
+}
+
+rahasia fs chacha_blok_ptr(kunci32: <b8>, nonce12: <b8>, counter: b64, keluar64: <b8>) := kosong {
+    s: [b64 :> 16]
+    ps: <b64> = (&s) sebagai <b64>
+    i: b64 = 0
+    riskan {
+        s[0 sebagai tbmatra] = 1634760805
+        s[1 sebagai tbmatra] = 857760878
+        s[2 sebagai tbmatra] = 2036477234
+        s[3 sebagai tbmatra] = 1797285236
+    }
+    i = 0
+    selagi i < 8 {
+        wv: b64 = le32p(kunci32, i * 4)
+        slot: b64 = 4 + i
+        riskan { s[slot sebagai tbmatra] = wv }
+        i = i + 1
+    }
+    n0: b64 = le32p(nonce12, 0)
+    n1: b64 = le32p(nonce12, 4)
+    n2: b64 = le32p(nonce12, 8)
+    riskan {
+        s[12 sebagai tbmatra] = c32(counter)
+        s[13 sebagai tbmatra] = n0
+        s[14 sebagai tbmatra] = n1
+        s[15 sebagai tbmatra] = n2
+    }
+    o: [b64 :> 16]
+    i = 0
+    selagi i < 16 {
+        vi: b64 = s[i sebagai tbmatra]
+        riskan { o[i sebagai tbmatra] = vi }
+        i = i + 1
+    }
+    bulat: b64 = 0
+    selagi bulat < 10 {
+        qr(ps, 0, 4, 8, 12)
+        qr(ps, 1, 5, 9, 13)
+        qr(ps, 2, 6, 10, 14)
+        qr(ps, 3, 7, 11, 15)
+        qr(ps, 0, 5, 10, 15)
+        qr(ps, 1, 6, 11, 12)
+        qr(ps, 2, 7, 8, 13)
+        qr(ps, 3, 4, 9, 14)
+        bulat = bulat + 1
+    }
+    i = 0
+    selagi i < 16 {
+        xi: b64 = s[i sebagai tbmatra]
+        oi: b64 = o[i sebagai tbmatra]
+        st32p(keluar64, i * 4, c32(xi + oi))
+        i = i + 1
+    }
+}
+
+fs chacha20_alir_ptr(kunci32: <b8>, nonce12: <b8>, counter_awal: b64, data: <b8>, keluar: <b8>, n: b64) := kosong {
+    blok: [b8 :> 64]
+    pb: <b8> = (&blok) sebagai <b8>
+    sisa: b64 = n
+    ofs: b64 = 0
+    ctr: b64 = counter_awal
+    selagi sisa > 0 {
+        chacha_blok_ptr(kunci32, nonce12, ctr, pb)
+        ambil: b64 = 64
+        jika sisa < 64 {
+            ambil = sisa
+        }
+        i: b64 = 0
+        selagi i < ambil {
+            m: b64 = 0
+            k: b64 = 0
+            riskan {
+                m = (*(data + ofs + i)) sebagai b64
+                k = (*(pb + i)) sebagai b64
+            }
+            o: b64 = m ^ k
+            riskan { *(keluar + ofs + i) = (o & 255) sebagai b8 }
+            i = i + 1
+        }
+        ofs = ofs + ambil
+        sisa = sisa - ambil
+        ctr = ctr + 1
+    }
+}
+
+
+fs poly1305_mac(kunci32: [b8 :> 1], data: <b8>, n: b64, tag16: [b8 :> 1]) := kosong {
+
+    t0: b64 = le32p(kunci32 sebagai <b8>, 0)
+    t1: b64 = le32p(kunci32 sebagai <b8>, 4)
+    t2: b64 = le32p(kunci32 sebagai <b8>, 8)
+    t3: b64 = le32p(kunci32 sebagai <b8>, 12)
+    r0: b64 = t0 & 0x3ffffff
+    r1: b64 = ((t0 >> 26) | (t1 << 6)) & 0x3ffff03
+    r2: b64 = ((t1 >> 20) | (t2 << 12)) & 0x3ffc0ff
+    r3: b64 = ((t2 >> 14) | (t3 << 18)) & 0x3f03fff
+    r4: b64 = (t3 >> 8) & 0x000fffff
+    s1: b64 = r1 * 5
+    s2: b64 = r2 * 5
+    s3: b64 = r3 * 5
+    s4: b64 = r4 * 5
+
+    h0: b64 = 0
+    h1: b64 = 0
+    h2: b64 = 0
+    h3: b64 = 0
+    h4: b64 = 0
+
+    ofs: b64 = 0
+    sisa: b64 = n
+    selagi sisa > 0 {
+        tmp: [b8 :> 16]
+        pt: <b8> = (&tmp) sebagai <b8>
+        g: b64 = 0
+        selagi g < 17 {
+            riskan { *(pt + g) = 0 sebagai b8 }
+            g = g + 1
+        }
+        ambil: b64 = 16
+        jika sisa < 16 {
+            ambil = sisa
+        }
+        g = 0
+        selagi g < ambil {
+            bv: b64 = 0
+            riskan { bv = (*(data + ofs + g)) sebagai b64 }
+            riskan { *(pt + g) = bv sebagai b8 }
+            g = g + 1
+        }
+        riskan { *(pt + ambil) = 1 sebagai b8 }
+        q0: b64 = le32p(pt, 0)
+        q1: b64 = le32p(pt, 4)
+        q2: b64 = le32p(pt, 8)
+        q3: b64 = le32p(pt, 12)
+        hibit: b64 = 0
+        riskan { hibit = ((*(pt + 16)) sebagai b64 & 255) << 24 }
+        h0 = h0 + (q0 & 0x3ffffff)
+        h1 = h1 + (((q0 >> 26) | (q1 << 6)) & 0x3ffffff)
+        h2 = h2 + (((q1 >> 20) | (q2 << 12)) & 0x3ffffff)
+        h3 = h3 + (((q2 >> 14) | (q3 << 18)) & 0x3ffffff)
+        h4 = h4 + (q3 >> 8) + hibit
+
+
+        d0: b64 = (h0 * r0) + (h1 * s4) + (h2 * s3) + (h3 * s2) + (h4 * s1)
+        d1: b64 = (h0 * r1) + (h1 * r0) + (h2 * s4) + (h3 * s3) + (h4 * s2)
+        d2: b64 = (h0 * r2) + (h1 * r1) + (h2 * r0) + (h3 * s4) + (h4 * s3)
+        d3: b64 = (h0 * r3) + (h1 * r2) + (h2 * r1) + (h3 * r0) + (h4 * s4)
+        d4: b64 = (h0 * r4) + (h1 * r3) + (h2 * r2) + (h3 * r1) + (h4 * r0)
+        kk: b64 = 0
+        kk = d0 >> 26
+        h0 = d0 & 0x3ffffff
+        d1 = d1 + kk
+        kk = d1 >> 26
+        h1 = d1 & 0x3ffffff
+        d2 = d2 + kk
+        kk = d2 >> 26
+        h2 = d2 & 0x3ffffff
+        d3 = d3 + kk
+        kk = d3 >> 26
+        h3 = d3 & 0x3ffffff
+        d4 = d4 + kk
+        kk = d4 >> 26
+        h4 = d4 & 0x3ffffff
+        h0 = h0 + (kk * 5)
+        kk = h0 >> 26
+        h0 = h0 & 0x3ffffff
+        h1 = h1 + kk
+
+        ofs = ofs + ambil
+        sisa = sisa - ambil
+    }
+
+
+    g0: b64 = h0 + 5
+    c: b64 = g0 >> 26
+    g0 = g0 & 0x3ffffff
+    g1: b64 = h1 + c
+    c = g1 >> 26
+    g1 = g1 & 0x3ffffff
+    g2: b64 = h2 + c
+    c = g2 >> 26
+    g2 = g2 & 0x3ffffff
+    g3: b64 = h3 + c
+    c = g3 >> 26
+    g3 = g3 & 0x3ffffff
+    g4: b64 = h4 + c - 67108864
+    pakai_g: bensal = g4 >= 0 && g4 < 67108864
+    jika pakai_g {
+        h0 = g0
+        h1 = g1
+        h2 = g2
+        h3 = g3
+        h4 = g4 & 0x3ffffff
+    }
+
+
+    p0: b64 = c32((h0 | (h1 << 26)))
+    p1: b64 = c32((h1 >> 6) | (h2 << 20))
+    p2: b64 = c32((h2 >> 12) | (h3 << 14))
+    p3: b64 = c32((h3 >> 18) | (h4 << 8))
+    k0: b64 = le32p(kunci32 sebagai <b8>, 16)
+    k1: b64 = le32p(kunci32 sebagai <b8>, 20)
+    k2: b64 = le32p(kunci32 sebagai <b8>, 24)
+    k3: b64 = le32p(kunci32 sebagai <b8>, 28)
+    f: b64 = 0
+    o0: b64 = 0
+    o1: b64 = 0
+    o2: b64 = 0
+    o3: b64 = 0
+    f = p0 + k0
+    o0 = f & 4294967295
+    f = (p1 + k1) + (f >> 32)
+    o1 = f & 4294967295
+    f = (p2 + k2) + (f >> 32)
+    o2 = f & 4294967295
+    f = (p3 + k3) + (f >> 32)
+    o3 = f & 4294967295
+    st32p(tag16 sebagai <b8>, 0, o0)
+    st32p(tag16 sebagai <b8>, 4, o1)
+    st32p(tag16 sebagai <b8>, 8, o2)
+    st32p(tag16 sebagai <b8>, 12, o3)
+}
+
+
+fs hkdf_ekstrak(garam: <b8>, ng: b64, bahan: <b8>, nb: b64, prk32: <b8>) := kosong {
+    stdhashkripto::hmac_sha256(garam, ng, bahan, nb, prk32)
+}
+
+fs hkdf_kembang(prk32: <b8>, info: <b8>, ni: b64, keluar: <b8>, nk: b64) := bensal {
+    jika nk > 8160 {
+        kembalikan salah
+    }
+    t: [b8 :> 32]
+    pt: <b8> = (&t) sebagai <b8>
+    rang: [b8 :> 8200]
+    pr: <b8> = (&rang) sebagai <b8>
+    tl: b64 = 0
+    ofs: b64 = 0
+    blok_i: b64 = 1
+    selagi ofs < nk {
+        su: b64 = tl + ni + 1
+        j: b64 = 0
+        selagi j < tl {
+            riskan { *(pr + j) = (*(pt + j)) sebagai b8 }
+            j = j + 1
+        }
+        j = 0
+        selagi j < ni {
+            riskan { *(pr + tl + j) = (*(info + j)) sebagai b8 }
+            j = j + 1
+        }
+        riskan { *(pr + tl + ni) = blok_i sebagai b8 }
+        stdhashkripto::hmac_sha256(prk32, 32, pr, su, pt)
+        tl = 32
+        sisa: b64 = nk - ofs
+        ambil: b64 = 32
+        jika sisa < 32 {
+            ambil = sisa
+        }
+        j = 0
+        selagi j < ambil {
+            bv: b64 = 0
+            riskan { bv = (*(pt + j)) sebagai b64 }
+            riskan { *(keluar + ofs + j) = bv sebagai b8 }
+            j = j + 1
+        }
+        ofs = ofs + ambil
+        blok_i = blok_i + 1
+    }
+    kembalikan benar
+}
+
+fs hkdf(bahan: <b8>, nb: b64, garam: <b8>, ng: b64, info: <b8>, ni: b64, keluar: <b8>, nk: b64) := bensal {
+    prk: [b8 :> 32]
+    pp: <b8> = (&prk) sebagai <b8>
+    hkdf_ekstrak(garam, ng, bahan, nb, pp)
+    kembalikan hkdf_kembang(pp, info, ni, keluar, nk)
+}
+
+
+rahasia fs fe_baca(a: [b64 :> 1], i: b64) := b64 {
+    v: b64 = 0
+    riskan { v = *((a sebagai <b64>) + i) }
+    kembalikan v
+}
+
+rahasia fs fe_tulis(a: [b64 :> 1], i: b64, v: b64) := kosong {
+    riskan { *((a sebagai <b64>) + i) = v }
+}
+
+
+rahasia fs fe_red(h: [b64 :> 1]) := kosong {
+    L: b64 = 0
+    selagi L < 2 {
+        i: b64 = 0
+        selagi i < 4 {
+            hi: b64 = fe_baca(h, i)
+            c: b64 = hi >> 51
+            fe_tulis(h, i, hi - c * 2251799813685248)
+            fe_tulis(h, i + 1, fe_baca(h, i + 1) + c)
+            i = i + 1
+        }
+        h4: b64 = fe_baca(h, 4)
+        c4: b64 = h4 >> 51
+        fe_tulis(h, 4, h4 - c4 * 2251799813685248)
+        h0: b64 = fe_baca(h, 0) + c4 * 19
+        c0: b64 = h0 >> 51
+        fe_tulis(h, 0, h0 - c0 * 2251799813685248)
+        fe_tulis(h, 1, fe_baca(h, 1) + c0)
+        L = L + 1
+    }
+}
+
+rahasia fs fe_set(h: [b64 :> 1], f: [b64 :> 1]) := kosong {
+    i: b64 = 0
+    selagi i < 5 {
+        fe_tulis(h, i, fe_baca(f, i))
+        i = i + 1
+    }
+}
+
+rahasia fs fe_nol(h: [b64 :> 1]) := kosong {
+    i: b64 = 0
+    selagi i < 5 {
+        fe_tulis(h, i, 0)
+        i = i + 1
+    }
+}
+
+rahasia fs fe_satu(h: [b64 :> 1]) := kosong {
+    fe_nol(h)
+    fe_tulis(h, 0, 1)
+}
+
+rahasia fs fe_add(h: [b64 :> 1], f: [b64 :> 1], g: [b64 :> 1]) := kosong {
+    i: b64 = 0
+    selagi i < 5 {
+        fe_tulis(h, i, fe_baca(f, i) + fe_baca(g, i))
+        i = i + 1
+    }
+    fe_red(h)
+}
+
+rahasia fs fe_sub(h: [b64 :> 1], f: [b64 :> 1], g: [b64 :> 1]) := kosong {
+    i: b64 = 0
+    selagi i < 5 {
+        fe_tulis(h, i, fe_baca(f, i) - fe_baca(g, i))
+        i = i + 1
+    }
+    fe_red(h)
+}
+
+
+rahasia fs fe_mul(h: [b64 :> 1], f: [b64 :> 1], g: [b64 :> 1]) := kosong {
+    f0: b64 = fe_baca(f, 0)
+    f1: b64 = fe_baca(f, 1)
+    f2: b64 = fe_baca(f, 2)
+    f3: b64 = fe_baca(f, 3)
+    f4: b64 = fe_baca(f, 4)
+    g0: b64 = fe_baca(g, 0)
+    g1s: b64 = fe_baca(g, 1) * 19
+    g2s: b64 = fe_baca(g, 2) * 19
+    g3s: b64 = fe_baca(g, 3) * 19
+    g4s: b64 = fe_baca(g, 4) * 19
+    g0n: b64 = g0
+    g1n: b64 = fe_baca(g, 1)
+    g2n: b64 = fe_baca(g, 2)
+    g3n: b64 = fe_baca(g, 3)
+    g4n: b64 = fe_baca(g, 4)
+    MK: b128 = 2251799813685247
+    t0: b128 = (f0 sebagai b128) * (g0n sebagai b128) + (f1 sebagai b128) * (g4s sebagai b128) + (f2 sebagai b128) * (g3s sebagai b128) + (f3 sebagai b128) * (g2s sebagai b128) + (f4 sebagai b128) * (g1s sebagai b128)
+    t1: b128 = (f0 sebagai b128) * (g1n sebagai b128) + (f1 sebagai b128) * (g0n sebagai b128) + (f2 sebagai b128) * (g4s sebagai b128) + (f3 sebagai b128) * (g3s sebagai b128) + (f4 sebagai b128) * (g2s sebagai b128)
+    t2: b128 = (f0 sebagai b128) * (g2n sebagai b128) + (f1 sebagai b128) * (g1n sebagai b128) + (f2 sebagai b128) * (g0n sebagai b128) + (f3 sebagai b128) * (g4s sebagai b128) + (f4 sebagai b128) * (g3s sebagai b128)
+    t3: b128 = (f0 sebagai b128) * (g3n sebagai b128) + (f1 sebagai b128) * (g2n sebagai b128) + (f2 sebagai b128) * (g1n sebagai b128) + (f3 sebagai b128) * (g0n sebagai b128) + (f4 sebagai b128) * (g4s sebagai b128)
+    t4: b128 = (f0 sebagai b128) * (g4n sebagai b128) + (f1 sebagai b128) * (g3n sebagai b128) + (f2 sebagai b128) * (g2n sebagai b128) + (f3 sebagai b128) * (g1n sebagai b128) + (f4 sebagai b128) * (g0n sebagai b128)
+    c: b64 = 0
+    c = (t0 >> 51) sebagai b64
+    fe_tulis(h, 0, (t0 & MK) sebagai b64)
+    t1 = t1 + (c sebagai b128)
+    c = (t1 >> 51) sebagai b64
+    fe_tulis(h, 1, (t1 & MK) sebagai b64)
+    t2 = t2 + (c sebagai b128)
+    c = (t2 >> 51) sebagai b64
+    fe_tulis(h, 2, (t2 & MK) sebagai b64)
+    t3 = t3 + (c sebagai b128)
+    c = (t3 >> 51) sebagai b64
+    fe_tulis(h, 3, (t3 & MK) sebagai b64)
+    t4 = t4 + (c sebagai b128)
+    c = (t4 >> 51) sebagai b64
+    fe_tulis(h, 4, (t4 & MK) sebagai b64)
+    h0: b64 = fe_baca(h, 0) + c * 19
+    c = h0 >> 51
+    fe_tulis(h, 0, h0 - c * 2251799813685248)
+    fe_tulis(h, 1, fe_baca(h, 1) + c)
+    fe_red(h)
+}
+
+
+rahasia fs fe_sq(h: [b64 :> 1], f: [b64 :> 1]) := kosong {
+    f0: b64 = fe_baca(f, 0)
+    f1: b64 = fe_baca(f, 1)
+    f2: b64 = fe_baca(f, 2)
+    f3: b64 = fe_baca(f, 3)
+    f4: b64 = fe_baca(f, 4)
+    f1d: b64 = 2 * f1
+    f2d: b64 = 2 * f2
+    f3d: b64 = 2 * f3
+    f4d: b64 = 2 * f4
+    f1s: b64 = 38 * f1
+    f2s: b64 = 38 * f2
+    f3s: b64 = 19 * f3
+    f4s: b64 = 19 * f4
+    f3k: b64 = 19 * f3
+    f4k: b64 = 19 * f4
+    MK: b128 = 2251799813685247
+    t0: b128 = (f0 sebagai b128) * (f0 sebagai b128) + (f1d sebagai b128) * (f4s sebagai b128) + (f2d sebagai b128) * (f3s sebagai b128)
+    t1: b128 = (f0 sebagai b128) * (f1d sebagai b128) + (f2d sebagai b128) * (f4s sebagai b128) + (f3 sebagai b128) * (f3k sebagai b128)
+    t2: b128 = (f0 sebagai b128) * (f2d sebagai b128) + (f1 sebagai b128) * (f1 sebagai b128) + (f3d sebagai b128) * (f4s sebagai b128)
+    t3: b128 = (f0 sebagai b128) * (f3d sebagai b128) + (f1 sebagai b128) * (f2d sebagai b128) + (f4 sebagai b128) * (f4k sebagai b128)
+    t4: b128 = (f0 sebagai b128) * (f4d sebagai b128) + (f1 sebagai b128) * (f3d sebagai b128) + (f2 sebagai b128) * (f2 sebagai b128)
+    c: b64 = 0
+    c = (t0 >> 51) sebagai b64
+    fe_tulis(h, 0, (t0 & MK) sebagai b64)
+    t1 = t1 + (c sebagai b128)
+    c = (t1 >> 51) sebagai b64
+    fe_tulis(h, 1, (t1 & MK) sebagai b64)
+    t2 = t2 + (c sebagai b128)
+    c = (t2 >> 51) sebagai b64
+    fe_tulis(h, 2, (t2 & MK) sebagai b64)
+    t3 = t3 + (c sebagai b128)
+    c = (t3 >> 51) sebagai b64
+    fe_tulis(h, 3, (t3 & MK) sebagai b64)
+    t4 = t4 + (c sebagai b128)
+    c = (t4 >> 51) sebagai b64
+    fe_tulis(h, 4, (t4 & MK) sebagai b64)
+    h0: b64 = fe_baca(h, 0) + c * 19
+    c = h0 >> 51
+    fe_tulis(h, 0, h0 - c * 2251799813685248)
+    fe_tulis(h, 1, fe_baca(h, 1) + c)
+    fe_red(h)
+}
+
+
+rahasia fs fe_mulsmall(h: [b64 :> 1], f: [b64 :> 1], m: b64) := kosong {
+    MK: b128 = 2251799813685247
+    c: b64 = 0
+    i: b64 = 0
+    selagi i < 5 {
+        t: b128 = (fe_baca(f, i) sebagai b128) * (m sebagai b128) + (c sebagai b128)
+        c = (t >> 51) sebagai b64
+        fe_tulis(h, i, (t & MK) sebagai b64)
+        i = i + 1
+    }
+    h0: b64 = fe_baca(h, 0) + c * 19
+    c = h0 >> 51
+    fe_tulis(h, 0, h0 - c * 2251799813685248)
+    fe_tulis(h, 1, fe_baca(h, 1) + c)
+    fe_red(h)
+}
+
+rahasia fs baca_u64le(p: <b8>, ofs: b64) := b64 {
+    r: b64 = 0
+    i: b64 = 8
+    selagi i > 0 {
+        b: b64 = 0
+        riskan { b = ((*(p + ofs + (i - 1))) sebagai b64) & 255 }
+        r = (r << 8) | b
+        i = i - 1
+    }
+    kembalikan r
+}
+
+
+rahasia fs fe_dari_byte(h: [b64 :> 1], p: <b8>) := kosong {
+    w0: b64 = baca_u64le(p, 0)
+    w1: b64 = baca_u64le(p, 8)
+    w2: b64 = baca_u64le(p, 16)
+
+    w3: b64 = baca_u64le(p, 24) & 9223372036854775807
+    w4: b64 = 0
+    MK: b128 = 2251799813685247
+    M64: b128 = ((1 sebagai b128) << 64) - 1
+    u0: b128 = (w0 sebagai b128) & M64
+    u1: b128 = (w1 sebagai b128) & M64
+    u2: b128 = (w2 sebagai b128) & M64
+    u3: b128 = (w3 sebagai b128) & M64
+    p0: b128 = u0 | (u1 << 64)
+    p1: b128 = u1 | (u2 << 64)
+    p2: b128 = u2 | (u3 << 64)
+    p3: b128 = u3
+    fe_tulis(h, 0, ((p0 >> 0) & MK) sebagai b64)
+    fe_tulis(h, 1, ((p0 >> 51) & MK) sebagai b64)
+    fe_tulis(h, 2, ((p1 >> 38) & MK) sebagai b64)
+    fe_tulis(h, 3, ((p2 >> 25) & MK) sebagai b64)
+    fe_tulis(h, 4, ((p3 >> 12) & MK) sebagai b64)
+}
+
+
+rahasia fs fe_ke_byte(p: <b8>, h: [b64 :> 1]) := kosong {
+    MK: b64 = 2251799813685247
+    fe_red(h)
+    s0: b64 = (fe_baca(h, 0) + 19) & MK
+    c: b64 = (fe_baca(h, 0) + 19) >> 51
+    s1: b64 = (fe_baca(h, 1) + c) & MK
+    c = (fe_baca(h, 1) + c) >> 51
+    s2: b64 = (fe_baca(h, 2) + c) & MK
+    c = (fe_baca(h, 2) + c) >> 51
+    s3: b64 = (fe_baca(h, 3) + c) & MK
+    c = (fe_baca(h, 3) + c) >> 51
+    s4: b64 = (fe_baca(h, 4) + c) & MK
+    c = (fe_baca(h, 4) + c) >> 51
+
+    ms: b64 = -c
+    mh: b64 = ms ^ -1
+    g0: b64 = (s0 & ms) | (fe_baca(h, 0) & mh)
+    g1: b64 = (s1 & ms) | (fe_baca(h, 1) & mh)
+    g2: b64 = (s2 & ms) | (fe_baca(h, 2) & mh)
+    g3: b64 = (s3 & ms) | (fe_baca(h, 3) & mh)
+    g4: b64 = (s4 & ms) | (fe_baca(h, 4) & mh)
+    q0: b128 = (g0 sebagai b128) | ((g1 sebagai b128) << 51)
+    q1: b128 = ((g2 sebagai b128) << 38) | ((g1 sebagai b128) >> 13)
+    q2: b128 = ((g3 sebagai b128) << 25) | ((g2 sebagai b128) >> 26)
+    q3: b128 = ((g4 sebagai b128) << 12) | ((g3 sebagai b128) >> 39)
+    k: b64 = 0
+    selagi k < 32 {
+        bidx: b64 = k / 8
+        gges: b64 = (k - bidx * 8) * 8
+        byte_: b64 = 0
+        singkap bidx {
+            ketika 0 {
+                byte_ = ((q0 >> gges) & 255) sebagai b64
+            }
+            ketika 1 {
+                byte_ = ((q1 >> gges) & 255) sebagai b64
+            }
+            ketika 2 {
+                byte_ = ((q2 >> gges) & 255) sebagai b64
+            }
+            lainnya {
+                byte_ = ((q3 >> gges) & 255) sebagai b64
+            }
+        }
+        riskan { *(p + k) = byte_ sebagai b8 }
+        k = k + 1
+    }
+}
+
+rahasia fs fe_cswap(a: [b64 :> 1], b: [b64 :> 1], swap: b64) := kosong {
+    ms: b64 = -swap
+    i: b64 = 0
+    selagi i < 5 {
+        av: b64 = fe_baca(a, i)
+        bv: b64 = fe_baca(b, i)
+        t: b64 = ms & (av ^ bv)
+        fe_tulis(a, i, av ^ t)
+        fe_tulis(b, i, bv ^ t)
+        i = i + 1
+    }
+}
+
+
+rahasia fs fe_invert(out: [b64 :> 1], z: [b64 :> 1]) := kosong {
+    res: [b64 :> 5]
+    zz: [b64 :> 5]
+    tmp: [b64 :> 5]
+    fe_satu(res)
+    fe_set(zz, z)
+    t: b64 = 254
+    selagi t >= 0 {
+        fe_sq(tmp, res)
+        fe_set(res, tmp)
+        bit: b64 = 1
+        jika t < 5 {
+            bit = (21 >> t) & 1
+            bit = 1 - bit
+
+            singkap t {
+                ketika 4 {
+                    bit = 0
+                }
+                ketika 3 {
+                    bit = 1
+                }
+                ketika 2 {
+                    bit = 0
+                }
+                ketika 1 {
+                    bit = 1
+                }
+                lainnya {
+                    bit = 1
+                }
+            }
+        }
+        jika bit == 1 {
+            fe_mul(tmp, res, zz)
+            fe_set(res, tmp)
+        }
+        t = t - 1
+    }
+    fe_set(out, res)
+}
+
+fs x25519(keluar: <b8>, kunci: <b8>, titik: <b8>) := bensal {
+
+    kk: [b8 :> 32]
+    pk2: <b8> = (&kk) sebagai <b8>
+    stdmemori::salin_memori(pk2, kunci, 32)
+    riskan {
+        *(pk2) = ((*(pk2)) sebagai b64 & 248) sebagai b8
+        *(pk2 + 31) = (((*(pk2 + 31)) sebagai b64) & 127 | 64) sebagai b8
+    }
+
+    u: [b64 :> 5]
+    fe_dari_byte(u, titik)
+    x1: [b64 :> 5]
+    fe_set(x1, u)
+    x2: [b64 :> 5]
+    z2: [b64 :> 5]
+    x3: [b64 :> 5]
+    z3: [b64 :> 5]
+    fe_satu(x2)
+    fe_nol(z2)
+    fe_set(x3, u)
+    fe_satu(z3)
+    A: [b64 :> 5]
+    B: [b64 :> 5]
+    C: [b64 :> 5]
+    D: [b64 :> 5]
+    AA: [b64 :> 5]
+    BB: [b64 :> 5]
+    E: [b64 :> 5]
+    t1: [b64 :> 5]
+    t2: [b64 :> 5]
+    swap: b64 = 0
+    t: b64 = 254
+    selagi t >= 0 {
+        kb: b64 = baca_u64le((&kk) sebagai <b8>, 0)
+
+        byi: b64 = (t >> 3) & 31
+        bitv: b64 = 0
+        riskan { bitv = (((*(pk2 + byi)) sebagai b64) & 255) >> (t & 7) }
+        kt: b64 = bitv & 1
+        swap = swap ^ kt
+        fe_cswap(x2, x3, swap)
+        fe_cswap(z2, z3, swap)
+        swap = kt
+        fe_add(A, x2, z2)
+        fe_sub(B, x2, z2)
+        fe_sq(AA, A)
+        fe_sq(BB, B)
+        fe_sub(E, AA, BB)
+        fe_add(C, x3, z3)
+        fe_sub(D, x3, z3)
+        fe_mul(t1, D, A)
+        fe_mul(t2, C, B)
+        fe_add(A, t1, t2)
+        fe_sq(x3, A)
+        fe_sub(B, t1, t2)
+        fe_sq(C, B)
+        fe_mul(z3, x1, C)
+        fe_mul(x2, AA, BB)
+        fe_mulsmall(D, E, 121665)
+        fe_add(A, AA, D)
+        fe_mul(z2, E, A)
+        t = t - 1
+    }
+    fe_cswap(x2, x3, swap)
+    fe_cswap(z2, z3, swap)
+    fe_invert(B, z2)
+    fe_mul(A, x2, B)
+    fe_ke_byte(keluar, A)
+
+    iz: b64 = 0
+    i2: b64 = 0
+    selagi i2 < 32 {
+        bv: b64 = 0
+        riskan { bv = ((*(keluar + i2)) sebagai b64) & 255 }
+        iz = iz | bv
+        i2 = i2 + 1
+    }
+    kembalikan iz != 0
+}
+
+
+kekal ED_D: [b64 :> 5] = [
+    929955233495203, 466365720129213, 1662059464998953, 2033849074728123, 1442794654840575
+]
+
+kekal ED_D2: [b64 :> 5] = [
+    1859910466990425, 932731440258426, 1072319116312658, 1815898335770999, 633789495995903
+]
+
+kekal ED_SQRTM1: [b64 :> 5] = [
+    1718705420411056, 234908883556509, 2233514472574048, 2117202627021982, 765476049583133
+]
+
+kekal ED_BX: [b64 :> 5] = [
+    1738742601995546, 1146398526822698, 2070867633025821, 562264141797630, 587772402128613
+]
+
+kekal ED_BY: [b64 :> 5] = [
+    1801439850948184, 1351079888211148, 450359962737049, 900719925474099, 1801439850948198
+]
+
+kekal ED_L0: b64 = 6346243789798364141
+kekal ED_L1: b64 = 1503914060200516822
+kekal ED_L2: b64 = 0
+kekal ED_L3: b64 = 1152921504606846976
+
+
+struktur GeTitik {
+    x: [b64 :> 5],
+    y: [b64 :> 5],
+    z: [b64 :> 5],
+    t: [b64 :> 5]
+}
+
+
+rahasia fs ge_identitas(p: <GeTitik>) := kosong {
+    riskan {
+        fe_nol((*p).x)
+        fe_satu((*p).y)
+        fe_satu((*p).z)
+        fe_nol((*p).t)
+    }
+}
+
+
+rahasia fs ge_salin(dst: <GeTitik>, asal: <GeTitik>) := kosong {
+    riskan {
+        fe_set((*dst).x, (*asal).x)
+        fe_set((*dst).y, (*asal).y)
+        fe_set((*dst).z, (*asal).z)
+        fe_set((*dst).t, (*asal).t)
+    }
+}
+
+
+rahasia fs ge_neg(dst: <GeTitik>, asal: <GeTitik>) := kosong {
+    nx: [b64 :> 5]
+    ny: [b64 :> 5]
+    nz: [b64 :> 5]
+    nt: [b64 :> 5]
+    riskan {
+        fe_nol(nx)
+        fe_nol(ny)
+        fe_nol(nz)
+        fe_nol(nt)
+        fe_sub(nx, nx, (*asal).x)
+        fe_set(ny, (*asal).y)
+        fe_set(nz, (*asal).z)
+        fe_sub(nt, nt, (*asal).t)
+        fe_set((*dst).x, nx)
+        fe_set((*dst).y, ny)
+        fe_set((*dst).z, nz)
+        fe_set((*dst).t, nt)
+    }
+}
+
+
+rahasia fs ge_tambah(dst: <GeTitik>, a: <GeTitik>, b: <GeTitik>) := kosong {
+    A: [b64 :> 5]
+    B: [b64 :> 5]
+    C: [b64 :> 5]
+    D: [b64 :> 5]
+    E: [b64 :> 5]
+    F: [b64 :> 5]
+    G: [b64 :> 5]
+    H: [b64 :> 5]
+    riskan {
+        fe_sub(A, (*a).y, (*a).x)
+        fe_add(B, (*a).y, (*a).x)
+        fe_sub(C, (*b).y, (*b).x)
+        fe_add(D, (*b).y, (*b).x)
+        fe_mul(D, D, B)
+        fe_mul(C, C, A)
+        fe_mul(A, (*a).t, ED_D2)
+        fe_mul(A, A, (*b).t)
+        fe_mul(B, (*a).z, (*b).z)
+        fe_add(B, B, B)
+
+        fe_sub(E, D, C)
+        fe_sub(F, B, A)
+
+        fe_add(G, B, A)
+        fe_add(H, D, C)
+        fe_mul(C, E, F)
+        fe_mul(E, E, H)
+        fe_mul(F, F, G)
+        fe_mul(G, G, H)
+        fe_set((*dst).x, C)
+        fe_set((*dst).y, G)
+        fe_set((*dst).z, F)
+        fe_set((*dst).t, E)
+    }
+}
+
+
+rahasia fs ge_ganda(dst: <GeTitik>, p: <GeTitik>) := kosong {
+    ge_tambah(dst, p, p)
+}
+
+
+rahasia fs fe_pangkat2523(keluar: [b64 :> 1], z: [b64 :> 1]) := kosong {
+    res: [b64 :> 5]
+    tmp: [b64 :> 5]
+    fe_satu(res)
+    t: b64 = 251
+    selagi t >= 0 {
+        fe_sq(tmp, res)
+        fe_set(res, tmp)
+        jika t != 1 {
+            fe_mul(tmp, res, z)
+            fe_set(res, tmp)
+        }
+        t = t - 1
+    }
+    fe_set(keluar, res)
+}
+
+
+rahasia fs ge_kodekan(keluar: <b8>, p: <GeTitik>) := kosong {
+    zi: [b64 :> 5]
+    zx: [b64 :> 5]
+    zy: [b64 :> 5]
+    riskan {
+        fe_invert(zi, (*p).z)
+        fe_mul(zx, (*p).x, zi)
+        fe_mul(zy, (*p).y, zi)
+        fe_ke_byte(keluar, zy)
+        x0: [b64 :> 5]
+        fe_set(x0, zx)
+        fe_red(x0)
+        paritas: b64 = 0
+        riskan {
+
+            paritas = fe_baca(x0, 0) & 1
+        }
+        b31: b64 = 0
+        riskan {
+            b31 = ((*(keluar + 31)) sebagai b64) & 255
+        }
+        jika paritas != 0 {
+            b31 = b31 | 128
+        } lainnya {
+            b31 = b31 & 127
+        }
+        *(keluar + 31) = b31 sebagai b8
+    }
+}
+
+
+rahasia fs fe_nol_modp(h: [b64 :> 1]) := bensal {
+    zb: <b8> = nihil sebagai <b8>
+    riskan {
+        zb = stdmemori::alokasi_nol(32)
+    }
+    jika zb == nihil {
+        kembalikan salah
+    }
+    fe_ke_byte(zb, h)
+    hasil: bensal = benar
+    i: b64 = 0
+    selagi i < 32 {
+        bv: b64 = 0
+        riskan {
+            bv = ((*(zb + i)) sebagai b64) & 255
+        }
+        jika bv != 0 {
+            hasil = salah
+        }
+        i = i + 1
+    }
+    riskan {
+        stdmemori::bebaskan(zb)
+    }
+    kembalikan hasil
+}
+
+
+rahasia fs ge_dekode(p: <GeTitik>, masuk: <b8>) := b64 {
+    y: [b64 :> 5]
+    u: [b64 :> 5]
+    v: [b64 :> 5]
+    v2: [b64 :> 5]
+    v3: [b64 :> 5]
+    uv3: [b64 :> 5]
+    uv7: [b64 :> 5]
+    t: [b64 :> 5]
+    x: [b64 :> 5]
+    x2: [b64 :> 5]
+    vx2: [b64 :> 5]
+    cek: [b64 :> 5]
+    negu: [b64 :> 5]
+    satu: [b64 :> 5]
+    lolos: b64 = 1
+    riskan {
+        fe_dari_byte(y, masuk)
+        fe_satu(satu)
+        fe_sq(u, y)
+        fe_sub(u, u, satu)
+        fe_sq(v2, y)
+        fe_mul(v, ED_D, v2)
+        fe_add(v, v, satu)
+
+        fe_mul(v3, v2, v)
+        fe_mul(uv3, u, v3)
+        fe_mul(t, v3, v3)
+        fe_mul(t, t, v)
+        fe_mul(uv7, u, t)
+        fe_pangkat2523(t, uv7)
+        fe_mul(x, uv3, t)
+
+        fe_sq(x2, x)
+        fe_mul(vx2, v, x2)
+        fe_sub(cek, vx2, u)
+        jika fe_nol_modp(cek) == salah {
+            fe_nol(negu)
+            fe_sub(negu, negu, u)
+            fe_sub(cek, vx2, negu)
+            jika fe_nol_modp(cek) == salah {
+                lolos = 0
+            } lainnya {
+                fe_mul(x, x, ED_SQRTM1)
+            }
+        }
+        jika lolos != 0 {
+
+            xb: [b64 :> 5]
+            fe_set(xb, x)
+            fe_red(xb)
+            b31: b64 = 0
+            riskan {
+                b31 = ((*(masuk + 31)) sebagai b64) & 255
+            }
+            perlu_balik: b64 = 0
+            jika (fe_baca(xb, 0) & 1) != ((b31 >> 7) & 1) {
+                perlu_balik = 1
+            }
+            jika perlu_balik != 0 {
+                fe_nol(t)
+                fe_sub(x, t, x)
+            }
+            fe_set((*p).x, x)
+            fe_set((*p).y, y)
+            fe_satu((*p).z)
+            fe_mul((*p).t, x, y)
+        }
+    }
+    kembalikan lolos
+}
+
+
+rahasia fs sc_baca(a: [b64 :> 1], i: b64) := b64 {
+    v: b64 = 0
+    riskan { v = *((a sebagai <b64>) + i) }
+    kembalikan v
+}
+
+rahasia fs sc_tulis(a: [b64 :> 1], i: b64, v: b64) := kosong {
+    riskan { *((a sebagai <b64>) + i) = v }
+}
+
+
+rahasia fs sc_banding(a: [b64 :> 1], b: [b64 :> 1]) := b64 {
+    i: b64 = 3
+    selagi i >= 0 {
+        av: b64 = 0
+        bv: b64 = 0
+        av = sc_baca(a, i)
+        bv = sc_baca(b, i)
+
+        as: b64 = av ^ (-9223372036854775808)
+        bs: b64 = bv ^ (-9223372036854775808)
+        jika as < bs {
+            kembalikan 1
+        }
+        jika as > bs {
+            kembalikan 2
+        }
+        i = i - 1
+    }
+    kembalikan 0
+}
+
+
+rahasia fs sc_serap(acc: [b64 :> 1], bit: b64) := kosong {
+
+    bawa: b64 = bit & 1
+    i: b64 = 0
+    selagi i < 4 {
+        av: b64 = sc_baca(acc, i)
+        rendah: b64 = (av << 1) | bawa
+
+        jika av < 0 {
+            bawa = 1
+        } lainnya {
+            bawa = 0
+        }
+        sc_tulis(acc, i, rendah)
+        i = i + 1
+    }
+
+    perlu: bensal = salah
+    jika bawa != 0 {
+        perlu = benar
+    } lainnya {
+
+        bge: bensal = salah
+        beq: bensal = benar
+        bi2: b64 = 3
+        selagi bi2 >= 0 {
+            aw: b64 = sc_baca(acc, bi2)
+            lw: b64 = 0
+            jika bi2 == 0 {
+                lw = ED_L0
+            } lain jika bi2 == 1 {
+                lw = ED_L1
+            } lain jika bi2 == 2 {
+                lw = ED_L2
+            } lainnya {
+                lw = ED_L3
+            }
+            awu: b64 = aw ^ (-9223372036854775808)
+            lwu: b64 = lw ^ (-9223372036854775808)
+            jika awu < lwu {
+                beq = salah
+                bi2 = -1
+            } lain jika awu > lwu {
+                beq = salah
+                bge = benar
+                bi2 = -1
+            }
+            bi2 = bi2 - 1
+        }
+        jika bge || beq {
+            perlu = benar
+        }
+    }
+    jika perlu {
+        pinjam: b64 = 0
+        i = 0
+        selagi i < 4 {
+            av2: b64 = sc_baca(acc, i)
+            lv2: b64 = 0
+            jika i == 0 {
+                lv2 = ED_L0
+            } lain jika i == 1 {
+                lv2 = ED_L1
+            } lain jika i == 2 {
+                lv2 = ED_L2
+            } lainnya {
+                lv2 = ED_L3
+            }
+            kurang: b64 = av2 - pinjam - lv2
+
+            jm: b64 = pinjam + lv2
+            meluap: bensal = salah
+            jika jm < pinjam || jm < lv2 {
+                meluap = benar
+            }
+            jika meluap || ((av2 ^ (-9223372036854775808)) < (jm ^ (-9223372036854775808))) {
+                pinjam = 1
+            } lainnya {
+                pinjam = 0
+            }
+            sc_tulis(acc, i, kurang)
+            i = i + 1
+        }
+    }
+}
+
+
+rahasia fs sc_rediks(hasil: [b64 :> 1], masuk: <b8>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        sc_tulis(hasil, i, 0)
+        i = i + 1
+    }
+    bi: b64 = 63
+    selagi bi >= 0 {
+        bb: b64 = 0
+        riskan {
+            bb = ((*(masuk + bi)) sebagai b64) & 255
+        }
+        k: b64 = 7
+        selagi k >= 0 {
+            bit: b64 = 0
+            jika (bb & (1 << k)) != 0 {
+                bit = 1
+            }
+            sc_serap(hasil, bit)
+            k = k - 1
+        }
+        bi = bi - 1
+    }
+}
+
+
+rahasia fs sc_tambah(c: [b64 :> 1], a: [b64 :> 1], b: [b64 :> 1]) := kosong {
+    bawa: b64 = 0
+    i: b64 = 0
+    selagi i < 4 {
+        av: b64 = 0
+        bv: b64 = 0
+        av = sc_baca(a, i)
+        bv = sc_baca(b, i)
+        s1: b64 = av + bv
+        c1: b64 = 0
+
+        jika (s1 ^ (-9223372036854775808)) < (av ^ (-9223372036854775808)) {
+            c1 = 1
+        }
+        s2: b64 = s1 + bawa
+        c2: b64 = c1
+        jika (s2 ^ (-9223372036854775808)) < (s1 ^ (-9223372036854775808)) {
+            c2 = c1 + 1
+        }
+        sc_tulis(c, i, s2)
+        bawa = c2
+        i = i + 1
+    }
+
+    perlu: bensal = salah
+    jika bawa != 0 {
+        perlu = benar
+    } lainnya {
+        lv: [b64 :> 4]
+        lv[0] = ED_L0
+        lv[1] = ED_L1
+        lv[2] = ED_L2
+        lv[3] = ED_L3
+        jika sc_banding(c, lv) != 1 {
+            perlu = benar
+        }
+    }
+    jika perlu {
+        pinjam: b64 = 0
+        i = 0
+        selagi i < 4 {
+            cv: b64 = sc_baca(c, i)
+            lv2: b64 = 0
+            jika i == 0 {
+                lv2 = ED_L0
+            } lain jika i == 1 {
+                lv2 = ED_L1
+            } lain jika i == 2 {
+                lv2 = ED_L2
+            } lainnya {
+                lv2 = ED_L3
+            }
+            jm: b64 = pinjam + lv2
+            meluap: bensal = salah
+            jika jm < pinjam || jm < lv2 {
+                meluap = benar
+            }
+            kurang: b64 = cv - jm
+            jika meluap || ((cv ^ (-9223372036854775808)) < (jm ^ (-9223372036854775808))) {
+                pinjam = 1
+            } lainnya {
+                pinjam = 0
+            }
+            sc_tulis(c, i, kurang)
+            i = i + 1
+        }
+    }
+}
+
+
+rahasia fs sc_kali(r: [b64 :> 1], x: [b64 :> 1], y: [b64 :> 1]) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        sc_tulis(r, i, 0)
+        i = i + 1
+    }
+    k: b64 = 252
+    selagi k >= 0 {
+
+        sc_tambah(r, r, r)
+
+        w: b64 = 0
+        kata: b64 = k / 64
+        ges: b64 = k - kata * 64
+        w = sc_baca(x, kata)
+        bit: b64 = 0
+        jika ((w >> ges) & 1) != 0 {
+            bit = 1
+        }
+        jika bit != 0 {
+            sc_tambah(r, r, y)
+        }
+        k = k - 1
+    }
+}
+
+
+rahasia fs ge_kali(dst: <GeTitik>, p: <GeTitik>, skalar: <b8>) := kosong {
+    r: GeTitik
+    g: GeTitik
+    riskan {
+        ge_identitas(&r)
+        ge_salin(&g, p)
+    }
+    k: b64 = 254
+    selagi k >= 0 {
+        ge_ganda(&r, &r)
+        bb: b64 = 0
+        riskan {
+            bb = ((*(skalar + k / 8)) sebagai b64) & 255
+        }
+        bit: b64 = 0
+        jika ((bb >> (k - (k / 8) * 8)) & 1) != 0 {
+            bit = 1
+        }
+        jika bit != 0 {
+            ge_tambah(&r, &r, &g)
+        }
+        k = k - 1
+    }
+    ge_salin(dst, &r)
+}
+
+
+fs ed_kunci_publik(publik32: <b8>, privat32: <b8>) := b64 {
+    h: [b8 :> 64]
+    hp: <b8> = (&h) sebagai <b8>
+    stdhashkripto::sha512_satu(privat32, 32, hp)
+
+    a0: b64 = 0
+    riskan {
+        a0 = ((*(hp)) sebagai b64) & 255
+        *(hp) = (a0 & 248) sebagai b8
+        a31: b64 = ((*(hp + 31)) sebagai b64) & 255
+        *(hp + 31) = ((a31 & 127) | 64) sebagai b8
+    }
+    base: GeTitik
+    bx: [b64 :> 5]
+    by: [b64 :> 5]
+    bs: [b64 :> 5]
+    riskan {
+        fe_set(bx, ED_BX)
+        fe_set(by, ED_BY)
+        fe_satu(bs)
+        fe_set((*(&base)).x, bx)
+        fe_set((*(&base)).y, by)
+        fe_set((*(&base)).z, bs)
+        fe_mul(bs, bx, by)
+        fe_set((*(&base)).t, bs)
+    }
+    A: GeTitik
+    ge_kali(&A, &base, hp)
+    ge_kodekan(publik32, &A)
+    kembalikan 1
+}
+
+
+fs ed_tanda(sig64: <b8>, pesan: <b8>, npesan: b64, privat32: <b8>, publik32: <b8>) := b64 {
+    h: [b8 :> 64]
+    hp: <b8> = (&h) sebagai <b8>
+    stdhashkripto::sha512_satu(privat32, 32, hp)
+    riskan {
+        a0: b64 = ((*(hp)) sebagai b64) & 255
+        *(hp) = (a0 & 248) sebagai b8
+        a31: b64 = ((*(hp + 31)) sebagai b64) & 255
+        *(hp + 31) = ((a31 & 127) | 64) sebagai b8
+    }
+
+    st: <b8> = nihil sebagai <b8>
+    riskan {
+        st = stdmemori::alokasi_nol(208)
+    }
+    jika st == nihil {
+        kembalikan 0
+    }
+    stdhashkripto::sha512_mulai(st)
+    stdhashkripto::sha512_proses(st, hp + 32, 32)
+    jika npesan > 0 && pesan != nihil {
+        stdhashkripto::sha512_proses(st, pesan, npesan)
+    }
+
+    hr: [b8 :> 64]
+    hrp: <b8> = (&hr) sebagai <b8>
+    stdhashkripto::sha512_selesai(st, hrp)
+    rsc: [b64 :> 4]
+    sc_rediks(rsc, hrp)
+
+    base: GeTitik
+    bx: [b64 :> 5]
+    by: [b64 :> 5]
+    bs: [b64 :> 5]
+    riskan {
+        fe_set(bx, ED_BX)
+        fe_set(by, ED_BY)
+        fe_satu(bs)
+        fe_set((*(&base)).x, bx)
+        fe_set((*(&base)).y, by)
+        fe_set((*(&base)).z, bs)
+        fe_mul(bs, bx, by)
+        fe_set((*(&base)).t, bs)
+    }
+    R: GeTitik
+    rbuf: [b8 :> 32]
+    rbufp: <b8> = (&rbuf) sebagai <b8>
+
+    i2: b64 = 0
+    selagi i2 < 4 {
+        w: b64 = 0
+        riskan {
+            w = rsc[i2]
+        }
+        b2: b64 = 0
+        selagi b2 < 8 {
+            riskan {
+                (*(rbufp + i2 * 8 + b2)) = ((w >> (b2 * 8)) & 255) sebagai b8
+            }
+            b2 = b2 + 1
+        }
+        i2 = i2 + 1
+    }
+    ge_kali(&R, &base, rbufp)
+    ge_kodekan(sig64, &R)
+
+    stdhashkripto::sha512_mulai(st)
+    stdhashkripto::sha512_proses(st, sig64, 32)
+    stdhashkripto::sha512_proses(st, publik32, 32)
+    jika npesan > 0 && pesan != nihil {
+        stdhashkripto::sha512_proses(st, pesan, npesan)
+    }
+    hk: [b8 :> 64]
+    hkp: <b8> = (&hk) sebagai <b8>
+    stdhashkripto::sha512_selesai(st, hkp)
+    riskan {
+        stdmemori::bebaskan(st)
+    }
+    ksc: [b64 :> 4]
+    sc_rediks(ksc, hkp)
+
+    asc: [b64 :> 4]
+    abuf: [b8 :> 64]
+    abufp: <b8> = (&abuf) sebagai <b8>
+    ii: b64 = 0
+    selagi ii < 32 {
+        riskan {
+            *(abufp + ii) = *(hp + ii)
+        }
+        ii = ii + 1
+    }
+    selagi ii < 64 {
+        riskan {
+            *(abufp + ii) = 0 sebagai b8
+        }
+        ii = ii + 1
+    }
+    sc_rediks(asc, abufp)
+    ka: [b64 :> 4]
+    sc_kali(ka, ksc, asc)
+    ssc: [b64 :> 4]
+    sc_tambah(ssc, rsc, ka)
+
+    i2 = 0
+    selagi i2 < 4 {
+        w2: b64 = 0
+        riskan {
+            w2 = ssc[i2]
+        }
+        b3: b64 = 0
+        selagi b3 < 8 {
+            riskan {
+                *(sig64 + 32 + i2 * 8 + b3) = ((w2 >> (b3 * 8)) & 255) sebagai b8
+            }
+            b3 = b3 + 1
+        }
+        i2 = i2 + 1
+    }
+    kembalikan 1
+}
+
+
+fs ed_periksa(sig64: <b8>, pesan: <b8>, npesan: b64, publik32: <b8>) := b64 {
+    R: GeTitik
+    jika ge_dekode(&R, sig64) == 0 {
+        kembalikan 0
+    }
+    A: GeTitik
+    jika ge_dekode(&A, publik32) == 0 {
+        kembalikan 0
+    }
+
+    sb: [b64 :> 4]
+    i: b64 = 0
+    selagi i < 4 {
+        ww: b64 = 0
+        b: b64 = 0
+        selagi b < 8 {
+            byte_: b64 = 0
+            riskan {
+                byte_ = ((*(sig64 + 32 + i * 8 + b)) sebagai b64) & 255
+            }
+            ww = ww | (byte_ << (b * 8))
+            b = b + 1
+        }
+        riskan {
+            sb[i] = ww
+        }
+        i = i + 1
+    }
+    lv: [b64 :> 4]
+    lv[0] = ED_L0
+    lv[1] = ED_L1
+    lv[2] = ED_L2
+    lv[3] = ED_L3
+    jika sc_banding(sb, lv) != 1 {
+        kembalikan 0
+    }
+
+    st: <b8> = nihil sebagai <b8>
+    riskan {
+        st = stdmemori::alokasi_nol(208)
+    }
+    jika st == nihil {
+        kembalikan 0
+    }
+    stdhashkripto::sha512_mulai(st)
+    stdhashkripto::sha512_proses(st, sig64, 32)
+    stdhashkripto::sha512_proses(st, publik32, 32)
+    jika npesan > 0 && pesan != nihil {
+        stdhashkripto::sha512_proses(st, pesan, npesan)
+    }
+    hk: [b8 :> 64]
+    hkp: <b8> = (&hk) sebagai <b8>
+    stdhashkripto::sha512_selesai(st, hkp)
+    riskan {
+        stdmemori::bebaskan(st)
+    }
+    hsc: [b64 :> 4]
+    sc_rediks(hsc, hkp)
+
+    base: GeTitik
+    bx: [b64 :> 5]
+    by: [b64 :> 5]
+    bs: [b64 :> 5]
+    riskan {
+        fe_set(bx, ED_BX)
+        fe_set(by, ED_BY)
+        fe_satu(bs)
+        fe_set((*(&base)).x, bx)
+        fe_set((*(&base)).y, by)
+        fe_set((*(&base)).z, bs)
+        fe_mul(bs, bx, by)
+        fe_set((*(&base)).t, bs)
+    }
+    sbuf: [b8 :> 32]
+    sbufp: <b8> = (&sbuf) sebagai <b8>
+    i = 0
+    selagi i < 32 {
+        riskan {
+            *(sbufp + i) = *(sig64 + 32 + i)
+        }
+        i = i + 1
+    }
+    hbuf: [b8 :> 32]
+    hbufp: <b8> = (&hbuf) sebagai <b8>
+    i = 0
+    selagi i < 4 {
+        w: b64 = 0
+        riskan {
+            w = hsc[i]
+        }
+        b2: b64 = 0
+        selagi b2 < 8 {
+            riskan {
+                *(hbufp + i * 8 + b2) = ((w >> (b2 * 8)) & 255) sebagai b8
+            }
+            b2 = b2 + 1
+        }
+        i = i + 1
+    }
+    SB: GeTitik
+    hA: GeTitik
+    nhA: GeTitik
+    D: GeTitik
+    ge_kali(&SB, &base, sbufp)
+    ge_kali(&hA, &A, hbufp)
+    ge_neg(&nhA, &hA)
+    ge_tambah(&D, &SB, &nhA)
+
+    enc: [b8 :> 32]
+    encp: <b8> = (&enc) sebagai <b8>
+    ge_kodekan(encp, &D)
+    ok: b64 = 1
+    i = 0
+    selagi i < 32 {
+        ei: b64 = 0
+        ri: b64 = 0
+        riskan {
+            ei = ((*(encp + i)) sebagai b64) & 255
+            ri = ((*(sig64 + i)) sebagai b64) & 255
+        }
+        jika ei != ri {
+            ok = 0
+        }
+        i = i + 1
+    }
+    kembalikan ok
+}
+
+
+kekal AES_SBOXH: rangkaian = "637c777bf26b6fc53001672bfed7ab76ca82c97dfa5947f0add4a2af9ca472c0b7fd9326363ff7cc34a5e5f171d8311504c723c31896059a071280e2eb27b27509832c1a1b6e5aa0523bd6b329e32f8453d100ed20fcb15b6acbbe394a4c58cfd0efaafb434d338545f9027f503c9fa851a3408f929d38f5bcb6da2110fff3d2cd0c13ec5f974417c4a77e3d645d197360814fdc222a908846eeb814de5e0bdbe0323a0a4906245cc2d3ac629195e479e7c8376d8dd54ea96c56f4ea657aae08ba78252e1ca6b4c6e8dd741f4bbd8b8a703eb5664803f60e613557b986c11d9ee1f8981169d98e949b1e87e9ce5528df8ca1890dbfe6426841992d0fb054bb16"
+
+rahasia fs _aes_hex_digit(c: karakter) := b64 {
+    jika c >= '0' && c <= '9' {
+        kembalikan (c sebagai b64) - 48
+    }
+    jika c >= 'A' && c <= 'F' {
+        kembalikan (c sebagai b64) - 55
+    }
+    jika c >= 'a' && c <= 'f' {
+        kembalikan (c sebagai b64) - 87
+    }
+    kembalikan -1
+}
+
+rahasia fs _aes_sbox(v: b64) := b64 {
+    h: b64 = 0
+    l: b64 = 0
+    riskan {
+        h = _aes_hex_digit(AES_SBOXH[2 * v])
+        l = _aes_hex_digit(AES_SBOXH[2 * v + 1])
+    }
+    kembalikan (h * 16) + l
+}
+
+rahasia fs _aes_rcon(i: b64) := b64 {
+    jika i == 1 {
+        kembalikan 1
+    }
+    jika i == 2 {
+        kembalikan 2
+    }
+    jika i == 3 {
+        kembalikan 4
+    }
+    jika i == 4 {
+        kembalikan 8
+    }
+    jika i == 5 {
+        kembalikan 16
+    }
+    jika i == 6 {
+        kembalikan 32
+    }
+    jika i == 7 {
+        kembalikan 64
+    }
+    jika i == 8 {
+        kembalikan 128
+    }
+    jika i == 9 {
+        kembalikan 27
+    }
+    jika i == 10 {
+        kembalikan 54
+    }
+    kembalikan 0
+}
+
+rahasia fs _aes_baca32(p: <b8>, o: b64) := b64 {
+    a: b64 = ((*(p + o)) sebagai b64) & 255
+    b: b64 = ((*(p + o + 1)) sebagai b64) & 255
+    c: b64 = ((*(p + o + 2)) sebagai b64) & 255
+    d: b64 = ((*(p + o + 3)) sebagai b64) & 255
+    kembalikan (a << 24) | (b << 16) | (c << 8) | d
+}
+
+rahasia fs _aes_tulis32(p: <b8>, o: b64, w: b64) := kosong {
+    riskan {
+        *(p + o) = ((w >> 24) & 255) sebagai b8
+        *(p + o + 1) = ((w >> 16) & 255) sebagai b8
+        *(p + o + 2) = ((w >> 8) & 255) sebagai b8
+        *(p + o + 3) = (w & 255) sebagai b8
+    }
+}
+
+rahasia fs _aes_subword(w: b64) := b64 {
+    a: b64 = _aes_sbox((w >> 24) & 255)
+    b: b64 = _aes_sbox((w >> 16) & 255)
+    c: b64 = _aes_sbox((w >> 8) & 255)
+    d: b64 = _aes_sbox(w & 255)
+    kembalikan ((a << 24) | (b << 16) | (c << 8) | d) & 0xFFFFFFFF
+}
+
+rahasia fs _aes_jadwal(kunci: <b8>, nk: b64, jadwal: <b8>, nr_keluar: <b64>) := b64 {
+    jika nk != 4 && nk != 8 {
+        kembalikan -1
+    }
+    nr: b64 = nk + 6
+    nw: b64 = 4 * (nr + 1)
+    i: b64 = 0
+    selagi i < nk * 4 {
+        riskan {
+            *(jadwal + i) = *(kunci + i)
+        }
+        i = i + 1
+    }
+    i = nk
+    selagi i < nw {
+        w: b64 = _aes_baca32(jadwal, (i - 1) * 4)
+        jika (i % nk) == 0 {
+            rot: b64 = ((w << 8) & 0xFFFFFFFF) | ((w >> 24) & 255)
+            w = _aes_subword(rot) ^ (_aes_rcon(i / nk) << 24)
+        } lain jika nk > 6 && (i % nk) == 4 {
+            w = _aes_subword(w)
+        }
+        lama: b64 = _aes_baca32(jadwal, (i - nk) * 4)
+        _aes_tulis32(jadwal, i * 4, (w ^ lama) & 0xFFFFFFFF)
+        i = i + 1
+    }
+    *nr_keluar = nr
+    kembalikan 0
+}
+
+rahasia fs _aes_xtime(x: b64) := b64 {
+    y: b64 = (x << 1) & 255
+    jika (x & 128) != 0 {
+        y = y ^ 27
+    }
+    kembalikan y
+}
+
+rahasia fs _aes_blok(jadwal: <b8>, nr: b64, masuk: <b8>, keluar: <b8>) := kosong {
+    st: [b8 :> 16]
+    sp: <b8> = (&st) sebagai <b8>
+    i: b64 = 0
+    selagi i < 16 {
+        mb: b64 = 0
+        kb: b64 = 0
+        riskan {
+            mb = ((*(masuk + i)) sebagai b64) & 255
+            kb = ((*(jadwal + i)) sebagai b64) & 255
+        }
+        riskan {
+            *(sp + i) = (mb ^ kb) sebagai b8
+        }
+        i = i + 1
+    }
+    r: b64 = 1
+    selagi r < nr {
+        i = 0
+        selagi i < 16 {
+            v: b64 = 0
+            riskan {
+                v = ((*(sp + i)) sebagai b64) & 255
+            }
+            riskan {
+                *(sp + i) = _aes_sbox(v) sebagai b8
+            }
+            i = i + 1
+        }
+        t: [b8 :> 16]
+        tp: <b8> = (&t) sebagai <b8>
+        rr: b64 = 0
+        selagi rr < 4 {
+            riskan {
+                *(tp + rr) = *(sp + rr + 4 * (rr % 4))
+                *(tp + 4 + rr) = *(sp + rr + 4 * ((1 + rr) % 4))
+                *(tp + 8 + rr) = *(sp + rr + 4 * ((2 + rr) % 4))
+                *(tp + 12 + rr) = *(sp + rr + 4 * ((3 + rr) % 4))
+            }
+            rr = rr + 1
+        }
+        c: b64 = 0
+        selagi c < 4 {
+            a0: b64 = 0
+            a1: b64 = 0
+            a2: b64 = 0
+            a3: b64 = 0
+            riskan {
+                a0 = ((*(tp + c * 4)) sebagai b64) & 255
+                a1 = ((*(tp + c * 4 + 1)) sebagai b64) & 255
+                a2 = ((*(tp + c * 4 + 2)) sebagai b64) & 255
+                a3 = ((*(tp + c * 4 + 3)) sebagai b64) & 255
+            }
+            tt: b64 = a0 ^ a1 ^ a2 ^ a3
+            u: b64 = a0
+            a0 = a0 ^ tt ^ _aes_xtime(a0 ^ a1)
+            a1 = a1 ^ tt ^ _aes_xtime(a1 ^ a2)
+            a2 = a2 ^ tt ^ _aes_xtime(a2 ^ a3)
+            a3 = a3 ^ tt ^ _aes_xtime(a3 ^ u)
+            riskan {
+                *(sp + c * 4) = (a0 ^ ((*(jadwal + r * 16 + c * 4)) sebagai b64)) sebagai b8
+                *(sp + c * 4 + 1) = (a1 ^ ((*(jadwal + r * 16 + c * 4 + 1)) sebagai b64)) sebagai b8
+                *(sp + c * 4 + 2) = (a2 ^ ((*(jadwal + r * 16 + c * 4 + 2)) sebagai b64)) sebagai b8
+                *(sp + c * 4 + 3) = (a3 ^ ((*(jadwal + r * 16 + c * 4 + 3)) sebagai b64)) sebagai b8
+            }
+            c = c + 1
+        }
+        jika r == 1 {
+            dd: b64 = 0
+            selagi dd < 16 {
+                riskan {
+                    *(keluar + 16 + dd) = *(sp + dd)
+                }
+                dd = dd + 1
+            }
+        }
+        r = r + 1
+    }
+    i = 0
+    selagi i < 16 {
+        v: b64 = 0
+        riskan {
+            v = ((*(sp + i)) sebagai b64) & 255
+        }
+        riskan {
+            *(sp + i) = _aes_sbox(v) sebagai b8
+        }
+        i = i + 1
+    }
+    t2: [b8 :> 16]
+    t2p: <b8> = (&t2) sebagai <b8>
+    rr2: b64 = 0
+    selagi rr2 < 4 {
+        riskan {
+            *(t2p + rr2) = *(sp + rr2 + 4 * (rr2 % 4))
+            *(t2p + 4 + rr2) = *(sp + rr2 + 4 * ((1 + rr2) % 4))
+            *(t2p + 8 + rr2) = *(sp + rr2 + 4 * ((2 + rr2) % 4))
+            *(t2p + 12 + rr2) = *(sp + rr2 + 4 * ((3 + rr2) % 4))
+        }
+        rr2 = rr2 + 1
+    }
+    i = 0
+    selagi i < 16 {
+        sb: b64 = 0
+        kb: b64 = 0
+        riskan {
+            sb = ((*(t2p + i)) sebagai b64) & 255
+            kb = ((*(jadwal + nr * 16 + i)) sebagai b64) & 255
+        }
+        riskan {
+            *(keluar + i) = (sb ^ kb) sebagai b8
+        }
+        i = i + 1
+    }
+}
+
+rahasia fs _gcm_kali(xhi: b64, xlo: b64, hhi: b64, hlo: b64, zhi: <b64>, zlo: <b64>) := kosong {
+    zh: b64 = 0
+    zl: b64 = 0
+    vh: b64 = hhi
+    vl: b64 = hlo
+    i: b64 = 0
+    selagi i < 128 {
+        bit: b64 = 0
+        jika i < 64 {
+            bit = (xhi >> (63 - i)) & 1
+        } lainnya {
+            bit = (xlo >> (127 - i)) & 1
+        }
+        jika bit != 0 {
+            zh = zh ^ vh
+            zl = zl ^ vl
+        }
+        lsb: b64 = vl & 1
+        carry: b64 = (vh & 1) << 63
+        vl = ((vl >> 1) & 0x7FFFFFFFFFFFFFFF) | carry
+        vh = (vh >> 1) & 0x7FFFFFFFFFFFFFFF
+        jika lsb != 0 {
+            vh = vh ^ -2233785415175766016
+        }
+        i = i + 1
+    }
+    *zhi = zh
+    *zlo = zl
+}
+
+rahasia fs _gcm_adonan(hhi: b64, hlo: b64, data: <b8>, n: b64, yhi: <b64>, ylo: <b64>) := kosong {
+    i: b64 = 0
+    selagi i < n {
+        sisa: b64 = n - i
+        ambil: b64 = 16
+        jika sisa < 16 {
+            ambil = sisa
+        }
+        bhi: b64 = 0
+        blo: b64 = 0
+        k: b64 = 0
+        selagi k < ambil {
+            bv: b64 = 0
+            riskan {
+                bv = ((*(data + i + k)) sebagai b64) & 255
+            }
+            jika k < 8 {
+                bhi = (bhi << 8) | bv
+            } lainnya {
+                blo = (blo << 8) | bv
+            }
+            k = k + 1
+        }
+        pad: b64 = 16 - ambil
+        s: b64 = 0
+        selagi s < pad {
+            jika ambil + s < 8 {
+                bhi = bhi << 8
+            } lainnya {
+                blo = blo << 8
+            }
+            s = s + 1
+        }
+        yh: b64 = 0
+        yl: b64 = 0
+        riskan {
+            yh = *yhi
+            yl = *ylo
+        }
+        _gcm_kali(yh ^ bhi, yl ^ blo, hhi, hlo, yhi, ylo)
+        i = i + ambil
+    }
+}
+
+rahasia fs _gcm_tag(jadwal: <b8>, nr: b64, hhi: b64, hlo: b64, j0: <b8>, aad: <b8>, na: b64, ct: <b8>, nct: b64, keluar16: <b8>) := kosong {
+    yh: b64 = 0
+    yl: b64 = 0
+    _gcm_adonan(hhi, hlo, aad, na, &yh, &yl)
+    _gcm_adonan(hhi, hlo, ct, nct, &yh, &yl)
+    plen: [b8 :> 16]
+    plp: <b8> = (&plen) sebagai <b8>
+    abit: b64 = na * 8
+    cbit: b64 = nct * 8
+    riskan {
+        *(plp) = ((abit >> 56) & 255) sebagai b8
+        *(plp + 1) = ((abit >> 48) & 255) sebagai b8
+        *(plp + 2) = ((abit >> 40) & 255) sebagai b8
+        *(plp + 3) = ((abit >> 32) & 255) sebagai b8
+        *(plp + 4) = ((abit >> 24) & 255) sebagai b8
+        *(plp + 5) = ((abit >> 16) & 255) sebagai b8
+        *(plp + 6) = ((abit >> 8) & 255) sebagai b8
+        *(plp + 7) = (abit & 255) sebagai b8
+        *(plp + 8) = ((cbit >> 56) & 255) sebagai b8
+        *(plp + 9) = ((cbit >> 48) & 255) sebagai b8
+        *(plp + 10) = ((cbit >> 40) & 255) sebagai b8
+        *(plp + 11) = ((cbit >> 32) & 255) sebagai b8
+        *(plp + 12) = ((cbit >> 24) & 255) sebagai b8
+        *(plp + 13) = ((cbit >> 16) & 255) sebagai b8
+        *(plp + 14) = ((cbit >> 8) & 255) sebagai b8
+        *(plp + 15) = (cbit & 255) sebagai b8
+    }
+    _gcm_adonan(hhi, hlo, plp, 16, &yh, &yl)
+    e0: [b8 :> 16]
+    _aes_blok(jadwal, nr, j0, (&e0) sebagai <b8>)
+    e0h: b64 = 0
+    e0l: b64 = 0
+    _aes_gcm_baca16((&e0) sebagai <b8>, &e0h, &e0l)
+    th: b64 = e0h ^ yh
+    tl: b64 = e0l ^ yl
+    riskan {
+        *(keluar16) = ((th >> 56) & 255) sebagai b8
+        *(keluar16 + 1) = ((th >> 48) & 255) sebagai b8
+        *(keluar16 + 2) = ((th >> 40) & 255) sebagai b8
+        *(keluar16 + 3) = ((th >> 32) & 255) sebagai b8
+        *(keluar16 + 4) = ((th >> 24) & 255) sebagai b8
+        *(keluar16 + 5) = ((th >> 16) & 255) sebagai b8
+        *(keluar16 + 6) = ((th >> 8) & 255) sebagai b8
+        *(keluar16 + 7) = (th & 255) sebagai b8
+        *(keluar16 + 8) = ((tl >> 56) & 255) sebagai b8
+        *(keluar16 + 9) = ((tl >> 48) & 255) sebagai b8
+        *(keluar16 + 10) = ((tl >> 40) & 255) sebagai b8
+        *(keluar16 + 11) = ((tl >> 32) & 255) sebagai b8
+        *(keluar16 + 12) = ((tl >> 24) & 255) sebagai b8
+        *(keluar16 + 13) = ((tl >> 16) & 255) sebagai b8
+        *(keluar16 + 14) = ((tl >> 8) & 255) sebagai b8
+        *(keluar16 + 15) = (tl & 255) sebagai b8
+    }
+}
+
+rahasia fs _aes_gcm_baca16(buf: <b8>, hi_keluar: <b64>, lo_keluar: <b64>) := kosong {
+    hi: b64 = 0
+    lo: b64 = 0
+    k: b64 = 0
+    selagi k < 8 {
+        bv: b64 = 0
+        riskan {
+            bv = ((*(buf + k)) sebagai b64) & 255
+        }
+        hi = (hi << 8) | bv
+        k = k + 1
+    }
+    selagi k < 16 {
+        bv: b64 = 0
+        riskan {
+            bv = ((*(buf + k)) sebagai b64) & 255
+        }
+        lo = (lo << 8) | bv
+        k = k + 1
+    }
+    *hi_keluar = hi
+    *lo_keluar = lo
+}
+
+rahasia fs _aes_gcm_siaga(kunci: <b8>, nkunci: b64, jadwal: <b8>, nr_keluar: <b64>, hhi_keluar: <b64>, hlo_keluar: <b64>) := b64 {
+    nk: b64 = 0
+    jika nkunci == 16 {
+        nk = 4
+    } lain jika nkunci == 32 {
+        nk = 8
+    } lainnya {
+        kembalikan -2
+    }
+    nr: b64 = 0
+    jika _aes_jadwal(kunci, nk, jadwal, &nr) != 0 {
+        kembalikan -1
+    }
+    hb: [b8 :> 16]
+    nol16: [b8 :> 16]
+    riskan {
+        stdmemori::isi_memori((&nol16) sebagai <b8>, 0 sebagai b8, 16)
+    }
+    _aes_blok(jadwal, nr, (&nol16) sebagai <b8>, (&hb) sebagai <b8>)
+    _aes_gcm_baca16((&hb) sebagai <b8>, hhi_keluar, hlo_keluar)
+    *nr_keluar = nr
+    kembalikan 0
+}
+
+rahasia fs _aes_gcm_alir(jadwal: <b8>, nr: b64, nonce12: <b8>, masuk: <b8>, n: b64, keluar: <b8>) := kosong {
+    j0: [b8 :> 16]
+    j0p: <b8> = (&j0) sebagai <b8>
+    riskan {
+        stdmemori::salin_memori(j0p, nonce12, 12)
+    }
+    riskan {
+        *(j0p + 12) = 0 sebagai b8
+        *(j0p + 13) = 0 sebagai b8
+        *(j0p + 14) = 0 sebagai b8
+        *(j0p + 15) = 1 sebagai b8
+    }
+    ctr: b64 = 1
+    i: b64 = 0
+    selagi i < n {
+        sisa: b64 = n - i
+        ambil: b64 = 16
+        jika sisa < 16 {
+            ambil = sisa
+        }
+        ctr = ctr + 1
+        riskan {
+            *(j0p + 12) = ((ctr >> 24) & 255) sebagai b8
+            *(j0p + 13) = ((ctr >> 16) & 255) sebagai b8
+            *(j0p + 14) = ((ctr >> 8) & 255) sebagai b8
+            *(j0p + 15) = (ctr & 255) sebagai b8
+        }
+        ks: [b8 :> 16]
+        _aes_blok(jadwal, nr, j0p, (&ks) sebagai <b8>)
+        q: b64 = 0
+        selagi q < ambil {
+            mv: b64 = 0
+            kv: b64 = 0
+            riskan {
+                mv = ((*(masuk + i + q)) sebagai b64) & 255
+                kv = (((&ks) sebagai <b8> + q) sebagai b64)
+                kv = ((*(kv sebagai <b8>)) sebagai b64) & 255
+            }
+            riskan {
+                *(keluar + i + q) = (mv ^ kv) sebagai b8
+            }
+            q = q + 1
+        }
+        i = i + ambil
+    }
+}
+
+fs aes_gcm_kemas(kunci: <b8>, nkunci: b64, nonce12: <b8>, aad: <b8>, na: b64, pt: <b8>, npt: b64, ct_keluar: <b8>, tag_keluar: <b8>) := b64 {
+    jika kunci == (nihil sebagai <b8>) || nonce12 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika npt < 0 || na < 0 {
+        kembalikan -1
+    }
+    jika npt > 0 && (pt == (nihil sebagai <b8>) || ct_keluar == (nihil sebagai <b8>)) {
+        kembalikan -1
+    }
+    jika na > 0 && aad == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika tag_keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jadwal: [b8 :> 240]
+    nr: b64 = 0
+    hhi: b64 = 0
+    hlo: b64 = 0
+    src: b64 = _aes_gcm_siaga(kunci, nkunci, (&jadwal) sebagai <b8>, &nr, &hhi, &hlo)
+    jika src != 0 {
+        kembalikan src
+    }
+    _aes_gcm_alir((&jadwal) sebagai <b8>, nr, nonce12, pt, npt, ct_keluar)
+    j0: [b8 :> 16]
+    j0p: <b8> = (&j0) sebagai <b8>
+    riskan {
+        stdmemori::salin_memori(j0p, nonce12, 12)
+    }
+    riskan {
+        *(j0p + 12) = 0 sebagai b8
+        *(j0p + 13) = 0 sebagai b8
+        *(j0p + 14) = 0 sebagai b8
+        *(j0p + 15) = 1 sebagai b8
+    }
+    _gcm_tag((&jadwal) sebagai <b8>, nr, hhi, hlo, j0p, aad, na, ct_keluar, npt, tag_keluar)
+    kembalikan npt
+}
+
+fs aes_gcm_buka(kunci: <b8>, nkunci: b64, nonce12: <b8>, aad: <b8>, na: b64, ct: <b8>, nct: b64, tag16: <b8>, pt_keluar: <b8>) := b64 {
+    jika kunci == (nihil sebagai <b8>) || nonce12 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika nct < 0 || na < 0 {
+        kembalikan -1
+    }
+    jika nct > 0 && (ct == (nihil sebagai <b8>) || pt_keluar == (nihil sebagai <b8>)) {
+        kembalikan -1
+    }
+    jika na > 0 && aad == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika tag16 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jadwal: [b8 :> 240]
+    nr: b64 = 0
+    hhi: b64 = 0
+    hlo: b64 = 0
+    src: b64 = _aes_gcm_siaga(kunci, nkunci, (&jadwal) sebagai <b8>, &nr, &hhi, &hlo)
+    jika src != 0 {
+        kembalikan src
+    }
+    j0: [b8 :> 16]
+    j0p: <b8> = (&j0) sebagai <b8>
+    riskan {
+        stdmemori::salin_memori(j0p, nonce12, 12)
+    }
+    riskan {
+        *(j0p + 12) = 0 sebagai b8
+        *(j0p + 13) = 0 sebagai b8
+        *(j0p + 14) = 0 sebagai b8
+        *(j0p + 15) = 1 sebagai b8
+    }
+    harap: [b8 :> 16]
+    _gcm_tag((&jadwal) sebagai <b8>, nr, hhi, hlo, j0p, aad, na, ct, nct, (&harap) sebagai <b8>)
+    beda: b64 = 0
+    t: b64 = 0
+    selagi t < 16 {
+        a: b64 = 0
+        b: b64 = 0
+        riskan {
+            a = ((*(tag16 + t)) sebagai b64) & 255
+            b = (((&harap) sebagai <b8> + t) sebagai b64)
+            b = ((*(b sebagai <b8>)) sebagai b64) & 255
+        }
+        jika a != b {
+            beda = 1
+        }
+        t = t + 1
+    }
+    jika beda != 0 {
+        kembalikan -1
+    }
+    _aes_gcm_alir((&jadwal) sebagai <b8>, nr, nonce12, ct, nct, pt_keluar)
+    kembalikan nct
+}
+
+
+fs sama_waktu_tegas(a: rangkaian, b: rangkaian) := bensal {
+    n: b64 = a.panjang()
+    m: b64 = b.panjang()
+    batas: b64 = n
+    jika m > batas {
+        batas = m
+    }
+    beda: b64 = n ^ m
+    i: b64 = 0
+    selagi i < batas {
+        x: b64 = 0
+        y: b64 = 0
+        jika i < n {
+            x = a[i] sebagai b64
+        }
+        jika i < m {
+            y = b[i] sebagai b64
+        }
+        beda = beda | (x ^ y)
+        i = i + 1
+    }
+    kembalikan beda == 0
+}

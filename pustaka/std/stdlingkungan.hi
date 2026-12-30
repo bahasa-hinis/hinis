@@ -1,0 +1,193 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembacaan dan pengaturan variabel lingkungan proses (env). */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stddaftar"
+
+
+luar fs __internal_hinis_get_envp() := <b8>
+
+
+fs envp_mentah() := <b8> {
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = __internal_hinis_get_envp()
+    }
+    kembalikan p
+}
+
+
+fs cocok_kunci(entri: rangkaian, nama: rangkaian) := bensal {
+    nn: b64 = nama.panjang()
+    ne: b64 = entri.panjang()
+    jika nn == 0 {
+        kembalikan salah
+    }
+    jika ne <= nn {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < nn {
+        riskan {
+            jika entri[i] != nama[i] {
+                kembalikan salah
+            }
+        }
+        i = i + 1
+    }
+    riskan {
+        jika entri[nn] != '=' {
+            kembalikan salah
+        }
+    }
+
+    kembalikan benar
+}
+
+
+rahasia  _ov_kunci: <stddaftar::Daftar> = nihil sebagai <stddaftar::Daftar>
+rahasia  _ov_nilai: <stddaftar::Daftar> = nihil sebagai <stddaftar::Daftar>
+
+rahasia fs _ov_indeks(nama: rangkaian) := b64 {
+    jika _ov_kunci == (nihil sebagai <stddaftar::Daftar>) {
+        kembalikan -1
+    }
+    i: b64 = 0
+    n: b64 = stddaftar::daftar_jumlah(_ov_kunci)
+    selagi i < n {
+        k: b64 = 0
+        jika stddaftar::daftar_ambil(_ov_kunci, i, &k) == (1 sebagai b8) {
+            jika stdrangkaian::erangkaian(k sebagai rangkaian, nama) {
+                kembalikan i
+            }
+        }
+        i = i + 1
+    }
+    kembalikan -1
+}
+
+fs tetapkan(nama: rangkaian, nilai: rangkaian) := bensal {
+    jika nama.panjang() == 0 {
+        kembalikan salah
+    }
+    jika _ov_kunci == (nihil sebagai <stddaftar::Daftar>) {
+        _ov_kunci = stddaftar::daftar_baru(8)
+        _ov_nilai = stddaftar::daftar_baru(8)
+        jika _ov_kunci == (nihil sebagai <stddaftar::Daftar>) {
+            kembalikan salah
+        }
+        jika _ov_nilai == (nihil sebagai <stddaftar::Daftar>) {
+            stddaftar::daftar_lepas(_ov_kunci)
+            _ov_kunci = nihil sebagai <stddaftar::Daftar>
+            kembalikan salah
+        }
+    }
+    nk: rangkaian = stdrangkaian::salin_rangkaian(nama)
+    nv: rangkaian = stdrangkaian::salin_rangkaian(nilai)
+    at: b64 = _ov_indeks(nama)
+    jika at >= 0 {
+        stddaftar::daftar_set(_ov_kunci, at, nk sebagai b64)
+        stddaftar::daftar_set(_ov_nilai, at, nv sebagai b64)
+        kembalikan benar
+    }
+    jika stddaftar::daftar_tambah(_ov_kunci, nk sebagai b64) != (1 sebagai b8) {
+        kembalikan salah
+    }
+    jika stddaftar::daftar_tambah(_ov_nilai, nv sebagai b64) != (1 sebagai b8) {
+        kembalikan salah
+    }
+    kembalikan benar
+}
+
+fs hapus(nama: rangkaian) := bensal {
+    at: b64 = _ov_indeks(nama)
+    jika at < 0 {
+        kembalikan salah
+    }
+    buang: b64 = 0
+    stddaftar::daftar_hapus_di(_ov_kunci, at, &buang)
+    stddaftar::daftar_hapus_di(_ov_nilai, at, &buang)
+    kembalikan benar
+}
+
+fs ambil(nama: rangkaian) := rangkaian {
+    at: b64 = _ov_indeks(nama)
+    jika at >= 0 {
+        v: b64 = 0
+        jika stddaftar::daftar_ambil(_ov_nilai, at, &v) == (1 sebagai b8) {
+            kembalikan v sebagai rangkaian
+        }
+    }
+    envp: <b8> = envp_mentah()
+    jika envp == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    i: b64 = 0
+    selagi i < 4096 {
+        raw: b64 = 0
+        riskan {
+            base: b64 = envp sebagai b64
+            slot: <b64> = (base + i * 8) sebagai <b64>
+            raw = *slot
+        }
+        jika raw == 0 {
+            kembalikan ""
+        }
+        entri: rangkaian = raw sebagai rangkaian
+        jika cocok_kunci(entri, nama) {
+            nn: b64 = nama.panjang()
+            ne: b64 = entri.panjang()
+            kembalikan stdrangkaian::salin_subrangkaian(entri, nn + 1, ne - nn - 1)
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+fs rumah() := rangkaian {
+
+    kembalikan ambil("HOME")
+}
+
+
+fs tmpdir() := rangkaian {
+    dari_hinis: rangkaian = ambil("HINIS_TMP")
+    jika dari_hinis.panjang() > 0 {
+        kembalikan dari_hinis
+    }
+    dari_tmpdir: rangkaian = ambil("TMPDIR")
+    jika dari_tmpdir.panjang() > 0 {
+        kembalikan dari_tmpdir
+    }
+
+    kembalikan "/tmp"
+}
+
+
+fs hinis_root() := rangkaian {
+    dari_root: rangkaian = ambil("HINIS_ROOT")
+    jika dari_root.panjang() > 0 {
+        kembalikan dari_root
+    }
+
+    kembalikan "."
+}

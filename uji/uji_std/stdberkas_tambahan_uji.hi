@@ -1,0 +1,96 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji tambahan stdberkas: cocok_pola, berkas_sementara, glob_setiap. */
+butuh "std/stdio"
+butuh "std/stdberkas"
+butuh "std/stdhak"
+butuh "std/stdrangkaian"
+
+ g_n: b64 = 0
+
+fs hitung(nm: rangkaian) := kosong {
+    g_n = g_n + 1
+}
+
+fs utama() := b64 {
+    jika stdberkas::cocok_pola("foto.png", "*.png") == salah { kembalikan 1 }
+    jika stdberkas::cocok_pola("foto.png", "*.jpg") == benar { kembalikan 2 }
+    jika stdberkas::cocok_pola("ab", "a?") == salah { kembalikan 3 }
+    jika stdberkas::cocok_pola("abc", "a?") == benar { kembalikan 4 }
+    jika stdberkas::cocok_pola("", "*") == salah { kembalikan 5 }
+    jika stdberkas::cocok_pola("aab", "*b") == salah { kembalikan 6 }
+     tmp: rangkaian = stdberkas::berkas_sementara("uji")
+    jika stdrangkaian::prangkaian(tmp) == 0 { kembalikan 7 }
+    jika stdberkas::tulisberkas(tmp, "data") < 0 { kembalikan 8 }
+    jika stdberkas::bacaberkas(tmp) != "data" { kembalikan 9 }
+    jika stdberkas::hapusberkas(tmp) != 0 { kembalikan 10 }
+    g_n = 0
+     n: b64 = stdberkas::glob_setiap("/tmp", "*.ini", hitung)
+    jika n < 0 { kembalikan 11 }
+    jika n != g_n { kembalikan 12 }
+    jika stdberkas::glob_setiap("/tak-ada-jalur-ini", "*", hitung) != 0 - 1 { kembalikan 13 }
+    /* mkdir -p + hapus rekursif + direktori sementara */
+     dasar: rangkaian = stdberkas::direktori_sementara("hinis-fs-uji")
+    jika stdrangkaian::prangkaian(dasar) == 0 { kembalikan 14 }
+     jalur_uji: rangkaian = stdberkas::gabung_jalur(dasar, "a/b/c")
+    jika stdberkas::buatfolder_semua(jalur_uji, 493) != 0 { kembalikan 15 }
+    jika stdberkas::jenis_jalur(jalur_uji) != 2 { kembalikan 16 }
+     bf: rangkaian = stdberkas::gabung_jalur(jalur_uji, "f.txt")
+    jika stdberkas::tulisberkas(bf, "isi") < 0 { kembalikan 17 }
+     fd: b64 = stdberkas::buka_tambah(bf)
+    jika fd < 0 { kembalikan 18 }
+    jika stdberkas::fsinkron(fd) != 0 { kembalikan 19 }
+    stdberkas::tutup(fd)
+    jika stdberkas::akses_baca(bf) != 0 { kembalikan 20 }
+    jika stdberkas::akses_tulis(bf) != 0 { kembalikan 21 }
+    jika stdberkas::akses_baca("/tak-ada-jalur-ini/xyz") == 0 { kembalikan 22 }
+    /* symlink + kanonik */
+     taut: rangkaian = stdberkas::gabung_jalur(dasar, "taut")
+    jika stdberkas::taut_lunak(bf, taut) != 0 { kembalikan 23 }
+    jika stdberkas::bacaberkas(taut) != "isi" { kembalikan 24 }
+     keras: rangkaian = stdberkas::gabung_jalur(dasar, "keras")
+    jika stdberkas::taut_keras(bf, keras) != 0 { kembalikan 25 }
+    jika stdberkas::bacaberkas(keras) != "isi" { kembalikan 26 }
+    jika stdberkas::jalur_mutlak("/tmp/../tmp/x") != "/tmp/x" { kembalikan 27 }
+    jika stdberkas::jalur_mutlak("/a/./b//c") != "/a/b/c" { kembalikan 28 }
+     cwd: rangkaian = stdberkas::direktori_kini()
+    jika stdrangkaian::prangkaian(cwd) == 0 || cwd[0] != '/' { kembalikan 29 }
+    /* salin pohon rekursif: isi + mode + symlink + direktori kosong */
+     psrc: rangkaian = stdberkas::gabung_jalur(dasar, "pohon")
+     psub: rangkaian = stdberkas::gabung_jalur(psrc, "sub/kosong")
+    jika stdberkas::buatfolder_semua(psub, 493) != 0 { kembalikan 32 }
+     fa: rangkaian = stdberkas::gabung_jalur(psrc, "a.txt")
+     fb: rangkaian = stdberkas::gabung_jalur(psrc, "sub/b.txt")
+    jika stdberkas::tulisberkas(fa, "isi-a") < 0 { kembalikan 33 }
+    jika stdberkas::tulisberkas(fb, "isi-b") < 0 { kembalikan 34 }
+    jika stdhak::ubah(fa, 384) != 0 { kembalikan 35 }
+     fl: rangkaian = stdberkas::gabung_jalur(psrc, "taut-a")
+    jika stdberkas::taut_lunak("a.txt", fl) != 0 { kembalikan 36 }
+     pdst: rangkaian = stdberkas::gabung_jalur(dasar, "salinan")
+    jika stdberkas::salin_semua(psrc, pdst) != 0 { kembalikan 37 }
+    jika stdberkas::bacaberkas(stdberkas::gabung_jalur(pdst, "a.txt")) != "isi-a" { kembalikan 38 }
+    jika stdberkas::bacaberkas(stdberkas::gabung_jalur(pdst, "sub/b.txt")) != "isi-b" { kembalikan 39 }
+    jika stdberkas::jenis_jalur(stdberkas::gabung_jalur(pdst, "sub/kosong")) != 2 { kembalikan 40 }
+    jika stdberkas::baca_symlink(stdberkas::gabung_jalur(pdst, "taut-a")) != "a.txt" { kembalikan 41 }
+     m: b64 = (stdberkas::info_jalur_tautan(stdberkas::gabung_jalur(pdst, "a.txt"))).izin
+    jika m != 384 { kembalikan 42 }
+    jika stdberkas::salin_semua(stdberkas::gabung_jalur(dasar, "tak-ada"), pdst) != (0 - 2) { kembalikan 43 }
+    jika stdberkas::hapus_semua(dasar) != 0 { kembalikan 30 }
+    jika stdberkas::jenis_jalur(dasar) != 0 { kembalikan 31 }
+    stdio::cetak("berkas-tambahan: ok\n")
+    kembalikan 0
+}

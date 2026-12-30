@@ -1,0 +1,164 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdhashkripto: vektor resmi SHA-256 (FIPS 180-4) & HMAC-SHA256,
+ * streaming multi-blok, determinisme, vektor NIST SHA-512, RFC 4231
+ * HMAC-SHA512, dan RFC 6070 PBKDF2-HMAC-SHA256.
+ * Vektor SHA-512/HMAC/PBKDF2 dirujuk silang python-hashlib.
+ * Konvensi uji_std: sukses = exit 0. */
+butuh "std/stdhashkripto"
+butuh "std/stdkode"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+fs heks64(d: <b8>) := rangkaian {
+    kembalikan stdkode::heksa_enkod(d, 64)
+}
+
+fs isi_empat(p: <b64>) := kosong {
+    riskan {
+        p[0] = 11
+        p[1] = 22
+        p[2] = 33
+        p[3] = 44
+    }
+}
+
+fs utama() := b64 {
+     d: [b8 :> 32]
+
+    /* sha256("") = e3b0c442... */
+    stdhashkripto::sha256_satu(nihil, 0, (&d) sebagai <b8>)
+     h1: rangkaian = stdkode::heksa_enkod((&d) sebagai <b8>, 32)
+    jika !stdrangkaian::erangkaian(h1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") {
+        kembalikan 1
+    }
+
+    /* sha256("abc") = ba7816bf... */
+    stdhashkripto::sha256_rangkaian("abc", (&d) sebagai <b8>)
+     h2: rangkaian = stdkode::heksa_enkod((&d) sebagai <b8>, 32)
+    jika !stdrangkaian::erangkaian(h2, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") {
+        kembalikan 2
+    }
+
+    /* streaming "abc" per karakter harus sama dengan satu tembak */
+     st: [b8 :> 144]
+     stp: <b8> = (st sebagai <b8>)
+    stdhashkripto::sha256_mulai(stp)
+    stdhashkripto::sha256_proses(stp, "a" sebagai <b8>, 1)
+    stdhashkripto::sha256_proses(stp, "b" sebagai <b8>, 1)
+    stdhashkripto::sha256_proses(stp, "c" sebagai <b8>, 1)
+     d2: [b8 :> 32]
+    stdhashkripto::sha256_selesai(stp, (&d2) sebagai <b8>)
+         h3: rangkaian = stdkode::heksa_enkod((&d2) sebagai <b8>, 32)
+    jika !stdrangkaian::erangkaian(h2, h3) { kembalikan 3 }
+
+    /* HMAC-RFC contoh klasik */
+     hm: [b8 :> 32]
+    stdhashkripto::hmac_sha256("key" sebagai <b8>, 3, "The quick brown fox jumps over the lazy dog" sebagai <b8>, 43, (&hm) sebagai <b8>)
+     h4: rangkaian = stdkode::heksa_enkod((&hm) sebagai <b8>, 32)
+    jika !stdrangkaian::erangkaian(h4, "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8") {
+        kembalikan 4
+    }
+
+    /* SHA-1 (FIPS 180-4): kosong, "abc", vektor panjang */
+     d1: [b8 :> 20]
+     hp1: <b8> = (&d1) sebagai <b8>
+    stdhashkripto::sha1_satu(hp1, 0, hp1)
+    jika stdkode::heksa_enkod(hp1, 20) != "da39a3ee5e6b4b0d3255bfef95601890afd80709" { kembalikan 20 }
+    stdhashkripto::sha1_satu("abc" sebagai <b8>, 3, hp1)
+    jika stdkode::heksa_enkod(hp1, 20) != "a9993e364706816aba3e25717850c26c9cd0d89d" { kembalikan 21 }
+    stdhashkripto::sha1_rangkaian("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", hp1)
+    jika stdkode::heksa_enkod(hp1, 20) != "84983e441c3bd26ebaae4aa1f95129e5e54670f1" { kembalikan 22 }
+
+    /* panjang kunci > 64 byte tetap sah (dihash dulu) */
+     kunci_panjang: rangkaian = "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+    stdhashkripto::hmac_sha256(kunci_panjang sebagai <b8>, stdrangkaian::prangkaian(kunci_panjang), "x" sebagai <b8>, 1, (&hm) sebagai <b8>)
+     h5: rangkaian = stdkode::heksa_enkod((&hm) sebagai <b8>, 32)
+    jika stdrangkaian::prangkaian(h5) != 64 { kembalikan 5 }
+
+    /* SHA-512 kosong */
+     dg: [b8 :> 64]
+     hp: <b8> = (&dg) sebagai <b8>
+    stdhashkripto::sha512_satu(hp, 0, hp)
+    jika heks64(hp) != "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e" { kembalikan 10 }
+    /* SHA-512 "abc" */
+    stdhashkripto::sha512_satu("abc" sebagai <b8>, 3, hp)
+    jika heks64(hp) != "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f" { kembalikan 11 }
+    /* SHA-512 55 byte + 1000 byte (multi-blok) */
+     buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(1024)
+    }
+     i: b64 = 0
+    selagi i < 1000 {
+        riskan {
+            *(buf + i) = 120 sebagai b8
+        }
+        i = i + 1
+    }
+    stdhashkripto::sha512_satu(buf, 55, hp)
+    jika heks64(hp) != "db9981645857e59805132f7699e78bbcf39f69380a41aac8e6fa158a0593f2017ffe48764687aa855dae3023fcceefd51a1551d57730423df18503e80ba381ba" { kembalikan 12 }
+    stdhashkripto::sha512_satu(buf, 1000, hp)
+    jika heks64(hp) != "ae13575c5d98bfa689617bb19f0f55efdd52b39397fd620bcd1fbc03fda979e6b69bfba24698176eafe766d31c48b70273b03198064323082e04cc4eb9126310" { kembalikan 13 }
+    /* HMAC-SHA512 RFC 4231 uji-1 */
+     kunci: [b8 :> 20]
+    i = 0
+    selagi i < 20 {
+        kunci[i] = 11 sebagai b8
+        i = i + 1
+    }
+     data: [b8 :> 8] = [72, 105, 32, 84, 104, 101, 114, 101]
+    stdhashkripto::hmac_sha512((&kunci) sebagai <b8>, 20, (&data) sebagai <b8>, 8, hp)
+    jika heks64(hp) != "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854" { kembalikan 14 }
+    /* PBKDF2-HMAC-SHA256 RFC 6070: c=1, c=2 (32 byte) */
+     dk: [b8 :> 64]
+     hpdk: <b8> = (&dk) sebagai <b8>
+    stdhashkripto::pbkdf2_hmac_sha256("password" sebagai <b8>, 8, "salt" sebagai <b8>, 4, 1, hpdk, 32)
+    jika stdkode::heksa_enkod(hpdk, 32) != "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b" { kembalikan 15 }
+    stdhashkripto::pbkdf2_hmac_sha256("password" sebagai <b8>, 8, "salt" sebagai <b8>, 4, 2, hpdk, 32)
+    jika stdkode::heksa_enkod(hpdk, 32) != "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43" { kembalikan 16 }
+    /* PBKDF2 c=4096, dkLen=40 (dua blok) */
+    stdhashkripto::pbkdf2_hmac_sha256("passwordPASSWORDpassword" sebagai <b8>, 24, "saltSALTsaltSALTsaltSALTsaltSALTsalt" sebagai <b8>, 36, 4096, hpdk, 40)
+    jika stdkode::heksa_enkod(hpdk, 40) != "348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9" { kembalikan 17 }
+    riskan {
+        stdmemori::bebaskan(buf)
+    }
+    jika stdhashkripto::sha256_heksa("abc" sebagai <b8>, 3) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" { kembalikan 30 }
+    jika stdhashkripto::sha256_rangkaian_heksa("abc") != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" { kembalikan 31 }
+    jika stdhashkripto::sha512_rangkaian_heksa("abc") != "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f" { kembalikan 32 }
+    jika stdhashkripto::sha1_rangkaian_heksa("abc") != "a9993e364706816aba3e25717850c26c9cd0d89d" { kembalikan 33 }
+    jika stdhashkripto::hmac_sha256_heksa("key" sebagai <b8>, 3, "The quick brown fox jumps over the lazy dog" sebagai <b8>, 43) != "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8" { kembalikan 34 }
+     arr_pendek: [b64 :> 4] = [0]
+    isi_empat((&arr_pendek) sebagai <b64>)
+    jika arr_pendek[0] != 11 || arr_pendek[1] != 22 || arr_pendek[2] != 33 || arr_pendek[3] != 44 { kembalikan 35 }
+     mm0: b64 = 0
+    riskan {
+        mm0 = stdmemori::profil_mmap()
+    }
+     k: b64 = 0
+    selagi k < 500 {
+        stdhashkripto::hmac_sha256("key" sebagai <b8>, 3, "The quick brown fox jumps over the lazy dog" sebagai <b8>, 43, (&hm) sebagai <b8>)
+        jika stdhashkripto::hmac_sha256_heksa("key" sebagai <b8>, 3, "abc" sebagai <b8>, 3).panjang() != 64 { kembalikan 36 }
+        k = k + 1
+    }
+     mm1: b64 = 0
+    riskan {
+        mm1 = stdmemori::profil_mmap()
+    }
+    jika mm1 != mm0 { kembalikan 37 }
+    kembalikan 0
+}

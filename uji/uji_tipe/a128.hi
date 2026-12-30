@@ -1,0 +1,268 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* rapih/a128.hi — cakupan menyeluruh tipe a128.
+ *
+ * Kode balik != 0 = gagal (nomor = urutan pemeriksaan).
+ */
+butuh "std/stdio"
+butuh "std/stdvektor"
+
+ g_a128: a128 = 0.0 sebagai a128
+kekal K_A128: a128 = 4.25 sebagai a128
+
+// Susunan statis tanpa nilai inisialisasi
+arr1da: [a128 :> 1]
+arr2da: [[a128 :> 2] :> 2]
+arr3da: [[[a128 :> 3] :> 3] :> 3]
+arr4da: [[[[a128 :> 4] :> 4] :> 4] :> 4]
+
+// Susunan statis dengan nilai inisialisasi
+arr1db: [a128 :> 1] = [1.5]
+arr2db: [[a128 :> 2] :> 2] = [[1.5, 2.5], [1.5, 2.5]]
+arr3db: [[[a128 :> 3] :> 3] :> 3] = [[[1.5, 2.5, 3.5], [1.5, 2.5, 3.5], [1.5, 2.5, 3.5]], [[1.5, 2.5, 3.5], [1.5, 2.5, 3.5], [1.5, 2.5, 3.5]], [[1.5, 2.5, 3.5], [1.5, 2.5, 3.5], [1.5, 2.5, 3.5]]]
+arr4db: [[[[a128 :> 4] :> 4] :> 4] :> 4] = [[[[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]]], [[[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]]], [[[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]]], [[[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]], [[1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5], [1.5, 2.5, 3.5, 4.5]]]]
+
+// Tupel tanpa nilai inisialisasi, isi tipe file
+t0a: (a128)
+t1a: (a128, a128)
+t2a: (a128, a128, a128)
+t3a: (a128, a128, a128, a128)
+t4a: (a128, a128, a128, a128, a128)
+t5a: (a128, a128, a128, a128, a128, a128)
+t6a: (a128, a128, a128, a128, a128, a128, a128)
+t7a: (a128, a128, a128, a128, a128, a128, a128, a128)
+t8a: (a128, a128, a128, a128, a128, a128, a128, a128, a128)
+t9a: (a128, a128, a128, a128, a128, a128, a128, a128, a128, a128)
+t10a: (a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128)
+t11a: (a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128)
+t12a: (a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128)
+t13a: (a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128)
+t14a: (a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128)
+t15a: (a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128, a128)
+
+// Tupel tanpa nilai inisialisasi, isi susunan statis
+t0b: ([a128 :> 1])
+t1b: ([a128 :> 1], [a128 :> 1])
+t2b: ([a128 :> 1], [a128 :> 1], [a128 :> 1])
+t3b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t4b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t5b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t6b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t7b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t8b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t9b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t10b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t11b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t12b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t13b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t14b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+t15b: ([a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1], [a128 :> 1])
+
+// Tupel tanpa nilai inisialisasi, isi susunan penunjuk statis
+t0c: ([<a128> :> 1])
+t1c: ([<a128> :> 1], [<a128> :> 1])
+t2c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t3c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t4c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t5c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t6c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t7c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t8c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t9c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t10c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t11c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t12c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t13c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t14c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+t15c: ([<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1], [<a128> :> 1])
+
+// Tupel tanpa nilai inisialisasi, isi susunan dinamis
+t0d: ([a128])
+t1d: ([a128], [a128])
+t2d: ([a128], [a128], [a128])
+t3d: ([a128], [a128], [a128], [a128])
+t4d: ([a128], [a128], [a128], [a128], [a128])
+t5d: ([a128], [a128], [a128], [a128], [a128], [a128])
+t6d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t7d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t8d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t9d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t10d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t11d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t12d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t13d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t14d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+t15d: ([a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128], [a128])
+
+
+perilaku PunyaA128 {
+    fs nilai_ganda(diri: WadahA128) := a128 {
+        kembalikan diri.nilai * 2.0 sebagai a128
+    }
+}
+
+struktur WadahA128 {
+    nilai: a128,
+    tag: b64,
+    perilaku PunyaA128
+
+    fs ambil(diri: WadahA128) := a128 {
+        kembalikan diri.nilai
+    }
+}
+
+gabungan PilihanA128 {
+    Angka | a128
+    Teks | rangkaian
+}
+
+fs ganda_a128(x: a128) := a128 {
+    kembalikan x * 2
+}
+
+fs pakai_a128(f: fs(a128) -> a128, x: a128) := a128 {
+    kembalikan f(x)
+}
+
+struktur KotakA128<U> {
+    isi: U,
+    n: b64
+}
+
+fs bungkus_a128<U>(x: U) := KotakA128<U> {
+     k: KotakA128<U> = KotakA128<U> { isi: x, n: 1 }
+    kembalikan k
+}
+
+fs utama() := b64 {
+    /* 1. lokal + global + konstanta + batas */
+     a: a128 = 1.5 sebagai a128
+    jika a != 1.5 sebagai a128 { kembalikan 1 }
+    g_a128 = 2.5 sebagai a128
+    jika g_a128 != 2.5 sebagai a128 { kembalikan 2 }
+    jika K_A128 != 4.25 sebagai a128 { kembalikan 3 }
+
+    /* 2. aritmetika + banding */
+    jika a + a != 3.0 sebagai a128 { kembalikan 4 }
+    jika a * 2 != 3.0 sebagai a128 { kembalikan 5 }
+    jika (a < 10.0 sebagai a128) == salah { kembalikan 9 }
+    jika (a == 1.5 sebagai a128) == salah { kembalikan 11 }
+
+    /* 3. param + kembali + HOF + lambda */
+    jika ganda_a128(2.0 sebagai a128) != 4.0 sebagai a128 { kembalikan 12 }
+    jika pakai_a128(ganda_a128, 2.0 sebagai a128) != 4.0 sebagai a128 { kembalikan 13 }
+    jika pakai_a128((x: a128) -> x + 1.0 sebagai a128, 2.0 sebagai a128) != 3.0 sebagai a128 { kembalikan 14 }
+
+    /* 4. struktur + metode + perilaku */
+     w: WadahA128 = WadahA128 { nilai: 1.5 sebagai a128, tag: 1 }
+    jika w.nilai != 1.5 sebagai a128 { kembalikan 15 }
+    jika w.ambil() != 1.5 sebagai a128 { kembalikan 16 }
+    jika w.nilai_ganda() != 3.0 sebagai a128 { kembalikan 17 }
+
+    /* 5. gabungan */
+     p: PilihanA128 = PilihanA128 { Angka: 1.5 sebagai a128 }
+    singkap p {
+        ketika Angka {
+             v: a128 = p.Angka
+            jika v != 1.5 sebagai a128 { kembalikan 19 }
+        }
+        lainnya {
+            kembalikan 18
+        }
+    }
+
+    /* 6. generik */
+     kb: KotakA128<a128> = bungkus_a128<a128>(1.5 sebagai a128)
+    jika kb.isi != 1.5 sebagai a128 { kembalikan 21 }
+
+    /* 7. susunan */
+     arr: [a128 :> 3] = [1.5 sebagai a128, 2.5 sebagai a128, 3.5 sebagai a128]
+    jika arr[1] != 2.5 sebagai a128 { kembalikan 22 }
+    arr[1] = 2.25 sebagai a128
+    jika arr[1] != 2.25 sebagai a128 { kembalikan 23 }
+
+    /* 8. irisan */
+     ir: irisan[a128] = arr[0..2]
+    jika ir[0] != 1.5 sebagai a128 { kembalikan 24 }
+
+    /* 9. penunjuk */
+     pv: a128 = 1.5 sebagai a128
+     pp: <a128> = &pv
+    riskan {
+        jika *pp != 1.5 sebagai a128 { kembalikan 25 }
+        *pp = 2.5 sebagai a128
+    }
+    jika pv != 2.5 sebagai a128 { kembalikan 26 }
+
+    /* 10. tupel */
+     tp: (a128, a128) = (1.5 sebagai a128, 2.5 sebagai a128)
+    jika tp.0 != 1.5 sebagai a128 { kembalikan 27 }
+
+    /* 11. vektor */
+     vv: <vektor[1 <: a128]> = stdvektor::alokasi_a128()
+    stdvektor::tetapkan_a128(vv, 0, 1.5 sebagai a128)
+    jika stdvektor::ambil_a128(vv, 0) != 1.5 sebagai a128 { kembalikan 28 }
+
+
+    /* 12. kontrol alir */
+     s: b64 = 0
+    jika a == 1.5 sebagai a128 {
+        s = 1
+    } lainnya {
+        s = 0 - 1
+    }
+    jika s != 1 { kembalikan 29 }
+
+     t: b64 = 0
+    selagi t < 3 {
+        t = t + 1
+    }
+    jika t != 3 { kembalikan 30 }
+
+     u: b64 = 0
+    lakukan {
+        u = u + 1
+    } selagi u < 2
+    jika u != 2 { kembalikan 31 }
+
+     v: b64 = 0
+    kepada |i| di 0..3 {
+        v = v + i
+    }
+    jika v != 3 { kembalikan 32 }
+
+    /* 13. kurang + bagi */
+     fl_a: a128 = 7.5
+     fl_b: a128 = 2.5
+    jika fl_a - fl_b != 5.0 { kembalikan 34 }
+    jika fl_a / fl_b != 3.0 { kembalikan 35 }
+
+    /* 14. konversi pulang-pergi */
+     fl_c: a128 = 9.0
+    jika (fl_c sebagai b64) != 9 { kembalikan 36 }
+     fl_d: b64 = 7
+    jika (fl_d sebagai a128) != 7.0 { kembalikan 37 }
+
+    /* 16. susunan multidimensi */
+    jika arr1db[0] != 1.5 { kembalikan 48 }
+    jika arr2db[1][1] != 2.5 { kembalikan 49 }
+    jika arr3db[2][2][2] != 3.5 { kembalikan 50 }
+    jika arr4db[3][3][3][3] != 4.5 { kembalikan 51 }
+
+    stdio::cetak("rapih/a128: ok\n")
+    kembalikan 0
+}

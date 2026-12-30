@@ -1,0 +1,45 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+ __SYS_test: b64 = 100
+
+@@jika (target.os == __os_linux__ && target.arch == __x86_64__) {
+    __SYS_test = 200
+     NAMA_OS: rangkaian = "Linux x86_64"
+} @@lainjika (target.os == __os_linux__ && target.arch == __aarch64__) {
+    __SYS_test = 300
+     NAMA_OS: rangkaian = "Linux Aarch64"
+} @@lainnya {
+    __SYS_test = 400
+     NAMA_OS: rangkaian = "Sistem Operasi Lain"
+}
+
+fs utama() := b64 {
+    stdio::cetak("OS terdeteksi:")
+    stdio::cetak(NAMA_OS)
+    
+    jika __SYS_test == 200 {
+        stdio::cetak("SYS_test bernilai 200")
+    } lain jika __SYS_test == 300 {
+        stdio::cetak("SYS_test bernilai 300")
+    } lainnya {
+        stdio::cetak("SYS_test bernilai lain")
+    }
+    
+    kembalikan 0
+}

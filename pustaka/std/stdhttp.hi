@@ -1,0 +1,1533 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Klien dan server HTTP/1.1 termasuk parser permintaan dan event loop epoll. */
+
+
+butuh "std/stdnet"
+butuh "std/stdalamat"
+butuh "std/stdrangkaian"
+butuh "std/stdformat"
+butuh "std/stdio"
+butuh "std/stdlingkungan"
+butuh "../internal/low/osport"
+
+
+luar fs __internal_hinis_memcpy(dst: <b8>, src: <b8>, n: b64) := <b8>
+
+fs _http_tumbuh_arc(lama: <b8>, isi: b64, kap_baru: b64) := <b8> {
+    baru: <b8> = stdmemori::arc_alokasi(kap_baru)
+    jika baru == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        rtl: <b8> = baru
+        src_l: <b8> = lama
+        __internal_hinis_memcpy(rtl, src_l, isi + 1)
+    }
+    stdmemori::arc_bebaskan(lama)
+    kembalikan baru
+}
+butuh "std/stdepoll"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+butuh "std/stdsinkron"
+
+
+struktur EpollEvent {
+    events: tb32,
+    data:   b64
+}
+
+
+kekal EPOLLIN:        b64 = 1
+kekal EPOLL_CTL_ADD:  b64 = 1
+kekal EPOLL_CTL_DEL:  b64 = 2
+kekal EPOLL_CTL_MOD:  b64 = 3
+kekal EPOLLONESHOT:   b64 = 1073741824
+kekal EAGAIN:         b64 = 11
+kekal EINTR:          b64 = 4
+kekal JUMLAH_PEKERJA: b64 = 8
+
+kekal MAKS_PERMINTAAN_BAJT:   b64 = 8192
+kekal MAKS_PERMINTAAN_KONEKSI: b64 = 100
+kekal MAKS_SLOT_KONEKSI:      b64 = 512
+kekal MAKS_BODY_BAJT:          b64 = 33554432
+
+
+sebutan AktorRef = <b8>
+
+
+g_mentah_kunci: b64 = 0
+g_mentah_buf: <b8> = nihil sebagai <b8>
+g_mentah_len: b64 = -1
+
+fs http_respons_mentah(buf: <b8>, len: b64) := kosong {
+    stdsinkron::kunci_masuk((&g_mentah_kunci) sebagai <b64>)
+    g_mentah_buf = buf
+    g_mentah_len = len
+}
+
+
+fs http_layani_berkas(jalur: rangkaian, jenis: rangkaian, cache: rangkaian) := bensal {
+    ukuran: b64 = stdberkas::ukuran_berkas(jalur)
+    jika ukuran <= 0 {
+        kembalikan salah
+    }
+    buf: <b8> = stdmemori::arc_alokasi(ukuran + 1)
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    n: b64 = -1
+    baca_ok: bensal = benar
+    coba {
+        n = stdberkas::baca_buffer(jalur, buf, ukuran)
+    } tangkap e {
+        baca_ok = salah
+    }
+    jika !baca_ok || n != ukuran {
+        stdmemori::arc_bebaskan(buf)
+        kembalikan salah
+    }
+    riskan {
+        *((buf sebagai b64 + n) sebagai <b8>) = 0 sebagai b8
+    }
+
+    header: rangkaian = "HTTP/1.1 200 OK\r\nContent-Type: %{jenis}\r\nContent-Length: %{n}\r\nCache-Control: %{cache}\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\n"
+    h_len: b64 = header.panjang()
+    total: b64 = h_len + n
+    raw: <b8> = stdmemori::arc_alokasi(total)
+    jika raw == (nihil sebagai <b8>) {
+        stdmemori::arc_bebaskan(buf)
+        kembalikan salah
+    }
+    riskan {
+        __internal_hinis_memcpy(raw, header, h_len)
+        __internal_hinis_memcpy((raw sebagai b64 + h_len) sebagai <b8>, buf, n)
+    }
+    stdmemori::arc_bebaskan(buf)
+
+    stdsinkron::kunci_masuk((&g_mentah_kunci) sebagai <b64>)
+    g_mentah_buf = raw
+    g_mentah_len = total
+    kembalikan benar
+}
+
+rahasia fs http_ambil_mentah(buf_keluar: <<b8>>, len_keluar: <b64>) := bensal {
+    jika g_mentah_len < 0 {
+        kembalikan salah
+    }
+    (*buf_keluar) = g_mentah_buf
+    (*len_keluar) = g_mentah_len
+    g_mentah_buf = nihil sebagai <b8>
+    g_mentah_len = -1
+    stdsinkron::kunci_keluar((&g_mentah_kunci) sebagai <b64>)
+    kembalikan benar
+}
+
+
+luar fs __hinis_sig_pasang(sig: b64) := b64
+luar fs __hinis_sigflag_hentikan() := b64
+
+fs http_pasang_hentikan() := kosong {
+    riskan {
+        __hinis_sig_pasang(2)
+        __hinis_sig_pasang(15)
+    }
+}
+
+fs http_henti_diminta() := bensal {
+    hasil: b64 = 0
+    riskan {
+        hasil = __hinis_sigflag_hentikan()
+    }
+    kembalikan hasil != 0
+}
+
+
+g_slot_kunci:  b64 = 0
+g_parsial_fd:  [b64 :> 512]
+g_parsial_buf: [<b8> :> 512]
+g_parsial_len: [b64 :> 512]
+g_parsial_n:   [b64 :> 512]
+g_parsial_kap: [b64 :> 512]
+
+
+[[melempar]]
+rahasia fs parsial_slot(client: b64) := b64 {
+    stdsinkron::kunci_masuk((&g_slot_kunci) sebagai <b64>)
+    i: b64 = 0
+    selagi i < MAKS_SLOT_KONEKSI {
+        jika g_parsial_fd[i] == client {
+            stdsinkron::kunci_keluar((&g_slot_kunci) sebagai <b64>)
+            kembalikan i
+        }
+        i = i + 1
+    }
+    i = 0
+    selagi i < MAKS_SLOT_KONEKSI {
+        jika g_parsial_fd[i] == -1 {
+            g_parsial_fd[i] = client
+            g_parsial_buf[i] = stdmemori::arc_alokasi(MAKS_PERMINTAAN_BAJT + 1)
+            g_parsial_len[i] = 0
+            g_parsial_n[i] = 0
+            g_parsial_kap[i] = MAKS_PERMINTAAN_BAJT
+            riskan {
+                *((g_parsial_buf[i]) sebagai <b8>) = 0 sebagai b8
+            }
+            stdsinkron::kunci_keluar((&g_slot_kunci) sebagai <b64>)
+            kembalikan i
+        }
+        i = i + 1
+    }
+    stdsinkron::kunci_keluar((&g_slot_kunci) sebagai <b64>)
+    lempar 1
+}
+
+rahasia fs parsial_lepas(i: b64) := kosong {
+    jika i >= 0 && i < MAKS_SLOT_KONEKSI {
+        stdsinkron::kunci_masuk((&g_slot_kunci) sebagai <b64>)
+        jika g_parsial_buf[i] != (nihil sebagai <b8>) {
+            stdmemori::arc_bebaskan(g_parsial_buf[i])
+        }
+        g_parsial_buf[i] = nihil sebagai <b8>
+        g_parsial_fd[i] = -1
+        g_parsial_len[i] = 0
+        g_parsial_n[i] = 0
+        g_parsial_kap[i] = 0
+        stdsinkron::kunci_keluar((&g_slot_kunci) sebagai <b64>)
+    }
+}
+
+rahasia fs parsial_reset(slot: b64, kumul: <b8>) := <b8> {
+    jika g_parsial_kap[slot] > MAKS_PERMINTAAN_BAJT {
+        kecil: <b8> = _http_tumbuh_arc(kumul, 0, MAKS_PERMINTAAN_BAJT + 1)
+        jika kecil != (nihil sebagai <b8>) {
+            kumul = kecil
+            g_parsial_buf[slot] = kecil
+            g_parsial_kap[slot] = MAKS_PERMINTAAN_BAJT
+            riskan {
+                *((kumul) sebagai <b8>) = 0 sebagai b8
+            }
+        }
+    }
+    g_parsial_len[slot] = 0
+    kembalikan kumul
+}
+
+
+struktur Request {
+    metode: rangkaian,
+    jalur:  rangkaian,
+    versi:  rangkaian
+}
+
+
+fs parse_request(data: rangkaian) := Request {
+    req: Request
+    req.metode = "GET"
+    req.jalur = "/"
+    req.versi = "HTTP/1.1"
+
+    idx1: b64 = stdrangkaian::indeks_dari(data, " ")
+    jika idx1 != -1 {
+        req.metode = stdrangkaian::salin_subrangkaian(data, 0, idx1)
+
+        sisa_len: b64 = data.panjang() - (idx1 + 1)
+        sisa: rangkaian = stdrangkaian::salin_subrangkaian(data, idx1 + 1, sisa_len)
+        idx2: b64 = stdrangkaian::indeks_dari(sisa, " ")
+
+        jika idx2 != -1 {
+            req.jalur = stdrangkaian::salin_subrangkaian(sisa, 0, idx2)
+
+            sisa2_len: b64 = sisa.panjang() - (idx2 + 1)
+            sisa2: rangkaian = stdrangkaian::salin_subrangkaian(sisa, idx2 + 1, sisa2_len)
+            idx3: b64 = stdrangkaian::indeks_dari(sisa2, "\r\n")
+            jika idx3 != -1 {
+                req.versi = stdrangkaian::salin_subrangkaian(sisa2, 0, idx3)
+            }
+        }
+    }
+
+    kembalikan req
+}
+
+
+http_penangan: fs(<b8>, b64) -> rangkaian
+
+
+fs bangun_respons(body: rangkaian) := rangkaian {
+    panjang_body: b64 = body.panjang()
+
+    kembalikan "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: %{panjang_body}\r\nConnection: keep-alive\r\n\r\n%{body}"
+}
+
+
+fs epoll_pasang_ulang(epfd: b64, client: b64) := kosong {
+    ev_client: EpollEvent
+    ev_client.events = (EPOLLIN | EPOLLONESHOT) sebagai tb32
+    ev_client.data   = client
+    stdepoll::epollctl(epfd, EPOLL_CTL_MOD, client, &ev_client)
+}
+
+
+rahasia fs _http_produksi() := bensal {
+
+    kembalikan stdrangkaian::erangkaian(stdlingkungan::ambil("HINIS_ENV"), "production")
+}
+
+
+fs tutup_klien(epfd: b64, client: b64) := kosong {
+    stdepoll::epollctl(epfd, EPOLL_CTL_DEL, client, nihil)
+    stdnet::tcptutup(client)
+}
+
+
+fs tangani_client(epfd: b64, client: b64) := bensal {
+    buffer: [b8 :> 4096]
+
+
+    slot: b64 = -1
+    coba {
+        slot = parsial_slot(client)
+    } tangkap e {
+        tutup_klien(epfd, client)
+        kembalikan salah
+    }
+    jika slot < 0 {
+        tutup_klien(epfd, client)
+        kembalikan salah
+    }
+    kumul: <b8> = g_parsial_buf[slot]
+    jika kumul == (nihil sebagai <b8>) {
+        parsial_lepas(slot)
+        tutup_klien(epfd, client)
+        kembalikan salah
+    }
+    permintaan_len: b64 = g_parsial_len[slot]
+
+    ulangi {
+
+        jika g_parsial_n[slot] >= MAKS_PERMINTAAN_KONEKSI {
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+
+        n: b64 = stdnet::tcpbaca_ptr(client, (&buffer) sebagai <b8>, 4096)
+
+        jika n == 0 {
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+
+        jika n == (-EAGAIN) {
+            epoll_pasang_ulang(epfd, client)
+            kembalikan benar
+        }
+
+        jika n == (-EINTR) {
+            lanjutkan
+        }
+
+        jika n < 0 {
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+
+        jika permintaan_len + n > MAKS_BODY_BAJT + MAKS_PERMINTAAN_BAJT {
+            tolak: rangkaian = "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            stdnet::tcpkirim_penuh(client, tolak)
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+
+        jika permintaan_len + n > g_parsial_kap[slot] {
+            kap_baru: b64 = g_parsial_kap[slot] * 2
+            jika kap_baru < permintaan_len + n {
+                kap_baru = permintaan_len + n
+            }
+            jika kap_baru > MAKS_BODY_BAJT + MAKS_PERMINTAAN_BAJT {
+                kap_baru = MAKS_BODY_BAJT + MAKS_PERMINTAAN_BAJT
+            }
+            baru: <b8> = _http_tumbuh_arc(kumul, permintaan_len, kap_baru + 1)
+            jika baru == (nihil sebagai <b8>) {
+                parsial_lepas(slot)
+                tutup_klien(epfd, client)
+                kembalikan salah
+            }
+            kumul = baru
+            g_parsial_buf[slot] = baru
+            g_parsial_kap[slot] = kap_baru
+        }
+
+        riskan {
+            __internal_hinis_memcpy((kumul sebagai b64 + permintaan_len) sebagai <b8>, (&buffer) sebagai <b8>, n)
+        }
+        permintaan_len = permintaan_len + n
+        g_parsial_len[slot] = permintaan_len
+
+        jika stdrangkaian::indeks_dari_ptr(kumul, permintaan_len, "\r\n\r\n") < 0 {
+            jika permintaan_len > MAKS_PERMINTAAN_BAJT {
+                tolak_hdr: rangkaian = "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                stdnet::tcpkirim_penuh(client, tolak_hdr)
+                parsial_lepas(slot)
+                tutup_klien(epfd, client)
+                kembalikan salah
+            }
+            epoll_pasang_ulang(epfd, client)
+            kembalikan benar
+        }
+
+        nul: b8 = 0 sebagai b8
+        riskan {
+            *((kumul sebagai b64 + permintaan_len) sebagai <b8>) = nul
+        }
+
+        perlu: b64 = http_permintaan_butuh(kumul sebagai rangkaian)
+        jika perlu == -2 {
+            tolak_cl: rangkaian = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            stdnet::tcpkirim_penuh(client, tolak_cl)
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+        jika perlu == -3 || perlu > MAKS_BODY_BAJT + MAKS_PERMINTAAN_BAJT {
+            tolak_isi: rangkaian = "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            stdnet::tcpkirim_penuh(client, tolak_isi)
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+        jika perlu < 0 || permintaan_len < perlu {
+            epoll_pasang_ulang(epfd, client)
+            kembalikan benar
+        }
+
+        body: rangkaian = ""
+        coba {
+            body = http_penangan(kumul, permintaan_len) sebagai rangkaian
+        } tangkap e {
+            jika g_mentah_len >= 0 {
+                jika g_mentah_buf != (nihil sebagai <b8>) {
+                    stdmemori::arc_bebaskan(g_mentah_buf)
+                }
+                g_mentah_buf = nihil sebagai <b8>
+                g_mentah_len = -1
+                stdsinkron::kunci_keluar((&g_mentah_kunci) sebagai <b64>)
+            }
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+
+
+        mentah_buf: <b8> = nihil sebagai <b8>
+        mentah_len: b64 = 0
+        jika http_ambil_mentah((&mentah_buf) sebagai <<b8>>, (&mentah_len) sebagai <b64>) {
+            stdnet::tcpkirim_penuh_ptr(client, mentah_buf, mentah_len)
+            stdmemori::arc_bebaskan(mentah_buf)
+            g_parsial_n[slot] = g_parsial_n[slot] + 1
+            jika stdrangkaian::indeks_dari_ptr(kumul, permintaan_len, "Connection: close") >= 0 {
+                parsial_lepas(slot)
+                tutup_klien(epfd, client)
+                kembalikan salah
+            }
+            kumul = parsial_reset(slot, kumul)
+            permintaan_len = 0
+            lanjutkan
+        }
+
+        respons: rangkaian = body
+        len_body: b64 = body.panjang()
+        jika len_body >= 5 {
+            jika stdrangkaian::indeks_dari(body, "HTTP/") != 0 {
+                respons = bangun_respons(body)
+            }
+        } lainnya {
+            respons = bangun_respons(body)
+        }
+
+        kirim_rc: b64 = stdnet::tcpkirim_penuh(client, respons)
+        jika kirim_rc < 0 {
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+
+        g_parsial_n[slot] = g_parsial_n[slot] + 1
+
+        jika stdrangkaian::indeks_dari_ptr(kumul, permintaan_len, "Connection: close") >= 0 {
+            parsial_lepas(slot)
+            tutup_klien(epfd, client)
+            kembalikan salah
+        }
+
+        kumul = parsial_reset(slot, kumul)
+        permintaan_len = 0
+    }
+
+    kembalikan benar
+}
+
+
+fs pekerja_http(id: b64) := kosong {
+    berjalan: bensal = benar
+    selagi berjalan {
+        terima |pesan: b64| {
+            epfd : b64 = pesan >> 32
+            client : b64 = pesan & 0xFFFFFFFF
+            tangani_client(epfd, client)
+        }
+    }
+}
+
+
+fs layani(port: tb16, penangan: fs(<b8>, b64) -> rangkaian) := {
+    http_penangan = penangan
+    pekerja_pool: [AktorRef :> 8]
+
+    jika !_http_produksi() {
+        stdio::cetak("=== Server Web Konkuren Hinis (stdhttp/epoll + Aktor) ===")
+        stdio::cetak("  [epoll] Event Loop | keep-alive | [semai] %{JUMLAH_PEKERJA} Aktor Pekerja")
+    }
+
+    i : b64 = 0
+    selagi i < JUMLAH_PEKERJA {
+        pekerja_pool[i] = semai pekerja_http(i)
+        i = i + 1
+    }
+
+    epfd: b64 = stdepoll::epollcreate1(0)
+    jika epfd < 0 {
+        jika !_http_produksi() { stdio::cetak("Gagal membuat epoll") }
+        kembalikan
+    }
+
+    listen_fd : b64 = stdnet::tcpstopkontak(1)
+    jika listen_fd < 0 {
+        jika !_http_produksi() { stdio::cetak("Gagal membuat socket") }
+        stdnet::tcptutup(epfd)
+        kembalikan
+    }
+
+    reuse: b64 = 1
+    stdnet::tcpsetsockopt(listen_fd, 1, 2, &reuse)
+
+    stdnet::tcpnonblock(listen_fd)
+
+    jalin_res : b64 = stdnet::tcpjalin(listen_fd, port)
+    jika jalin_res < 0 {
+        jika !_http_produksi() { stdio::cetak("Gagal bind ke port") }
+        stdnet::tcptutup(listen_fd)
+        stdnet::tcptutup(epfd)
+        kembalikan
+    }
+
+    jika stdnet::tcpdengar(listen_fd, 4096) < 0 {
+        jika !_http_produksi() { stdio::cetak("Gagal listen") }
+        stdnet::tcptutup(listen_fd)
+        stdnet::tcptutup(epfd)
+        kembalikan
+    }
+
+    stdnet::tcpnonblock(listen_fd)
+
+    ev_listen: EpollEvent
+    ev_listen.events = EPOLLIN sebagai tb32
+    ev_listen.data   = listen_fd
+    stdepoll::epollctl(epfd, EPOLL_CTL_ADD, listen_fd, &ev_listen)
+
+    jika !_http_produksi() {
+        stdio::cetak("Server berjalan di http://localhost:%{port} ...")
+        stdio::cetak("Tekan Ctrl+C untuk berhenti.")
+    }
+
+
+    zi: b64 = 0
+    selagi zi < MAKS_SLOT_KONEKSI {
+        g_parsial_fd[zi] = -1
+        g_parsial_buf[zi] = nihil sebagai <b8>
+        g_parsial_len[zi] = 0
+        g_parsial_n[zi] = 0
+        g_parsial_kap[zi] = MAKS_PERMINTAAN_BAJT
+        zi = zi + 1
+    }
+    http_pasang_hentikan()
+
+    events: [EpollEvent :> 512]
+
+    ulangi {
+        n : b64 = stdepoll::epollpwait(epfd, &events, 512, 300, nihil, 0 sebagai tb64)
+
+        jika n <= 0 {
+            jika http_henti_diminta() {
+                jika !_http_produksi() { stdio::cetak("Sinyal henti diterima — menutup pendengar...") }
+                hentikan
+            }
+            lanjutkan
+        }
+
+        ei : b64 = 0
+        selagi ei < n {
+            fd : b64 = events[ei].data
+
+            jika fd == listen_fd {
+                ulangi {
+                    client : b64 = stdnet::tcpterima(listen_fd)
+                    jika client < 0 {
+                        hentikan
+                    }
+
+                    stdnet::tcpnonblock(client)
+
+                    ev_client: EpollEvent
+                    ev_client.events = (EPOLLIN | EPOLLONESHOT) sebagai tb32
+                    ev_client.data   = client
+                    stdepoll::epollctl(epfd, EPOLL_CTL_ADD, client, &ev_client)
+                }
+            } lainnya {
+
+                indeks : b64 = fd % JUMLAH_PEKERJA
+                pesan : b64 = (epfd << 32) | fd
+                pekerja_pool[indeks] <- pesan
+            }
+
+            ei = ei + 1
+        }
+
+
+        stdepoll::epoll_lepas((&events) sebagai <b8>, 512)
+
+        jika http_henti_diminta() {
+            jika !_http_produksi() { stdio::cetak("Sinyal henti diterima — menutup pendengar...") }
+            hentikan
+        }
+    }
+
+    stdnet::tcptutup(listen_fd)
+    stdnet::tcptutup(epfd)
+}
+
+
+fs url_enkod(s: rangkaian) := rangkaian {
+    n: b64 = s.panjang()
+
+
+    total: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        riskan {
+            c: b8 = (s[i]) sebagai b8
+            huruf: bensal = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            angka: bensal = c >= 48 && c <= 57
+            aman_tanda: bensal = c == 45 || c == 95 || c == 46 || c == 126
+            jika huruf || angka || aman_tanda {
+                total = total + 1
+            } lainnya {
+                total = total + 3
+            }
+        }
+        i = i + 1
+    }
+
+    kekal HEXA: rangkaian = "0123456789ABCDEF"
+    riskan {
+
+        dst: <b8> = stdmemori::arc_alokasi(total + 1)
+        jika dst == nihil {
+            kembalikan ""
+        }
+        w: b64 = 0
+        i = 0
+        selagi i < n {
+            c: b8 = (s[i]) sebagai b8
+            huruf: bensal = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            angka: bensal = c >= 48 && c <= 57
+            aman_tanda: bensal = c == 45 || c == 95 || c == 46 || c == 126
+            jika huruf || angka || aman_tanda {
+                *(dst + w) = c
+                w = w + 1
+            } lainnya {
+                v: b64 = c sebagai b64
+                *(dst + w) = 37 sebagai b8
+                *(dst + w + 1) = (HEXA[(v >> 4) & 15]) sebagai b8
+                *(dst + w + 2) = (HEXA[v & 15]) sebagai b8
+                w = w + 3
+            }
+            i = i + 1
+        }
+        kembalikan dst sebagai rangkaian
+    }
+}
+
+
+fs bangun_permintaan(
+    metode:      rangkaian,
+    jalur:       rangkaian,
+    host_tampil: rangkaian,
+    isi:         rangkaian,
+    jenis_isi:   rangkaian
+) := rangkaian {
+    len_isi: b64 = isi.panjang()
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(128 + len_isi)
+    stdformat::pembangun_tambah_rangkaian(&pb, metode)
+    stdformat::pembangun_tambah_b8(&pb, ' ' sebagai b8)
+    stdformat::pembangun_tambah_rangkaian(&pb, jalur)
+    stdformat::pembangun_tambah_rangkaian(&pb, " HTTP/1.1\r\nHost: ")
+    stdformat::pembangun_tambah_rangkaian(&pb, host_tampil)
+    stdformat::pembangun_tambah_rangkaian(&pb, "\r\nUser-Agent: hinis-stdhttp/1.0\r\nAccept: */*")
+    jika len_isi > 0 {
+        stdformat::pembangun_tambah_rangkaian(&pb, "\r\nContent-Type: ")
+        stdformat::pembangun_tambah_rangkaian(&pb, jenis_isi)
+        stdformat::pembangun_tambah_rangkaian(&pb, "\r\nContent-Length: ")
+        stdformat::pembangun_tambah_b64(&pb, len_isi)
+    }
+    stdformat::pembangun_tambah_rangkaian(&pb, "\r\nConnection: close\r\n\r\n")
+    jika len_isi > 0 {
+        stdformat::pembangun_tambah_rangkaian(&pb, isi)
+    }
+    req: rangkaian = stdformat::pembangun_ke_rangkaian(&pb)
+    stdformat::Pembangun_lepas(&pb)
+
+    kembalikan req
+}
+
+
+fs http_minta(
+    host_ip:   rangkaian,
+    port:      tb16,
+    metode:    rangkaian,
+    jalur:     rangkaian,
+    isi:       rangkaian,
+    jenis_isi: rangkaian
+) := rangkaian {
+    ip: tb32 = 0
+    ip_ok: bensal = benar
+    coba {
+        stdnet::ip_dari_teks(host_ip, &ip)
+    } tangkap e {
+        ip_ok = salah
+    }
+    jika !ip_ok {
+        kembalikan ""
+    }
+
+    req: rangkaian = bangun_permintaan(metode, jalur, "%{host_ip}:%{port}", isi, jenis_isi)
+
+    kembalikan _http_kirim_terima(host_ip, port, ip, req, 0)
+}
+
+
+rahasia fs _http_kirim_terima(
+    host_ip:   rangkaian,
+    port:      tb16,
+    ip:        tb32,
+    req:       rangkaian,
+    batas_ms:  b64
+) := rangkaian {
+    fd: b64 = stdnet::tcpstopkontak(1)
+    jika fd < 0 {
+        kembalikan ""
+    }
+    tunda stdnet::tcptutup(fd)
+    jika batas_ms > 0 {
+        jika stdnet::tcpsambung_batas(fd, ip, port, batas_ms) != 0 {
+            kembalikan ""
+        }
+        stdnet::tcpbatas_waktu(fd, batas_ms, batas_ms)
+    } lainnya {
+        jika stdnet::tcpsambung(fd, ip, port) != 0 {
+            kembalikan ""
+        }
+    }
+
+
+    pn: b64 = req.panjang()
+    pp: <b8> = req sebagai <b8>
+    terkirim: b64 = 0
+    riskan {
+        selagi terkirim < pn {
+            k: b64 = osport::__write(fd, pp + terkirim, pn - terkirim)
+            jika k <= 0 {
+                hentikan
+            }
+            terkirim = terkirim + k
+        }
+    }
+    jika terkirim < pn {
+        kembalikan ""
+    }
+
+
+    kekal LANGKAH: b64 = 4096
+    kekal BATAS: b64 = MAKS_BODY_BAJT
+
+    kap: b64 = LANGKAH
+
+    buf: <b8> = stdmemori::arc_alokasi(kap + 1)
+    jika buf == nihil {
+        kembalikan ""
+    }
+    total: b64 = 0
+
+    riskan {
+        ulangi {
+            jika kap - total < LANGKAH {
+                jika kap >= BATAS {
+                    hentikan
+                }
+                kap_baru: b64 = kap * 2
+                baru: <b8> = stdmemori::arc_alokasi(kap_baru + 1)
+                jika baru == nihil {
+                    hentikan
+                }
+                riskan {
+                    rtl: <b8> = baru
+                    src_l: <b8> = buf
+                    __internal_hinis_memcpy(rtl, src_l, total + 1)
+                }
+                stdmemori::arc_bebaskan(buf)
+                buf = baru
+                kap = kap_baru
+            }
+
+            n: b64 = osport::__read(fd, buf + total, kap - total)
+            jika n <= 0 {
+                hentikan
+            }
+            total = total + n
+        }
+        *(buf + total) = 0 sebagai b8
+    }
+
+    jika total <= 0 {
+        stdmemori::arc_bebaskan(buf)
+        kembalikan ""
+    }
+    hasil: rangkaian = buf sebagai rangkaian
+
+    kembalikan hasil
+}
+
+
+rahasia  g_mock_aktif: bensal = salah
+rahasia  g_mock_status: b64 = 200
+rahasia  g_mock_body: rangkaian = ""
+rahasia  g_mock_hitung: b64 = 0
+
+
+fs http_mock_atur(status: b64, badan: rangkaian) := kosong {
+    riskan {
+        g_mock_aktif = benar
+        g_mock_status = status
+        g_mock_body = stdrangkaian::salin_rangkaian(badan)
+        g_mock_hitung = 0
+    }
+}
+
+
+fs http_mock_lepas() := kosong {
+    riskan {
+        g_mock_aktif = salah
+    }
+}
+
+
+fs http_mock_hitung() := b64 {
+    h: b64 = 0
+    riskan {
+        h = g_mock_hitung
+    }
+
+    kembalikan h
+}
+
+
+rahasia fs _http_respons_mock() := rangkaian {
+    st: b64 = 200
+    bd: rangkaian = ""
+    riskan {
+        st = g_mock_status
+        bd = g_mock_body
+        g_mock_hitung = g_mock_hitung + 1
+    }
+    n: b64 = bd.panjang()
+
+    kembalikan "HTTP/1.1 %{st} Mock\r\nContent-Type: text/plain\r\nContent-Length: %{n}\r\nConnection: close\r\n\r\n%{bd}"
+}
+
+
+fs http_minta_opsi(
+    host_ip:   rangkaian,
+    port:      tb16,
+    metode:    rangkaian,
+    jalur:     rangkaian,
+    isi:       rangkaian,
+    jenis_isi: rangkaian,
+    ikut_alih: bensal,
+    batas_ms:  b64
+) := rangkaian {
+    mock: bensal = salah
+    riskan {
+        mock = g_mock_aktif
+    }
+    jika mock {
+        kembalikan _http_respons_mock()
+    }
+    ip: tb32 = 0
+    ip_ok: bensal = benar
+    coba {
+        stdnet::ip_dari_teks(host_ip, &ip)
+    } tangkap e {
+        ip_ok = salah
+    }
+    jika !ip_ok {
+        kembalikan ""
+    }
+    m: rangkaian = metode
+    j: rangkaian = jalur
+    b: rangkaian = isi
+    lompat: b64 = 0
+    selagi benar {
+        req: rangkaian = bangun_permintaan(m, j, "%{host_ip}:%{port}", b, jenis_isi)
+        respons: rangkaian = _http_kirim_terima(host_ip, port, ip, req, batas_ms)
+        jika !ikut_alih {
+            kembalikan respons
+        }
+        kode: b64 = status_dari_respons(respons)
+        jika kode != 301 && kode != 302 && kode != 303 && kode != 307 && kode != 308 {
+            kembalikan respons
+        }
+        jika lompat >= 5 {
+            kembalikan respons
+        }
+        lok: rangkaian = kepala_ambil(respons, "location")
+        jika lok.panjang() == 0 {
+            kembalikan respons
+        }
+        u: stdalamat::Alamat = stdalamat::urai(lok)
+        jika u.sahih && u.host.panjang() > 0 {
+            jika u.skema != "" && u.skema != "http" {
+                kembalikan respons
+            }
+            ip2: tb32 = 0
+            ok2: bensal = benar
+            coba {
+                stdnet::ip_dari_teks(u.host, &ip2)
+            } tangkap e {
+                ok2 = salah
+            }
+            jika !ok2 {
+                kembalikan respons
+            }
+            ip = ip2
+            jika u.port != 0 {
+                port = u.port sebagai tb16
+            }
+        }
+        j = u.jalur
+        jika u.kueri.panjang() > 0 {
+            j = "%{j}?%{u.kueri}"
+        }
+        jika j.panjang() == 0 {
+            j = "/"
+        }
+        jika kode == 303 {
+            m = "GET"
+            b = ""
+        }
+        lompat = lompat + 1
+    }
+    kembalikan ""
+}
+
+
+fs body_dari_respons(respons: rangkaian) := rangkaian {
+    posisi: b64 = stdrangkaian::indeks_dari(respons, "\r\n\r\n")
+    jika posisi < 0 {
+        kembalikan ""
+    }
+
+    kembalikan stdrangkaian::salin_subrangkaian(respons, posisi + 4, respons.panjang() - posisi - 4)
+}
+
+
+fs status_dari_respons(respons: rangkaian) := b64 {
+    eol: b64 = stdrangkaian::indeks_dari(respons, "\r\n")
+    jika eol < 0 {
+        kembalikan 0
+    }
+    baris: rangkaian = stdrangkaian::salin_subrangkaian(respons, 0, eol)
+    sp: b64 = stdrangkaian::indeks_dari(baris, " ")
+    jika sp < 0 {
+        kembalikan 0
+    }
+    sisa: rangkaian = stdrangkaian::salin_subrangkaian(baris, sp + 1, baris.panjang() - sp - 1)
+    sp2: b64 = stdrangkaian::indeks_dari(sisa, " ")
+    angka: rangkaian = sisa
+    jika sp2 > 0 {
+        angka = stdrangkaian::salin_subrangkaian(sisa, 0, sp2)
+    }
+    v: b64 = 0
+    jika stdrangkaian::ke_b64_ketat(angka, 10, &v) == salah {
+        kembalikan 0
+    }
+    kembalikan v
+}
+
+
+fs kepala_ambil(respons: rangkaian, nama: rangkaian) := rangkaian {
+    akhir: b64 = stdrangkaian::indeks_dari(respons, "\r\n\r\n")
+    jika akhir < 0 {
+        akhir = respons.panjang()
+    }
+    kepala: rangkaian = stdrangkaian::salin_subrangkaian(respons, 0, akhir)
+    cari: rangkaian = stdrangkaian::huruf_kecil(nama)
+    pos: b64 = 0
+    n: b64 = kepala.panjang()
+    selagi pos < n {
+        eol: b64 = pos
+        selagi eol < n {
+            ch: b64 = 0
+            riskan {
+                ch = (kepala[eol]) sebagai b64
+            }
+            jika ch == 10 {
+                hentikan
+            }
+            eol = eol + 1
+        }
+        baris: rangkaian = stdrangkaian::hapus_spasi_ujung(stdrangkaian::salin_subrangkaian(kepala, pos, eol - pos))
+        ps: b64 = stdrangkaian::indeks_dari(baris, ":")
+        jika ps > 0 {
+            kn: rangkaian = stdrangkaian::huruf_kecil(stdrangkaian::hapus_spasi_ujung(stdrangkaian::salin_subrangkaian(baris, 0, ps)))
+            jika stdrangkaian::erangkaian(kn, cari) {
+                kembalikan stdrangkaian::hapus_spasi_ujung(stdrangkaian::salin_subrangkaian(baris, ps + 1, baris.panjang() - ps - 1))
+            }
+        }
+        pos = eol + 1
+    }
+    kembalikan ""
+}
+
+
+fs bangun_permintaan_hidup(
+    metode:      rangkaian,
+    jalur:       rangkaian,
+    host_tampil: rangkaian,
+    isi:         rangkaian,
+    jenis_isi:   rangkaian
+) := rangkaian {
+    len_isi: b64 = isi.panjang()
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(128 + len_isi)
+    stdformat::pembangun_tambah_rangkaian(&pb, metode)
+    stdformat::pembangun_tambah_b8(&pb, ' ' sebagai b8)
+    stdformat::pembangun_tambah_rangkaian(&pb, jalur)
+    stdformat::pembangun_tambah_rangkaian(&pb, " HTTP/1.1\r\nHost: ")
+    stdformat::pembangun_tambah_rangkaian(&pb, host_tampil)
+    stdformat::pembangun_tambah_rangkaian(&pb, "\r\nUser-Agent: hinis-stdhttp/1.0\r\nAccept: */*")
+    jika len_isi > 0 {
+        stdformat::pembangun_tambah_rangkaian(&pb, "\r\nContent-Type: ")
+        stdformat::pembangun_tambah_rangkaian(&pb, jenis_isi)
+        stdformat::pembangun_tambah_rangkaian(&pb, "\r\nContent-Length: ")
+        stdformat::pembangun_tambah_b64(&pb, len_isi)
+    }
+    stdformat::pembangun_tambah_rangkaian(&pb, "\r\nConnection: keep-alive\r\n\r\n")
+    jika len_isi > 0 {
+        stdformat::pembangun_tambah_rangkaian(&pb, isi)
+    }
+    req: rangkaian = stdformat::pembangun_ke_rangkaian(&pb)
+    stdformat::Pembangun_lepas(&pb)
+
+    kembalikan req
+}
+
+
+rahasia fs _baca_penuh(fd: b64, buf: <b8>, n: b64) := b64 {
+    total: b64 = 0
+    riskan {
+        selagi total < n {
+            k: b64 = osport::__read(fd, buf + total, n - total)
+            jika k <= 0 {
+                kembalikan -1
+            }
+            total = total + k
+        }
+    }
+
+    kembalikan total
+}
+
+
+fs adalah_berpetak(kepala: rangkaian) := bensal {
+    kc: rangkaian = stdrangkaian::huruf_kecil(kepala)
+    kembalikan stdrangkaian::berisi(kc, "transfer-encoding:") && stdrangkaian::berisi(kc, "chunked")
+}
+
+rahasia fs nilai_hexa_c(c: karakter) := b64 {
+    jika c >= '0' && c <= '9' {
+        kembalikan (c sebagai b64) - ('0' sebagai b64)
+    }
+    jika c >= 'a' && c <= 'f' {
+        kembalikan (c sebagai b64) - ('a' sebagai b64) + 10
+    }
+    jika c >= 'A' && c <= 'F' {
+        kembalikan (c sebagai b64) - ('A' sebagai b64) + 10
+    }
+    kembalikan -1
+}
+
+
+fs urai_petak(aliran: rangkaian, sudah_utuh: <bensal>) := rangkaian {
+    n: b64 = aliran.panjang()
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(n)
+    i: b64 = 0
+    utuh: bensal = salah
+
+    selagi i < n {
+
+        j: b64 = i
+        ukuran: b64 = 0
+        baris_ok: bensal = salah
+        mulai_data: b64 = 0
+        selagi j < n {
+            cj: karakter = aliran[j]
+            jika cj == '\r' {
+                jika j + 1 < n && aliran[j + 1] == '\n' {
+                    baris_ok = benar
+                    mulai_data = j + 2
+                }
+                hentikan
+            }
+            jika cj == ';' {
+
+                j = j + 1
+                selagi j < n {
+                    ek: karakter = aliran[j]
+                    jika ek == '\r' {
+                        jika j + 1 < n && aliran[j + 1] == '\n' {
+                            baris_ok = benar
+                            mulai_data = j + 2
+                        }
+                        hentikan
+                    }
+                    j = j + 1
+                }
+                hentikan
+            }
+            vd: b64 = nilai_hexa_c(cj)
+            jika vd < 0 {
+                baris_ok = salah
+                hentikan
+            }
+            ukuran = ukuran * 16 + vd
+            jika ukuran > MAKS_BODY_BAJT {
+                hentikan
+            }
+            j = j + 1
+        }
+
+        jika baris_ok == salah {
+            hentikan
+        }
+
+
+        jika ukuran == 0 {
+            jika mulai_data + 2 <= n && aliran[mulai_data] == '\r' && aliran[mulai_data + 1] == '\n' {
+                utuh = benar
+            } lainnya {
+
+                jika mulai_data < n {
+                    ekor: rangkaian = stdrangkaian::salin_subrangkaian(aliran, mulai_data, n - mulai_data)
+                    jika stdrangkaian::indeks_dari(ekor, "\r\n\r\n") >= 0 {
+                        utuh = benar
+                    }
+                }
+            }
+            hentikan
+        }
+
+
+        akhir_data: b64 = mulai_data + ukuran
+        jika akhir_data + 2 > n {
+            hentikan
+        }
+        riskan {
+            p_aliran: <b8> = aliran sebagai <b8>
+            stdformat::pembangun_tambah_buffer(&pb, p_aliran + mulai_data, ukuran)
+        }
+        jika aliran[akhir_data] != '\r' || aliran[akhir_data + 1] != '\n' {
+            hentikan
+        }
+        i = akhir_data + 2
+    }
+
+    *(sudah_utuh) = utuh
+    jika utuh == salah && pb.panjang == 0 {
+        stdformat::Pembangun_lepas(&pb)
+        kembalikan ""
+    }
+    hasil: rangkaian = stdformat::pembangun_ke_rangkaian(&pb)
+    stdformat::Pembangun_lepas(&pb)
+
+    kembalikan hasil
+}
+
+
+fs _respons_baca_semua(fd: b64) := rangkaian {
+
+    kap: b64 = 4096
+    buf: <b8> = stdmemori::arc_alokasi(kap + 1)
+    jika buf == nihil {
+        kembalikan ""
+    }
+
+    total: b64 = 0
+    selesai: bensal = salah
+
+    riskan {
+        ulangi {
+            jika kap - total < 1024 {
+                jika kap >= MAKS_BODY_BAJT {
+                    selesai = benar
+                    hentikan
+                }
+                kap2: b64 = kap * 2
+                nb: <b8> = _http_tumbuh_arc(buf, total, kap2 + 1)
+                jika nb == nihil {
+                    selesai = benar
+                    hentikan
+                }
+                buf = nb
+                kap = kap2
+            }
+
+            k: b64 = osport::__read(fd, buf + total, kap - total)
+            jika k <= 0 { hentikan }
+            total = total + k
+
+
+            *(buf + total) = 0 sebagai b8
+            sementara: rangkaian = buf sebagai rangkaian
+            ph: b64 = stdrangkaian::indeks_dari(sementara, "\r\n\r\n")
+            jika ph < 0 { lanjutkan }
+
+            awal_body: b64 = ph + 4
+            cl_line: rangkaian = ""
+
+            hdr: rangkaian = stdrangkaian::potong(sementara, 0, ph)
+            ih: b64 = stdrangkaian::indeks_dari(hdr, "Content-Length:")
+            jika ih < 0 { ih = stdrangkaian::indeks_dari(hdr, "content-length:") }
+            jika ih >= 0 {
+                mulai_angka: b64 = ih + 15
+                angka: rangkaian = ""
+                j: b64 = mulai_angka
+                selagi j < sementara.panjang() {
+                    cj: karakter = sementara[j]
+                    jika cj < '0' || cj > '9' { hentikan }
+                    angka = stdrangkaian::gabung(angka, "%{cj}")
+                    j = j + 1
+                }
+                cl_line = angka
+            }
+
+            jika cl_line != "" {
+                v: b64 = 0
+                ok_v: bensal = stdrangkaian::ke_b64_ketat(cl_line, 10, &v)
+                jika ok_v {
+                    perlu_b: b64 = awal_body + v
+                    selagi total < perlu_b && total < MAKS_BODY_BAJT {
+                        jika kap - total < 1024 {
+                            kap3: b64 = kap * 2
+                            nb3: <b8> = _http_tumbuh_arc(buf, total, kap3 + 1)
+                            jika nb3 == nihil {
+                                selesai = benar
+                                hentikan
+                            }
+                            buf = nb3
+                            kap = kap3
+                        }
+                        k2: b64 = osport::__read(fd, buf + total, kap - total)
+                        jika k2 <= 0 {
+                            selesai = benar
+                            hentikan
+                        }
+                        total = total + k2
+                    }
+                }
+
+                hentikan
+            } lain jika adalah_berpetak(hdr) {
+
+                utuh_p: bensal = salah
+                badan_p: rangkaian = ""
+                selagi utuh_p == salah {
+                    sisa_p: rangkaian = stdrangkaian::salin_subrangkaian(sementara, awal_body, total - awal_body)
+                    badan_p = urai_petak(sisa_p, &utuh_p)
+                    jika utuh_p {
+                        hentikan
+                    }
+                    jika total >= MAKS_BODY_BAJT || kap >= MAKS_BODY_BAJT {
+                        hentikan
+                    }
+                    jika kap - total < 1024 {
+                        kap4: b64 = kap * 2
+                        nb4: <b8> = _http_tumbuh_arc(buf, total, kap4 + 1)
+                        jika nb4 == nihil {
+                            hentikan
+                        }
+                        buf = nb4
+                        kap = kap4
+                    }
+                    k4: b64 = osport::__read(fd, buf + total, kap - total)
+                    jika k4 <= 0 {
+                        hentikan
+                    }
+                    total = total + k4
+                    *(buf + total) = 0 sebagai b8
+                    sementara = buf sebagai rangkaian
+                }
+                pj: b64 = badan_p.panjang()
+                stdmemori::salin_memori(buf + awal_body, badan_p sebagai <b8>, pj)
+                total = awal_body + pj
+                *(buf + total) = 0 sebagai b8
+                hentikan
+            }
+
+        }
+    }
+
+    jika total <= 0 { kembalikan "" }
+    *(buf + total) = 0 sebagai b8
+
+    kembalikan buf sebagai rangkaian
+}
+
+
+rahasia fs _sama_abaikan_kasus(a: rangkaian, b: rangkaian) := bensal {
+    kembalikan stdrangkaian::erangkaian(stdrangkaian::huruf_kecil(a), stdrangkaian::huruf_kecil(b))
+}
+
+
+fs http_kepala_ambil(data: rangkaian, nama: rangkaian) := rangkaian {
+    n: b64 = data.panjang()
+    akhir: b64 = stdrangkaian::indeks_dari(data, "\r\n\r\n")
+    jika akhir < 0 {
+        kembalikan ""
+    }
+    baris1: b64 = stdrangkaian::indeks_dari(data, "\r\n")
+    jika baris1 < 0 || baris1 >= akhir {
+        kembalikan ""
+    }
+    posisi: b64 = baris1 + 2
+    n_nama: b64 = nama.panjang()
+    selagi posisi < akhir {
+        baris_akhir: b64 = stdrangkaian::indeks_dari(stdrangkaian::potong(data, posisi, akhir - posisi), "\r\n")
+        jika baris_akhir < 0 {
+            baris_akhir = akhir - posisi
+        }
+        baris: rangkaian = stdrangkaian::potong(data, posisi, baris_akhir)
+        posisi = posisi + baris_akhir + 2
+        titik: b64 = stdrangkaian::indeks_dari(baris, ":")
+        jika titik < 0 {
+            lanjutkan
+        }
+        nama_header: rangkaian = stdrangkaian::potong(baris, 0, titik)
+        nilai_header: rangkaian = stdrangkaian::potong(baris, titik + 1, baris.panjang() - titik - 1)
+        selagi nilai_header.panjang() > 0 && nilai_header[0] == ' ' {
+            nilai_header = stdrangkaian::potong(nilai_header, 1, nilai_header.panjang() - 1)
+        }
+        jika _sama_abaikan_kasus(nama_header, nama) {
+            kembalikan nilai_header
+        }
+    }
+    kembalikan ""
+}
+
+rahasia fs _http_petak_selesai(aliran: rangkaian) := bensal {
+    n: b64 = aliran.panjang()
+    i: b64 = 0
+    selagi i < n {
+        j: b64 = i
+        ukuran: b64 = 0
+        baris_ok: bensal = salah
+        mulai_data: b64 = 0
+        selagi j < n {
+            cj: karakter = aliran[j]
+            jika cj == '\r' {
+                jika j + 1 < n && aliran[j + 1] == '\n' {
+                    baris_ok = benar
+                    mulai_data = j + 2
+                }
+                hentikan
+            }
+            jika cj == ';' {
+                j = j + 1
+                selagi j < n {
+                    jika aliran[j] == '\r' {
+                        jika j + 1 < n && aliran[j + 1] == '\n' {
+                            baris_ok = benar
+                            mulai_data = j + 2
+                        }
+                        hentikan
+                    }
+                    j = j + 1
+                }
+                hentikan
+            }
+            vd: b64 = nilai_hexa_c(cj)
+            jika vd < 0 {
+                hentikan
+            }
+            ukuran = ukuran * 16 + vd
+            jika ukuran > MAKS_BODY_BAJT {
+                kembalikan salah
+            }
+            j = j + 1
+        }
+        jika !baris_ok {
+            kembalikan salah
+        }
+        jika ukuran == 0 {
+            jika mulai_data + 2 <= n && aliran[mulai_data] == '\r' && aliran[mulai_data + 1] == '\n' {
+                kembalikan benar
+            }
+            jika mulai_data < n && stdrangkaian::indeks_dari(stdrangkaian::salin_subrangkaian(aliran, mulai_data, n - mulai_data), "\r\n\r\n") >= 0 {
+                kembalikan benar
+            }
+            kembalikan salah
+        }
+        akhir_data: b64 = mulai_data + ukuran
+        jika akhir_data + 2 > n {
+            kembalikan salah
+        }
+        jika aliran[akhir_data] != '\r' || aliran[akhir_data + 1] != '\n' {
+            kembalikan salah
+        }
+        i = akhir_data + 2
+    }
+    kembalikan salah
+}
+
+fs http_permintaan_butuh(data: rangkaian) := b64 {
+    ph: b64 = stdrangkaian::indeks_dari(data, "\r\n\r\n")
+    jika ph < 0 {
+        kembalikan -1
+    }
+    jika ph > MAKS_PERMINTAAN_BAJT {
+        kembalikan -3
+    }
+    awal: b64 = ph + 4
+    hdr: rangkaian = stdrangkaian::potong(data, 0, ph)
+    cl: rangkaian = stdrangkaian::hapus_spasi_ujung(http_kepala_ambil(data, "Content-Length"))
+    jika cl.panjang() > 0 {
+        v: b64 = 0
+        i: b64 = 0
+        selagi i < cl.panjang() {
+            c: karakter = cl[i]
+            jika c < '0' || c > '9' {
+                kembalikan -2
+            }
+            d: b64 = (c sebagai b64) - ('0' sebagai b64)
+            jika v > (MAKS_BODY_BAJT - d) / 10 {
+                kembalikan -3
+            }
+            v = v * 10 + d
+            i = i + 1
+        }
+        kembalikan awal + v
+    }
+    jika adalah_berpetak(hdr) {
+        jika _http_petak_selesai(stdrangkaian::salin_subrangkaian(data, awal, data.panjang() - awal)) {
+            kembalikan data.panjang()
+        }
+        kembalikan -1
+    }
+    kembalikan awal
+}
+
+fs http_permintaan_utuh(data: rangkaian) := bensal {
+    perlu: b64 = http_permintaan_butuh(data)
+    kembalikan perlu >= 0 && data.panjang() >= perlu
+}
+
+rahasia fs _kueri_ambil(kueri: rangkaian, nama: rangkaian) := rangkaian {
+    n: b64 = kueri.panjang()
+    posisi: b64 = 0
+    selagi posisi <= n {
+        akhir: b64 = stdrangkaian::indeks_dari(stdrangkaian::potong(kueri, posisi, n - posisi), "&")
+        jika akhir < 0 {
+            akhir = n
+        } lainnya {
+            akhir = akhir + posisi
+        }
+        bagian: rangkaian = stdrangkaian::potong(kueri, posisi, akhir - posisi)
+        titik: b64 = stdrangkaian::indeks_dari(bagian, "=")
+        jika titik >= 0 {
+            kunci: rangkaian = stdrangkaian::potong(bagian, 0, titik)
+            nilai: rangkaian = stdrangkaian::potong(bagian, titik + 1, bagian.panjang() - titik - 1)
+            jika stdrangkaian::erangkaian(kunci, nama) {
+                kembalikan nilai
+            }
+        }
+        posisi = akhir + 1
+    }
+    kembalikan ""
+}
+
+
+fs http_query_ambil(jalur: rangkaian, nama: rangkaian) := rangkaian {
+    posisi: b64 = stdrangkaian::indeks_dari(jalur, "?")
+    jika posisi < 0 {
+        kembalikan ""
+    }
+    kueri: rangkaian = stdrangkaian::potong(jalur, posisi + 1, jalur.panjang() - posisi - 1)
+    kembalikan _kueri_ambil(kueri, nama)
+}
+
+
+fs http_cookie_ambil(data: rangkaian, nama: rangkaian) := rangkaian {
+    kepala: rangkaian = http_kepala_ambil(data, "Cookie")
+    n: b64 = kepala.panjang()
+    posisi: b64 = 0
+    selagi posisi <= n {
+        akhir: b64 = stdrangkaian::indeks_dari(stdrangkaian::potong(kepala, posisi, n - posisi), ";")
+        jika akhir < 0 {
+            akhir = n
+        } lainnya {
+            akhir = akhir + posisi
+        }
+        bagian: rangkaian = stdrangkaian::potong(kepala, posisi, akhir - posisi)
+        posisi = akhir + 1
+        selagi bagian.panjang() > 0 && bagian[0] == ' ' {
+            bagian = stdrangkaian::potong(bagian, 1, bagian.panjang() - 1)
+        }
+        titik: b64 = stdrangkaian::indeks_dari(bagian, "=")
+        jika titik < 0 {
+            lanjutkan
+        }
+        kunci: rangkaian = stdrangkaian::potong(bagian, 0, titik)
+        nilai: rangkaian = stdrangkaian::potong(bagian, titik + 1, bagian.panjang() - titik - 1)
+        jika stdrangkaian::erangkaian(kunci, nama) {
+            kembalikan nilai
+        }
+    }
+    kembalikan ""
+}

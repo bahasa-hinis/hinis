@@ -1,0 +1,148 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Struktur kode galat dan utilitas inspeksi/penelusuran diagnostik runtime. */
+
+
+butuh "std/stdrangkaian"
+
+
+enum KodeGalat {
+    EK_SALAH = 1,
+    EK_BERKAS = 2,
+    EK_AKAN = 11,
+    EK_IZIN = 13,
+    EK_PANGGILAN = 14,
+    EK_ANTREAN_PENUH = 105
+}
+
+
+fs kode(rc: b64) := b64 {
+    jika rc < 0 {
+        kembalikan -rc
+    }
+    kembalikan rc
+}
+
+
+fs nama(rc: b64) := rangkaian {
+    k: b64 = kode(rc)
+    singkap k {
+        ketika EK_SALAH { kembalikan "EPERM" }
+        ketika EK_BERKAS { kembalikan "ENOENT" }
+        ketika 3 { kembalikan "ESRCH" }
+        ketika 4 { kembalikan "EINTR" }
+        ketika 5 { kembalikan "EIO" }
+        ketika 6 { kembalikan "ENXIO" }
+        ketika 7 { kembalikan "E2BIG" }
+        ketika 8 { kembalikan "ENOEXEC" }
+        ketika 9 { kembalikan "EBADF" }
+        ketika 10 { kembalikan "ECHILD" }
+        ketika EK_AKAN { kembalikan "EAGAIN" }
+        ketika 12 { kembalikan "ENOMEM" }
+        ketika EK_IZIN { kembalikan "EACCES" }
+        ketika EK_PANGGILAN { kembalikan "EFAULT" }
+        ketika 15 { kembalikan "ENOTBLK" }
+        ketika 16 { kembalikan "EBUSY" }
+        ketika 17 { kembalikan "EEXIST" }
+        ketika 18 { kembalikan "EXDEV" }
+        ketika 19 { kembalikan "ENODEV" }
+        ketika 20 { kembalikan "ENOTDIR" }
+        ketika 21 { kembalikan "EISDIR" }
+        ketika 22 { kembalikan "EINVAL" }
+        ketika 23 { kembalikan "ENFILE" }
+        ketika 24 { kembalikan "EMFILE" }
+        ketika 25 { kembalikan "ENOTTY" }
+        ketika 26 { kembalikan "ETXTBSY" }
+        ketika 27 { kembalikan "EFBIG" }
+        ketika 28 { kembalikan "ENOSPC" }
+        ketika 29 { kembalikan "ESPIPE" }
+        ketika 30 { kembalikan "EROFS" }
+        ketika 32 { kembalikan "EPIPE" }
+        ketika 33 { kembalikan "EDOM" }
+        ketika 34 { kembalikan "ERANGE" }
+        ketika 36 { kembalikan "ENAMETOOLONG" }
+        ketika 38 { kembalikan "ENOSYS" }
+        ketika 88 { kembalikan "ENOTSOCK" }
+        ketika 91 { kembalikan "EPROTONOSUPPORT" }
+        ketika 95 { kembalikan "EOPNOTSUPP" }
+        ketika 97 { kembalikan "EAFNOSUPPORT" }
+        ketika 98 { kembalikan "EADDRINUSE" }
+        ketika 99 { kembalikan "EADDRNOTAVAIL" }
+        ketika 100 { kembalikan "ENETDOWN" }
+        ketika 101 { kembalikan "ENETUNREACH" }
+        ketika 104 { kembalikan "ECONNRESET" }
+        ketika 110 { kembalikan "ETIMEDOUT" }
+        ketika 111 { kembalikan "ECONNREFUSED" }
+        lainnya { kembalikan "E?" }
+    }
+}
+
+
+fs pesan(rc: b64) := rangkaian {
+    k: b64 = kode(rc)
+    singkap k {
+        ketika 0 {
+            kembalikan "Sukses"
+        }
+        ketika EK_SALAH { kembalikan "Operasi tidak diizinkan (permintaan hak istimewa)" }
+        ketika EK_BERKAS { kembalikan "Berkas atau direktori tidak ditemukan" }
+        ketika 4 { kembalikan "Panggilan tersela (coba lagi)" }
+        ketika 5 { kembalikan "Galat masukan/keluaran" }
+        ketika 9 { kembalikan "Bilah berkas tidak sah" }
+        ketika EK_AKAN { kembalikan "Sumber daya sesaat tak tersedia — akan berhasil bila diulang" }
+        ketika 12 { kembalikan "Memori tidak cukup" }
+        ketika EK_IZIN { kembalikan "Akses ditolak (izin tidak cukup)" }
+        ketika EK_PANGGILAN { kembalikan "Alamat memori tidak sah" }
+        ketika 16 { kembalikan "Sumber daya sedang sibuk" }
+        ketika 17 { kembalikan "Berkas/sumber daya sudah ada" }
+        ketika 20 { kembalikan "Jalur bukan direktori" }
+        ketika 21 { kembalikan "Jalur adalah direktori" }
+        ketika 22 { kembalikan "Argumen tidak sah" }
+        ketika 24 { kembalikan "Terlalu banyak bilah berkas terbuka (batas proses)" }
+        ketika 28 { kembalikan "Ruang penyimpanan penuh" }
+        ketika 30 { kembalikan "Sistem berkas hanya-baca" }
+        ketika 32 { kembalikan "Pipa putus" }
+        ketika 36 { kembalikan "Nama berkas terlalu panjang" }
+        ketika 38 { kembalikan "Panggilan sistem tidak tersedia di platform ini" }
+        ketika 88 { kembalikan "Bilah berkas bukan soket" }
+        ketika 91 { kembalikan "Protokol tidak didukung" }
+        ketika 95 { kembalikan "Operasi tidak didukung" }
+        ketika 97 { kembalikan "Keluarga alamat tidak didukung" }
+        ketika 98 { kembalikan "Alamat sudah dipakai (port sibuk)" }
+        ketika 99 { kembalikan "Alamat tidak tersedia" }
+        ketika 104 { kembalikan "Koneksi disetel ulang pasangan" }
+        ketika 110 { kembalikan "Waktu operasi habis" }
+        ketika 111 { kembalikan "Koneksi ditolak" }
+        lainnya {
+
+            kembalikan "Galat sistem kode " + stdrangkaian::b64_ke_rangkaian(k, 10)
+        }
+    }
+}
+
+
+fs ringkas(rc: b64) := rangkaian {
+    n: rangkaian = nama(rc)
+    k: b64 = kode(rc)
+    jika k == 0 {
+        kembalikan "OK"
+    }
+    jika stdrangkaian::erangkaian(n, "E?") {
+        kembalikan stdrangkaian::gabung(stdrangkaian::gabung("E", stdrangkaian::b64_ke_rangkaian(k, 10)), ": Galat tak dikenal")
+    }
+    kembalikan stdrangkaian::gabung(stdrangkaian::gabung(n, ": "), pesan(rc))
+}

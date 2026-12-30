@@ -1,0 +1,192 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji unit L2-SIMD: indeks_dari / indeks_dari_ptr — jalur len_sub >= 16
+   banding via bandingkan_memori (skip blok-16), jalur pendek loop byte.
+   Paritas: hasil fungsi WAJIB == implementasi referensi loop-ganda lama
+   di semua sweep (semantik tak berubah). */
+butuh "std/stdio"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+fs referensi(s: rangkaian, sub: rangkaian, len_s: b64, len_sub: b64) := b64 {
+    jika len_sub > len_s {
+        kembalikan 0 - 1
+    }
+    jika len_sub == 0 {
+        kembalikan 0
+    }
+     i: b64 = 0
+    selagi i <= (len_s - len_sub) {
+         j: b64 = 0
+         cocok: bensal = benar
+        selagi j < len_sub {
+            jika s[i + j] != sub[j] {
+                cocok = salah
+                j = len_sub
+            } lainnya {
+                j = j + 1
+            }
+        }
+        jika cocok == benar {
+            kembalikan i
+        }
+        i = i + 1
+    }
+    kembalikan 0 - 1
+}
+
+fs banding_hasil(hasil: b64, harap: b64, kena: rangkaian, posisi: b64) := b64 {
+    jika hasil != harap {
+        stdio::cetak("GAGAL %{kena} pos=%{posisi} hasil=%{hasil} harap=%{harap}\n")
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    riskan {
+        /* Teks 320 byte, pola deterministik ASCII 33..126 (tanpa NUL). */
+         n_s: b64 = 320
+         bhs: <b8> = stdmemori::arc_alokasi(n_s + 1)
+         i: b64 = 0
+         x: b64 = 12345
+        selagi i < n_s {
+            x = x * 1103515245 + 12345
+            /* & 0x7FFFFFFF agar non-negatif — %94 selalu 0..93 → tanpa NUL */
+            *(bhs + i) = ((((x >> 16) & 0x7FFFFFFF) % 94) + 33) sebagai b8
+            i = i + 1
+        }
+        *(bhs + n_s) = 0 sebagai b8
+         teks: rangkaian = bhs sebagai rangkaian
+
+         gagal: b64 = 0
+
+        /* Tepi: len_sub 0 dan len_sub > len_s */
+         sub_kosong: rangkaian = ""
+        gagal = gagal + banding_hasil(stdrangkaian::indeks_dari(teks, sub_kosong), 0, "kosong", 0)
+         d_ptr0: b64 = stdrangkaian::indeks_dari_ptr(bhs, n_s, sub_kosong)
+        gagal = gagal + banding_hasil(d_ptr0, 0, "ptr-kosong", 0)
+
+        /* Needle panjang SIMD (17..72) diambil dari posisi 100 dan 77 —
+           hasil wajib posisi tsb, plus paritas dgn referensi. */
+         L: b64 = 17
+        selagi L <= 72 {
+             pos: b64 = 100
+            selagi pos <= 200 {
+                 bs: <b8> = stdmemori::arc_alokasi(L + 1)
+                 k: b64 = 0
+                selagi k < L {
+                    *(bs + k) = *(bhs + pos + k)
+                    k = k + 1
+                }
+                *(bs + L) = 0 sebagai b8
+                 sub: rangkaian = bs sebagai rangkaian
+
+                gagal = gagal + banding_hasil(stdrangkaian::indeks_dari(teks, sub), pos, "simd-L", pos)
+                 hasil_r: b64 = referensi(teks, sub, n_s, L)
+                gagal = gagal + banding_hasil(hasil_r, pos, "ref-L", pos)
+                 hasil_p: b64 = stdrangkaian::indeks_dari_ptr(bhs, n_s, sub)
+                gagal = gagal + banding_hasil(hasil_p, pos, "ptr-L", pos)
+                stdmemori::arc_bebaskan(bs)
+                pos = pos + 77
+            }
+            L = L + 1
+        }
+
+        /* Jalur pendek (0..15): sub dari posisi 50 */
+        L = 1
+        selagi L <= 15 {
+             bs2: <b8> = stdmemori::arc_alokasi(L + 1)
+             k2: b64 = 0
+            selagi k2 < L {
+                *(bs2 + k2) = *(bhs + 50 + k2)
+                k2 = k2 + 1
+            }
+            *(bs2 + L) = 0 sebagai b8
+             sub2: rangkaian = bs2 sebagai rangkaian
+            gagal = gagal + banding_hasil(stdrangkaian::indeks_dari(teks, sub2), 50, "pendek-L", 50)
+            stdmemori::arc_bebaskan(bs2)
+            L = L + 1
+        }
+
+        /* Tak ditemukan: needle panjang 20 dari posisi 300 dgn byte pertama diubah */
+         bs3: <b8> = stdmemori::arc_alokasi(21)
+         k3: b64 = 0
+        selagi k3 < 20 {
+            *(bs3 + k3) = *(bhs + 300 + k3)
+            k3 = k3 + 1
+        }
+        *(bs3 + 0) = 33 sebagai b8
+        *(bs3 + 20) = 0 sebagai b8
+         sub3: rangkaian = bs3 sebagai rangkaian
+         tak_ada: b64 = stdrangkaian::indeks_dari(teks, sub3)
+         harap3: b64 = referensi(teks, sub3, n_s, 20)
+        gagal = gagal + banding_hasil(tak_ada, harap3, "tak-ada", 300)
+         tak_ada_p: b64 = stdrangkaian::indeks_dari_ptr(bhs, n_s, sub3)
+        gagal = gagal + banding_hasil(tak_ada_p, harap3, "tak-ada-ptr", 300)
+        stdmemori::arc_bebaskan(bs3)
+
+        /* Near-match panjang (jalur SIMD): 'A' x 512 + 'B' vs
+           'A' x 500 → 0; 'A' x 511 + 'B' → 1. Prefix sama panjang =
+           kasus di mana skip blok-16 bandingkan_memori menang. */
+         bna: <b8> = stdmemori::arc_alokasi(514)
+        stdmemori::isi_memori(bna, 65 sebagai b8, 512)
+        *(bna + 512) = 66 sebagai b8
+        *(bna + 513) = 0 sebagai b8
+         teks_a: rangkaian = bna sebagai rangkaian
+         bna2: <b8> = stdmemori::arc_alokasi(501)
+        stdmemori::isi_memori(bna2, 65 sebagai b8, 500)
+        *(bna2 + 500) = 0 sebagai b8
+         sub_a: rangkaian = bna2 sebagai rangkaian
+        gagal = gagal + banding_hasil(stdrangkaian::indeks_dari(teks_a, sub_a), 0, "near-a", 0)
+         bna3: <b8> = stdmemori::arc_alokasi(512)
+        stdmemori::isi_memori(bna3, 65 sebagai b8, 511)
+        *(bna3 + 511) = 66 sebagai b8
+        *(bna3 + 511 + 1) = 0 sebagai b8
+         sub_a2: rangkaian = bna3 sebagai rangkaian
+        gagal = gagal + banding_hasil(stdrangkaian::indeks_dari(teks_a, sub_a2), 1, "near-a2", 1)
+         near_p: b64 = stdrangkaian::indeks_dari_ptr(bna, 513, sub_a2)
+        gagal = gagal + banding_hasil(near_p, 1, "near-a-ptr", 1)
+        stdmemori::arc_bebaskan(bna)
+        stdmemori::arc_bebaskan(bna2)
+        stdmemori::arc_bebaskan(bna3)
+
+        /* Worst-case berulang: 200 x 'x' vs 180 x 'x' → 0 */
+         bxs: <b8> = stdmemori::arc_alokasi(201)
+        stdmemori::isi_memori(bxs, 120 sebagai b8, 200)
+        *(bxs + 200) = 0 sebagai b8
+         teks_x: rangkaian = bxs sebagai rangkaian
+         bxs2: <b8> = stdmemori::arc_alokasi(181)
+        stdmemori::isi_memori(bxs2, 120 sebagai b8, 180)
+        *(bxs2 + 180) = 0 sebagai b8
+         sub_x: rangkaian = bxs2 sebagai rangkaian
+        gagal = gagal + banding_hasil(stdrangkaian::indeks_dari(teks_x, sub_x), 0, "worst-x", 0)
+         x_p: b64 = stdrangkaian::indeks_dari_ptr(bxs, 200, sub_x)
+        gagal = gagal + banding_hasil(x_p, 0, "worst-x-ptr", 0)
+        stdmemori::arc_bebaskan(bxs)
+        stdmemori::arc_bebaskan(bxs2)
+
+        stdmemori::arc_bebaskan(bhs)
+
+        jika gagal != 0 {
+            stdio::cetak("indeks GAGAL %{gagal}\n")
+            kembalikan 1
+        }
+    }
+    stdio::cetak("indeks-paritas: ok\n")
+    kembalikan 0
+}

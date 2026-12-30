@@ -1,0 +1,70 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdsandi"
+butuh "std/stdtls"
+
+fs utama() := b64 {
+     n: b64 = 0
+     priv: <b8> = stdkode::heksa_dekod("d09d0bc5d23c9ab59058c82a8de9e92db319dcb96f34ecea779e84072d8f366c", &n)
+     acak: <b8> = nihil sebagai <b8>
+     pub: <b8> = nihil sebagai <b8>
+     hello: <b8> = nihil sebagai <b8>
+     sh: <b8> = stdkode::heksa_dekod("0200005603033edbf083141824916630e999bc6b2a5996c314b194a25abfb9ef74c93a53029200130300002e002b0002030400330024001d00203d3e3581d0b14c7f610445290a29887ddcf749ebd74e2030175a1b2bffc2b137", &n)
+     sh_acak: <b8> = nihil sebagai <b8>
+     sh_pub: <b8> = nihil sebagai <b8>
+    riskan {
+        acak = stdmemori::alokasi_nol(32)
+        pub = stdmemori::alokasi_nol(32)
+        hello = stdmemori::alokasi_nol(512)
+        sh_acak = stdmemori::alokasi_nol(32)
+        sh_pub = stdmemori::alokasi_nol(32)
+    }
+     i: b64 = 0
+    selagi i < 32 {
+        riskan {
+            *((acak sebagai b64 + i) sebagai <b8>) = i sebagai b8
+        }
+        i = i + 1
+    }
+     basis: [b8 :> 32]
+    riskan {
+        stdmemori::isi_memori((&basis) sebagai <b8>, 0 sebagai b8, 32)
+        *((&basis) sebagai <b8>) = 9 sebagai b8
+    }
+    jika stdsandi::x25519(pub, priv, (&basis) sebagai <b8>) == salah {
+        kembalikan 1
+    }
+     nh: b64 = stdtls::tls13_clienthello(acak, pub, "localhost", hello)
+    jika nh != 135 {
+        kembalikan 2
+    }
+    jika stdtls::tls13_serverhello_urai(sh, 90, sh_acak, sh_pub) != 0 {
+        kembalikan 3
+    }
+    riskan {
+        stdmemori::bebaskan(priv)
+        stdmemori::bebaskan(acak)
+        stdmemori::bebaskan(pub)
+        stdmemori::bebaskan(hello)
+        stdmemori::bebaskan(sh)
+        stdmemori::bebaskan(sh_acak)
+        stdmemori::bebaskan(sh_pub)
+    }
+    kembalikan 0
+}

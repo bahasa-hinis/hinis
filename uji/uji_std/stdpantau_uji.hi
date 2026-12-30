@@ -1,0 +1,59 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdpantau"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+     dir: rangkaian = stdberkas::direktori_sementara("hinis-pantau-uji")
+    jika stdrangkaian::prangkaian(dir) == 0 { kembalikan 1 }
+     fd: b64 = stdpantau::pantau_mulai()
+    jika fd < 0 { kembalikan 2 }
+     wd: b64 = stdpantau::pantau_tambah(fd, dir, stdpantau::PANTAU_BUAT | stdpantau::PANTAU_HAPUS)
+    jika wd < 0 { kembalikan 3 }
+     sasaran: rangkaian = stdberkas::gabung_jalur(dir, "muncul.txt")
+    jika stdberkas::tulisberkas(sasaran, "x") < 0 { kembalikan 4 }
+     buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(4096)
+    }
+     n: b64 = stdpantau::pantau_baca(fd, buf, 4096)
+    jika n <= 0 { kembalikan 5 }
+     w: b64 = 0
+     m: b64 = 0
+     nama: rangkaian = ""
+     pos: b64 = 0
+     ketemu: bensal = salah
+    selagi pos >= 0 {
+        pos = stdpantau::pantau_kejadian(buf, n, pos, &w, &m, &nama)
+        jika pos < 0 {
+            hentikan
+        }
+        jika (m & stdpantau::PANTAU_BUAT) != 0 && stdrangkaian::erangkaian(nama, "muncul.txt") {
+            ketemu = benar
+            hentikan
+        }
+    }
+    jika ketemu == salah { kembalikan 6 }
+    jika stdpantau::pantau_hapus(fd, wd) != 0 { kembalikan 7 }
+    stdpantau::pantau_tutup(fd)
+    jika stdberkas::hapus_semua(dir) != 0 { kembalikan 8 }
+    stdio::cetak("pantau: ok\n")
+    kembalikan 0
+}

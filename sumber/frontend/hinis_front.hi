@@ -1,0 +1,2065 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Koordinator frontend: parsing, penggabungan deklarasi lintas modul, dan analisis semantik. */
+
+butuh "../ast/token"
+butuh "../ast/ast"
+butuh "../ast/types"
+butuh "../lexer/lexer"
+butuh "../parser/helpers_parser"
+butuh "../parser/parse_expr"
+butuh "../parser/parse_stmt"
+butuh "../parser/parse_decl"
+butuh "../util/util"
+butuh "../ast/ast_codegen_access"
+butuh "../parser/parser"
+butuh "../sasaran/sasaran"
+butuh "../simbol/simbol"
+butuh "../simbol/simbol_arena"
+butuh "../modul/modul_loader"
+butuh "../semantik/semantik"
+butuh "./front_tip"
+butuh "../cache/ast_bin_buf"
+butuh "../cache/ast_bin_tulis"
+butuh "../cache/ast_bin_baca"
+butuh "../diag/diag"
+butuh "../cli/cli"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdberkas"
+butuh "std/stdwaktu"
+
+
+kekal KAP_ANTRI_MERGE: b64 = 4096
+
+
+kekal KAP_MEMO_PASTI: b64 = 4096
+g_pasti_jalur: <b8> = nihil sebagai <b8>
+g_pasti_n: b64 = 0
+g_pasti_hit: b64 = 0
+g_pasti_miss: b64 = 0
+
+
+fs merge_pastikan_bersih_memo() := kosong {
+    g_pasti_n = 0
+    g_pasti_hit = 0
+    g_pasti_miss = 0
+}
+
+
+fs impor_pastikan_ada(jalur: rangkaian) := bensal {
+    jika jalur.panjang() == 0 {
+        diag::diag_fatal("(kosong)", "", "impor tidak ditemukan — periksa jalur butuh (relatif terhadap berkas sumber)")
+
+        kembalikan salah
+    }
+    jika jalur.panjang() >= 2 {
+        riskan {
+            jika jalur[0] == 'c' {
+                jika jalur[1] == ':' {
+
+                    kembalikan benar
+                }
+            }
+        }
+    }
+    pi: b64 = 0
+    selagi pi < g_pasti_n {
+        ada_memo: rangkaian = ""
+        riskan {
+            slm: <b64> = util::slot_pada(g_pasti_jalur, pi) sebagai <b64>
+            ada_memo = (*slm) sebagai rangkaian
+        }
+        jika stdrangkaian::erangkaian(ada_memo, jalur) {
+            g_pasti_hit = g_pasti_hit + 1
+
+            kembalikan benar
+        }
+        pi = pi + 1
+    }
+    g_pasti_miss = g_pasti_miss + 1
+    ada: b64 = 0
+    riskan {
+        ada = stdberkas::adaberkas(jalur)
+    }
+    jika ada == 0 {
+        j_agn: rangkaian = ""
+        marker_t: rangkaian = "internal/low/linux/"
+        pos_t: b64 = stdrangkaian::indeks_dari(jalur, marker_t)
+        jika pos_t >= 0 {
+            depan_t: rangkaian = stdrangkaian::salin_subrangkaian(jalur, 0, pos_t)
+            sisa_t: b64 = pos_t + marker_t.panjang()
+            pas_os: b64 = stdrangkaian::indeks_dari(jalur, "/")
+
+            sisa_str: rangkaian = stdrangkaian::salin_subrangkaian(jalur, sisa_t, jalur.panjang() - sisa_t)
+            sl1: b64 = stdrangkaian::indeks_dari(sisa_str, "/")
+            sisa2: rangkaian = stdrangkaian::salin_subrangkaian(sisa_str, sl1 + 1, sisa_str.panjang() - sl1 - 1)
+            sl2: b64 = stdrangkaian::indeks_dari(sisa2, "/")
+            nama_m: rangkaian = stdrangkaian::salin_subrangkaian(sisa2, sl2 + 1, sisa2.panjang() - sl2 - 1)
+            ln_m: b64 = nama_m.panjang()
+            jika ln_m > 3 {
+                t1: b64 = 0
+                t2: b64 = 0
+                t3: b64 = 0
+                riskan {
+                    t1 = (nama_m[ln_m - 3] sebagai b64) & 255
+                    t2 = (nama_m[ln_m - 2] sebagai b64) & 255
+                    t3 = (nama_m[ln_m - 1] sebagai b64) & 255
+                }
+                jika t1 == 46 && t2 == 104 && t3 == 105 {
+                    nama_m = stdrangkaian::potong(nama_m, 0, ln_m - 3)
+                }
+            }
+            j_agn = stdrangkaian::gabung(depan_t, stdrangkaian::gabung("internal/low/", stdrangkaian::gabung(nama_m, ".hi")))
+            riskan {
+                jika stdberkas::adaberkas(j_agn) != 0 {
+                    ada = 1
+                }
+            }
+        }
+    }
+    jika ada == 0 {
+        diag::diag_fatal(jalur, "", stdrangkaian::gabung("impor tidak ditemukan: kandidat=", jalur))
+
+        kembalikan salah
+    }
+    jika g_pasti_n < KAP_MEMO_PASTI {
+        jika g_pasti_jalur == (nihil sebagai <b8>) {
+            riskan {
+                g_pasti_jalur = stdmemori::alokasi_nol(KAP_MEMO_PASTI * 8)
+            }
+        }
+        jika g_pasti_jalur != (nihil sebagai <b8>) {
+            riskan {
+                sl_p: <b64> = util::slot_pada(g_pasti_jalur, g_pasti_n) sebagai <b64>
+                (*sl_p) = stdrangkaian::salin_rangkaian(jalur) sebagai b64
+            }
+            g_pasti_n = g_pasti_n + 1
+        }
+    }
+
+    kembalikan benar
+}
+
+
+fs tahap_parse_semantic(
+    nama:    rangkaian,
+    sumber:  rangkaian,
+    verbose: b64
+) := b64 {
+    h: <parser::HasilParse> = parser::parse_program_ast(nama, sumber)
+    jika h == (nihil sebagai <parser::HasilParse>) {
+        diag::diag_lapor_parser(nama, sumber, 1, 1, "parse gagal (hasil nihil)")
+        kembalikan 1
+    }
+    ada_galat: bensal = salah
+    riskan {
+        ada_galat = (*h).ada_galat
+    }
+    jika ada_galat {
+        jika verbose != 0 {
+            stdio::cetak("hinis_front: parse gagal")
+        }
+        jika diag::diag_jumlah() == 0 {
+            diag::diag_lapor_parser(nama, sumber, 1, 1, "kesalahan sintaks (deklarasi tidak lengkap)")
+        }
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+        kembalikan 1
+    }
+    jika verbose != 0 {
+        stdio::cetak("hinis_front: parse AST selesai")
+    }
+
+    reg: modul_loader::RegistriModul = modul_loader::registry_init()
+    sem: semantik::KonteksSemantik = semantik::semantic_init(nama, sumber, &reg, "")
+    prog_ast: <b8> = nihil sebagai <b8>
+    riskan {
+        prog_ast = (*h).program
+    }
+    n_galat: b64 = semantik::semantic_analyze_program(&sem, prog_ast, nama)
+    jika sem.ada_galat {
+        jika verbose != 0 {
+            stdio::cetak("hinis_front: semantic galat")
+        }
+        jika diag::diag_jumlah() == 0 {
+            diag::diag_gabung_daftar(sem.daftar_galat)
+        }
+        semantik::semantic_context_free(&sem)
+        modul_loader::registry_free(&reg)
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+        kembalikan 1
+    }
+    jika verbose != 0 {
+        jika n_galat > 0 {
+            stdio::cetak("hinis_front: semantic selesai dengan catatan")
+        }
+    }
+
+    semantik::semantic_context_free(&sem)
+    modul_loader::registry_free(&reg)
+    riskan {
+        parser::program_bebaskan((*h).program)
+    }
+    stdmemori::bebaskan(h sebagai <b8>)
+
+    kembalikan 0
+}
+
+
+fs salin_instruksi_struk(d: <b8>) := <b8> {
+    jika d == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <b8>
+    }
+    keluar: <b8> = nihil sebagai <b8>
+    riskan {
+        st: <ast::Instruksi> = d sebagai <ast::Instruksi>
+        jika (*st).jenis sebagai b64 != (ast::INSTRUKSI_STRUKTUR sebagai b64) {
+
+            kembalikan nihil sebagai <b8>
+        }
+        keluar = parse_stmt::instruksi_baru(ast::INSTRUKSI_STRUKTUR sebagai b64)
+        x: <ast::Instruksi> = keluar sebagai <ast::Instruksi>
+        (*x).nama = stdrangkaian::salin_rangkaian((*st).nama)
+        (*x).jalur = stdrangkaian::salin_rangkaian((*st).jalur)
+
+        (*x).apakah_rahasia = (*st).apakah_rahasia
+        (*x).baris = (*st).baris
+        (*x).kolom = (*st).kolom
+
+        (*x).nama_tipe = stdrangkaian::salin_rangkaian((*st).nama_tipe)
+        (*x).generik_csv = stdrangkaian::salin_rangkaian((*st).generik_csv)
+    }
+
+    kembalikan keluar
+}
+
+
+fs nama_modul_dari_jalur(jalur: rangkaian) := rangkaian {
+    n: b64 = jalur.panjang()
+    jika n == 0 {
+
+        kembalikan ""
+    }
+    mulai: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        riskan {
+            jika jalur[i] == '/' {
+                mulai = i + 1
+            }
+        }
+        i = i + 1
+    }
+    akhir: b64 = n
+    jika n >= 3 {
+        jika jalur[n - 3] == '.' {
+            jika (jalur[n - 2] == 'h' && jalur[n - 1] == 'i') || (jalur[n - 2] == 'r' && jalur[n - 1] == 'e') {
+                akhir = n - 3
+            }
+        }
+    }
+    jika akhir <= mulai {
+
+        kembalikan ""
+    }
+
+    kembalikan stdrangkaian::salin_subrangkaian(jalur, mulai, akhir - mulai)
+}
+
+
+fs fungsi_sudah_berkualifikasi(nama: rangkaian) := bensal {
+    jika stdrangkaian::indeks_dari(nama, "::") >= 0 {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs kualifikasi_nama_fungsi(fn: <b8>, nama_mod: rangkaian) := kosong {
+    jika fn == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika nama_mod.panjang() == 0 {
+
+        kembalikan
+    }
+    riskan {
+        f: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+        jika fungsi_sudah_berkualifikasi((*f).nama) {
+
+            kembalikan
+        }
+        nm: rangkaian = stdrangkaian::gabung(nama_mod, "::")
+        nm = stdrangkaian::gabung(nm, (*f).nama)
+        (*f).nama = nm
+        (*f).mangled = helpers_parser::mangle_kualifikasi(nm)
+    }
+}
+
+
+fs kualifikasi_nama_deklarasi(st: <b8>, nama_mod: rangkaian) := kosong {
+    jika st == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika nama_mod.panjang() == 0 {
+
+        kembalikan
+    }
+    riskan {
+        d: <ast::Instruksi> = st sebagai <ast::Instruksi>
+        j: b64 = (*d).jenis sebagai b64
+        boleh: bensal = salah
+        jika j == (ast::INSTRUKSI_LUAR sebagai b64) {
+            boleh = benar
+        }
+        jika boleh == salah {
+
+            kembalikan
+        }
+        jika fungsi_sudah_berkualifikasi((*d).nama) {
+
+            kembalikan
+        }
+        nm: rangkaian = stdrangkaian::gabung(nama_mod, "::")
+        nm = stdrangkaian::gabung(nm, (*d).nama)
+        (*d).nama = nm
+    }
+}
+
+
+fs merge_setelah_parse_gagal(
+    jalur_modul: rangkaian,
+    verbose:     b64
+) := kosong {
+    diag::diag_cetak()
+    diag::diag_fatal(jalur_modul, "",
+        stdrangkaian::gabung("impor gagal di-parse: '",
+        stdrangkaian::gabung(util::jalur_untuk_pengguna(jalur_modul),
+        "' — perbaiki kesalahan pada modul tersebut (daftar kesalahan di atas)")))
+    jika verbose != 0 {
+        stdio::cetak(stdrangkaian::gabung(
+            "hinis_front: merge fatal parse gagal: ",
+            util::jalur_untuk_pengguna(jalur_modul)
+        ))
+    }
+}
+
+
+fs merge_modul_boleh_lewati(jalur_modul: rangkaian) := bensal {
+
+    jika jalur_modul.panjang() == 0 {
+
+        kembalikan benar
+    }
+    jika jalur_modul.panjang() >= 2 {
+        jika jalur_modul[0] == 'c' {
+            jika jalur_modul[1] == ':' {
+
+                kembalikan benar
+            }
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs merge_antri_tambah(
+    antri:          <b8>,
+    antri_ns:       <b8>,
+    antri_internal: <b8>,
+    n_antri:        b64,
+    jalur:          rangkaian,
+    ns_merge:       rangkaian,
+    internal:       b64
+) := b64 {
+
+    jika jalur_dalam_daftar(antri, n_antri, jalur) {
+
+        kembalikan n_antri
+    }
+    jika n_antri >= KAP_ANTRI_MERGE {
+        diag::diag_fatal(jalur, "", "antrean merge penuh (batas 4096 modul)")
+
+        kembalikan n_antri
+    }
+    riskan {
+        dest: <rangkaian> = util::slot_pada(antri, n_antri) sebagai <rangkaian>
+        (*dest) = stdrangkaian::salin_rangkaian(jalur)
+        dest_ns: <rangkaian> = util::slot_pada(antri_ns, n_antri) sebagai <rangkaian>
+        jika ns_merge.panjang() > 0 {
+            (*dest_ns) = stdrangkaian::salin_rangkaian(ns_merge)
+        } lainnya {
+            (*dest_ns) = nama_modul_dari_jalur(jalur)
+        }
+        jika antri_internal != (nihil sebagai <b8>) {
+            dest_in: <b64> = util::slot_pada(antri_internal, n_antri) sebagai <b64>
+            (*dest_in) = internal
+        }
+    }
+
+    kembalikan n_antri + 1
+}
+
+
+fs jalur_ns_dalam_daftar(
+    daftar_jalur: <b8>,
+    daftar_ns:    <b8>,
+    n:            b64,
+    jalur:        rangkaian,
+    ns:           rangkaian
+) := bensal {
+
+    j: b64 = 0
+    selagi j < n {
+        cocok: bensal = salah
+        riskan {
+            pslot: <rangkaian> = util::slot_pada(daftar_jalur, j) sebagai <rangkaian>
+            s: rangkaian = (*pslot)
+            jika stdrangkaian::erangkaian(s, jalur) {
+                nslot: <rangkaian> = util::slot_pada(daftar_ns, j) sebagai <rangkaian>
+                jika stdrangkaian::erangkaian((*nslot), ns) {
+                    cocok = benar
+                }
+            }
+        }
+        jika cocok {
+
+            kembalikan benar
+        }
+        j = j + 1
+    }
+
+    kembalikan salah
+}
+
+
+g_merge_berkas: <b8> = nihil sebagai <b8>
+g_merge_n_berkas: b64 = 0
+
+
+fs merge_catat_tambah(
+    catat_jalur: <b8>,
+    catat_ns:    <b8>,
+    n_catat:     b64,
+    jalur:       rangkaian,
+    ns:          rangkaian
+) := b64 {
+
+    jika jalur_dalam_daftar(catat_jalur, n_catat, jalur) {
+
+        kembalikan n_catat
+    }
+    jika n_catat >= KAP_ANTRI_MERGE {
+        diag::diag_fatal(jalur, "", "catatan merge penuh (batas 4096 modul)")
+
+        kembalikan n_catat
+    }
+    riskan {
+        dest: <rangkaian> = util::slot_pada(catat_jalur, n_catat) sebagai <rangkaian>
+        (*dest) = stdrangkaian::salin_rangkaian(jalur)
+        dest_ns: <rangkaian> = util::slot_pada(catat_ns, n_catat) sebagai <rangkaian>
+        (*dest_ns) = stdrangkaian::salin_rangkaian(ns)
+    }
+
+    kembalikan n_catat + 1
+}
+
+
+struktur MergeKontek {
+    prog:           <b8>,
+    verbose:        b64,
+    antri:          <b8>,
+    antri_ns:       <b8>,
+    antri_internal: <b8>,
+    n_antri:        b64,
+    catat_jalur:    <b8>,
+    catat_ns:       <b8>,
+    n_catat:        b64,
+    sedang_jalur:   <b8>,
+    n_sedang:       b64,
+    hash_internal:  rangkaian,
+    mode_source:    b64
+}
+
+
+fs parse_dengan_cache(
+    jalur_nama: rangkaian,
+    sumber: rangkaian
+) := <parser::HasilParse> {
+    jika ast_bin_buf::ast_bin_aktif() == salah {
+        kembalikan parser::parse_program_ast(stdrangkaian::salin_rangkaian(jalur_nama), sumber)
+    }
+    kunci: rangkaian = ast_bin_buf::ast_bin_kunci_cepat(jalur_nama, sumber)
+    t0: b64 = stdwaktu::waktu_monotonik_ms()
+    hc: <parser::HasilParse> = ast_bin_baca::ast_bin_ambil_hasil(kunci)
+    jika hc == (nihil sebagai <parser::HasilParse>) {
+        ast_bin_buf::ast_bin_miss_catat(jalur_nama)
+    }
+    jika hc != (nihil sebagai <parser::HasilParse>) {
+        g: bensal = salah
+        riskan {
+            g = (*hc).ada_galat
+        }
+        jika g == salah {
+            jika parse_stmt::g_gen_reg_tulis != 0 {
+                riskan {
+                    pc_g: <ast::Program> = (*hc).program sebagai <ast::Program>
+                    jika pc_g != (nihil sebagai <ast::Program>) {
+                        is_g: b64 = 0
+                        selagi is_g < (*pc_g).jumlah_struktur {
+                            sl_ds_g: <b64> = util::slot_pada((*pc_g).definisi_struktur, is_g) sebagai <b64>
+                            ds_g: <ast::DefinisiStruktur> = (*sl_ds_g) sebagai <ast::DefinisiStruktur>
+                            jika ds_g != (nihil sebagai <ast::DefinisiStruktur>) {
+                                nm_ds_g: rangkaian = (*ds_g).nama
+                                lt_ds_g: b64 = stdrangkaian::indeks_dari(nm_ds_g, "<")
+                                jika lt_ds_g > 0 {
+                                    nm_ds_g = stdrangkaian::salin_subrangkaian(nm_ds_g, 0, lt_ds_g)
+                                }
+                                parse_stmt::gen_reg_struk_tambah(nm_ds_g)
+                            }
+                            is_g = is_g + 1
+                        }
+                        if_g: b64 = 0
+                        selagi if_g < (*pc_g).jumlah_fungsi {
+                            sl_fn_g: <b64> = util::slot_pada((*pc_g).fungsi, if_g) sebagai <b64>
+                            fn_g: <ast::Fungsi> = (*sl_fn_g) sebagai <ast::Fungsi>
+                            jika fn_g != (nihil sebagai <ast::Fungsi>) {
+                                jika (*fn_g).jumlah_param_generik > 0 {
+                                    parse_stmt::gen_reg_fn_tambah((*fn_g).nama)
+                                }
+                            }
+                            if_g = if_g + 1
+                        }
+                    }
+                }
+            }
+            g_merge_t_parse_hit = g_merge_t_parse_hit + (stdwaktu::waktu_monotonik_ms() - t0)
+            jika ast_bin_buf::ast_bin_profil() {
+                stdio::cetak("CACHE-PARSE-HIT %{jalur_nama}\n")
+            }
+
+            kembalikan hc
+        }
+        riskan {
+            parser::program_bebaskan((*hc).program)
+        }
+        stdmemori::bebaskan(hc sebagai <b8>)
+    }
+    jika ast_bin_buf::ast_bin_profil() {
+        stdio::cetak("CACHE-PARSE-MISS %{jalur_nama}\n")
+    }
+    h: <parser::HasilParse> = parser::parse_program_ast(stdrangkaian::salin_rangkaian(jalur_nama), sumber)
+    jika h != (nihil sebagai <parser::HasilParse>) {
+        gm: bensal = salah
+        riskan {
+            gm = (*h).ada_galat
+        }
+        jika gm == salah {
+            ast_bin_tulis::ast_bin_simpan_hasil(kunci, h)
+        }
+    }
+
+    kembalikan h
+}
+
+
+fs merge_modul_ke_program(
+    ctx:            <MergeKontek>,
+    jalur_modul:    rangkaian,
+    nama_mod_merge: rangkaian,
+    sertakan:       b64
+) := kosong {
+    jika ctx == (nihil sebagai <MergeKontek>) {
+
+        kembalikan
+    }
+    jika (*ctx).prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jm_aman: rangkaian = stdrangkaian::salin_rangkaian(jalur_modul)
+    jika merge_modul_boleh_lewati(stdrangkaian::salin_rangkaian(jm_aman)) {
+
+        kembalikan
+    }
+    merge_modul_isi_ke_program(ctx, jm_aman, nama_mod_merge, sertakan)
+}
+
+
+fs merge_modul_isi_ke_program(
+    ctx:            <MergeKontek>,
+    jalur_modul:    rangkaian,
+    nama_mod_merge: rangkaian,
+    sertakan:       b64
+) := kosong {
+    jm_aman: rangkaian = stdrangkaian::salin_rangkaian(jalur_modul)
+    nama_mod: rangkaian = nama_modul_dari_jalur(jm_aman)
+    jika sertakan != 0 {
+        nama_mod = ""
+    } lainnya {
+        jika nama_mod_merge.panjang() > 0 {
+            nama_mod = nama_mod_merge
+        }
+    }
+
+    jika jalur_dalam_daftar((*ctx).catat_jalur, (*ctx).n_catat, jm_aman) {
+
+        kembalikan
+    }
+    (*ctx).n_catat = merge_catat_tambah((*ctx).catat_jalur, (*ctx).catat_ns, (*ctx).n_catat, jm_aman, nama_mod)
+
+    jika jalur_dalam_daftar((*ctx).sedang_jalur, (*ctx).n_sedang, jm_aman) {
+        diag::diag_fatal(jm_aman, "", "siklus impor")
+
+        kembalikan
+    }
+    jika (*ctx).n_sedang < KAP_ANTRI_MERGE {
+        riskan {
+            dest_s: <rangkaian> = util::slot_pada((*ctx).sedang_jalur, (*ctx).n_sedang) sebagai <rangkaian>
+            (*dest_s) = stdrangkaian::salin_rangkaian(jm_aman)
+        }
+        (*ctx).n_sedang = (*ctx).n_sedang + 1
+    } lainnya {
+        diag::diag_fatal(jm_aman, "", "stack merge gray penuh (batas 4096)")
+    }
+
+    sumber: rangkaian = ""
+    t_baca0: b64 = stdwaktu::waktu_monotonik_ms()
+    sumber = stdberkas::bacaberkas(jm_aman)
+    jika sumber.panjang() == 0 {
+        jika (*ctx).verbose != 0 {
+            stdio::cetak("hinis_front: merge lewati (baca gagal)")
+        }
+        jika (*ctx).n_sedang > 0 {
+            (*ctx).n_sedang = (*ctx).n_sedang - 1
+        }
+
+        kembalikan
+    }
+    jika modul_loader::module_loader_tambah_byte_sumber(jm_aman, sumber.panjang()) == salah {
+        jika (*ctx).n_sedang > 0 {
+            (*ctx).n_sedang = (*ctx).n_sedang - 1
+        }
+
+        kembalikan
+    }
+    t_parse0: b64 = stdwaktu::waktu_monotonik_ms()
+    h: <parser::HasilParse> = parse_dengan_cache(jm_aman, sumber)
+    g_merge_t_parse = g_merge_t_parse + (stdwaktu::waktu_monotonik_ms() - t_parse0)
+    jika h == (nihil sebagai <parser::HasilParse>) {
+        jika (*ctx).verbose != 0 {
+            stdio::cetak("hinis_front: merge lewati (parse nihil)")
+        }
+        jika (*ctx).n_sedang > 0 {
+            (*ctx).n_sedang = (*ctx).n_sedang - 1
+        }
+
+        kembalikan
+    }
+    ada_g: bensal = salah
+    riskan {
+        ada_g = (*h).ada_galat
+    }
+    jika ada_g {
+        n_baru_m: b64 = prepan_generic(h, jm_aman)
+        jika n_baru_m > 0 {
+            diag::diag_reset()
+            riskan {
+                parser::program_bebaskan((*h).program)
+            }
+            stdmemori::bebaskan(h sebagai <b8>)
+            h = parse_dengan_cache(jm_aman, sumber)
+            jika h == (nihil sebagai <parser::HasilParse>) {
+                jika (*ctx).n_sedang > 0 {
+                    (*ctx).n_sedang = (*ctx).n_sedang - 1
+                }
+                kembalikan
+            }
+            riskan {
+                ada_g = (*h).ada_galat
+            }
+        }
+    }
+    jika ada_g {
+        merge_setelah_parse_gagal(jm_aman, (*ctx).verbose)
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+        jika (*ctx).n_sedang > 0 {
+            (*ctx).n_sedang = (*ctx).n_sedang - 1
+        }
+
+        kembalikan
+    }
+    riskan {
+        pi: <ast::Program> = (*h).program sebagai <ast::Program>
+        pdst: <ast::Program> = (*ctx).prog sebagai <ast::Program>
+        jika (*pi).butuh_libc {
+            (*pdst).butuh_libc = benar
+        }
+        nf: b64 = (*pi).jumlah_fungsi sebagai b64
+        ji0: b64 = 0
+        selagi ji0 < nf {
+            slot0: <b64> = util::slot_pada((*pi).fungsi, ji0) sebagai <b64>
+            fn0: <b8> = (*slot0) sebagai <b8>
+            jika fn0 != (nihil sebagai <b8>) {
+                ada_utama: bensal = salah
+                riskan {
+                    f0: <ast::Fungsi> = fn0 sebagai <ast::Fungsi>
+                    jika (*f0).apakah_utama {
+                        ada_utama = benar
+                    } lain jika stdrangkaian::erangkaian((*f0).nama, "utama") {
+                        ada_utama = benar
+                    }
+                }
+                jika ada_utama {
+                    diag::diag_fatal(
+                        jm_aman,
+                        "",
+                        "Modul impor tidak boleh memiliki fungsi 'utama' (entry point program)"
+                    )
+                    riskan {
+                        parser::program_bebaskan((*h).program)
+                    }
+                    stdmemori::bebaskan(h sebagai <b8>)
+                    jika (*ctx).n_sedang > 0 {
+                        (*ctx).n_sedang = (*ctx).n_sedang - 1
+                    }
+
+                    kembalikan
+                }
+            }
+            ji0 = ji0 + 1
+        }
+        modul_boleh_dce: b64 = 0
+        modul_peringati: b64 = 1
+        jika sertakan != 0 {
+            modul_boleh_dce = 1
+            modul_peringati = 0
+        } lain jika stdrangkaian::indeks_dari(jm_aman, "pustaka/std/") >= 0 {
+            modul_boleh_dce = 1
+            modul_peringati = 0
+        } lain jika stdrangkaian::indeks_dari(jm_aman, "pustaka/publik/") >= 0 {
+            modul_boleh_dce = 1
+            modul_peringati = 0
+        } lain jika stdrangkaian::indeks_dari(jm_aman, "pustaka/internal/low/") >= 0 {
+            modul_boleh_dce = 1
+            modul_peringati = 0
+        } lain jika stdrangkaian::indeks_dari(jm_aman, "pustaka/") >= 0 {
+            modul_peringati = 0
+        }
+        ji: b64 = 0
+        t_fn0: b64 = stdwaktu::waktu_monotonik_ms()
+        nm_berkas_bersama: rangkaian = stdrangkaian::salin_rangkaian(jm_aman)
+        selagi ji < nf {
+            slot: <b64> = util::slot_pada((*pi).fungsi, ji) sebagai <b64>
+            fn: <b8> = (*slot) sebagai <b8>
+            lewati_extern_int: b64 = 0
+            jika sertakan != 0 {
+                fnx: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+                fnx_tubuh: <b8> = nihil sebagai <b8>
+                fnx_nama: rangkaian = ""
+                riskan {
+                    fnx_tubuh = (*fnx).tubuh
+                    fnx_nama = (*fnx).nama
+                }
+                jika fnx_tubuh == (nihil sebagai <b8>) && stdrangkaian::mulai_dengan(fnx_nama, "__internal_hinis_") {
+                    lewati_extern_int = 1
+                }
+            }
+            jika lewati_extern_int == 0 {
+            kualifikasi_nama_fungsi(fn, nama_mod)
+            riskan {
+                fmeta: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+                (*fmeta).nama_berkas = nm_berkas_bersama
+                (*fmeta).boleh_dce = modul_boleh_dce
+                (*fmeta).peringati_tak_dipakai = modul_peringati
+                (*fmeta).dipakai = 0
+                jika sertakan != 0 {
+                    (*fmeta).apakah_internal_runtime = 1
+                    nm_bare: rangkaian = (*fmeta).nama
+                    mang: rangkaian = nm_bare
+                    jika stdrangkaian::mulai_dengan(nm_bare, "__internal_hinis_") == salah {
+                        mang = stdrangkaian::gabung("__internal_hinis_", nm_bare)
+                    }
+                    mang = stdrangkaian::gabung(mang, "__")
+                    mang = stdrangkaian::gabung(mang, (*ctx).hash_internal)
+                    mang = stdrangkaian::gabung(mang, "__")
+                    (*fmeta).mangled = mang
+                    (*fmeta).nama_link = mang
+                }
+            }
+            parser::program_tambah_fungsi((*ctx).prog, fn)
+            }
+            (*slot) = 0
+            ji = ji + 1
+        }
+        g_merge_t_fn = g_merge_t_fn + (stdwaktu::waktu_monotonik_ms() - t_fn0)
+        (*pi).jumlah_fungsi = 0
+        t_dc0: b64 = stdwaktu::waktu_monotonik_ms()
+        nd: b64 = (*pi).jumlah_deklarasi sebagai b64
+        jd: b64 = 0
+        selagi jd < nd {
+            sdi: <b64> = util::slot_pada((*pi).deklarasi, jd) sebagai <b64>
+            dp: <b8> = (*sdi) sebagai <b8>
+            jika dp != (nihil sebagai <b8>) {
+                st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                t_dck: b64 = stdwaktu::waktu_monotonik_ms()
+                jika (*st).jenis sebagai b64 != (ast::INSTRUKSI_BUTUH sebagai b64) {
+                    jika stdrangkaian::erangkaian((*st).abi_ffi, "C") {
+                        (*pdst).butuh_libc = benar
+                    }
+                    jika (*st).jenis sebagai b64 == (ast::INSTRUKSI_STRUKTUR sebagai b64) {
+                        salin: <b8> = salin_instruksi_struk(dp)
+                        jika salin != (nihil sebagai <b8>) {
+                            parser::program_tambah_deklarasi((*ctx).prog, salin)
+                            ds: <b8> = parse_decl::definisi_struktur_dari_instruksi(salin)
+                            jika ds != (nihil sebagai <b8>) {
+                                parser::program_tambah_definisi_struktur((*ctx).prog, ds)
+                            }
+                        }
+                    } lainnya {
+                        lewati_luar_int: b64 = 0
+                        jika sertakan != 0 {
+                            st_j_l: b64 = 0
+                            st_nm_l: rangkaian = ""
+                            riskan {
+                                st_j_l = (*st).jenis sebagai b64
+                                st_nm_l = (*st).nama
+                            }
+                            jika st_j_l == (ast::INSTRUKSI_LUAR sebagai b64) && stdrangkaian::mulai_dengan(st_nm_l, "__internal_hinis_") {
+                                p_cari: <ast::Program> = (*ctx).prog sebagai <ast::Program>
+                                n_cari: b64 = 0
+                                riskan { n_cari = (*p_cari).jumlah_fungsi sebagai b64 }
+                                i_cari: b64 = 0
+                                selagi i_cari < n_cari {
+                                    sl_cari: <b64> = util::slot_pada((*p_cari).fungsi, i_cari) sebagai <b64>
+                                    fc: <ast::Fungsi> = (*sl_cari) sebagai <ast::Fungsi>
+                                    jika fc != (nihil sebagai <ast::Fungsi>) {
+                                        fc_nm: rangkaian = ""
+                                        riskan { fc_nm = (*fc).nama }
+                                        jika stdrangkaian::erangkaian(fc_nm, st_nm_l) {
+                                            lewati_luar_int = 1
+                                        }
+                                    }
+                                    i_cari = i_cari + 1
+                                }
+                            }
+                        }
+                        jika lewati_luar_int == 0 {
+                            riskan {
+                                st_nm: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                                (*st_nm).nama_modul = nama_mod
+                                (*st_nm).boleh_dce = modul_boleh_dce
+                                (*st_nm).peringati_tak_dipakai = modul_peringati
+                                (*st_nm).dipakai = 0
+                            }
+                            kualifikasi_nama_deklarasi(dp, nama_mod)
+                            parser::program_tambah_deklarasi((*ctx).prog, dp)
+                            (*sdi) = 0
+                        }
+                    }
+                    g_merge_t_nbutuh = g_merge_t_nbutuh + (stdwaktu::waktu_monotonik_ms() - t_dck)
+                } lainnya {
+                    t_rs0: b64 = stdwaktu::waktu_monotonik_ms()
+                    imp_tr: rangkaian = (*st).jalur
+                    alias_tr: rangkaian = (*st).nama
+                    ns_tr: rangkaian = modul_loader::module_pilih_ns_impor(
+                        nihil sebagai <modul_loader::RegistriModul>,
+                        (*ctx).catat_jalur,
+                        (*ctx).catat_ns,
+                        (*ctx).n_catat,
+                        imp_tr,
+                        alias_tr,
+                        nama_mod,
+                        jm_aman
+                    )
+                    j2: rangkaian = modul_loader::module_resolve_path(imp_tr, jm_aman)
+                    g_merge_t_resolve = g_merge_t_resolve + (stdwaktu::waktu_monotonik_ms() - t_rs0)
+                    g_merge_n_resolve = g_merge_n_resolve + 1
+                    t_ps0: b64 = stdwaktu::waktu_monotonik_ms()
+                    pasti_ok: bensal = impor_pastikan_ada(j2)
+                    t_ps1: b64 = stdwaktu::waktu_monotonik_ms()
+                    g_merge_t_pasti = g_merge_t_pasti + (t_ps1 - t_ps0)
+                    jika pasti_ok {
+                        (*ctx).n_antri = merge_antri_tambah((*ctx).antri, (*ctx).antri_ns, (*ctx).antri_internal, (*ctx).n_antri, j2, ns_tr, 0)
+                        g_merge_t_antri = g_merge_t_antri + (stdwaktu::waktu_monotonik_ms() - t_ps1)
+                    }
+                    riskan {
+                        st_b: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                        (*st_b).nama_modul = nama_mod
+                    }
+                    parser::program_tambah_deklarasi((*ctx).prog, dp)
+                    (*sdi) = 0
+                    g_merge_t_butuh = g_merge_t_butuh + (stdwaktu::waktu_monotonik_ms() - t_dck)
+                }
+            }
+            jd = jd + 1
+        }
+        ne: b64 = (*pi).jumlah_enum sebagai b64
+        je: b64 = 0
+        selagi je < ne {
+            se: <b64> = util::slot_pada((*pi).definisi_enum, je) sebagai <b64>
+            de: <b8> = (*se) sebagai <b8>
+            jika de != (nihil sebagai <b8>) {
+                riskan {
+                    de_enum: <ast::DefinisiEnum> = de sebagai <ast::DefinisiEnum>
+                    (*de_enum).nama_modul = nama_mod
+                }
+                parser::program_tambah_definisi_enum((*ctx).prog, de)
+                (*se) = 0
+            }
+            je = je + 1
+        }
+        (*pi).jumlah_enum = 0
+        g_merge_t_dc = g_merge_t_dc + (stdwaktu::waktu_monotonik_ms() - t_dc0)
+    }
+
+    jika (*ctx).n_sedang > 0 {
+        (*ctx).n_sedang = (*ctx).n_sedang - 1
+    }
+    riskan {
+        parser::program_bebaskan((*h).program)
+    }
+    stdmemori::bebaskan(h sebagai <b8>)
+}
+
+
+fs modul_abaikan_stdmemori_implisit(nama: rangkaian) := bensal {
+
+    kembalikan modul_loader::module_abaikan_stdmemori_implisit(nama)
+}
+
+
+fs merge_seed_stdmemori_implisit(
+    antri:          <b8>,
+    antri_ns:       <b8>,
+    antri_internal: <b8>,
+    n_antri:        b64,
+    jalur_panggil:  rangkaian
+) := b64 {
+
+    kembalikan n_antri
+}
+
+
+fs jalur_dalam_daftar(daftar: <b8>, n: b64, jalur: rangkaian) := bensal {
+    j: b64 = 0
+    selagi j < n {
+        cocok: bensal = salah
+        riskan {
+            pslot: <rangkaian> = util::slot_pada(daftar, j) sebagai <rangkaian>
+            s: rangkaian = (*pslot)
+            jika stdrangkaian::erangkaian(s, jalur) {
+                cocok = benar
+            }
+        }
+        jika cocok {
+
+            kembalikan benar
+        }
+        j = j + 1
+    }
+
+    kembalikan salah
+}
+
+
+g_merge_t_parse: b64 = 0
+g_merge_t_parse_hit: b64 = 0
+g_merge_t_fn: b64 = 0
+g_merge_t_dc: b64 = 0
+g_merge_t_butuh: b64 = 0
+g_merge_t_nbutuh: b64 = 0
+g_merge_t_resolve: b64 = 0
+g_merge_t_pasti: b64 = 0
+g_merge_t_antri: b64 = 0
+g_merge_n_resolve: b64 = 0
+
+
+fs merge_butuh_penuh(
+    prog:          <b8>,
+    jalur_panggil: rangkaian,
+    verbose:       b64,
+    mode_source:   b64
+) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    ast_bin_buf::ast_bin_miss_reset()
+    parse_stmt::gen_reg_set_tulis(1)
+    jika !modul_loader::module_cek_bentrok_namespace_entri(prog, jalur_panggil) {
+
+        kembalikan
+    }
+    ctx: <MergeKontek> = stdmemori::alokasi_nol(ukurandari(MergeKontek)) sebagai <MergeKontek>
+    riskan {
+        (*ctx).prog = prog
+        (*ctx).verbose = verbose
+        (*ctx).antri = stdmemori::alokasi_nol(KAP_ANTRI_MERGE * 8)
+        (*ctx).antri_ns = stdmemori::alokasi_nol(KAP_ANTRI_MERGE * 8)
+        (*ctx).antri_internal = stdmemori::alokasi_nol(KAP_ANTRI_MERGE * 8)
+        (*ctx).catat_jalur = stdmemori::alokasi_nol(KAP_ANTRI_MERGE * 8)
+        (*ctx).catat_ns = stdmemori::alokasi_nol(KAP_ANTRI_MERGE * 8)
+        (*ctx).sedang_jalur = stdmemori::alokasi_nol(KAP_ANTRI_MERGE * 8)
+        (*ctx).n_antri = 0
+        (*ctx).n_catat = 0
+        (*ctx).n_sedang = 0
+        (*ctx).mode_source = mode_source
+        benih_rt: rangkaian = "hinis-runtime-1.0.0"
+        hq: b64 = -3750763034362895579
+        nq: b64 = benih_rt.panjang()
+        iq_h: b64 = 0
+        selagi iq_h < nq {
+            hq = (hq ^ ((benih_rt[iq_h] sebagai b64))) * 1099511628211
+            iq_h = iq_h + 1
+        }
+        (*ctx).hash_internal = util::fmt_b64(hq & 0xFFFFFFFF)
+    }
+
+
+    nama_entry_rt: rangkaian = nama_modul_dari_jalur(jalur_panggil)
+    entry_internal_rt: bensal = stdrangkaian::mulai_dengan(nama_entry_rt, "__hinis_")
+    jika mode_source != 0 {
+        jika entry_internal_rt == salah {
+            jl_runtime: rangkaian = modul_loader::module_resolve_path(
+                modul_loader::module_jalur_runtime_source("__hinis_runtime.hi"), jalur_panggil)
+            ada_rt: b64 = 0
+            riskan { ada_rt = stdberkas::adaberkas(jl_runtime) }
+            jika ada_rt != 0 {
+                jika impor_pastikan_ada(jl_runtime) {
+                    (*ctx).n_antri = merge_antri_tambah((*ctx).antri, (*ctx).antri_ns, (*ctx).antri_internal, (*ctx).n_antri, jl_runtime, "", 1)
+                }
+            }
+            jl_fmt: rangkaian = modul_loader::module_resolve_path(
+                modul_loader::module_jalur_runtime_source("__hinis_formatter.hi"), jalur_panggil)
+            ada_fmt: b64 = 0
+            riskan { ada_fmt = stdberkas::adaberkas(jl_fmt) }
+            jika ada_fmt != 0 {
+                jika impor_pastikan_ada(jl_fmt) {
+                    (*ctx).n_antri = merge_antri_tambah((*ctx).antri, (*ctx).antri_ns, (*ctx).antri_internal, (*ctx).n_antri, jl_fmt, "", 1)
+                }
+            }
+        }
+    }
+
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        nd: b64 = (*p).jumlah_deklarasi sebagai b64
+        id: b64 = 0
+        selagi id < nd {
+            slot_d: <b64> = util::slot_pada((*p).deklarasi, id) sebagai <b64>
+            dp: <b8> = (*slot_d) sebagai <b8>
+            jika dp != (nihil sebagai <b8>) {
+                st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                jika (*st).jenis sebagai b64 == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                    imp: rangkaian = (*st).jalur
+                    alias: rangkaian = (*st).nama
+                    ns: rangkaian = modul_loader::module_ns_efektif(imp, alias)
+                    jalur: rangkaian = modul_loader::module_resolve_path(imp, jalur_panggil)
+                    jika impor_pastikan_ada(jalur) {
+                        (*ctx).n_antri = merge_antri_tambah((*ctx).antri, (*ctx).antri_ns, (*ctx).antri_internal, (*ctx).n_antri, jalur, ns, 0)
+                    }
+                }
+            }
+            id = id + 1
+        }
+    }
+
+    nd_entry: b64 = 0
+    riskan {
+        pe: <ast::Program> = prog sebagai <ast::Program>
+        nd_entry = (*pe).jumlah_deklarasi
+    }
+    kepala: b64 = 0
+    selagi kepala < (*ctx).n_antri {
+        jika diag::diag_fatal_ada() {
+            riskan {
+                stdmemori::bebaskan((*ctx).antri)
+                stdmemori::bebaskan((*ctx).antri_ns)
+                stdmemori::bebaskan((*ctx).antri_internal)
+                stdmemori::bebaskan((*ctx).catat_jalur)
+                stdmemori::bebaskan((*ctx).catat_ns)
+                stdmemori::bebaskan((*ctx).sedang_jalur)
+                stdmemori::bebaskan(ctx sebagai <b8>)
+            }
+
+            kembalikan
+        }
+        jalur_m: rangkaian = ""
+        ns_m: rangkaian = ""
+        internal_m: b64 = 0
+        riskan {
+            slot_a: <rangkaian> = util::slot_pada((*ctx).antri, kepala) sebagai <rangkaian>
+            jalur_m = (*slot_a)
+            slot_ns: <rangkaian> = util::slot_pada((*ctx).antri_ns, kepala) sebagai <rangkaian>
+            ns_m = (*slot_ns)
+            slot_in: <b64> = util::slot_pada((*ctx).antri_internal, kepala) sebagai <b64>
+            internal_m = (*slot_in)
+        }
+        kepala = kepala + 1
+        merge_modul_ke_program(ctx, jalur_m, ns_m, internal_m)
+    }
+    jika diag::diag_fatal_ada() == salah {
+        riskan {
+            p2: <ast::Program> = prog sebagai <ast::Program>
+            sumber_e: rangkaian = stdberkas::bacaberkas(jalur_panggil)
+            n_ns: b64 = (*ctx).n_antri
+
+            hkap_d: b64 = 16
+            selagi hkap_d < (nd_entry * 2 + 1) {
+                hkap_d = hkap_d * 2
+            }
+            h_nama_d: <b8> = stdmemori::alokasi_nol(hkap_d * 8)
+            h_jenis_d: <b8> = stdmemori::alokasi_nol(hkap_d * 8)
+            h_isi_d: <b8> = stdmemori::alokasi_nol(hkap_d * 8)
+            ia_d: b64 = 0
+            selagi ia_d < nd_entry {
+                sl_a: <b64> = util::slot_pada((*p2).deklarasi, ia_d) sebagai <b64>
+                da_d: <b8> = (*sl_a) sebagai <b8>
+                jika da_d != (nihil sebagai <b8>) {
+                    sa_d: <ast::Instruksi> = da_d sebagai <ast::Instruksi>
+                    ja_d: b64 = (*sa_d).jenis sebagai b64
+                    nm_d: rangkaian = (*sa_d).nama
+                    jika ja_d == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                        jb_d: b64 = 0
+                        selagi jb_d < ia_d {
+                            sl_b: <b64> = util::slot_pada((*p2).deklarasi, jb_d) sebagai <b64>
+                            db_b: <b8> = (*sl_b) sebagai <b8>
+                            jika db_b != (nihil sebagai <b8>) {
+                                sb_b: <ast::Instruksi> = db_b sebagai <ast::Instruksi>
+                                jika (*sb_b).jenis sebagai b64 == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                                    jika stdrangkaian::erangkaian((*sb_b).jalur, (*sa_d).jalur) && stdrangkaian::erangkaian((*sb_b).nama, nm_d) {
+                                        pesan_ig: rangkaian = "modul '"
+                                        pesan_ig = stdrangkaian::gabung(pesan_ig, (*sa_d).jalur)
+                                        pesan_ig = stdrangkaian::gabung(pesan_ig, "' diimpor dua kali")
+                                        diag::diag_lapor(
+                                            util::KESALAHAN_PARSER,
+                                            (*p2).nama_sumber_berkas,
+                                            sumber_e,
+                                            (*sa_d).baris sebagai b64,
+                                            (*sa_d).kolom sebagai b64,
+                                            pesan_ig
+                                        )
+                                        hentikan
+                                    }
+                                }
+                            }
+                            jb_d = jb_d + 1
+                        }
+                    }
+                    relevan_d: bensal = salah
+                    jika ja_d == (ast::INSTRUKSI_FANA sebagai b64) || ja_d == (ast::INSTRUKSI_KEKAL sebagai b64) || ja_d == (ast::INSTRUKSI_LUAR sebagai b64) || ja_d == (ast::INSTRUKSI_STRUKTUR sebagai b64) || ja_d == (ast::INSTRUKSI_ENUM sebagai b64) || ja_d == (ast::INSTRUKSI_GABUNGAN sebagai b64) || ja_d == (ast::INSTRUKSI_PERILAKU sebagai b64) || ja_d == (ast::INSTRUKSI_SEBUTAN sebagai b64) || ja_d == (ast::INSTRUKSI_TIPEDATA sebagai b64) {
+                        relevan_d = benar
+                    }
+                    jika relevan_d && (*sa_d).nama_modul.panjang() == 0 && nm_d.panjang() > 0 {
+                        hh_d: b64 = 5381
+                        ii_d: b64 = 0
+                        nn_d: b64 = nm_d.panjang()
+                        selagi ii_d < nn_d {
+                            hh_d = (hh_d * 33 + (nm_d[ii_d] sebagai b64)) & 0x7FFFFFFFFFFFFFFF
+                            ii_d = ii_d + 1
+                        }
+                        hx_d: b64 = hh_d & (hkap_d - 1)
+                        selagi benar {
+                            sl_hx: <b64> = util::slot_pada(h_isi_d, hx_d) sebagai <b64>
+                            jika (*sl_hx) == 0 {
+                                sl_hn: <b64> = util::slot_pada(h_nama_d, hx_d) sebagai <b64>
+                                sl_hj: <b64> = util::slot_pada(h_jenis_d, hx_d) sebagai <b64>
+                                (*sl_hn) = nm_d sebagai b64
+                                (*sl_hj) = ja_d
+                                (*sl_hx) = 1
+                                hentikan
+                            }
+                            sl_gn: <b64> = util::slot_pada(h_nama_d, hx_d) sebagai <b64>
+                            sl_gj: <b64> = util::slot_pada(h_jenis_d, hx_d) sebagai <b64>
+                            nm_g: rangkaian = (*sl_gn) sebagai rangkaian
+                            jika (*sl_gj) == ja_d && stdrangkaian::erangkaian(nm_g, nm_d) {
+                                    pesan_dd: rangkaian = "'"
+                                    pesan_dd = stdrangkaian::gabung(pesan_dd, nm_d)
+                                    jika ja_d == (ast::INSTRUKSI_FANA sebagai b64) || ja_d == (ast::INSTRUKSI_KEKAL sebagai b64) || ja_d == (ast::INSTRUKSI_LUAR sebagai b64) {
+                                        pesan_dd = stdrangkaian::gabung(pesan_dd, "' sudah dideklarasikan di berkas ini")
+                                    } lainnya {
+                                        pesan_dd = stdrangkaian::gabung(pesan_dd, "' (tipe) sudah dideklarasikan di berkas ini")
+                                    }
+                                    diag::diag_lapor(
+                                        util::KESALAHAN_PARSER,
+                                        (*p2).nama_sumber_berkas,
+                                        sumber_e,
+                                        (*sa_d).baris sebagai b64,
+                                        (*sa_d).kolom sebagai b64,
+                                        pesan_dd
+                                    )
+                                    hentikan
+                                }
+                            hx_d = (hx_d + 1) & (hkap_d - 1)
+                        }
+                    }
+                }
+                ia_d = ia_d + 1
+            }
+        }
+    }
+    util::cetak_rinci("TIMER merge parse-only: %{g_merge_t_parse} ms (cache-hit %{g_merge_t_parse_hit} ms)\n")
+    riskan {
+        g_merge_berkas = stdmemori::alokasi_nol(KAP_ANTRI_MERGE * 8)
+        g_merge_n_berkas = (*ctx).n_catat
+        i_s: b64 = 0
+        selagi i_s < (*ctx).n_catat {
+            sl_c: <rangkaian> = util::slot_pada((*ctx).catat_jalur, i_s) sebagai <rangkaian>
+            sl_d: <rangkaian> = util::slot_pada(g_merge_berkas, i_s) sebagai <rangkaian>
+            (*sl_d) = stdrangkaian::salin_rangkaian((*sl_c))
+            i_s = i_s + 1
+        }
+    }
+    riskan {
+        stdmemori::bebaskan((*ctx).antri)
+        stdmemori::bebaskan((*ctx).antri_ns)
+        stdmemori::bebaskan((*ctx).antri_internal)
+        stdmemori::bebaskan((*ctx).catat_jalur)
+        stdmemori::bebaskan((*ctx).catat_ns)
+        stdmemori::bebaskan((*ctx).sedang_jalur)
+        stdmemori::bebaskan(ctx sebagai <b8>)
+    }
+}
+
+
+fs front_daftar_berkas_closure(keluar: <rangkaian>, kapasitas: b64) := b64 {
+    jika kapasitas == 0 {
+
+        kembalikan g_merge_n_berkas
+    }
+    jika kapasitas < g_merge_n_berkas {
+        diag::diag_fatal("", "", "buffer daftar berkas closure terlalu kecil")
+
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < g_merge_n_berkas {
+        sl_s: <rangkaian> = util::slot_pada(g_merge_berkas, i) sebagai <rangkaian>
+        keluar[i] = stdrangkaian::salin_rangkaian((*sl_s))
+        i = i + 1
+    }
+
+    kembalikan g_merge_n_berkas
+}
+
+
+g_prepan_daftar: <b8> = nihil sebagai <b8>
+g_prepan_n: b64 = 0
+g_prepan_kap: b64 = 0
+g_prapan_dicoba: b64 = 0
+
+
+fs prepan_sudah(jalur: rangkaian) := bensal {
+    i: b64 = 0
+    selagi i < g_prepan_n {
+        sl: <rangkaian> = util::slot_pada(g_prepan_daftar, i) sebagai <rangkaian>
+        jika stdrangkaian::erangkaian((*sl), jalur) {
+            kembalikan benar
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs prepan_tumbuh(daftar: <b8>, isi: b64) := <b8> {
+    baru: <b8> = stdmemori::alokasi_nol(g_prepan_kap * 8)
+    jika baru != (nihil sebagai <b8>) && daftar != (nihil sebagai <b8>) && isi > 0 {
+        stdmemori::salin_memori(baru, daftar, isi * 8)
+    }
+    stdmemori::bebaskan(daftar)
+
+    kembalikan baru
+}
+
+
+fs prepan_bebas() := kosong {
+    jika g_prepan_daftar != (nihil sebagai <b8>) {
+        riskan {
+            stdmemori::bebaskan(g_prepan_daftar)
+        }
+        g_prepan_daftar = nihil sebagai <b8>
+    }
+    g_prepan_n = 0
+    g_prepan_kap = 0
+}
+
+
+fs prepan_tambah(jalur: rangkaian) := kosong {
+    jika prepan_sudah(jalur) {
+        kembalikan
+    }
+    jika g_prepan_n >= g_prepan_kap {
+        g_prepan_kap = g_prepan_kap * 2 + 16
+        g_prepan_daftar = prepan_tumbuh(g_prepan_daftar, g_prepan_n) sebagai <b8>
+    }
+    riskan {
+        sl: <rangkaian> = util::slot_pada(g_prepan_daftar, g_prepan_n) sebagai <rangkaian>
+        (*sl) = stdrangkaian::salin_rangkaian(jalur)
+    }
+    g_prepan_n = g_prepan_n + 1
+}
+
+
+fs prepan_kumpulkan(prog: <b8>, jalur_panggil: rangkaian) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        nd: b64 = (*p).jumlah_deklarasi sebagai b64
+        i: b64 = 0
+        selagi i < nd {
+            sl_d: <b64> = util::slot_pada((*p).deklarasi, i) sebagai <b64>
+            dp: <b8> = (*sl_d) sebagai <b8>
+            jika dp != (nihil sebagai <b8>) {
+                st: <ast::Instruksi> = dp sebagai <ast::Instruksi>
+                jika (*st).jenis sebagai b64 == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                    imp: rangkaian = (*st).jalur
+                    alias: rangkaian = (*st).nama
+                    jalur: rangkaian = modul_loader::module_resolve_path(imp, jalur_panggil)
+                    jika jalur.panjang() > 0 {
+                        prepan_tambah(jalur)
+                    }
+                }
+            }
+            i = i + 1
+        }
+    }
+}
+
+
+fs prepan_generic(h_entry: <parser::HasilParse>, jalur_panggil: rangkaian) := b64 {
+    prepan_bebas()
+    parse_stmt::gen_reg_set_tulis(1)
+    sebelum: b64 = parse_stmt::gen_reg_jumlah()
+    riskan {
+        p0: <b8> = (nihil sebagai <b8>)
+        jika h_entry != (nihil sebagai <parser::HasilParse>) {
+            p0 = (*h_entry).program
+        }
+        prepan_kumpulkan(p0, jalur_panggil)
+    }
+    kepala: b64 = 0
+    selagi kepala < g_prepan_n {
+        jalur_m: rangkaian = ""
+        riskan {
+            sl: <rangkaian> = util::slot_pada(g_prepan_daftar, kepala) sebagai <rangkaian>
+            jalur_m = (*sl)
+        }
+        kepala = kepala + 1
+        sumber_m: rangkaian = stdberkas::bacaberkas(jalur_m)
+        jika sumber_m.panjang() == 0 {
+            hentikan
+        }
+
+        hm: <parser::HasilParse> = parser::parse_program_ast(stdrangkaian::salin_rangkaian(jalur_m), sumber_m)
+        riskan {
+            jika hm != (nihil sebagai <parser::HasilParse>) {
+                prepan_kumpulkan((*hm).program, jalur_m)
+                parser::program_bebaskan((*hm).program)
+                stdmemori::bebaskan(hm sebagai <b8>)
+            }
+        }
+    }
+    prepan_bebas()
+
+    kembalikan parse_stmt::gen_reg_jumlah() - sebelum
+}
+
+fs tahap_parse_program(
+    nama:          rangkaian,
+    sumber:        rangkaian,
+    jalur_panggil: rangkaian,
+    verbose:       b64
+) := <b8> {
+    sumber_simpan: rangkaian = sumber
+    jalur_panggil_simpan: rangkaian = jalur_panggil
+    nama_bersih: rangkaian = semantik::potong_spasi_akhir(nama)
+    ast_bin_buf::ab_stat_reset()
+    parse_stmt::gen_reg_reset()
+    h: <parser::HasilParse> = parse_dengan_cache(nama_bersih, sumber_simpan)
+    jika h == (nihil sebagai <parser::HasilParse>) {
+        diag::diag_lapor_parser(nama_bersih, sumber_simpan, 1, 1, "parse gagal (hasil nihil)")
+
+        kembalikan nihil sebagai <b8>
+    }
+    ada_galat: bensal = salah
+    riskan {
+        ada_galat = (*h).ada_galat
+    }
+    jika ada_galat && g_prapan_dicoba == 0 {
+        g_prapan_dicoba = 1
+        n_baru: b64 = prepan_generic(h, jalur_panggil_simpan)
+        jika n_baru > 0 {
+            diag::diag_reset()
+            ast_bin_buf::ab_stat_reset()
+            riskan {
+                parser::program_bebaskan((*h).program)
+            }
+            stdmemori::bebaskan(h sebagai <b8>)
+             h = parse_dengan_cache(nama_bersih, sumber_simpan)
+            jika h == (nihil sebagai <parser::HasilParse>) {
+
+                kembalikan nihil sebagai <b8>
+            }
+            ada_galat2: bensal = salah
+            riskan {
+                ada_galat2 = (*h).ada_galat
+            }
+            ada_galat = ada_galat2
+        }
+    }
+    jika ada_galat {
+        jika verbose != 0 {
+            stdio::cetak("hinis_front: parse gagal")
+        }
+        jika diag::diag_jumlah() == 0 {
+            diag::diag_lapor_parser(nama_bersih, sumber_simpan, 1, 1, "kesalahan sintaks (deklarasi tidak lengkap)")
+        }
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+
+        kembalikan nihil sebagai <b8>
+    }
+
+    riskan {
+    p: <ast::Program> = (*h).program sebagai <ast::Program>
+        (*p).nama_berkas = nama_bersih
+        (*p).nama_sumber_berkas = jalur_panggil
+    }
+
+    prog: <b8> = nihil sebagai <b8>
+    riskan {
+        prog = (*h).program
+    }
+
+    jalur_ctx: rangkaian = jalur_panggil_simpan
+    jika jalur_ctx.panjang() == 0 {
+        jalur_ctx = nama_bersih
+    }
+
+    front_tip::tip_ret_reset()
+    dbg_p1: b64 = stdwaktu::waktu_monotonik_ms()
+    mode_runtime: b64 = 1
+    riskan {
+        mode_runtime = cli::opsi_runtime_source(cli::opsi_slot())
+    }
+    merge_butuh_penuh(prog, jalur_ctx, verbose, mode_runtime)
+    dbg_p2: b64 = stdwaktu::waktu_monotonik_ms()
+    dbg_dp2: b64 = dbg_p2 - dbg_p1
+    util::cetak_rinci("TIMER merge_butuh: %{dbg_dp2} ms")
+    util::cetak_rinci("TIMER merge rinci: fn=%{g_merge_t_fn}ms dekl=%{g_merge_t_dc}ms butuh=%{g_merge_t_butuh}ms nbutuh=%{g_merge_t_nbutuh}ms resolve=%{g_merge_t_resolve}ms(n=%{g_merge_n_resolve}) pasti=%{g_merge_t_pasti}ms antri=%{g_merge_t_antri}ms\n")
+    modul_loader::module_resolve_stat_memo()
+    util::cetak_rinci("TIMER pastikan memo: hit=%{g_pasti_hit} miss=%{g_pasti_miss}\n")
+    ast_bin_buf::ab_stat_cetak("merge")
+    jika diag::diag_ada_galat() && g_prapan_dicoba == 0 {
+        g_prapan_dicoba = 1
+        n_baru: b64 = prepan_generic(h, jalur_panggil_simpan)
+        jika n_baru > 0 {
+            diag::diag_reset()
+            front_tip::tip_ret_reset()
+            ast_bin_buf::ab_stat_reset()
+            modul_loader::module_resolve_bersih_memo()
+            merge_pastikan_bersih_memo()
+            riskan {
+                parser::program_bebaskan((*h).program)
+            }
+            stdmemori::bebaskan(h sebagai <b8>)
+            h2: <parser::HasilParse> = parse_dengan_cache(nama_bersih, sumber_simpan)
+            jika h2 == (nihil sebagai <parser::HasilParse>) {
+
+                kembalikan nihil sebagai <b8>
+            }
+            h = h2
+            riskan {
+                prog = (*h).program
+                p2: <ast::Program> = (*h).program sebagai <ast::Program>
+                (*p2).nama_berkas = nama_bersih
+                (*p2).nama_sumber_berkas = jalur_panggil_simpan
+            }
+            merge_butuh_penuh(prog, jalur_ctx, verbose, mode_runtime)
+            ast_bin_buf::ab_stat_cetak("merge")
+        }
+    }
+    jika diag::diag_fatal_ada() {
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+
+        kembalikan nihil sebagai <b8>
+    }
+    jika diag::diag_ada_galat() {
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+
+        kembalikan nihil sebagai <b8>
+    }
+
+    reg_sem: modul_loader::RegistriModul = modul_loader::registry_init()
+    sem: semantik::KonteksSemantik = semantik::semantic_init(
+        nama_bersih,
+        sumber_simpan,
+        &reg_sem,
+        jalur_ctx
+    )
+    kode_sem: b64 = semantik::semantic_analyze_program_produk(&sem, prog, jalur_ctx)
+    dbg_p3: b64 = stdwaktu::waktu_monotonik_ms()
+    dbg_dp3: b64 = dbg_p3 - dbg_p2
+    util::cetak_rinci("TIMER semantic: %{dbg_dp3} ms")
+    sem_galat: bensal = salah
+    riskan {
+        sem_galat = sem.ada_galat
+    }
+    jika kode_sem != 0 {
+        sem_galat = benar
+    }
+    jika sem_galat {
+        jika verbose != 0 {
+            stdio::cetak("hinis_front: semantic galat (post-merge)")
+        }
+        jika diag::diag_jumlah() == 0 {
+            diag::diag_gabung_daftar(sem.daftar_galat)
+        }
+        semantik::semantic_context_free(&sem)
+        modul_loader::registry_free(&reg_sem)
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+
+        kembalikan nihil sebagai <b8>
+    }
+    jika diag::diag_fatal_ada() {
+        semantik::semantic_context_free(&sem)
+        modul_loader::registry_free(&reg_sem)
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+
+        kembalikan nihil sebagai <b8>
+    }
+    jika diag::diag_ada_galat() {
+        semantik::semantic_context_free(&sem)
+        modul_loader::registry_free(&reg_sem)
+        riskan {
+            parser::program_bebaskan((*h).program)
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+
+        kembalikan nihil sebagai <b8>
+    }
+    semantik::semantic_handoff_tabel_ke_program(&sem, prog)
+    semantik::semantic_context_free(&sem)
+    modul_loader::registry_free(&reg_sem)
+
+    front_tip::resolve_tip_isi_panggil(prog)
+
+    riskan {
+        (*h).program = nihil sebagai <b8>
+    }
+    stdmemori::bebaskan(h sebagai <b8>)
+    jika verbose != 0 {
+        stdio::cetak("hinis_front: AST siap (in-memory)")
+    }
+
+    kembalikan prog
+}
+
+
+fs program_bebaskan_ast(prog: <b8>) := kosong {
+
+    parser::program_bebaskan(prog)
+}
+
+
+kekal KAP_MODUL_AUDIT_RISKAN: b64 = 512
+
+g_ar_nama: <b8>   = nihil sebagai <b8>
+g_ar_blok: <b64>  = nihil sebagai <b64>
+g_ar_deref: <b64> = nihil sebagai <b64>
+g_ar_cast: <b64>  = nihil sebagai <b64>
+g_ar_alok: <b64>  = nihil sebagai <b64>
+g_ar_ffi: <b64>   = nihil sebagai <b64>
+g_ar_lain: <b64>  = nihil sebagai <b64>
+g_ar_n: b64       = 0
+
+
+fs audit_normalisasi_jalur(jalur: rangkaian) := rangkaian {
+    jika jalur.panjang() == 0 {
+        kembalikan "(utama)"
+    }
+    p: rangkaian = jalur
+    jika stdrangkaian::mulai_dengan(p, "./") {
+        p = stdrangkaian::salin_subrangkaian(p, 2, p.panjang() - 2)
+    }
+    pos_s: b64 = stdrangkaian::indeks_dari(p, "sumber/")
+    jika pos_s == 0 {
+        kembalikan stdrangkaian::salin_rangkaian(p)
+    }
+    jika pos_s > 0 {
+        riskan {
+            jika p[pos_s - 1] == '/' {
+                kembalikan stdrangkaian::salin_subrangkaian(p, pos_s, p.panjang() - pos_s)
+            }
+        }
+    }
+    pos_p: b64 = stdrangkaian::indeks_dari(p, "pustaka/")
+    jika pos_p == 0 {
+        kembalikan stdrangkaian::salin_rangkaian(p)
+    }
+    jika pos_p > 0 {
+        riskan {
+            jika p[pos_p - 1] == '/' {
+                kembalikan stdrangkaian::salin_subrangkaian(p, pos_p, p.panjang() - pos_p)
+            }
+        }
+    }
+    pos_u: b64 = stdrangkaian::indeks_dari(p, "uji/")
+    jika pos_u == 0 {
+        kembalikan stdrangkaian::salin_rangkaian(p)
+    }
+    jika pos_u > 0 {
+        riskan {
+            jika p[pos_u - 1] == '/' {
+                kembalikan stdrangkaian::salin_subrangkaian(p, pos_u, p.panjang() - pos_u)
+            }
+        }
+    }
+    pos_l: b64 = stdrangkaian::indeks_dari(p, "lancah/")
+    jika pos_l == 0 {
+        kembalikan stdrangkaian::salin_rangkaian(p)
+    }
+    jika pos_l > 0 {
+        riskan {
+            jika p[pos_l - 1] == '/' {
+                kembalikan stdrangkaian::salin_subrangkaian(p, pos_l, p.panjang() - pos_l)
+            }
+        }
+    }
+
+    kembalikan stdrangkaian::salin_rangkaian(p)
+}
+
+
+fs audit_pastikan_modul(jalur_mentah: rangkaian) := b64 {
+    nm: rangkaian = audit_normalisasi_jalur(jalur_mentah)
+    i: b64 = 0
+    selagi i < g_ar_n {
+        cocok: bensal = salah
+        riskan {
+            sl: <rangkaian> = util::slot_pada(g_ar_nama, i) sebagai <rangkaian>
+            jika stdrangkaian::erangkaian((*sl), nm) {
+                cocok = benar
+            }
+        }
+        jika cocok {
+            kembalikan i
+        }
+        i = i + 1
+    }
+    jika g_ar_n < KAP_MODUL_AUDIT_RISKAN {
+        idx_baru: b64 = g_ar_n
+        riskan {
+            sl_b: <rangkaian> = util::slot_pada(g_ar_nama, idx_baru) sebagai <rangkaian>
+            (*sl_b) = nm
+        }
+        g_ar_n = g_ar_n + 1
+        kembalikan idx_baru
+    }
+
+    kembalikan 0
+}
+
+
+fs audit_apakah_alok_bebas(nm: rangkaian) := bensal {
+    jika nm.panjang() == 0 {
+        kembalikan salah
+    }
+    jika stdrangkaian::mulai_dengan(nm, "stdmemori::") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "__internal_hinis_alloc") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "__internal_hinis_free") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "__internal_hinis_memcpy") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "__internal_hinis_memset") { kembalikan benar }
+    jika stdrangkaian::mulai_dengan(nm, "__internal_hinis_arc_") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "alokasi") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "alokasi_nol") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "alokasi_ulang") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "bebaskan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "salin_memori") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "isi_memori") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "banding_memori") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "arc_alokasi") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "arc_tahan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(nm, "arc_bebaskan") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs audit_apakah_ffi_panggil(e: <ast::Ekspresi>) := bensal {
+    nm: rangkaian = ""
+    riskan {
+        nm = (*e).nama
+    }
+    jika stdrangkaian::mulai_dengan(nm, "sis::") { kembalikan benar }
+    jika stdrangkaian::mulai_dengan(nm, "osport::") { kembalikan benar }
+    jika stdrangkaian::mulai_dengan(nm, "nosis::") { kembalikan benar }
+    jika stdrangkaian::mulai_dengan(nm, "__internal_hinis_") { kembalikan benar }
+    riskan {
+        jika (*e).simbol_ekspresi != (nihil sebagai <b8>) {
+            sym: <simbol::Simbol> = (*e).simbol_ekspresi sebagai <simbol::Simbol>
+            jika (*sym).apakah_extern {
+                kembalikan benar
+            }
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs audit_apakah_cast_ptr(e: <ast::Ekspresi>) := bensal {
+    riskan {
+        jika (*e).apakah_penunjuk {
+            kembalikan benar
+        }
+        jika ((*e).tipe_data sebagai b64) == (types::PENUNJUK sebagai b64) {
+            kembalikan benar
+        }
+        jika stdrangkaian::mulai_dengan((*e).nama, "penunjuk<") || stdrangkaian::mulai_dengan((*e).nama, "<") {
+            kembalikan benar
+        }
+        jika (*e).operan != (nihil sebagai <b8>) {
+            src: <ast::Ekspresi> = (*e).operan sebagai <ast::Ekspresi>
+            jika (*src).apakah_penunjuk {
+                kembalikan benar
+            }
+            jika ((*src).tipe_data sebagai b64) == (types::PENUNJUK sebagai b64) {
+                kembalikan benar
+            }
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs audit_jalan_ekspresi(idx_mod: b64, ep: <b8>, dalam_riskan: b64) := kosong {
+    jika ep == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    e: <ast::Ekspresi> = ep sebagai <ast::Ekspresi>
+    j: b64 = 0
+    riskan {
+        j = (*e).jenis sebagai b64
+    }
+    jika dalam_riskan > 0 {
+        jika j == (ast::EKSPRESI_DEREF sebagai b64) {
+            riskan {
+                g_ar_deref[idx_mod] = g_ar_deref[idx_mod] + 1
+            }
+        } lain jika j == (ast::EKSPRESI_SEBAGAI sebagai b64) {
+            jika audit_apakah_cast_ptr(e) {
+                riskan {
+                    g_ar_cast[idx_mod] = g_ar_cast[idx_mod] + 1
+                }
+            }
+        } lain jika j == (ast::EKSPRESI_PANGGIL sebagai b64) || j == (ast::EKSPRESI_PANGGIL_METHOD sebagai b64) {
+            alok_ok: bensal = salah
+            riskan {
+                alok_ok = audit_apakah_alok_bebas((*e).nama)
+                jika alok_ok == salah && (*e).simbol_ekspresi != (nihil sebagai <b8>) {
+                    sym_a: <simbol::Simbol> = (*e).simbol_ekspresi sebagai <simbol::Simbol>
+                    jika audit_apakah_alok_bebas((*sym_a).nama_berkualifikasi) {
+                        alok_ok = benar
+                    }
+                }
+            }
+            jika alok_ok {
+                riskan {
+                    g_ar_alok[idx_mod] = g_ar_alok[idx_mod] + 1
+                }
+            } lain jika audit_apakah_ffi_panggil(e) {
+                riskan {
+                    g_ar_ffi[idx_mod] = g_ar_ffi[idx_mod] + 1
+                }
+            }
+        }
+    }
+    riskan {
+        jika j == (ast::EKSPRESI_CLOSURE sebagai b64) {
+            audit_jalan_ekspresi(idx_mod, (*e).operan, dalam_riskan)
+            audit_jalan_blok(idx_mod, (*e).kanan, dalam_riskan)
+        } lain jika (*e).argumen != (nihil sebagai <b8>) {
+            audit_jalan_ekspresi(idx_mod, (*e).kiri, dalam_riskan)
+            na: b64 = (*e).jumlah_argumen sebagai b64
+            ai: b64 = 0
+            selagi ai < na {
+                aslot: <b64> = util::slot_pada((*e).argumen, ai) sebagai <b64>
+                audit_jalan_ekspresi(idx_mod, (*aslot) sebagai <b8>, dalam_riskan)
+                ai = ai + 1
+            }
+        } lainnya {
+            audit_jalan_ekspresi(idx_mod, (*e).kiri, dalam_riskan)
+            audit_jalan_ekspresi(idx_mod, (*e).kanan, dalam_riskan)
+            audit_jalan_ekspresi(idx_mod, (*e).operan, dalam_riskan)
+        }
+    }
+}
+
+
+fs audit_jalan_blok(idx_mod: b64, bp: <b8>, dalam_riskan: b64) := kosong {
+    jika bp == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        bl: <ast::Blok> = bp sebagai <ast::Blok>
+        ni: b64 = (*bl).jumlah sebagai b64
+        ii: b64 = 0
+        selagi ii < ni {
+            islot: <b64> = util::slot_pada((*bl).item, ii) sebagai <b64>
+            audit_jalan_instruksi(idx_mod, (*islot) sebagai <b8>, dalam_riskan)
+            ii = ii + 1
+        }
+    }
+}
+
+
+fs audit_jalan_instruksi(idx_mod: b64, ip: <b8>, dalam_riskan: b64) := kosong {
+    jika ip == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    st: <ast::Instruksi> = ip sebagai <ast::Instruksi>
+    j_st: b64 = 0
+    riskan {
+        j_st = (*st).jenis sebagai b64
+    }
+    jika j_st == (ast::INSTRUKSI_RISKAN sebagai b64) {
+        riskan {
+            g_ar_blok[idx_mod] = g_ar_blok[idx_mod] + 1
+            sebelum_kat: b64 = g_ar_deref[idx_mod] + g_ar_cast[idx_mod] + g_ar_alok[idx_mod] + g_ar_ffi[idx_mod]
+            audit_jalan_blok(idx_mod, ast_codegen_access::instr_tubuh(st), dalam_riskan + 1)
+            sesudah_kat: b64 = g_ar_deref[idx_mod] + g_ar_cast[idx_mod] + g_ar_alok[idx_mod] + g_ar_ffi[idx_mod]
+            jika sesudah_kat == sebelum_kat {
+                g_ar_lain[idx_mod] = g_ar_lain[idx_mod] + 1
+            }
+        }
+        kembalikan
+    }
+    jika dalam_riskan > 0 {
+        jika j_st == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) {
+            riskan {
+                g_ar_ffi[idx_mod] = g_ar_ffi[idx_mod] + 1
+            }
+        }
+    }
+    audit_jalan_ekspresi(idx_mod, ast_codegen_access::instr_kondisi(st), dalam_riskan)
+    audit_jalan_ekspresi(idx_mod, ast_codegen_access::instr_ekspresi(st), dalam_riskan)
+    audit_jalan_blok(idx_mod, ast_codegen_access::instr_tubuh(st), dalam_riskan)
+    jika j_st == (ast::INSTRUKSI_KEPADA sebagai b64) {
+        audit_jalan_ekspresi(idx_mod, ast_codegen_access::instr_alternatif(st), dalam_riskan)
+    } lainnya {
+        audit_jalan_blok(idx_mod, ast_codegen_access::instr_alternatif(st), dalam_riskan)
+    }
+}
+
+
+fs audit_nama_lebih_kecil(a: rangkaian, b: rangkaian) := bensal {
+    na: b64 = a.panjang()
+    nb: b64 = b.panjang()
+    n: b64 = na
+    jika nb < n {
+        n = nb
+    }
+    i: b64 = 0
+    selagi i < n {
+        ca: b64 = 0
+        cb: b64 = 0
+        riskan {
+            ca = (a[i] sebagai b64) & 255
+            cb = (b[i] sebagai b64) & 255
+        }
+        jika ca < cb {
+            kembalikan benar
+        }
+        jika ca > cb {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+
+    kembalikan na < nb
+}
+
+
+fs front_cetak_audit_riskan(prog: <b8>, jalur_entry: rangkaian) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        g_ar_nama  = stdmemori::alokasi_nol(KAP_MODUL_AUDIT_RISKAN * 8)
+        g_ar_blok  = stdmemori::alokasi_nol(KAP_MODUL_AUDIT_RISKAN * 8) sebagai <b64>
+        g_ar_deref = stdmemori::alokasi_nol(KAP_MODUL_AUDIT_RISKAN * 8) sebagai <b64>
+        g_ar_cast  = stdmemori::alokasi_nol(KAP_MODUL_AUDIT_RISKAN * 8) sebagai <b64>
+        g_ar_alok  = stdmemori::alokasi_nol(KAP_MODUL_AUDIT_RISKAN * 8) sebagai <b64>
+        g_ar_ffi   = stdmemori::alokasi_nol(KAP_MODUL_AUDIT_RISKAN * 8) sebagai <b64>
+        g_ar_lain  = stdmemori::alokasi_nol(KAP_MODUL_AUDIT_RISKAN * 8) sebagai <b64>
+        g_ar_n     = 0
+    }
+    nama_entry_rt: rangkaian = nama_modul_dari_jalur(jalur_entry)
+    entry_internal_rt: bensal = stdrangkaian::mulai_dengan(nama_entry_rt, "__hinis_")
+    _idx_e: b64 = audit_pastikan_modul(jalur_entry)
+    riskan {
+        ic: b64 = 0
+        selagi ic < g_merge_n_berkas {
+            sl_c: <rangkaian> = util::slot_pada(g_merge_berkas, ic) sebagai <rangkaian>
+            jc: rangkaian = (*sl_c)
+            lewati_c: bensal = salah
+            jika entry_internal_rt == salah {
+                jika stdrangkaian::indeks_dari(jc, "__hinis_") >= 0 {
+                    lewati_c = benar
+                }
+            }
+            jika lewati_c == salah && jc.panjang() > 0 {
+                _idx_c: b64 = audit_pastikan_modul(jc)
+            }
+            ic = ic + 1
+        }
+        p: <ast::Program> = prog sebagai <ast::Program>
+        nf: b64 = (*p).jumlah_fungsi sebagai b64
+        fi: b64 = 0
+        selagi fi < nf {
+            fslot: <b64> = util::slot_pada((*p).fungsi, fi) sebagai <b64>
+            fp: <b8> = (*fslot) sebagai <b8>
+            jika fp != (nihil sebagai <b8>) {
+                fn: <ast::Fungsi> = fp sebagai <ast::Fungsi>
+                lewati_fn: bensal = salah
+                jika (*fn).apakah_internal_runtime != 0 && entry_internal_rt == salah {
+                    lewati_fn = benar
+                }
+                jika stdrangkaian::indeks_dari((*fn).nama, "__G__") >= 0 {
+                    lewati_fn = benar
+                }
+                jika lewati_fn == salah && (*fn).tubuh != (nihil sebagai <b8>) {
+                    jf: rangkaian = (*fn).nama_berkas
+                    jika jf.panjang() == 0 {
+                        jf = jalur_entry
+                    }
+                    jika entry_internal_rt == salah && stdrangkaian::indeks_dari(jf, "__hinis_") >= 0 {
+                        lewati_fn = benar
+                    }
+                    jika lewati_fn == salah {
+                        idx_m: b64 = audit_pastikan_modul(jf)
+                        audit_jalan_blok(idx_m, (*fn).tubuh, 0)
+                    }
+                }
+            }
+            fi = fi + 1
+        }
+        urutan: <b64> = stdmemori::alokasi_nol(KAP_MODUL_AUDIT_RISKAN * 8) sebagai <b64>
+        ui: b64 = 0
+        selagi ui < g_ar_n {
+            urutan[ui] = ui
+            ui = ui + 1
+        }
+        sa: b64 = 0
+        selagi sa < g_ar_n {
+            sb: b64 = sa + 1
+            selagi sb < g_ar_n {
+                ia: b64 = urutan[sa]
+                ib: b64 = urutan[sb]
+                sla: <rangkaian> = util::slot_pada(g_ar_nama, ia) sebagai <rangkaian>
+                slb: <rangkaian> = util::slot_pada(g_ar_nama, ib) sebagai <rangkaian>
+                jika audit_nama_lebih_kecil((*slb), (*sla)) {
+                    urutan[sa] = ib
+                    urutan[sb] = ia
+                }
+                sb = sb + 1
+            }
+            sa = sa + 1
+        }
+        stdio::cetak("MODUL\tBLOK\tDEREF\tCAST_PTR\tALOK_BEBAS\tFFI_ASM\tLAINNYA")
+        tot_blok: b64  = 0
+        tot_deref: b64 = 0
+        tot_cast: b64  = 0
+        tot_alok: b64  = 0
+        tot_ffi: b64   = 0
+        tot_lain: b64  = 0
+        pi: b64 = 0
+        selagi pi < g_ar_n {
+            im: b64 = urutan[pi]
+            slm: <rangkaian> = util::slot_pada(g_ar_nama, im) sebagai <rangkaian>
+            nm_m: rangkaian = (*slm)
+            v_blok: b64  = g_ar_blok[im]
+            v_deref: b64 = g_ar_deref[im]
+            v_cast: b64  = g_ar_cast[im]
+            v_alok: b64  = g_ar_alok[im]
+            v_ffi: b64   = g_ar_ffi[im]
+            v_lain: b64  = g_ar_lain[im]
+            tot_blok  = tot_blok + v_blok
+            tot_deref = tot_deref + v_deref
+            tot_cast  = tot_cast + v_cast
+            tot_alok  = tot_alok + v_alok
+            tot_ffi   = tot_ffi + v_ffi
+            tot_lain  = tot_lain + v_lain
+            stdio::cetak("%{nm_m}\t%{v_blok}\t%{v_deref}\t%{v_cast}\t%{v_alok}\t%{v_ffi}\t%{v_lain}")
+            pi = pi + 1
+        }
+        stdio::cetak("TOTAL\t%{tot_blok}\t%{tot_deref}\t%{tot_cast}\t%{tot_alok}\t%{tot_ffi}\t%{tot_lain}")
+        stdmemori::bebaskan(urutan sebagai <b8>)
+        stdmemori::bebaskan(g_ar_nama)
+        stdmemori::bebaskan(g_ar_blok sebagai <b8>)
+        stdmemori::bebaskan(g_ar_deref sebagai <b8>)
+        stdmemori::bebaskan(g_ar_cast sebagai <b8>)
+        stdmemori::bebaskan(g_ar_alok sebagai <b8>)
+        stdmemori::bebaskan(g_ar_ffi sebagai <b8>)
+        stdmemori::bebaskan(g_ar_lain sebagai <b8>)
+        g_ar_nama  = nihil sebagai <b8>
+        g_ar_blok  = nihil sebagai <b64>
+        g_ar_deref = nihil sebagai <b64>
+        g_ar_cast  = nihil sebagai <b64>
+        g_ar_alok  = nihil sebagai <b64>
+        g_ar_ffi   = nihil sebagai <b64>
+        g_ar_lain  = nihil sebagai <b64>
+        g_ar_n     = 0
+    }
+}

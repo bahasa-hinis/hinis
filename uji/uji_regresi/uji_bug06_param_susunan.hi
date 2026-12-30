@@ -1,0 +1,79 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Gate BUG-06: param susunan lintas fungsi (ABI fat-pair utk param
+ * tanpa ukuran). Dulu: callee me-deref slot-0 blok mentah → SIGSEGV —
+ * termasuk stdproses::jalankan_status dari kode user (repro
+ * laporan/repro/bug06_jalankan_status_segv.hi). */
+butuh "std/stdio"
+butuh "std/stdproses"
+butuh "std/stdlingkungan"
+
+fs jumlah(a: [b64], n: b64) := b64 {
+     t: b64 = 0
+     i: b64 = 0
+    selagi i < n {
+        t = t + a[i]
+        i = i + 1
+    }
+    kembalikan t
+}
+
+/* Copy-out (paritas Gen2): tulisan callee harus terlihat pemanggil. */
+fs isi(a: [b64], n: b64) := kosong {
+     i: b64 = 0
+    selagi i < n {
+        a[i] = i + 1
+        i = i + 1
+    }
+}
+
+/* Penerusan param → param (rantai jalankan_status → _ptr_array_dari). */
+fs hitung_ulang(a: [b64], n: b64) := b64 {
+    kembalikan jumlah(a, n)
+}
+
+fs utama() := b64 {
+     a: [b64 :> 4]
+    a[0] = 10
+    a[1] = 20
+    a[2] = 30
+    a[3] = 40
+
+    jika jumlah(a, 4) != 100 { kembalikan 1 }
+    jika hitung_ulang(a, 4) != 100 { kembalikan 2 }
+
+     b: [b64 :> 3]
+    isi(b, 3)
+    jika b[0] != 1 || b[1] != 2 || b[2] != 3 { kembalikan 3 }
+
+    /* Skenario asli BUG-06: spawn proses dari kode user. */
+     argv: [rangkaian :> 8]
+    argv[0] = "/bin/echo"
+    argv[1] = "uji-bug06"
+
+     envp: [rangkaian :> 8]
+     rumah: rangkaian = stdlingkungan::rumah()
+    envp[0] = "HOME=%{rumah}"
+     path: rangkaian = stdlingkungan::ambil("PATH")
+    envp[1] = "PATH=%{path}"
+
+     rc: b64 = stdproses::jalankan_status("/bin/echo", argv, 2, envp, 2)
+    jika rc != 0 { kembalikan 4 }
+
+    stdio::cetak("bug06 ok\n")
+    kembalikan 0
+}

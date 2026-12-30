@@ -1,0 +1,1812 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Penganalisis leksikal Hinis: tokenisasi sumber, komentar, literal, serta tumpukan mode interpolasi %{...}. */
+
+butuh "std/stdperpus"
+butuh "std/stdrangkaian"
+butuh "std/stdformat"
+butuh "std/stdio"
+butuh "std/stdmemori"
+butuh "../ast/token"
+butuh "./lexer_kind"
+butuh "../diag/diag"
+butuh "../util/util"
+
+
+kekal MAX_LEXER_STACK_DEPTH: b64        = 32
+kekal MAKS_KEDALAMAN_INTERPOLASI: b64   = 15
+kekal MAKS_LITERAL_TEKS: b64            = 262144
+kekal MAKS_TOTAL_BYTE_LITERAL_TEKS: b64 = 1048576
+kekal UKURAN_STACK_SLOT: b64            = 8
+kekal UKURAN_STACK_BYTE: b64            = 256
+
+
+g_byte_literal_teks: b64 = 0
+
+
+enum LexerMode {
+    LEX_MODE_NORMAL,
+    LEX_MODE_STRING,
+    LEX_MODE_STRING_MULTI,
+    LEX_MODE_INTERPOLATION
+}
+
+
+struktur Lexer {
+    _file_name:             rangkaian,
+    _source:                rangkaian,
+    _source_len:            b64,
+    _pos:                   b64,
+    _line:                  b64,
+    _column:                b64,
+    _mode_stack:            [b64 :> 32],
+    _brace_depth_stack:     [b64 :> 32],
+    _mode_stack_top:        b64,
+    _save_modes:            [b64 :> 32],
+    _save_braces:           [b64 :> 32],
+    _diagnostic_count:      b64,
+    _diagnostic_capacity:   b64,
+    _fail_fast:             b64,
+    _silent_mode:           b64,
+    _stash_nilai:           rangkaian,
+    _stash_baris:           b64,
+    _stash_kolom:           b64,
+    _stash_tipe:            b64
+}
+
+
+struktur LexerState {
+    s_pos:                  b64,
+    s_line:                 b64,
+    s_column:               b64,
+    s_interpolation_pos:    b64,
+    s_mode_stack:           <b8>,
+    s_brace_depth_stack:    <b8>,
+    s_mode_stack_top:       b64
+}
+
+
+fs pastikan_stack_lexer(lexer: <Lexer>) := kosong {
+}
+
+
+fs mode_tulis(lexer: <Lexer>, i: b64, mode: LexerMode) := kosong {
+    riskan {
+        (*lexer)._mode_stack[i] = mode sebagai b64
+    }
+}
+
+
+fs brace_tulis(lexer: <Lexer>, i: b64, nilai: b64) := kosong {
+    riskan {
+        (*lexer)._brace_depth_stack[i] = nilai
+    }
+}
+
+
+fs brace_baca_i(lexer: <Lexer>, i: b64) := b64 {
+    riskan {
+        kembalikan (*lexer)._brace_depth_stack[i]
+    }
+
+    kembalikan 0
+}
+
+
+fs mode_baca(lexer: <Lexer>, i: b64) := b64 {
+    riskan {
+        kembalikan (*lexer)._mode_stack[i]
+    }
+
+    kembalikan 0
+}
+
+
+fs hitung_kedalaman_interpolasi(lexer: <Lexer>) := b64 {
+    n: b64 = 0
+    riskan {
+        i: b64 = 0
+        selagi i <= (*lexer)._mode_stack_top {
+            jika mode_baca(lexer, i) == (LEX_MODE_INTERPOLATION sebagai b64) {
+                n = n + 1
+            }
+            i = i + 1
+        }
+    }
+
+    kembalikan n
+}
+
+
+fs lexer_lapor_batas_interpolasi(lexer: <Lexer>) := kosong {
+    riskan {
+        berkas: rangkaian = (*lexer)._file_name
+        sumber: rangkaian = (*lexer)._source
+        baris: b64 = (*lexer)._line
+        kolom: b64 = (*lexer)._column
+        diag::diag_lapor(
+            util::KESALAHAN_PARSER,
+            berkas,
+            sumber,
+            baris,
+            kolom,
+            "kedalaman interpolasi melebihi batas 15 (string bersarang terlalu dalam)"
+        )
+        (*lexer)._fail_fast = 1
+    }
+}
+
+
+fs lexer_catat_literal_teks(
+    lexer: <Lexer>,
+    n:     b64,
+    line:  b64,
+    col:   b64
+) := bensal {
+    jika n > MAKS_LITERAL_TEKS {
+        riskan {
+            diag::diag_lapor(
+                util::KESALAHAN_PARSER,
+                (*lexer)._file_name,
+                (*lexer)._source,
+                line,
+                col,
+                "literal teks melebihi batas 262144 byte"
+            )
+            (*lexer)._fail_fast = 1
+        }
+
+        kembalikan salah
+    }
+    g_byte_literal_teks = g_byte_literal_teks + n
+    jika g_byte_literal_teks > MAKS_TOTAL_BYTE_LITERAL_TEKS {
+        riskan {
+            diag::diag_lapor(
+                util::KESALAHAN_PARSER,
+                (*lexer)._file_name,
+                (*lexer)._source,
+                line,
+                col,
+                "total literal teks melebihi batas 1048576 byte"
+            )
+            (*lexer)._fail_fast = 1
+        }
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs push_mode(lexer: <Lexer>, mode: LexerMode) := kosong {
+    riskan {
+        jika mode sebagai b64 == (LEX_MODE_INTERPOLATION sebagai b64) {
+            jika hitung_kedalaman_interpolasi(lexer) >= MAKS_KEDALAMAN_INTERPOLASI {
+                lexer_lapor_batas_interpolasi(lexer)
+
+                kembalikan
+            }
+        }
+        top: b64 = (*lexer)._mode_stack_top
+        jika top + 1 >= MAX_LEXER_STACK_DEPTH {
+            lexer_lapor_batas_interpolasi(lexer)
+
+            kembalikan
+        }
+        top = top + 1
+        (*lexer)._mode_stack_top = top
+        mode_tulis(lexer, top, mode)
+        brace_tulis(lexer, top, 0)
+    }
+}
+
+
+fs pop_mode(lexer: <Lexer>) := kosong {
+    riskan {
+        jika (*lexer)._mode_stack_top > 0 {
+            (*lexer)._mode_stack_top = (*lexer)._mode_stack_top - 1
+        }
+    }
+}
+
+
+fs brace_baca_top(lexer: <Lexer>) := b64 {
+    riskan {
+        kembalikan (*lexer)._brace_depth_stack[(*lexer)._mode_stack_top]
+    }
+
+    kembalikan 0
+}
+
+
+fs brace_tulis_top(lexer: <Lexer>, nilai: b64) := kosong {
+    riskan {
+        brace_tulis(lexer, (*lexer)._mode_stack_top, nilai)
+    }
+}
+
+
+fs string_has_interp(lexer: <Lexer>) := bensal {
+    riskan {
+        pos: b64 = (*lexer)._pos
+        nsrc: b64 = (*lexer)._source_len
+        selagi pos < nsrc {
+            ch: karakter = (*lexer)._source[pos]
+            jika ch == '"' {
+
+                kembalikan salah
+            }
+            jika ch == '\\' {
+                pos = pos + 2
+                lanjutkan
+            }
+            jika ch == '%' {
+                jika pos + 1 < nsrc {
+                    jika (*lexer)._source[pos + 1] == '{' {
+
+                        kembalikan benar
+                    }
+                }
+            }
+            pos = pos + 1
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs parse_simple_string(lexer: <Lexer>, line: b64, col: b64) := token::JenisToken {
+    start_pos: b64 = 0
+    src_len: b64 = 0
+    src_str: rangkaian = ""
+    riskan {
+        start_pos = (*lexer)._pos
+        src_len = (*lexer)._source_len
+        src_str = (*lexer)._source
+    }
+
+    cur_p: b64 = start_pos
+    ada_escape: bensal = salah
+    selagi cur_p < src_len {
+        ch: b8 = 0 sebagai b8
+        riskan {
+            ch = src_str[cur_p] sebagai b8
+        }
+        jika ch == ('"' sebagai b8) {
+            hentikan
+        }
+        jika ch == ('\\' sebagai b8) {
+            ada_escape = benar
+            hentikan
+        }
+        cur_p = cur_p + 1
+    }
+    jika ada_escape == salah && cur_p < src_len {
+
+        str_len: b64 = cur_p - start_pos
+        hasil_str: rangkaian = stdrangkaian::salin_subrangkaian(src_str, start_pos, str_len)
+        riskan {
+            (*lexer)._pos = cur_p + 1
+            (*lexer)._column = (*lexer)._column + str_len + 1
+        }
+        lexer_catat_literal_teks(lexer, str_len, line, col)
+
+        kembalikan lexer_stash_token(lexer, token::RANGKAIAN_KATA, hasil_str, line, col)
+    }
+
+    jika cur_p >= src_len {
+        diag::diag_lapor(
+            util::KESALAHAN_PARSER,
+            (*lexer)._file_name,
+            (*lexer)._source,
+            line,
+            col,
+            "rangkaian tidak ditutup — tidak ada '\"' penutup sebelum akhir berkas"
+        )
+        str_len_u: b64 = src_len - start_pos
+        jika str_len_u > MAKS_LITERAL_TEKS {
+            str_len_u = MAKS_LITERAL_TEKS
+        }
+        hasil_u: rangkaian = stdrangkaian::salin_subrangkaian(src_str, start_pos, str_len_u)
+        riskan {
+            (*lexer)._pos = src_len
+        }
+        lexer_catat_literal_teks(lexer, str_len_u, line, col)
+
+        kembalikan lexer_stash_token(lexer, token::RANGKAIAN_KATA, hasil_u, line, col)
+    }
+
+
+    max_alloc: b64 = src_len - start_pos + 1
+    jika max_alloc > MAKS_LITERAL_TEKS + 1 { max_alloc = MAKS_LITERAL_TEKS + 1 }
+    jika max_alloc < 16 { max_alloc = 16 }
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(max_alloc)
+    overflow: bensal = salah
+    selagi lexer_peek(lexer) != 0 sebagai karakter {
+        pc: karakter = lexer_peek(lexer)
+        jika pc == '"' {
+            lexer_advance(lexer)
+            hentikan
+        }
+        jika pc == '\\' {
+            lexer_advance(lexer)
+            esc: karakter = lexer_peek(lexer)
+            jika esc == 0 sebagai karakter {
+                hentikan
+            }
+            out_c: b8 = esc sebagai b8
+            jika esc == 'n' {
+                out_c = '\n' sebagai b8
+            } lain jika esc == 't' {
+                out_c = '\t' sebagai b8
+            } lain jika esc == 'r' {
+                out_c = '\r' sebagai b8
+            } lain jika esc == 'v' {
+                out_c = 11 sebagai b8
+            } lain jika esc == 'f' {
+                out_c = 12 sebagai b8
+            } lain jika esc == '"' || esc == '\\' || esc == '%' || esc == '{' || esc == '}' {
+                out_c = esc sebagai b8
+            } lain jika esc == '0' {
+                out_c = 0 sebagai b8
+            } lain jika esc == 'x' {
+                lexer_advance(lexer)
+                h1: karakter = lexer_peek(lexer)
+                hi: b64 = 0
+                jika h1 >= '0' && h1 <= '9' { hi = (h1 sebagai b64) - ('0' sebagai b64) }
+                lain jika h1 >= 'a' && h1 <= 'f' { hi = 10 + (h1 sebagai b64) - ('a' sebagai b64) }
+                lain jika h1 >= 'A' && h1 <= 'F' { hi = 10 + (h1 sebagai b64) - ('A' sebagai b64) }
+                lexer_advance(lexer)
+                h2: karakter = lexer_peek(lexer)
+                lo: b64 = 0
+                jika h2 >= '0' && h2 <= '9' { lo = (h2 sebagai b64) - ('0' sebagai b64) }
+                lain jika h2 >= 'a' && h2 <= 'f' { lo = 10 + (h2 sebagai b64) - ('a' sebagai b64) }
+                lain jika h2 >= 'A' && h2 <= 'F' { lo = 10 + (h2 sebagai b64) - ('A' sebagai b64) }
+                h1_ok: bensal = (h1 >= '0' && h1 <= '9') || (h1 >= 'a' && h1 <= 'f') || (h1 >= 'A' && h1 <= 'F')
+                h2_ok: bensal = (h2 >= '0' && h2 <= '9') || (h2 >= 'a' && h2 <= 'f') || (h2 >= 'A' && h2 <= 'F')
+                jika h1_ok == salah || h2_ok == salah {
+                    diag::diag_lapor(
+                        util::KESALAHAN_PARSER,
+                        (*lexer)._file_name,
+                        (*lexer)._source,
+                        line,
+                        col,
+                        "digit heksadesimal tidak valid setelah escape x"
+                    )
+                }
+                out_c = ((hi * 16 + lo) & 0xff) sebagai b8
+            } lainnya {
+                diag::diag_lapor(
+                    util::KESALAHAN_PARSER,
+                    (*lexer)._file_name,
+                    (*lexer)._source,
+                    (*lexer)._line,
+                    (*lexer)._column,
+                    "escape tak dikenal dalam rangkaian — gunakan n, t, r, xHH, atau escape kutip/garis miring"
+                )
+            }
+            jika pb.panjang + 1 < max_alloc {
+                stdformat::pembangun_tambah_b8(&pb, out_c)
+            } lainnya {
+                overflow = benar
+            }
+            lexer_advance(lexer)
+            lanjutkan
+        }
+        jika pb.panjang + 1 < max_alloc {
+            stdformat::pembangun_tambah_b8(&pb, pc sebagai b8)
+        } lainnya {
+            overflow = benar
+        }
+        lexer_advance(lexer)
+    }
+    jika overflow {
+        lexer_catat_literal_teks(lexer, MAKS_LITERAL_TEKS + 1, line, col)
+    } lainnya {
+        lexer_catat_literal_teks(lexer, pb.panjang, line, col)
+    }
+    hasil_str: rangkaian = stdformat::pembangun_ke_rangkaian(&pb)
+    stdformat::Pembangun_lepas(&pb)
+
+    kembalikan lexer_stash_token(lexer, token::RANGKAIAN_KATA, hasil_str, line, col)
+}
+
+
+fs lex_string_part(lexer: <Lexer>, line: b64, col: b64) := token::JenisToken {
+    start_pos: b64 = 0
+    src_len: b64 = 0
+    riskan {
+        start_pos = (*lexer)._pos
+        src_len = (*lexer)._source_len
+    }
+    max_alloc: b64 = src_len - start_pos + 1
+    jika max_alloc > MAKS_LITERAL_TEKS + 1 { max_alloc = MAKS_LITERAL_TEKS + 1 }
+    jika max_alloc < 16 { max_alloc = 16 }
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(max_alloc)
+    overflow: bensal = salah
+    selagi lexer_peek(lexer) != 0 sebagai karakter {
+        pc: karakter = lexer_peek(lexer)
+        jika pc == '"' {
+            hentikan
+        }
+        jika pc == '%' {
+            jika lexer_peek_next(lexer) == '{' {
+                hentikan
+            }
+        }
+        jika pc == '\\' {
+            lexer_advance(lexer)
+            esc: karakter = lexer_peek(lexer)
+            jika esc == 0 sebagai karakter {
+                hentikan
+            }
+            out_c: b8 = esc sebagai b8
+            jika esc == 'n' {
+                out_c = '\n' sebagai b8
+            } lain jika esc == 't' {
+                out_c = '\t' sebagai b8
+            } lain jika esc == 'r' {
+                out_c = '\r' sebagai b8
+            } lain jika esc == 'v' {
+                out_c = 11 sebagai b8
+            } lain jika esc == 'f' {
+                out_c = 12 sebagai b8
+            } lain jika esc == '"' || esc == '\\' || esc == '%' || esc == '{' || esc == '}' {
+                out_c = esc sebagai b8
+            } lain jika esc == '0' {
+                out_c = 0 sebagai b8
+            } lain jika esc == 'x' {
+                lexer_advance(lexer)
+                h1: karakter = lexer_peek(lexer)
+                hi: b64 = 0
+                jika h1 >= '0' && h1 <= '9' { hi = (h1 sebagai b64) - ('0' sebagai b64) }
+                lain jika h1 >= 'a' && h1 <= 'f' { hi = 10 + (h1 sebagai b64) - ('a' sebagai b64) }
+                lain jika h1 >= 'A' && h1 <= 'F' { hi = 10 + (h1 sebagai b64) - ('A' sebagai b64) }
+                lexer_advance(lexer)
+                h2: karakter = lexer_peek(lexer)
+                lo: b64 = 0
+                jika h2 >= '0' && h2 <= '9' { lo = (h2 sebagai b64) - ('0' sebagai b64) }
+                lain jika h2 >= 'a' && h2 <= 'f' { lo = 10 + (h2 sebagai b64) - ('a' sebagai b64) }
+                lain jika h2 >= 'A' && h2 <= 'F' { lo = 10 + (h2 sebagai b64) - ('A' sebagai b64) }
+                h1_ok: bensal = (h1 >= '0' && h1 <= '9') || (h1 >= 'a' && h1 <= 'f') || (h1 >= 'A' && h1 <= 'F')
+                h2_ok: bensal = (h2 >= '0' && h2 <= '9') || (h2 >= 'a' && h2 <= 'f') || (h2 >= 'A' && h2 <= 'F')
+                jika h1_ok == salah || h2_ok == salah {
+                    diag::diag_lapor(
+                        util::KESALAHAN_PARSER,
+                        (*lexer)._file_name,
+                        (*lexer)._source,
+                        line,
+                        col,
+                        "digit heksadesimal tidak valid setelah escape x"
+                    )
+                }
+                out_c = ((hi * 16 + lo) & 0xff) sebagai b8
+            } lainnya {
+                diag::diag_lapor(
+                    util::KESALAHAN_PARSER,
+                    (*lexer)._file_name,
+                    (*lexer)._source,
+                    (*lexer)._line,
+                    (*lexer)._column,
+                    "escape tak dikenal dalam rangkaian — gunakan n, t, r, xHH, atau escape kutip/garis miring"
+                )
+            }
+            jika pb.panjang + 1 < max_alloc {
+                stdformat::pembangun_tambah_b8(&pb, out_c)
+            } lainnya {
+                overflow = benar
+            }
+            lexer_advance(lexer)
+            lanjutkan
+        }
+        jika pb.panjang + 1 < max_alloc {
+            stdformat::pembangun_tambah_b8(&pb, pc sebagai b8)
+        } lainnya {
+            overflow = benar
+        }
+        lexer_advance(lexer)
+    }
+    jika overflow {
+        lexer_catat_literal_teks(lexer, MAKS_LITERAL_TEKS + 1, line, col)
+    } lainnya {
+        lexer_catat_literal_teks(lexer, pb.panjang, line, col)
+    }
+    hasil_part: rangkaian = stdformat::pembangun_ke_rangkaian(&pb)
+    stdformat::Pembangun_lepas(&pb)
+
+    kembalikan lexer_stash_token(lexer, token::BAGIAN_RANGKAIAN, hasil_part, line, col)
+}
+
+
+/* Menangani literal string termasuk transisi ke mode interpolasi %{...}. */
+fs lex_string_mode(lexer: <Lexer>, line: b64, col: b64) := token::JenisToken {
+    jika lexer_peek(lexer) == '"' {
+        lexer_advance(lexer)
+        pop_mode(lexer)
+
+        kembalikan lexer_stash_token(lexer, token::RANGKAIAN_KATA, "", line, col)
+    }
+    jika lexer_peek(lexer) == '%' {
+        jika lexer_peek_next(lexer) == '{' {
+            lexer_advance(lexer)
+            lexer_advance(lexer)
+            push_mode(lexer, LEX_MODE_INTERPOLATION)
+            brace_tulis_top(lexer, 1)
+
+            kembalikan lexer_stash_token(lexer, token::INTERPOLASI, "", line, col)
+        }
+    }
+
+    kembalikan lex_string_part(lexer, line, col)
+}
+
+
+fs lexer_init(lexer: <Lexer>, file_name: rangkaian, source: rangkaian) := kosong {
+    jika source == "" || file_name == "" {
+        stdio::keluar(benar)
+    }
+    riskan {
+        (*lexer)._file_name = file_name
+        (*lexer)._source = source
+        (*lexer)._source_len = source.panjang()
+        (*lexer)._pos = 0
+        (*lexer)._line = 1
+        (*lexer)._column = 1
+        pastikan_stack_lexer(lexer)
+        (*lexer)._mode_stack_top = 0
+        mode_tulis(lexer, 0, LEX_MODE_NORMAL)
+        brace_tulis(lexer, 0, 0)
+        (*lexer)._diagnostic_count = 0
+        (*lexer)._diagnostic_capacity = 0
+        (*lexer)._fail_fast = 0
+        (*lexer)._silent_mode = 0
+        (*lexer)._stash_nilai = ""
+        (*lexer)._stash_baris = 0
+        (*lexer)._stash_kolom = 0
+        (*lexer)._stash_tipe = 0
+    }
+    g_byte_literal_teks = 0
+}
+
+
+fs lexer_lepas(lexer: <Lexer>) := kosong {
+    jika lexer == (nihil sebagai <Lexer>) {
+        kembalikan
+    }
+    riskan {
+        (*lexer)._mode_stack_top = 0
+    }
+}
+
+
+fs lexer_peek(lexer: <Lexer>) := karakter {
+    riskan {
+        pos: b64 = (*lexer)._pos
+        jika pos >= (*lexer)._source_len {
+
+            kembalikan 0 sebagai karakter
+        }
+        s_ptr: <b8> = (*lexer)._source sebagai <b8>
+
+        kembalikan (*(s_ptr + pos)) sebagai karakter
+    }
+}
+
+
+fs lexer_peek_next(lexer: <Lexer>) := karakter {
+    riskan {
+        p: b64 = (*lexer)._pos + 1
+        jika p >= (*lexer)._source_len {
+
+            kembalikan 0 sebagai karakter
+        }
+        s_ptr: <b8> = (*lexer)._source sebagai <b8>
+
+        kembalikan (*(s_ptr + p)) sebagai karakter
+    }
+}
+
+
+fs lexer_advance(lexer: <Lexer>) := karakter {
+    riskan {
+        pos: b64 = (*lexer)._pos
+        jika pos >= (*lexer)._source_len {
+
+            kembalikan 0 sebagai karakter
+        }
+        s_ptr: <b8> = (*lexer)._source sebagai <b8>
+        c: karakter = (*(s_ptr + pos)) sebagai karakter
+        (*lexer)._pos = pos + 1
+        jika c == '\n' {
+            (*lexer)._line = (*lexer)._line + 1
+            (*lexer)._column = 1
+        } lainnya {
+            (*lexer)._column = (*lexer)._column + 1
+        }
+
+        kembalikan c
+    }
+}
+
+
+fs apakah_digit_angka(c: karakter, basis: b64) := bensal {
+    jika basis == 2 {
+        jika c == '0' { kembalikan benar }
+        jika c == '1' { kembalikan benar }
+
+        kembalikan salah
+    }
+    jika basis == 8 {
+        jika c >= '0' {
+            jika c <= '7' {
+
+                kembalikan benar
+            }
+        }
+
+        kembalikan salah
+    }
+    jika basis == 16 {
+        jika c >= '0' {
+            jika c <= '9' {
+
+                kembalikan benar
+            }
+        }
+        jika c >= 'a' {
+            jika c <= 'f' {
+
+                kembalikan benar
+            }
+        }
+        jika c >= 'A' {
+            jika c <= 'F' {
+
+                kembalikan benar
+            }
+        }
+
+        kembalikan salah
+    }
+
+    kembalikan stdperpus::iniangka(c)
+}
+
+
+fs lexer_parse_angka(lexer: <Lexer>, line: b64, col: b64) := token::JenisToken {
+    riskan {
+        start: b64 = (*lexer)._pos
+        basis: b64 = 10
+        last_us: bensal = salah
+        has_dot: bensal = salah
+        has_exp: bensal = salah
+        leading_dot: bensal = salah
+        jika lexer_peek(lexer) == '.' {
+            leading_dot = benar
+        }
+
+        jika lexer_peek(lexer) == '0' {
+            nx: karakter = lexer_peek_next(lexer)
+            jika nx == 'b' {
+                basis = 2
+                lexer_advance(lexer)
+                lexer_advance(lexer)
+            } lain jika nx == 'B' {
+                basis = 2
+                lexer_advance(lexer)
+                lexer_advance(lexer)
+            } lain jika nx == 'x' {
+                basis = 16
+                lexer_advance(lexer)
+                lexer_advance(lexer)
+            } lain jika nx == 'X' {
+                basis = 16
+                lexer_advance(lexer)
+                lexer_advance(lexer)
+            } lain jika nx == 'o' {
+                basis = 8
+                lexer_advance(lexer)
+                lexer_advance(lexer)
+            } lain jika nx == 'O' {
+                basis = 8
+                lexer_advance(lexer)
+                lexer_advance(lexer)
+            }
+        }
+
+        jika basis != 10 && apakah_digit_angka(lexer_peek(lexer), basis) == salah {
+            diag::diag_lapor(
+                util::KESALAHAN_PARSER,
+                (*lexer)._file_name,
+                (*lexer)._source,
+                line,
+                col,
+                "digit hilang setelah prefiks angka (0x/0b/0o)"
+            )
+
+            kembalikan token::TIDAK_VALID
+        }
+        jalan_angka: b64 = 1
+        selagi jalan_angka != 0 {
+            c: karakter = lexer_peek(lexer)
+            jika c == 0 sebagai karakter {
+                jalan_angka = 0
+            } lain jika c == '_' {
+                jika last_us {
+                    diag::diag_lapor(
+                        util::KESALAHAN_PARSER,
+                        (*lexer)._file_name,
+                        (*lexer)._source,
+                        line,
+                        col,
+                        "garis bawah ganda dalam literal angka"
+                    )
+
+                    kembalikan token::TIDAK_VALID
+                }
+                last_us = benar
+                lexer_advance(lexer)
+            } lain jika apakah_digit_angka(c, basis) {
+                last_us = salah
+                lexer_advance(lexer)
+            } lain jika c == '.' {
+                last_us = salah
+                jika basis != 10 {
+                    jalan_angka = 0
+                } lain jika lexer_peek_next(lexer) == '.' {
+                    jalan_angka = 0
+                } lain jika has_dot {
+                    jika leading_dot {
+                        jalan_angka = 0
+                    } lainnya {
+
+                        kembalikan token::TIDAK_VALID
+                    }
+                } lainnya {
+                    has_dot = benar
+                    lexer_advance(lexer)
+                }
+            } lain jika c == 'e' {
+                last_us = salah
+                jika basis != 10 {
+                    jalan_angka = 0
+                } lain jika has_exp {
+
+                    kembalikan token::TIDAK_VALID
+                } lainnya {
+                    has_exp = benar
+                    lexer_advance(lexer)
+                    es: karakter = lexer_peek(lexer)
+                    jika es == '+' {
+                        lexer_advance(lexer)
+                    } lain jika es == '-' {
+                        lexer_advance(lexer)
+                    }
+                    jika stdperpus::iniangka(lexer_peek(lexer)) == salah {
+                        diag::diag_lapor(
+                            util::KESALAHAN_PARSER,
+                            (*lexer)._file_name,
+                            (*lexer)._source,
+                            line,
+                            col,
+                            "digit hilang setelah eksponen"
+                        )
+
+                        kembalikan token::TIDAK_VALID
+                    }
+                    selagi stdperpus::iniangka(lexer_peek(lexer)) {
+                        lexer_advance(lexer)
+                    }
+                }
+            } lain jika c == 'E' {
+                last_us = salah
+                jika basis != 10 {
+                    jalan_angka = 0
+                } lain jika has_exp {
+
+                    kembalikan token::TIDAK_VALID
+                } lainnya {
+                    has_exp = benar
+                    lexer_advance(lexer)
+                    es2: karakter = lexer_peek(lexer)
+                    jika es2 == '+' {
+                        lexer_advance(lexer)
+                    } lain jika es2 == '-' {
+                        lexer_advance(lexer)
+                    }
+                    jika stdperpus::iniangka(lexer_peek(lexer)) == salah {
+
+                        kembalikan token::TIDAK_VALID
+                    }
+                    selagi stdperpus::iniangka(lexer_peek(lexer)) {
+                        lexer_advance(lexer)
+                    }
+                }
+            } lainnya {
+                jalan_angka = 0
+            }
+        }
+
+        jika last_us {
+            diag::diag_lapor(
+                util::KESALAHAN_PARSER,
+                (*lexer)._file_name,
+                (*lexer)._source,
+                line,
+                col,
+                "garis bawah di akhir literal angka"
+            )
+
+            kembalikan token::TIDAK_VALID
+        }
+        len: b64 = (*lexer)._pos - start
+        jika len <= 0 {
+
+            kembalikan token::TIDAK_VALID
+        }
+        teks: rangkaian = stdrangkaian::salin_subrangkaian((*lexer)._source, start, len)
+
+        kembalikan lexer_stash_token(lexer, token::ANGKA, teks, line, col)
+    }
+
+    kembalikan token::TIDAK_VALID
+}
+
+
+/* Melewati spasi serta komentar baris dan komentar blok (non-bersarang). */
+fs skip_ws_komentar(lexer: <Lexer>) := kosong {
+    riskan {
+        s_ptr: <b8> = (*lexer)._source sebagai <b8>
+        pos: b64 = (*lexer)._pos
+        nsrc: b64 = (*lexer)._source_len
+        line: b64 = (*lexer)._line
+        col: b64 = (*lexer)._column
+
+        selagi pos < nsrc {
+            c: b8 = *(s_ptr + pos)
+            jika c == (' ' sebagai b8) || c == ('\t' sebagai b8) || c == ('\r' sebagai b8) {
+                pos = pos + 1
+                col = col + 1
+            } lain jika c == ('/' sebagai b8) && pos + 1 < nsrc && *(s_ptr + pos + 1) == ('/' sebagai b8) {
+                pos = pos + 2
+                col = col + 2
+                selagi pos < nsrc && *(s_ptr + pos) != ('\n' sebagai b8) {
+                    pos = pos + 1
+                    col = col + 1
+                }
+            } lain jika c == ('/' sebagai b8) && pos + 1 < nsrc && *(s_ptr + pos + 1) == ('*' sebagai b8) {
+                buka_baris: b64 = line
+                buka_kolom: b64 = col
+                pos = pos + 2
+                col = col + 2
+                ditutup: bensal = salah
+                selagi pos + 1 < nsrc {
+                    cb: b8 = *(s_ptr + pos)
+                    jika cb == ('\n' sebagai b8) {
+                        line = line + 1
+                        col = 1
+                        pos = pos + 1
+                    } lain jika cb == ('*' sebagai b8) && *(s_ptr + pos + 1) == ('/' sebagai b8) {
+                        pos = pos + 2
+                        col = col + 2
+                        ditutup = benar
+                        hentikan
+                    } lainnya {
+                        pos = pos + 1
+                        col = col + 1
+                    }
+                }
+                jika ditutup == salah {
+                    diag::diag_lapor(
+                        util::KESALAHAN_PARSER,
+                        (*lexer)._file_name,
+                        (*lexer)._source,
+                        buka_baris,
+                        buka_kolom,
+                        "komentar blok tidak ditutup — tidak ada '*/' sebelum akhir berkas"
+                    )
+                }
+            } lainnya {
+                hentikan
+            }
+        }
+        (*lexer)._pos = pos
+        (*lexer)._line = line
+        (*lexer)._column = col
+    }
+}
+
+
+fs apakah_huruf_id(c: karakter) := bensal {
+    jika stdperpus::inihuruf(c) {
+
+        kembalikan benar
+    }
+    jika c == '_' {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs apakah_lanjut_id(c: karakter) := bensal {
+    jika apakah_huruf_id(c) {
+
+        kembalikan benar
+    }
+    jika stdperpus::iniangka(c) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs kata_ke_token(teks: rangkaian) := token::JenisToken {
+    jika lexer_kind::lexer_adalah_kata_kunci(teks) {
+
+        kembalikan token::KATA_KUNCI
+    }
+
+    kembalikan token::PENGENAL
+}
+
+
+fs coba_maju_setelah_lain(lexer: <Lexer>) := b64 {
+    saved_pos: b64 = 0
+    saved_line: b64 = 0
+    saved_col: b64 = 0
+    teks2: rangkaian = nihil sebagai rangkaian
+    riskan {
+        saved_pos = (*lexer)._pos
+        saved_line = (*lexer)._line
+        saved_col = (*lexer)._column
+    }
+    skip_ws2: b64 = 1
+    selagi skip_ws2 != 0 {
+        pos_s: b64 = 0
+        riskan {
+            pos_s = (*lexer)._pos
+        }
+        skip_ws_komentar(lexer)
+        pos_e: b64 = 0
+        riskan {
+            pos_e = (*lexer)._pos
+        }
+        jika pos_e == pos_s {
+            skip_ws2 = 0
+        }
+    }
+    jika apakah_huruf_id(lexer_peek(lexer)) == salah {
+        riskan {
+            (*lexer)._pos = saved_pos
+            (*lexer)._line = saved_line
+            (*lexer)._column = saved_col
+        }
+
+        kembalikan 0
+    }
+    start2: b64 = 0
+    len2: b64 = 0
+    riskan {
+        start2 = (*lexer)._pos
+    }
+    selagi apakah_lanjut_id(lexer_peek(lexer)) {
+        lexer_advance(lexer)
+    }
+    riskan {
+        len2 = (*lexer)._pos - start2
+        teks2 = stdrangkaian::salin_subrangkaian((*lexer)._source, start2, len2)
+    }
+    jika stdrangkaian::erangkaian(teks2, "jika") {
+
+        kembalikan 1
+    }
+    riskan {
+        (*lexer)._pos = saved_pos
+        (*lexer)._line = saved_line
+        (*lexer)._column = saved_col
+    }
+
+    kembalikan 0
+}
+
+
+fs lexer_stash_token(lexer: <Lexer>, tipe: token::JenisToken, nilai: rangkaian, baris: b64, kolom: b64) := token::JenisToken {
+    riskan {
+        (*lexer)._stash_nilai = stdrangkaian::salin_rangkaian(nilai)
+        (*lexer)._stash_baris = baris
+        (*lexer)._stash_kolom = kolom
+        (*lexer)._stash_tipe = tipe sebagai b64
+    }
+
+    kembalikan tipe
+}
+
+
+fs lexer_next_token_nilai(lexer: <Lexer>) := rangkaian {
+    riskan {
+
+        kembalikan (*lexer)._stash_nilai
+    }
+
+    kembalikan ""
+}
+
+
+fs lexer_next_token_baris(lexer: <Lexer>) := b64 {
+    riskan {
+
+        kembalikan (*lexer)._stash_baris
+    }
+
+    kembalikan 0
+}
+
+
+fs lexer_next_token_kolom(lexer: <Lexer>) := b64 {
+    riskan {
+
+        kembalikan (*lexer)._stash_kolom
+    }
+
+    kembalikan 0
+}
+
+
+fs lexer_next_token_tipe_stash(lexer: <Lexer>) := b64 {
+    riskan {
+
+        kembalikan (*lexer)._stash_tipe
+    }
+
+    kembalikan 0
+}
+
+
+fs lexer_next_token_tipe(lexer: <Lexer>) := token::JenisToken {
+    riskan {
+        jika (*lexer)._fail_fast != 0 {
+
+            kembalikan lexer_stash_token(lexer, token::AKHIR_BERKAS, "eof", (*lexer)._line, (*lexer)._column)
+        }
+        skip_ws_komentar(lexer)
+
+        line: b64 = (*lexer)._line
+        col: b64 = (*lexer)._column
+
+        cur_mode: b64 = mode_baca(lexer, (*lexer)._mode_stack_top)
+
+        jika cur_mode == (LEX_MODE_INTERPOLATION sebagai b64) {
+            pc_i: karakter = lexer_peek(lexer)
+            jika pc_i == '{' {
+                brace_tulis_top(lexer, brace_baca_top(lexer) + 1)
+            }
+            jika pc_i == '}' {
+                d: b64 = brace_baca_top(lexer) - 1
+                brace_tulis_top(lexer, d)
+                jika d == 0 {
+
+                    lexer_advance(lexer)
+                    pop_mode(lexer)
+
+                    kembalikan lex_string_mode(lexer, (*lexer)._line, (*lexer)._column)
+                }
+            }
+        }
+
+        jika cur_mode == (LEX_MODE_STRING sebagai b64) {
+
+            kembalikan lex_string_mode(lexer, line, col)
+        }
+
+        c: karakter = lexer_peek(lexer)
+
+        jika c == 0 sebagai karakter {
+
+            kembalikan lexer_stash_token(lexer, token::AKHIR_BERKAS, "eof", line, col)
+        }
+
+        jika c == '\n' {
+            lexer_advance(lexer)
+
+            kembalikan lexer_stash_token(lexer, token::BARIS_BARU, "nl", line, col)
+        }
+
+        jika apakah_huruf_id(c) {
+            start: b64 = (*lexer)._pos
+            pos_cur: b64 = start
+            s_ptr: <b8> = (*lexer)._source sebagai <b8>
+            nsrc_id: b64 = (*lexer)._source_len
+            selagi pos_cur < nsrc_id {
+                ch_id: b8 = *(s_ptr + pos_cur)
+                jika (ch_id >= ('a' sebagai b8) && ch_id <= ('z' sebagai b8)) ||
+                     (ch_id >= ('A' sebagai b8) && ch_id <= ('Z' sebagai b8)) ||
+                     (ch_id >= ('0' sebagai b8) && ch_id <= ('9' sebagai b8)) ||
+                     ch_id == ('_' sebagai b8) {
+                    pos_cur = pos_cur + 1
+                } lainnya {
+                    hentikan
+                }
+            }
+            len: b64 = pos_cur - start
+            (*lexer)._pos = pos_cur
+            (*lexer)._column = (*lexer)._column + len
+
+            is_lain: bensal = salah
+            jika len == 4 {
+                jika *(s_ptr + start) == ('l' sebagai b8) &&
+                     *(s_ptr + start + 1) == ('a' sebagai b8) &&
+                     *(s_ptr + start + 2) == ('i' sebagai b8) &&
+                     *(s_ptr + start + 3) == ('n' sebagai b8) {
+                    is_lain = benar
+                }
+            }
+            is_lainnya: bensal = salah
+            jika len == 7 {
+                jika *(s_ptr + start) == ('l' sebagai b8) &&
+                     *(s_ptr + start + 1) == ('a' sebagai b8) &&
+                     *(s_ptr + start + 2) == ('i' sebagai b8) &&
+                     *(s_ptr + start + 3) == ('n' sebagai b8) &&
+                     *(s_ptr + start + 4) == ('n' sebagai b8) &&
+                     *(s_ptr + start + 5) == ('y' sebagai b8) &&
+                     *(s_ptr + start + 6) == ('a' sebagai b8) {
+                    is_lainnya = benar
+                }
+            }
+            jika is_lain {
+                jika coba_maju_setelah_lain(lexer) == 1 {
+
+                    kembalikan lexer_stash_token(lexer,
+                        token::KATA_KUNCI,
+                        "lain jika",
+                        line,
+                        col
+                    )
+                }
+            }
+            jika is_lainnya {
+                jika coba_maju_setelah_lain(lexer) == 1 {
+                    riskan {
+                        diag::diag_lapor(
+                            util::KESALAHAN_PARSER,
+                            (*lexer)._file_name,
+                            (*lexer)._source,
+                            line,
+                            col,
+                            "diharapkan 'lain' sebelum 'jika' pada rantai 'lain jika'"
+                        )
+                        (*lexer)._fail_fast = 1
+                    }
+                }
+            }
+            teks: rangkaian = stdrangkaian::salin_subrangkaian((*lexer)._source, start, len)
+            tipe: token::JenisToken = kata_ke_token(teks)
+
+            kembalikan lexer_stash_token(lexer, tipe, teks, line, col)
+        }
+
+        jika stdperpus::iniangka(c) {
+
+            kembalikan lexer_parse_angka(lexer, line, col)
+        }
+        jika c == '.' {
+            jika stdperpus::iniangka(lexer_peek_next(lexer)) {
+
+                kembalikan lexer_parse_angka(lexer, line, col)
+            }
+        }
+
+        lexer_advance(lexer)
+
+        jika c == '(' {
+
+            kembalikan lexer_stash_token(lexer, token::KURUNG_BUKA, "(", line, col)
+        }
+        jika c == ')' {
+
+            kembalikan lexer_stash_token(lexer, token::KURUNG_TUTUP, ")", line, col)
+        }
+        jika c == '{' {
+
+            kembalikan lexer_stash_token(lexer, token::KURUNG_KURAWAL_BUKA, "{", line, col)
+        }
+        jika c == '}' {
+
+            kembalikan lexer_stash_token(lexer, token::KURUNG_KURAWAL_TUTUP, "}", line, col)
+        }
+        jika c == '[' {
+
+            kembalikan lexer_stash_token(lexer, token::KURUNG_SIKU_BUKA, "[", line, col)
+        }
+        jika c == ']' {
+
+            kembalikan lexer_stash_token(lexer, token::KURUNG_SIKU_TUTUP, "]", line, col)
+        }
+        jika c == ',' {
+
+            kembalikan lexer_stash_token(lexer, token::KOMA, ",", line, col)
+        }
+        jika c == ';' {
+
+            kembalikan lexer_stash_token(lexer, token::TIDAK_VALID, ";", line, col)
+        }
+        jika c == '+' {
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::TAMBAH_SAMA, "+=", line, col)
+            }
+            kembalikan lexer_stash_token(lexer, token::TAMBAH, "+", line, col)
+        }
+        jika c == '-' {
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::KURANG_SAMA, "-=", line, col)
+            }
+            jika lexer_peek(lexer) == '>' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::PANAH, "->", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::KURANG, "-", line, col)
+        }
+        jika c == '*' {
+            jika lexer_peek(lexer) == '*' {
+                nsrc: b64 = (*lexer)._source_len
+                pos: b64 = (*lexer)._pos
+                jika pos + 1 < nsrc {
+                    jika (*lexer)._source[pos + 1] == '*' {
+                        lexer_advance(lexer)
+                        lexer_advance(lexer)
+
+                        kembalikan lexer_stash_token(lexer, token::WILDCARD, "***", line, col)
+                    }
+                }
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::PANGKAT, "**", line, col)
+            }
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::KALI_SAMA, "*=", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::KALI, "*", line, col)
+        }
+        jika c == '/' {
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::BAGI_SAMA, "/=", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::BAGI, "/", line, col)
+        }
+        jika c == '%' {
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::MODULO_SAMA, "%=", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::MODULO, "%", line, col)
+        }
+        jika c == '$' {
+
+            kembalikan lexer_stash_token(lexer, token::DOLLAR, "$", line, col)
+        }
+        jika c == '=' {
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::SAMA_PERSIS, "==", line, col)
+            }
+            jika lexer_peek(lexer) == '>' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::PANAH_GANDA, "=>", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::SAMA_DENGAN, "=", line, col)
+        }
+        jika c == '!' {
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::TIDAK_SAMA, "!=", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::TIDAK, "!", line, col)
+        }
+        jika c == '<' {
+            pk_lt: karakter = lexer_peek(lexer)
+            jika pk_lt == ':' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::LEBIH_KECIL_TITIK_DUA, "<:", line, col)
+            }
+            jika pk_lt == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::LEBIH_KECIL_SAMA, "<=", line, col)
+            }
+            jika pk_lt == '-' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::KIRIM, "<-", line, col)
+            }
+            jika pk_lt == '<' {
+                lexer_advance(lexer)
+                jika lexer_peek(lexer) == '=' {
+                    lexer_advance(lexer)
+
+                    kembalikan lexer_stash_token(lexer, token::GESER_KIRI_SAMA, "<<=", line, col)
+                }
+
+                kembalikan lexer_stash_token(lexer, token::GESER_KIRI, "<<", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::LEBIH_KECIL, "<", line, col)
+        }
+        jika c == '>' {
+            pk_gt: karakter = lexer_peek(lexer)
+            jika pk_gt == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::LEBIH_BESAR_SAMA, ">=", line, col)
+            }
+            jika pk_gt == '>' {
+                lexer_advance(lexer)
+                jika lexer_peek(lexer) == '=' {
+                    lexer_advance(lexer)
+
+                    kembalikan lexer_stash_token(lexer, token::GESER_KANAN_SAMA, ">>=", line, col)
+                }
+
+                kembalikan lexer_stash_token(lexer, token::GESER_KANAN, ">>", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::LEBIH_BESAR, ">", line, col)
+        }
+        jika c == '.' {
+            jika lexer_peek(lexer) == '.' {
+                lexer_advance(lexer)
+                jika lexer_peek(lexer) == '=' {
+                    lexer_advance(lexer)
+
+                    kembalikan lexer_stash_token(lexer, token::TITIK_TITIK_SAMA, "..=", line, col)
+                }
+
+                kembalikan lexer_stash_token(lexer, token::TITIK_TITIK, "..", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::TITIK, ".", line, col)
+        }
+        jika c == '?' {
+            jika lexer_peek(lexer) == '?' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::TANYA_GANDA, "??", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::TANYA, "?", line, col)
+        }
+        jika c == '@' {
+            jika lexer_peek(lexer) == '@' {
+                lexer_advance(lexer)
+                id_start: b64 = (*lexer)._pos
+                selagi apakah_lanjut_id(lexer_peek(lexer)) {
+                    lexer_advance(lexer)
+                }
+                id_len: b64 = (*lexer)._pos - id_start
+                teks_at: rangkaian = stdrangkaian::salin_subrangkaian((*lexer)._source, id_start, id_len)
+                jika stdrangkaian::erangkaian(teks_at, "jika") {
+
+                    kembalikan lexer_stash_token(lexer, token::CTE_JIKA, "@@jika", line, col)
+                }
+                jika stdrangkaian::erangkaian(teks_at, "lainjika") {
+
+                    kembalikan lexer_stash_token(lexer, token::CTE_JIKA, "@@lainjika", line, col)
+                }
+                jika stdrangkaian::erangkaian(teks_at, "lainnya") {
+
+                    kembalikan lexer_stash_token(lexer, token::CTE_JIKA, "@@lainnya", line, col)
+                }
+
+                kembalikan lexer_stash_token(lexer, token::TIDAK_VALID, "@@", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::TIDAK_VALID, "@", line, col)
+        }
+        jika c == '#' {
+            jika lexer_peek(lexer) == '#' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::TIDAK_VALID, "##", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::TIDAK_VALID, "#", line, col)
+        }
+        jika c == ':' {
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::TITIK_DUA_SAMA, ":=", line, col)
+            }
+            jika lexer_peek(lexer) == ':' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::TITIK_DUA_GANDA, "::", line, col)
+            }
+            jika lexer_peek(lexer) == '>' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::TITIK_DUA_PANAH, ":>", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::TITIK_DUA, ":", line, col)
+        }
+        jika c == '|' {
+            jika lexer_peek(lexer) == '|' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::LOGIKA_ATAU, "||", line, col)
+            }
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::ATAU_SAMA, "|=", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::BIT_ATAU, "|", line, col)
+        }
+        jika c == '&' {
+            jika lexer_peek(lexer) == '&' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::LOGIKA_DAN, "&&", line, col)
+            }
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::DAN_SAMA, "&=", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::DAN, "&", line, col)
+        }
+        jika c == '^' {
+            jika lexer_peek(lexer) == '=' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::XOR_SAMA, "^=", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::XOR, "^", line, col)
+        }
+        jika c == '~' {
+            jika lexer_peek(lexer) == '\\' {
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::BIT_BALIK, "~\\", line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::BIT_TIDAK, "~", line, col)
+        }
+        jika c == '"' {
+            nsrc: b64 = (*lexer)._source_len
+            pos0: b64 = (*lexer)._pos
+            jika pos0 + 1 < nsrc {
+                jika (*lexer)._source[pos0] == '"' {
+                    jika pos0 + 2 <= nsrc {
+                        jika (*lexer)._source[pos0 + 1] == '"' {
+                            lexer_advance(lexer)
+                            lexer_advance(lexer)
+                            max_alloc_r: b64 = nsrc - (*lexer)._pos + 1
+                            jika max_alloc_r > MAKS_LITERAL_TEKS + 1 { max_alloc_r = MAKS_LITERAL_TEKS + 1 }
+                            jika max_alloc_r < 16 { max_alloc_r = 16 }
+                            pb_r: stdformat::Pembangun = stdformat::buat_pembangun(max_alloc_r)
+                            overflow_r: bensal = salah
+                            selagi (*lexer)._pos + 2 < nsrc {
+                                p: b64 = (*lexer)._pos
+                                jika (*lexer)._source[p] == '"' {
+                                    jika (*lexer)._source[p + 1] == '"' {
+                                        jika (*lexer)._source[p + 2] == '"' {
+                                            hentikan
+                                        }
+                                    }
+                                }
+                                ch: karakter = lexer_peek(lexer)
+                                jika pb_r.panjang + 1 < max_alloc_r {
+                                    stdformat::pembangun_tambah_b8(&pb_r, ch sebagai b8)
+                                } lainnya {
+                                    overflow_r = benar
+                                }
+                                lexer_advance(lexer)
+                            }
+                            jika (*lexer)._pos + 2 < nsrc {
+                                lexer_advance(lexer)
+                                lexer_advance(lexer)
+                                lexer_advance(lexer)
+                            }
+                            jika overflow_r {
+                                lexer_catat_literal_teks(lexer, MAKS_LITERAL_TEKS + 1, line, col)
+                            } lainnya {
+                                lexer_catat_literal_teks(lexer, pb_r.panjang, line, col)
+                            }
+                            hasil_raw: rangkaian = stdformat::pembangun_ke_rangkaian(&pb_r)
+                            stdformat::Pembangun_lepas(&pb_r)
+
+                            kembalikan lexer_stash_token(lexer, token::RANGKAIAN_KATA, hasil_raw, line, col)
+                        }
+                    }
+                }
+            }
+            jika string_has_interp(lexer) {
+                push_mode(lexer, LEX_MODE_STRING)
+
+                kembalikan lex_string_mode(lexer, line, col)
+            }
+
+            kembalikan parse_simple_string(lexer, line, col)
+        }
+        jika c == '\'' {
+            out_c: b8 = 0 sebagai b8
+            ok: bensal = salah
+            pc: karakter = lexer_peek(lexer)
+            jika pc == '\'' {
+                diag::diag_lapor(
+                    util::KESALAHAN_PARSER,
+                    (*lexer)._file_name,
+                    (*lexer)._source,
+                    line,
+                    col,
+                    "literal karakter kosong — karakter wajib berisi satu karakter"
+                )
+                lexer_advance(lexer)
+
+                kembalikan lexer_stash_token(lexer, token::KARAKTER_TUNGGAL, "", line, col)
+            }
+            jika pc == '\\' {
+                lexer_advance(lexer)
+                esc: karakter = lexer_peek(lexer)
+                jika esc == 'n' {
+                    out_c = '\n' sebagai b8
+                    ok = benar
+                } lain jika esc == 't' {
+                    out_c = '\t' sebagai b8
+                    ok = benar
+                } lain jika esc == 'r' {
+                    out_c = '\r' sebagai b8
+                    ok = benar
+                } lain jika esc == 'v' {
+                    out_c = 11 sebagai b8
+                    ok = benar
+                } lain jika esc == 'f' {
+                    out_c = 12 sebagai b8
+                    ok = benar
+                } lain jika esc == '0' {
+                    out_c = 0 sebagai b8
+                    ok = benar
+                } lain jika esc == 'x' {
+                    lexer_advance(lexer)
+                    h1c: karakter = lexer_peek(lexer)
+                    hic: b64 = 0
+                    jika h1c >= '0' && h1c <= '9' { hic = (h1c sebagai b64) - ('0' sebagai b64) }
+                    lain jika h1c >= 'a' && h1c <= 'f' { hic = 10 + (h1c sebagai b64) - ('a' sebagai b64) }
+                    lain jika h1c >= 'A' && h1c <= 'F' { hic = 10 + (h1c sebagai b64) - ('A' sebagai b64) }
+                    lexer_advance(lexer)
+                    h2c: karakter = lexer_peek(lexer)
+                    loc: b64 = 0
+                    jika h2c >= '0' && h2c <= '9' { loc = (h2c sebagai b64) - ('0' sebagai b64) }
+                    lain jika h2c >= 'a' && h2c <= 'f' { loc = 10 + (h2c sebagai b64) - ('a' sebagai b64) }
+                    lain jika h2c >= 'A' && h2c <= 'F' { loc = 10 + (h2c sebagai b64) - ('A' sebagai b64) }
+                    h1c_ok: bensal = (h1c >= '0' && h1c <= '9') || (h1c >= 'a' && h1c <= 'f') || (h1c >= 'A' && h1c <= 'F')
+                    h2c_ok: bensal = (h2c >= '0' && h2c <= '9') || (h2c >= 'a' && h2c <= 'f') || (h2c >= 'A' && h2c <= 'F')
+                    jika h1c_ok == salah || h2c_ok == salah {
+                        diag::diag_lapor(
+                            util::KESALAHAN_PARSER,
+                            (*lexer)._file_name,
+                            (*lexer)._source,
+                            line,
+                            col,
+                            "digit heksadesimal tidak valid setelah escape x"
+                        )
+                    }
+                    out_c = ((hic * 16 + loc) & 0xff) sebagai b8
+                    ok = benar
+                } lain jika esc == '\'' {
+                    out_c = '\'' sebagai b8
+                    ok = benar
+                } lain jika esc == '\\' {
+                    out_c = '\\' sebagai b8
+                    ok = benar
+                } lainnya {
+                    diag::diag_lapor(
+                        util::KESALAHAN_PARSER,
+                        (*lexer)._file_name,
+                        (*lexer)._source,
+                        line,
+                        col,
+                        "escape tak dikenal dalam literal karakter"
+                    )
+                    out_c = esc sebagai b8
+                    ok = benar
+                }
+                jika esc != 0 sebagai karakter {
+                    lexer_advance(lexer)
+                }
+            } lainnya {
+                jika pc != 0 sebagai karakter {
+                    out_c = pc sebagai b8
+                    ok = benar
+                    lexer_advance(lexer)
+                }
+            }
+
+            jika lexer_peek(lexer) == '\'' {
+                lexer_advance(lexer)
+            } lainnya {
+                diag::diag_lapor(
+                    util::KESALAHAN_PARSER,
+                    (*lexer)._file_name,
+                    (*lexer)._source,
+                    line,
+                    col,
+                    "literal karakter tidak ditutup — tidak ada ' penutup"
+                )
+            }
+            jika ok {
+                pb_c: stdformat::Pembangun = stdformat::buat_pembangun(4)
+                stdformat::pembangun_tambah_b8(&pb_c, out_c)
+                hasil_c: rangkaian = stdformat::pembangun_ke_rangkaian(&pb_c)
+                stdformat::Pembangun_lepas(&pb_c)
+
+                kembalikan lexer_stash_token(lexer, token::KARAKTER_TUNGGAL, hasil_c, line, col)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::TIDAK_VALID, "bad", line, col)
+        }
+
+        c_bad: karakter = lexer_peek(lexer)
+        jika (c_bad sebagai b64) >= 128 {
+            riskan {
+                diag::diag_lapor(
+                    util::KESALAHAN_PARSER,
+                    (*lexer)._file_name,
+                    (*lexer)._source,
+                    line,
+                    col,
+                    "karakter non-ASCII tidak didukung di luar rangkaian/komentar — pengenal harus ASCII"
+                )
+                (*lexer)._fail_fast = 1
+            }
+            lexer_advance(lexer)
+            selagi (lexer_peek(lexer) sebagai b64) >= 128 {
+                jika lexer_peek(lexer) == 0 sebagai karakter {
+                    hentikan
+                }
+                lexer_advance(lexer)
+            }
+
+            kembalikan lexer_stash_token(lexer, token::TIDAK_VALID, "bad", line, col)
+        }
+
+        c_asing: karakter = lexer_peek(lexer)
+        jika c_asing != 0 sebagai karakter {
+            riskan {
+                diag::diag_lapor(
+                    util::KESALAHAN_PARSER,
+                    (*lexer)._file_name,
+                    (*lexer)._source,
+                    line,
+                    col,
+                    "karakter tak dikenal di luar rangkaian/komentar"
+                )
+                (*lexer)._fail_fast = 1
+            }
+            lexer_advance(lexer)
+        }
+
+        kembalikan lexer_stash_token(lexer, token::TIDAK_VALID, "bad", line, col)
+    }
+}
+
+
+fs lexer_save_state(lexer: <Lexer>, state: <LexerState>) := kosong {
+    riskan {
+        (*state).s_pos = (*lexer)._pos
+        (*state).s_line = (*lexer)._line
+        (*state).s_column = (*lexer)._column
+        (*state).s_mode_stack_top = (*lexer)._mode_stack_top
+        n_copy: b64 = (*lexer)._mode_stack_top + 1
+        jika n_copy > MAX_LEXER_STACK_DEPTH {
+            n_copy = MAX_LEXER_STACK_DEPTH
+        }
+        i: b64 = 0
+        selagi i < n_copy {
+            (*lexer)._save_modes[i] = (*lexer)._mode_stack[i]
+            (*lexer)._save_braces[i] = (*lexer)._brace_depth_stack[i]
+            i = i + 1
+        }
+    }
+}
+
+
+fs lexer_restore_state(lexer: <Lexer>, state: <LexerState>) := kosong {
+    riskan {
+        (*lexer)._pos = (*state).s_pos
+        (*lexer)._line = (*state).s_line
+        (*lexer)._column = (*state).s_column
+        (*lexer)._mode_stack_top = (*state).s_mode_stack_top
+        n_rest: b64 = (*state).s_mode_stack_top + 1
+        jika n_rest > MAX_LEXER_STACK_DEPTH {
+            n_rest = MAX_LEXER_STACK_DEPTH
+        }
+        i: b64 = 0
+        selagi i < n_rest {
+            (*lexer)._mode_stack[i] = (*lexer)._save_modes[i]
+            (*lexer)._brace_depth_stack[i] = (*lexer)._save_braces[i]
+            i = i + 1
+        }
+    }
+}
+
+
+fs lexer_peek_token(lexer: <Lexer>) := token::Token {
+    riskan {
+        st: LexerState
+        st.s_pos = 0
+        st.s_line = 0
+        st.s_column = 0
+        st.s_interpolation_pos = 0
+        st.s_mode_stack = nihil sebagai <b8>
+        st.s_brace_depth_stack = nihil sebagai <b8>
+        st.s_mode_stack_top = 0
+        lexer_save_state(lexer, &st)
+        tipe: token::JenisToken = lexer_next_token_tipe(lexer)
+        t: token::Token = token::buat_token(
+            tipe,
+            lexer_next_token_nilai(lexer),
+            lexer_next_token_baris(lexer) sebagai b32,
+            lexer_next_token_kolom(lexer) sebagai b32
+        )
+        lexer_restore_state(lexer, &st)
+
+        kembalikan t
+    }
+}
+
+
+fs lexer_next_token(lexer: <Lexer>) := token::Token {
+    tipe: token::JenisToken = lexer_next_token_tipe(lexer)
+
+    kembalikan token::buat_token(
+        tipe,
+        lexer_next_token_nilai(lexer),
+        lexer_next_token_baris(lexer) sebagai b32,
+        lexer_next_token_kolom(lexer) sebagai b32
+    )
+}

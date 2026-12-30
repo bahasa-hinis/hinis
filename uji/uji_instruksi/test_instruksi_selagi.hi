@@ -1,0 +1,101 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * test_instruksi_selagi.hi — bukti nyata INSTRUKSI_SELAGI + HENTIKAN + LANJUTKAN.
+ * Counter, break, continue, loop bersarang, kondisi kompleks.
+ * Gate: exit 0 + cetak OK_SELAGI.
+ */
+butuh "std/stdio"
+
+fs utama() := b64 {
+    /* 1. Counter sederhana: 0..9 → 45. */
+     total: b64 = 0
+     i: b64 = 0
+    selagi i < 10 {
+        total = total + i
+        i = i + 1
+    }
+    jika total != 45 { kembalikan 1 }
+
+    /* 2. hentikan: keluar lebih awal. */
+     j: b64 = 0
+     hit: b64 = 0
+    selagi j < 100 {
+        hit = hit + 1
+        jika hit == 5 {
+            hentikan
+        }
+        j = j + 1
+    }
+    jika hit != 5 { kembalikan 2 }
+
+    /* 3. lanjutkan: lewati sisa iterasi. */
+     k: b64 = 0
+     ganjil: b64 = 0
+    selagi k < 10 {
+        k = k + 1
+        jika k % 2 == 0 {
+            lanjutkan
+        }
+        ganjil = ganjil + 1
+    }
+    jika ganjil != 5 { kembalikan 3 }
+
+    /* 4. Loop bersarang: tabel perkalian parsial. */
+     baris: b64 = 1
+     jumlah: b64 = 0
+    selagi baris <= 3 {
+         kolom: b64 = 1
+        selagi kolom <= 3 {
+            jumlah = jumlah + baris * kolom
+            kolom = kolom + 1
+        }
+        baris = baris + 1
+    }
+    /* (1+2+3)(1+2+3) = 36 */
+    jika jumlah != 36 { kembalikan 4 }
+
+    /* 5. hentikan dari loop dalam hanya keluar loop dalam. */
+     luar_hit: b64 = 0
+     m: b64 = 0
+    selagi m < 3 {
+         n: b64 = 0
+        selagi n < 10 {
+            jika n == 2 {
+                hentikan
+            }
+            n = n + 1
+        }
+        jika n != 2 { kembalikan 5 }
+        luar_hit = luar_hit + 1
+        m = m + 1
+    }
+    jika luar_hit != 3 { kembalikan 6 }
+
+    /* 6. Kondisi kompleks (logika AND). */
+     p: b64 = 0
+     q: b64 = 0
+    selagi p < 20 && q < 3 {
+        p = p + 7
+        q = q + 1
+    }
+    jika q != 3 { kembalikan 7 }
+    jika p != 21 { kembalikan 8 }
+
+    stdio::cetak("OK_SELAGI\n")
+    kembalikan 0
+}

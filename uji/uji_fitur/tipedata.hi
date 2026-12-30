@@ -1,0 +1,137 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdmemori"
+butuh "../uji_campur/support/opaque_mod"
+
+/*
+ * uji/x86_64/tipedata.hi — cakupan tipedata (tipe nominal buram / opaque):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Kontrak (DIAG_GRAMMAR §9 + ADR_TIPEDATA_OPAQUE):
+ *   - `tipedata Nama` → kind internal BURAM (bukan keyword `buram`)
+ *   - handle pointer-sized: param/ret/lokal/field by-value, penunjuk<Nama>,
+ *     nihil, cast alamat, FFI (pola LLVM*Ref)
+ *   - bukan sebutan; bukan struktur incomplete yang dilengkapi nanti
+ *
+ * Status tip: STABIL (types::BURAM) — residual tip: —
+ * Meliputi:
+ *   - deklarasi tipedata lokal + sebutan Alias = tipedata
+ *   - handle by-value + field struktur menyimpan handle
+ *   - param / lokal / ret / field: penunjuk<Opaque>
+ *   - banding nihil; cast penunjuk opaque ↔ b8 / b64
+ *   - impor lintas modul `modul::Nama` lewat penunjuk
+ *
+ * Non-goal / fail-loud (bukan residual tip terbuka):
+ *   - keyword permukaan `buram`
+ *   - ukurandari(tipedata); elemen susunan/irisan tipedata
+ *   - akses anggota pada nilai tipedata (`h.x`) — bukan struct
+ *
+ * Lebur dari: uji/tipedata.hi, uji/support/opaque_mod.hi,
+ *   uji/bootstrap/grammar_tipedata_ok.hi.
+ *
+ * Smoke: uji/bootstrap/grammar_tipedata_*.hi · tipedata_{byvalue,field}.hi
+ * Neg: uji/bootstrap/tipedata_{ukurandari,susunan}.hi
+ */
+
+tipedata Handle
+tipedata TokenStream
+
+sebutan H = Handle
+
+struktur Pegangan {
+    p: <Handle>,
+    h: Handle
+}
+
+fs apakah_nihil_handle(h: <Handle>) := bensal {
+    riskan {
+        kembalikan h == nihil
+    }
+}
+
+fs alamat_handle(h: <Handle>) := b64 {
+    riskan {
+        jika h == nihil {
+            kembalikan 0
+        }
+        kembalikan h sebagai b64
+    }
+}
+
+fs terima_token_stream(ts: <TokenStream>) := b64 {
+    riskan {
+        jika ts == nihil {
+            kembalikan 0
+        }
+        kembalikan 1
+    }
+}
+
+fs terima_alias(h: <H>) := b64 {
+    kembalikan alamat_handle(h)
+}
+
+fs buat_handle() := <Handle> {
+    kembalikan nihil
+}
+
+fs id_handle(h: Handle) := Handle {
+    kembalikan h
+}
+
+fs utama() := b64 {
+     h: <Handle> = nihil
+    jika apakah_nihil_handle(h) == salah { kembalikan 10 }
+
+     slot: <b8> = nihil sebagai <b8>
+    riskan {
+        slot = stdmemori::alokasi_nol(8)
+    }
+     h2: <Handle> = slot sebagai <Handle>
+     a: b64 = alamat_handle(h2)
+    jika a == 0 { kembalikan 20 }
+    riskan {
+        stdmemori::bebaskan(slot)
+    }
+
+     ts: <TokenStream> = nihil
+    jika terima_token_stream(ts) != 0 { kembalikan 30 }
+
+     ha: <H> = nihil
+    jika terima_alias(ha) != 0 { kembalikan 40 }
+
+     r: <Handle> = buat_handle()
+    jika r != nihil { kembalikan 50 }
+
+    /* Handle by-value + field */
+     hv: Handle = nihil
+     hv2: Handle = id_handle(hv)
+    jika hv2 != nihil { kembalikan 55 }
+     pg: Pegangan = Pegangan { p: nihil, h: nihil }
+    jika pg.p != nihil { kembalikan 60 }
+    jika pg.h != nihil { kembalikan 61 }
+
+    /* Impor modul: penunjuk<opaque_mod::Ctx> */
+     c: <opaque_mod::Ctx> = opaque_mod::buat_slot_ctx()
+    jika c == nihil { kembalikan 70 }
+    jika opaque_mod::cek_ctx(c) == 0 { kembalikan 71 }
+    opaque_mod::bebaskan_slot_ctx(c)
+
+    stdio::cetak("tipedata: ok")
+    kembalikan 0
+}

@@ -1,0 +1,350 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdberkas: tulis-baca roundtrip, append, gantinama, folder,
+ * ukuran & eksistensi. Bekerja di /tmp agar tidak mencemari repo. */
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+     jalur: rangkaian = "/tmp/hinis_uji_berkas.txt"
+     jalur2: rangkaian = "/tmp/hinis_uji_berkas2.txt"
+     isi: rangkaian = "baris satu\nbaris dua\n"
+
+    /* konstanta mode (regresi fix 23-08) */
+    jika stdberkas::MODE_DEFAULT != 420 || stdberkas::MODE_DIR != 493 || stdberkas::MODE_DIR_ALL != 509 {
+        kembalikan 1
+    }
+
+    jika stdberkas::tulisberkas(jalur, isi) < 0 { kembalikan 2 }
+    jika stdberkas::adaberkas(jalur) != 1 { kembalikan 3 }
+    jika stdberkas::ukuran_berkas(jalur) != stdrangkaian::prangkaian(isi) { kembalikan 4 }
+
+     bacaan: rangkaian = stdberkas::bacaberkas(jalur)
+    jika !stdrangkaian::erangkaian(bacaan, isi) { kembalikan 5 }
+
+    /* append */
+     fd: b64 = stdberkas::buka_tambah(jalur)
+    jika fd < 0 { kembalikan 6 }
+    stdberkas::tulis(fd, "tambahan")
+    stdberkas::tutup(fd)
+    jika !stdrangkaian::berakhiran(stdberkas::bacaberkas(jalur), "tambahan") { kembalikan 7 }
+
+    /* gantinama */
+    stdberkas::hapusberkas(jalur2)
+    jika stdberkas::gantinama(jalur, jalur2) != 0 { kembalikan 8 }
+    jika stdberkas::adaberkas(jalur) != 0 { kembalikan 9 }
+    jika stdberkas::adaberkas(jalur2) != 1 { kembalikan 10 }
+
+    /* folder */
+    jika stdberkas::buatfolder("/tmp/hinis_uji_folder", 493) != 0 { kembalikan 11 }
+    jika stdberkas::hapusfolder("/tmp/hinis_uji_folder") != 0 { kembalikan 12 }
+
+    /* bersih-bersih */
+    stdberkas::hapusberkas(jalur2)
+    jika stdberkas::adaberkas("/tmp/hinis_tidak_ada_7351") != 0 { kembalikan 13 }
+    /* P2/R11: tulis atomik (efek-terperiksa: sukses = tak-lempar) */
+    stdberkas::tulis_atomik("/tmp/p2_uji_atomik.txt", "v1")
+    jika !stdrangkaian::erangkaian(stdberkas::bacaberkas("/tmp/p2_uji_atomik.txt"), "v1") { kembalikan 15 }
+    jika stdberkas::adaberkas("/tmp/p2_uji_atomik.txt.tmp") == 1 { kembalikan 16 }
+
+    /* helper jalur */
+    jika !stdrangkaian::erangkaian(stdberkas::nama_berkas_dari("a/b/c.txt"), "c.txt") { kembalikan 17 }
+    jika !stdrangkaian::erangkaian(stdberkas::folder_dari("a/b/c.txt"), "a/b") { kembalikan 18 }
+    jika !stdrangkaian::erangkaian(stdberkas::gabung_jalur("a/b", "c"), "a/b/c") { kembalikan 19 }
+    jika !stdrangkaian::erangkaian(stdberkas::gabung_jalur("a/b/", "c"), "a/b/c") { kembalikan 20 }
+
+    /* jenis jalur */
+    jika stdberkas::jenis_jalur("/tmp") != 2 { kembalikan 21 }
+    jika stdberkas::jenis_jalur("/tmp/p2_uji_atomik.txt") != 1 { kembalikan 22 }
+    jika stdberkas::jenis_jalur("/tmp/pastitidakada_9182") != 0 { kembalikan 23 }
+
+    /* daftar folder */
+    stdberkas::buatfolder("/tmp/p2_dir_uji", 493)
+    stdberkas::tulisberkas("/tmp/p2_dir_uji/f1", "1")
+    stdberkas::tulisberkas("/tmp/p2_dir_uji/f2", "2")
+    stdberkas::tulisberkas("/tmp/p2_dir_uji/f3", "3")
+     entri: [rangkaian :> 8]
+     jml: b64 = 0
+     nd: b64 = stdberkas::daftar_folder("/tmp/p2_dir_uji", (&entri) sebagai <rangkaian>, 8, &jml)
+    jika nd != 3 || jml != 3 { kembalikan 24 }
+    /* folder tak ada → lempar */
+     kena_dir: bensal = salah
+    coba {
+        stdberkas::daftar_folder("/tmp/p2_takada_xx", (&entri) sebagai <rangkaian>, 8, &jml)
+    } tangkap e {
+        singkap e {
+            ketika 1 {
+                kena_dir = benar
+            }
+            lainnya {
+                kembalikan 26
+            }
+        }
+    }
+    jika !kena_dir { kembalikan 27 }
+     ketemu: b64 = 0
+     q: b64 = 0
+    selagi q < 3 {
+        jika stdrangkaian::erangkaian(entri[q], "f1") || stdrangkaian::erangkaian(entri[q], "f2") || stdrangkaian::erangkaian(entri[q], "f3") {
+            ketemu = ketemu + 1
+        }
+        q = q + 1
+    }
+    jika ketemu != 3 { kembalikan 25 }
+
+    /* bersih-bersih */
+    stdberkas::hapusberkas("/tmp/p2_dir_uji/f1")
+    stdberkas::hapusberkas("/tmp/p2_dir_uji/f2")
+    stdberkas::hapusberkas("/tmp/p2_dir_uji/f3")
+    stdberkas::hapusfolder("/tmp/p2_dir_uji")
+    stdberkas::hapusberkas("/tmp/p2_uji_atomik.txt")
+
+    /* ===== MODE BERKAS (fopen-style) ===== */
+     jm: rangkaian = "/tmp/p3_uji_mode.txt"
+
+    /* "w": buat + potong */
+     fd_w: b64 = stdberkas::buka_mode(jm, "w")
+    jika fd_w < 0 { kembalikan 40 }
+    stdberkas::tulis(fd_w, "data-lama")
+    stdberkas::tutup(fd_w)
+    jika !stdrangkaian::erangkaian(stdberkas::bacaberkas(jm), "data-lama") { kembalikan 41 }
+
+    /* "r": baca murni — ada ✓ */
+     fd_r: b64 = stdberkas::buka_mode(jm, "r")
+    jika fd_r < 0 { kembalikan 42 }
+    stdberkas::tutup(fd_r)
+
+    /* "r" pada berkas tiada -> gagal, TANPA membuat berkas */
+     fd_rx: b64 = stdberkas::buka_mode("/tmp/p3_tidak_ada_77", "r")
+    jika fd_rx >= 0 {
+        stdberkas::tutup(fd_rx)
+        kembalikan 43
+    }
+    jika stdberkas::adaberkas("/tmp/p3_tidak_ada_77") == 1 { kembalikan 44 }
+
+    /* "a": tambah di akhir */
+     fd_a: b64 = stdberkas::buka_mode(jm, "a")
+    jika fd_a < 0 { kembalikan 45 }
+    stdberkas::tulis(fd_a, "+tambahan")
+    stdberkas::tutup(fd_a)
+    jika !stdrangkaian::berakhiran(stdberkas::bacaberkas(jm), "data-lama+tambahan") { kembalikan 46 }
+
+    /* "w+": buat ulang & potong, lalu bisa baca-tulis */
+     fd_wp: b64 = stdberkas::buka_mode(jm, "w+")
+    jika fd_wp < 0 { kembalikan 47 }
+    stdberkas::tulis(fd_wp, "baru")
+    stdberkas::lseek(fd_wp, 0, 0)
+     isi_wp: rangkaian = ""
+    riskan {
+         sb: [b8 :> 16]
+         nr2: b64 = stdberkas::baca(fd_wp, (&sb) sebagai <b8>, 15)
+        jika nr2 > 0 {
+             p_sb: <b8> = (&sb) sebagai <b8>
+            *(p_sb + nr2) = 0 sebagai b8
+            isi_wp = p_sb sebagai rangkaian
+        }
+    }
+    stdberkas::tutup(fd_wp)
+    jika !stdrangkaian::erangkaian(isi_wp, "baru") { kembalikan 48 }
+    jika stdberkas::ukuran_berkas(jm) != 4 { kembalikan 49 }
+
+    /* mode tidak valid ditolak tanpa efek samping */
+    jika stdberkas::buka_mode(jm, "rr") >= 0 { kembalikan 50 }
+    jika stdberkas::buka_mode(jm, "") >= 0 { kembalikan 51 }
+    jika stdberkas::buka_mode(jm, "z") >= 0 { kembalikan 52 }
+
+    /* eksklusif: pertama sukses, kedua wajib gagal */
+     je: rangkaian = "/tmp/p3_uji_eksklusif.txt"
+    stdberkas::hapusberkas(je)
+     fe1: b64 = stdberkas::buka_eksklusif(je)
+    jika fe1 < 0 { kembalikan 53 }
+     fe2: b64 = stdberkas::buka_eksklusif(je)
+    jika fe2 >= 0 {
+        stdberkas::tutup(fe2)
+        kembalikan 54
+    }
+    stdberkas::tutup(fe1)
+
+    /* potong_berkas: isi panjang -> nol */
+    stdberkas::tulisberkas(je, "12345678")
+    jika stdberkas::potong_berkas(je) != 0 { kembalikan 55 }
+    jika stdberkas::ukuran_berkas(je) != 0 { kembalikan 56 }
+
+    /* salin_berkas roundtrip (efek-terperiksa) */
+    stdberkas::hapusberkas("/tmp/p3_uji_salin.txt")
+     n_salin: b64 = stdberkas::salin_berkas(jm, "/tmp/p3_uji_salin.txt")
+    jika n_salin != 4 { kembalikan 57 }
+    jika !stdrangkaian::erangkaian(stdberkas::bacaberkas("/tmp/p3_uji_salin.txt"), "baru") {
+        kembalikan 58
+    }
+     kena_salin: bensal = salah
+    coba {
+        stdberkas::salin_berkas("/tmp/p3_uji_takada_31", "/tmp/p3_x.txt")
+    } tangkap e {
+        singkap e {
+            ketika 1 {
+                kena_salin = benar
+            }
+            lainnya {
+                kembalikan 59
+            }
+        }
+    }
+    jika !kena_salin {
+        kembalikan 59
+    }
+
+    stdberkas::hapusberkas(jm)
+    stdberkas::hapusberkas(je)
+    stdberkas::hapusberkas("/tmp/p3_uji_salin.txt")
+
+    /* ===== STATX: metadata (jenis/izin/ukuran/mtime) ===== */
+    stdberkas::hapusberkas("/tmp/p3_stat.txt")
+    stdberkas::tulisberkas("/tmp/p3_stat.txt", "0123456789") // 10 byte
+     info1: stdberkas::InfoStat = stdberkas::info_jalur("/tmp/p3_stat.txt")
+    jika info1.ada != 1 { kembalikan 60 }
+    jika info1.berkas != 1 || info1.folder != 0 { kembalikan 61 }
+    jika info1.ukuran != 10 { kembalikan 62 }
+    /* izin default MODE_DEFAULT=0644 -> 0644 & 0777 = 0644 */
+    jika info1.izin != 420 { kembalikan 63 }
+    /* mtime wajar: >= 2024-01-01 epoch */
+    jika info1.mtime_detik < 1704067200 { kembalikan 64 }
+
+     info_dir: stdberkas::InfoStat = stdberkas::info_jalur("/tmp")
+    jika info_dir.folder != 1 { kembalikan 65 }
+    jika info_dir.ukuran <= 0 { kembalikan 66 }
+
+     info_nol: stdberkas::InfoStat = stdberkas::info_jalur("/tmp/p3_takada_88")
+    jika info_nol.ada != 0 { kembalikan 67 }
+    stdberkas::hapusberkas("/tmp/p3_stat.txt")
+
+    /* ===== DAFTAR FOLDER BERTIPE ===== */
+    stdberkas::buatfolder("/tmp/p3_tipe_dir", 493)
+    stdberkas::tulisberkas("/tmp/p3_tipe_dir/a.txt", "1")
+    stdberkas::buatfolder("/tmp/p3_tipe_dir/sub", 493)
+    stdberkas::tulisberkas("/tmp/p3_tipe_dir/b.log", "2")
+
+     nm_arr: [rangkaian :> 8]
+     jp_arr: [b64 :> 8]
+     jml_t: b64 = 0
+     nt: b64 = stdberkas::daftar_folder_tipe(
+        "/tmp/p3_tipe_dir",
+        (&nm_arr) sebagai <rangkaian>,
+        (&jp_arr) sebagai <b64>,
+        8,
+        &jml_t
+    )
+    jika nt != 3 || jml_t != 3 { kembalikan 68 }
+
+     ada_file1: b64 = 0
+     ada_sub_folder: b64 = 0
+     q2: b64 = 0
+    selagi q2 < 3 {
+        jika stdrangkaian::erangkaian(nm_arr[q2], "a.txt") && jp_arr[q2] == 1 {
+            ada_file1 = ada_file1 + 1
+        }
+        jika stdrangkaian::erangkaian(nm_arr[q2], "sub") && jp_arr[q2] == 2 {
+            ada_sub_folder = ada_sub_folder + 1
+        }
+        q2 = q2 + 1
+    }
+    jika ada_file1 != 1 { kembalikan 69 }
+    jika ada_sub_folder != 1 { kembalikan 70 }
+
+    stdberkas::hapusberkas("/tmp/p3_tipe_dir/a.txt")
+    stdberkas::hapusberkas("/tmp/p3_tipe_dir/b.log")
+    stdberkas::hapusfolder("/tmp/p3_tipe_dir/sub")
+    stdberkas::hapusfolder("/tmp/p3_tipe_dir")
+
+    /* ===== BACA KE BUFFER ===== */
+    stdberkas::tulisberkas("/tmp/p3_buf.txt", "ABCDEFGHIJ")
+     bbuf: [b8 :> 32]
+     pbb: <b8> = (&bbuf) sebagai <b8>
+    riskan { stdmemori::isi_memori(pbb, 0 sebagai b8, 32) }
+     nb2: b64 = stdberkas::baca_buffer("/tmp/p3_buf.txt", pbb, 32)
+    jika nb2 != 10 { kembalikan 71 }
+    riskan {
+        jika (*(pbb)) != (65 sebagai b8) { kembalikan 72 }   // 'A'
+        jika (*(pbb + 9)) != (74 sebagai b8) { kembalikan 73 } // 'J'
+        *(pbb + nb2) = 0 sebagai b8
+    }
+     sb_str: rangkaian = pbb sebagai rangkaian
+    jika !stdrangkaian::erangkaian(sb_str, "ABCDEFGHIJ") { kembalikan 74 }
+
+    /* kapasitas lebih kecil dari berkas: terpotong sesuai kapasitas */
+    riskan { stdmemori::isi_memori(pbb, 0 sebagai b8, 32) }
+     nb3: b64 = stdberkas::baca_buffer("/tmp/p3_buf.txt", pbb, 4)
+    jika nb3 != 4 { kembalikan 75 }
+    jika !stdrangkaian::erangkaian(pbb sebagai rangkaian, "ABCD") { kembalikan 76 }
+
+    /* tak-ada -> lempar */
+     kena_buf: bensal = salah
+    coba {
+        stdberkas::baca_buffer("/tmp/p3_takada_52", pbb, 4)
+    } tangkap e {
+        singkap e {
+            ketika 2 {
+                kena_buf = benar
+            }
+            lainnya {
+                kembalikan 77
+            }
+        }
+    }
+    jika !kena_buf { kembalikan 77 }
+
+    /* BUG-A: folder campuran reguler+dir+symlink — jumlah_keluar wajib ==
+       slot valid (tertulis), bukan total entri. */
+     dd: b64 = stdberkas::buatfolder("/tmp/p3_campur", 493)
+    dd = dd
+     fh1: b64 = stdberkas::buka_tulis("/tmp/p3_campur/a.txt")
+    stdberkas::tulis(fh1, "x")
+    stdberkas::tutup(fh1)
+     fh2: b64 = stdberkas::buka_tulis("/tmp/p3_campur/b.txt")
+    stdberkas::tulis(fh2, "y")
+    stdberkas::tutup(fh2)
+     dd2: b64 = stdberkas::buatfolder("/tmp/p3_campur/sub", 493)
+    dd2 = dd2
+     entri_c: [rangkaian :> 16]
+     jml_c: b64 = 0
+     rc_c: b64 = stdberkas::daftar_folder("/tmp/p3_campur", (&entri_c) sebagai <rangkaian>, 16, &jml_c)
+    jika rc_c != 2 || jml_c != 2 { kembalikan 80 }
+    /* tiap slot beberarti terisi (tak ada slot sampah) */
+     ci: b64 = 0
+    selagi ci < jml_c {
+        jika stdrangkaian::prangkaian(entri_c[ci]) == 0 { kembalikan 81 }
+        ci = ci + 1
+    }
+    /* folder tanpa file reguler → 0, bukan total symlink/dir */
+     entri_s: [rangkaian :> 16]
+     jml_s: b64 = 99
+     rc_s: b64 = stdberkas::daftar_folder("/tmp/p3_campur/sub", (&entri_s) sebagai <rangkaian>, 16, &jml_s)
+    jika rc_s != 0 || jml_s != 0 { kembalikan 82 }
+
+    /* GAP-1: statfs_baca("/") konsisten dengan dirinya (blok×fragmen > 0). */
+     sfs: stdberkas::Statfs
+    sfs.blok_total = 0
+     rc_f: b64 = stdberkas::statfs_baca("/", (&sfs) sebagai <stdberkas::Statfs>)
+    jika rc_f != 0 { kembalikan 83 }
+    jika sfs.blok_total <= 0 || sfs.ukuran_blok <= 0 || sfs.ukuran_fragmen <= 0 { kembalikan 84 }
+    jika sfs.blok_bebas > sfs.blok_total { kembalikan 85 }
+
+    stdberkas::hapusberkas("/tmp/p3_buf.txt")
+
+    kembalikan 0
+}

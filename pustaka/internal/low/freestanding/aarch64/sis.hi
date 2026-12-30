@@ -1,0 +1,510 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* L3 backend freestanding/bare-metal — table stub syscall (tanpa OS).
+ *
+ * low/freestanding/<arch>/sis.hi
+ * Semua operasi OS dikembalikan sebagai galat (-1); I/O teks lewat
+ * serial UART (sis_bare). API kompatibel low/linux/<arch>/sis.hi
+ * agar std/osport terkompilasi tanpa cabang baru.
+ *
+ * (c) 2026 Heru Fancyson
+ */
+
+// ATURAN IMPOR §C: impor lokal wajib relatif — sesama direktori memakai ./
+butuh "./nosis"
+butuh "./sis_bare"
+
+fs __syscall0(nomor: b64) := b64 {
+        nomor = nomor
+        kembalikan -1
+    }
+
+fs __syscall1(nomor: b64, a1: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        kembalikan -1
+    }
+
+fs __syscall2(nomor: b64, a1: b64, a2: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        kembalikan -1
+    }
+
+fs __syscall3(nomor: b64, a1: b64, a2: b64, a3: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        kembalikan -1
+    }
+
+fs __syscall4(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        kembalikan -1
+    }
+
+fs __syscall5(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64, a5: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        a5 = a5
+        kembalikan -1
+    }
+
+fs __syscall6(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64, a5: b64, a6: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        a5 = a5
+        a6 = a6
+        kembalikan -1
+    }
+
+fs __langit_syscall_p_rangkaian(r: rangkaian) := b64 {
+        p: <b8> = r sebagai <b8>
+        jika p == nihil {
+            kembalikan 0
+        }
+        n: b64 = 0
+        selagi (*((p sebagai b64 + n) sebagai <b8>)) != (0 sebagai b8) {
+            n = n + 1
+        }
+        kembalikan n
+    }
+
+fs __prangkaian(r: rangkaian) := b64 {
+        p: <b8> = r sebagai <b8>
+        jika p == nihil {
+            kembalikan 0
+        }
+        n: b64 = 0
+        selagi (*((p sebagai b64 + n) sebagai <b8>)) != (0 sebagai b8) {
+            n = n + 1
+        }
+        kembalikan n
+    }
+
+fs __langit_syscall_0(nomor: b64) := b64 {
+        nomor = nomor
+        kembalikan -1
+    }
+
+fs __langit_syscall_1(nomor: b64, a1: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        kembalikan -1
+    }
+
+fs __langit_syscall_2(nomor: b64, a1: b64, a2: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        kembalikan -1
+    }
+
+fs __langit_syscall_3(nomor: b64, a1: b64, a2: <b8>, a3: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        kembalikan -1
+    }
+
+fs __langit_syscall_4(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        kembalikan -1
+    }
+
+fs __langit_syscall_5(nomor: b64, a1: b64, a2: rangkaian, a3: b64, a4: b64, a5: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        a5 = a5
+        kembalikan -1
+    }
+
+fs __langit_syscall_6(nomor: b64, a1: b64, a2: b64, a3: b64, a4: <b8>, a5: tb64, a6: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        a5 = a5
+        a6 = a6
+        kembalikan -1
+    }
+
+fs __langit_syscall_fd(nomor: b64, a1: b64, a2: rangkaian, a3: b64, a4: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        kembalikan -1
+    }
+
+fs __fd(nomor: b64, a1:    b64, a2:    rangkaian, a3:    b64, a4:    b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        kembalikan -1
+    }
+
+fs __langit_syscall_execve(nomor: b64, a1:    rangkaian, a2:    [rangkaian], a3:    [rangkaian]) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        kembalikan -1
+    }
+
+fs __execve(a1:    rangkaian, a2:    [rangkaian], a3:    [rangkaian]) := b64 {
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        kembalikan -1
+    }
+
+fs __execve_ptr(jalur: rangkaian, argv: <b8>, envp: <b8>) := b64 {
+        jalur = jalur
+        argv = argv
+        envp = envp
+        kembalikan -1
+    }
+
+fs __fcntl(fd: b64, n_get: b64, flags: b64) := b64 {
+        fd = fd
+        n_get = n_get
+        flags = flags
+        kembalikan -1
+    }
+
+fs __openat(dirfd: b64, path: b64, flags: b64, mode: b64) := b64 {
+        dirfd = dirfd
+        path = path
+        flags = flags
+        mode = mode
+        kembalikan -1
+    }
+
+fs __close(fd: b64) := b64 {
+        fd = fd
+        kembalikan -1
+    }
+
+fs __read(fd: b64, buf: <b8>, count: b64) := b64 {
+        fd = fd
+        buf = buf
+        count = count
+        kembalikan -1
+    }
+
+fs __readlinkat(dirfd: b64, path: <b8>, buf: <b8>, bufsiz: b64) := b64 {
+        dirfd = dirfd
+        path = path
+        buf = buf
+        bufsiz = bufsiz
+        kembalikan -1
+    }
+
+fs __rt_sigaction(sig: b64, act: <b8>, lama: <b8>, sigsetsize: b64) := b64 {
+        sig = sig
+        act = act
+        lama = lama
+        sigsetsize = sigsetsize
+        kembalikan -1
+    }
+
+fs __write(fd: b64, buf: <b8>, count: b64) := b64 {
+        fd = fd
+        count = count
+        riskan {
+            sis_bare::serial_write_string(buf)
+        }
+        kembalikan count
+    }
+
+fs __mkdirat(dirfd: b64, path: b64, mode: b64) := b64 {
+        dirfd = dirfd
+        path = path
+        mode = mode
+        kembalikan -1
+    }
+
+fs __unlinkat(dirfd: b64, path: <b8>, flags: b64) := b64 {
+        dirfd = dirfd
+        path = path
+        flags = flags
+        kembalikan -1
+    }
+
+fs __renameat(olddirfd: b64, oldpath: b64, newdirfd: b64, newpath: b64) := b64 {
+        olddirfd = olddirfd
+        oldpath = oldpath
+        newdirfd = newdirfd
+        newpath = newpath
+        kembalikan -1
+    }
+
+fs __lseek(fd: b64, offset: <b8>, whence: b64) := b64 {
+        fd = fd
+        offset = offset
+        whence = whence
+        kembalikan -1
+    }
+
+fs __clock_gettime(clk_id: b64, tp: <b8>) := b64 {
+        clk_id = clk_id
+        tp = tp
+        kembalikan -1
+    }
+
+fs __epochtime() := b64 {
+        kembalikan -1
+    }
+
+fs __tidurdetik(detik: b64) := {
+        detik = detik
+    }
+
+fs __tidurmilidetik(mili: b64) := {
+        mili = mili
+    }
+
+fs __mmap(alamat: b64, panjang: b64, prot: b64, flags: b64, fd: b64, offset: b64) := <b8> {
+        alamat = alamat
+        panjang = panjang
+        prot = prot
+        flags = flags
+        fd = fd
+        offset = offset
+        kembalikan nihil sebagai <b8>
+    }
+
+fs __munmap(alamat: <b8>, panjang: b64) := <b8> {
+        alamat = alamat
+        panjang = panjang
+        kembalikan nihil sebagai <b8>
+    }
+
+fs __socket(domain: b64, ty: b64, protocol: b64) := b64 {
+        domain = domain
+        ty = ty
+        protocol = protocol
+        kembalikan -1
+    }
+
+fs __bind(fd: b64, addr: <b8>, addrlen: b64) := b64 {
+        fd = fd
+        addr = addr
+        addrlen = addrlen
+        kembalikan -1
+    }
+
+fs __listen(fd: b64, backlog: b64) := b64 {
+        fd = fd
+        backlog = backlog
+        kembalikan -1
+    }
+
+fs __accept(fd: b64, addr: <b8>, addrlen: b64) := b64 {
+        fd = fd
+        addr = addr
+        addrlen = addrlen
+        kembalikan -1
+    }
+
+fs __shutdown(fd: b64, how: b64) := b64 {
+        fd = fd
+        how = how
+        kembalikan -1
+    }
+
+fs __setsockopt(sockfd: b64, level: b64, optname: b64, optval: <b8>, optlen: b64) := b64 {
+        sockfd = sockfd
+        level = level
+        optname = optname
+        optval = optval
+        optlen = optlen
+        kembalikan -1
+    }
+
+fs __getsockopt(sockfd: b64, level: b64, optname: b64, optval: <b8>, optlen: <b64>) := b64 {
+        sockfd = sockfd
+        level = level
+        optname = optname
+        optval = optval
+        optlen = optlen
+        kembalikan -1
+    }
+
+fs __sendto(fd: b64, buf: <b8>, len: b64, flags: b64, dest_addr: <b8>, addrlen: b64) := b64 {
+        fd = fd
+        buf = buf
+        len = len
+        flags = flags
+        dest_addr = dest_addr
+        addrlen = addrlen
+        kembalikan -1
+    }
+
+fs __recvfrom(fd: b64, buf: <b8>, len: b64, flags: b64, src_addr: <b8>, addrlen: <b8>) := b64 {
+        fd = fd
+        buf = buf
+        len = len
+        flags = flags
+        src_addr = src_addr
+        addrlen = addrlen
+        kembalikan -1
+    }
+
+fs __epollcreate1(flags: b64) := b64 {
+        flags = flags
+        kembalikan -1
+    }
+
+fs __epollctl(epfd: b64, op: b64, fd: b64, event: <b8>) := b64 {
+        epfd = epfd
+        op = op
+        fd = fd
+        event = event
+        kembalikan -1
+    }
+
+fs __epollpwait(epfd: b64, events: <b8>, maxevents: b64, timeout: b64, sigmask: <b8>, sigsetsize: tb64) := b64 {
+        epfd = epfd
+        events = events
+        maxevents = maxevents
+        timeout = timeout
+        sigmask = sigmask
+        sigsetsize = sigsetsize
+        kembalikan -1
+    }
+
+fs __syscall0_publik(nomor: b64) := b64 {
+        nomor = nomor
+        kembalikan -1
+    }
+
+fs __syscall3_publik(nomor: b64, a1: b64, a2: b64, a3: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        kembalikan -1
+    }
+
+fs __syscall4_publik(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64) := b64 {
+        nomor = nomor
+        a1 = a1
+        a2 = a2
+        a3 = a3
+        a4 = a4
+        kembalikan -1
+    }
+
+fs __chdir(jalur: <b8>) := b64 {
+        jalur = jalur
+        kembalikan -1
+    }
+
+fs __fork() := b64 {
+        kembalikan -1
+    }
+
+fs __wait4(pid: b64, status: <b8>, options: b64, ru: <b8>) := b64 {
+        pid = pid
+        status = status
+        options = options
+        ru = ru
+        kembalikan -1
+    }
+
+fs __exit(pilihan: bensal) := b64 {
+        pilihan = pilihan
+        riskan {
+            @@jika (target.arch == __x86_64__) {
+                asm lincah "hlt" {
+                    rusak: "memory"
+                }
+            } @@lainjika (target.arch == __aarch64__) {
+                asm lincah "wfi" {
+                    rusak: "memory"
+                }
+            } @@lainjika (target.arch == __riscv64__) {
+                asm lincah "wfi" {
+                    rusak: "memory"
+                }
+            }
+        }
+        selagi benar {
+        }
+        kembalikan -1
+    }
+
+fs __getrandom(buf: b64, len: b64, flags: b64) := b64 {
+        buf = buf
+        len = len
+        flags = flags
+        kembalikan -1
+    }
+
+fs __cetak(pesan: rangkaian) := {
+        riskan {
+            sis_bare::serial_write_string(pesan sebagai <b8>)
+        }
+    }
+
+fs __cetakmasalah(pesan: rangkaian) := {
+        riskan {
+            sis_bare::serial_write_string(pesan sebagai <b8>)
+        }
+    }
+
+rahasia struktur __Waktu {
+    tv_sec: b64,
+    tv_nsec: b64
+}
+
+struktur in_addr {
+    s_addr: tb32
+}
+
+struktur sockaddr_in {
+    sin_family:   tb16,
+    sin_port:     tb16,
+    sin_addr:     in_addr,
+    sin_zero:     [tb8 :> 8]
+}

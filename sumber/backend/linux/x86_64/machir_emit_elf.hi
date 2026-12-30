@@ -1,0 +1,3811 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pemancar langsung objek ELF64 relokasi untuk target Linux x86_64. */
+
+butuh "../../../ir/machir"
+butuh "../../../ir/hinisir"
+butuh "../../../sasaran/konfig_sasaran"
+butuh "./abi_sysv"
+butuh "../../../util/util"
+butuh "std/stdmemori"
+butuh "std/stdlarik"
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdio"
+
+
+struktur ElfBuf {
+    data:       <b8>,
+    ukuran:     b64,
+    kapasitas:  b64
+}
+
+
+fs ebuf_alokasi() := <ElfBuf> {
+    b: <ElfBuf> = stdmemori::alokasi_nol(24) sebagai <ElfBuf>
+    (*b).data = stdmemori::alokasi_nol(abi_sysv::ELF_BUF_INIT_CAP) sebagai <b8>
+    (*b).ukuran = 0
+    (*b).kapasitas = abi_sysv::ELF_BUF_INIT_CAP
+
+    kembalikan b
+}
+
+
+fs ebuf_grow(b: <ElfBuf>, min_sz: b64) := kosong {
+    cap: b64 = (*b).kapasitas
+    selagi cap < min_sz { cap = cap * 2 }
+    nd: <b8> = stdmemori::alokasi_nol(cap) sebagai <b8>
+    jika (*b).data != (nihil sebagai <b8>) && (*b).ukuran > 0 {
+        stdmemori::salin_memori(nd, (*b).data, (*b).ukuran)
+    }
+    jika (*b).data != (nihil sebagai <b8>) {
+        stdmemori::bebaskan((*b).data)
+    }
+    (*b).data = nd
+    (*b).kapasitas = cap
+}
+
+
+fs ebuf_w8(b: <ElfBuf>, v: b64) := kosong {
+    jika (*b).ukuran >= (*b).kapasitas { ebuf_grow(b, (*b).kapasitas * 2) }
+    p: <b8> = ((*b).data sebagai b64 + (*b).ukuran) sebagai <b8>
+    (*p) = v sebagai b8
+    (*b).ukuran = (*b).ukuran + 1
+}
+
+
+fs ebuf_w16(b: <ElfBuf>, v: b64) := kosong {
+    ebuf_w8(b, v & 0xFF)
+    ebuf_w8(b, (v >> 8) & 0xFF)
+}
+
+
+fs ebuf_w32(b: <ElfBuf>, v: b64) := kosong {
+    ebuf_w8(b, v & 0xFF)
+    ebuf_w8(b, (v >> 8) & 0xFF)
+    ebuf_w8(b, (v >> 16) & 0xFF)
+    ebuf_w8(b, (v >> 24) & 0xFF)
+}
+
+
+fs ebuf_w64(b: <ElfBuf>, v: b64) := kosong {
+    ebuf_w8(b, v & 0xFF)
+    ebuf_w8(b, (v >> 8) & 0xFF)
+    ebuf_w8(b, (v >> 16) & 0xFF)
+    ebuf_w8(b, (v >> 24) & 0xFF)
+    ebuf_w8(b, (v >> 32) & 0xFF)
+    ebuf_w8(b, (v >> 40) & 0xFF)
+    ebuf_w8(b, (v >> 48) & 0xFF)
+    ebuf_w8(b, (v >> 56) & 0xFF)
+}
+
+
+fs ebuf_wbytes(b: <ElfBuf>, src: <b8>, n: b64) := kosong {
+    jika n <= 0 || src == (nihil sebagai <b8>) { kembalikan }
+    jika (*b).ukuran + n > (*b).kapasitas { ebuf_grow(b, (*b).ukuran + n) }
+    stdmemori::salin_memori(((*b).data sebagai b64 + (*b).ukuran) sebagai <b8>, src, n)
+    (*b).ukuran = (*b).ukuran + n
+}
+
+
+fs ebuf_wnol(b: <ElfBuf>, n: b64) := kosong {
+    jika n <= 0 { kembalikan }
+    jika (*b).ukuran + n > (*b).kapasitas { ebuf_grow(b, (*b).ukuran + n) }
+    stdmemori::isi_memori(((*b).data sebagai b64 + (*b).ukuran) sebagai <b8>, 0 sebagai b8, n)
+    (*b).ukuran = (*b).ukuran + n
+}
+
+
+fs ebuf_wbuf(dst: <ElfBuf>, src: <ElfBuf>) := kosong {
+    ebuf_wbytes(dst, (*src).data, (*src).ukuran)
+}
+
+
+fs ebuf_bebas(b: <ElfBuf>) := kosong {
+    stdmemori::bebaskan((*b).data)
+    stdmemori::bebaskan(b sebagai <b8>)
+}
+
+
+fs ebuf_wuleb(b: <ElfBuf>, v: b64) := kosong {
+    val: b64 = v
+    i: b64 = 0
+    selagi i < 10 {
+        byte: b64 = val & 0x7F
+        val = val >> 7
+        jika val != 0 {
+            ebuf_w8(b, byte | 0x80)
+        } lainnya {
+            ebuf_w8(b, byte)
+            kembalikan
+        }
+        i = i + 1
+    }
+}
+
+
+fs ebuf_wloc(b: <ElfBuf>, lok: b64) := kosong {
+    jika lok < 0 {
+        sleb_buf: <ElfBuf> = ebuf_alokasi()
+        ebuf_wsleb(sleb_buf, lok)
+        ebuf_wuleb(b, 1 + (*sleb_buf).ukuran)
+        ebuf_w8(b, DW_OP_fbreg)
+        ebuf_wbuf(b, sleb_buf)
+        ebuf_bebas(sleb_buf)
+    } lainnya {
+        ebuf_wuleb(b, 1)
+        ebuf_w8(b, DW_OP_reg0 + lok)
+    }
+}
+
+
+fs ebuf_wloc16(b: <ElfBuf>, lok: b64) := kosong {
+    jika lok < 0 {
+        sleb_buf: <ElfBuf> = ebuf_alokasi()
+        ebuf_wsleb(sleb_buf, lok)
+        ebuf_w16(b, 1 + (*sleb_buf).ukuran)
+        ebuf_w8(b, DW_OP_fbreg)
+        ebuf_wbuf(b, sleb_buf)
+        ebuf_bebas(sleb_buf)
+    } lainnya {
+        ebuf_w16(b, 1)
+        ebuf_w8(b, DW_OP_reg0 + lok)
+    }
+}
+
+
+fs ebuf_wsleb(b: <ElfBuf>, v: b64) := kosong {
+    val: b64 = v
+    i: b64 = 0
+    selagi i < 10 {
+        byte: b64 = val & 0x7F
+        val = val >> 7
+        tanda: b64 = byte & 0x40
+        jika (val == 0 && tanda == 0) || (val == -1 && tanda != 0) {
+            ebuf_w8(b, byte)
+            kembalikan
+        }
+        ebuf_w8(b, byte | 0x80)
+        i = i + 1
+    }
+}
+
+
+fs shstr_tambah(buf: <ElfBuf>, nama: rangkaian) := b64 {
+    off: b64 = (*buf).ukuran
+    len: b64 = nama.panjang()
+    jika len > 0 {
+        ebuf_wbytes(buf, nama sebagai <b8>, len)
+    }
+    ebuf_w8(buf, 0)
+
+    kembalikan off
+}
+
+
+fs ebuf_wstr(b: <ElfBuf>, s: rangkaian) := kosong {
+    len: b64 = s.panjang()
+    jika len > 0 {
+        ebuf_wbytes(b, s sebagai <b8>, len)
+    }
+    ebuf_w8(b, 0)
+}
+
+
+fs ebuf_patch_w32(b: <ElfBuf>, off: b64, v: b64) := kosong {
+    p0: <b8> = ((*b).data sebagai b64 + off) sebagai <b8>
+    p1: <b8> = ((*b).data sebagai b64 + off + 1) sebagai <b8>
+    p2: <b8> = ((*b).data sebagai b64 + off + 2) sebagai <b8>
+    p3: <b8> = ((*b).data sebagai b64 + off + 3) sebagai <b8>
+    (*p0) = (v & 0xFF) sebagai b8
+    (*p1) = ((v >> 8) & 0xFF) sebagai b8
+    (*p2) = ((v >> 16) & 0xFF) sebagai b8
+    (*p3) = ((v >> 24) & 0xFF) sebagai b8
+}
+
+
+kekal E_ET_REL: b64       = 1
+kekal E_EM_X86_64: b64    = konfig_sasaran::EM_X86_64
+kekal E_EV: b64           = 1
+kekal SHT_NULL: b64       = 0
+kekal SHT_PROGBITS: b64   = 1
+kekal SHT_SYMTAB: b64     = 2
+kekal SHT_STRTAB: b64     = 3
+kekal SHT_RELA: b64       = 4
+kekal SHF_ALLOC: b64      = 2
+kekal SHF_EXECINSTR: b64  = 4
+kekal SHF_WRITE: b64      = 1
+kekal SHF_INFO_LINK: b64  = 0x40
+kekal STB_LOCAL: b64      = 0
+kekal STB_GLOBAL: b64     = 1
+kekal STB_WEAK: b64       = 2
+kekal STT_NOTYPE: b64     = 0
+kekal STT_FUNC: b64       = 2
+kekal STT_OBJECT: b64     = 1
+kekal SHN_UNDEF: b64      = 0
+kekal SHN_COMMON: b64     = 0xFFF2
+kekal R_X86_64_PC32: b64  = 2
+kekal R_X86_64_PLT32: b64 = 4
+kekal R_X86_64_64:   b64  = 1
+
+
+kekal DW_TAG_COMPILE_UNIT:     b64 = 0x11
+kekal DW_AT_PRODUCER:          b64 = 0x25
+kekal DW_AT_LANGUAGE:          b64 = 0x13
+kekal DW_AT_NAME:              b64 = 0x03
+kekal DW_AT_STMT_LIST:         b64 = 0x10
+kekal DW_AT_LOW_PC:            b64 = 0x11
+kekal DW_AT_HIGH_PC:           b64 = 0x12
+kekal DW_FORM_ADDR:            b64 = 0x01
+kekal DW_FORM_DATA2:           b64 = 0x05
+kekal DW_FORM_DATA4:           b64 = 0x06
+kekal DW_FORM_DATA8:           b64 = 0x07
+kekal DW_FORM_STRING:          b64 = 0x08
+kekal DW_FORM_SEC_OFFSET:      b64 = 0x17
+kekal DW_FORM_EXPRLOC:         b64 = 0x18
+kekal DW_FORM_UDATA:           b64 = 0x0F
+kekal DW_TAG_SUBPROGRAM:       b64 = 0x2E
+kekal DW_TAG_FORMAL_PARAMETER: b64 = 0x05
+kekal DW_TAG_VARIABLE:         b64 = 0x34
+kekal DW_TAG_BASE_TYPE:        b64 = 0x24
+kekal DW_AT_LOCATION:          b64 = 0x02
+kekal DW_AT_DECL_LINE:         b64 = 0x3B
+kekal DW_AT_TYPE:              b64 = 0x49
+kekal DW_AT_BYTE_SIZE:         b64 = 0x0B
+kekal DW_AT_ENCODING:          b64 = 0x3E
+kekal DW_AT_START_SCOPE:       b64 = 0x74
+kekal DW_FORM_REF4:            b64 = 0x13
+kekal DW_FORM_DATA1:           b64 = 0x0B
+kekal DW_ATE_ADDRESS:          b64 = 0x01
+kekal DW_ATE_BOOLEAN:          b64 = 0x02
+kekal DW_ATE_FLOAT:            b64 = 0x04
+kekal DW_ATE_SIGNED:           b64 = 0x05
+kekal DW_ATE_UNSIGNED:         b64 = 0x07
+kekal DW_OP_fbreg:             b64 = 0x91
+kekal DW_OP_reg0:              b64 = 0x50
+kekal DW_LANG_C:               b64 = 0x0002
+
+
+fs rex_w(rm_reg: b64) := b64 {
+    jika rm_reg >= 8 { kembalikan 0x49 }
+
+    kembalikan 0x48
+}
+
+
+fs rex_w_rb(r_reg: b64, rm_reg: b64) := b64 {
+    rex: b64 = 0x48
+    jika r_reg >= 8 { rex = rex | 0x04 }
+    jika rm_reg >= 8 { rex = rex | 0x01 }
+
+    kembalikan rex
+}
+
+
+fs modrm(mod: b64, reg: b64, rm: b64) := b64 {
+
+    kembalikan (mod << 6) | ((reg & 7) << 3) | (rm & 7)
+}
+
+
+fs mem_indeks_ada(op: <machir::MachOperan>) := bensal {
+    jika op == (nihil sebagai <machir::MachOperan>) { kembalikan salah }
+    jika (*op).jenis != machir::MACH_OP_MEM { kembalikan salah }
+    kembalikan (*op).reg_id >= 0 && (*op).imm > 0
+}
+
+
+fs mem_perlu_sib(op: <machir::MachOperan>) := bensal {
+    jika op == (nihil sebagai <machir::MachOperan>) { kembalikan salah }
+    jika (*op).jenis != machir::MACH_OP_MEM { kembalikan salah }
+    jika mem_indeks_ada(op) { kembalikan benar }
+    kembalikan ((*op).base_reg & 7) == 4
+}
+
+
+fs sib_skala_bit(sc: b64) := b64 {
+    jika sc == 2 { kembalikan 1 }
+    jika sc == 4 { kembalikan 2 }
+    jika sc == 8 { kembalikan 3 }
+    kembalikan 0
+}
+
+
+fs sib_byte(base: b64, idx: b64, sc: b64) := b64 {
+    kembalikan (sib_skala_bit(sc) << 6) | ((idx & 7) << 3) | (base & 7)
+}
+
+
+fs rex_w_rxb(r_reg: b64, x_reg: b64, b_reg: b64) := b64 {
+    rex: b64 = 0x48
+    jika r_reg >= 8 { rex = rex | 0x04 }
+    jika x_reg >= 0 && x_reg >= 8 { rex = rex | 0x02 }
+    jika b_reg >= 8 { rex = rex | 0x01 }
+    kembalikan rex
+}
+
+
+fs enc_mov_rr(b: <ElfBuf>, dst: b64, src: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, dst))
+    ebuf_w8(b, 0x89)
+    ebuf_w8(b, modrm(3, src, dst))
+}
+
+
+fs enc_mov_ri32(b: <ElfBuf>, dst: b64, imm: b64) := kosong {
+    ebuf_w8(b, rex_w(dst))
+    ebuf_w8(b, 0xC7)
+    ebuf_w8(b, modrm(3, 0, dst))
+    ebuf_w32(b, imm)
+}
+
+
+fs enc_mov_ri64(b: <ElfBuf>, dst: b64, imm: b64) := kosong {
+    ebuf_w8(b, rex_w(dst))
+    ebuf_w8(b, 0xB8 + (dst & 7))
+    ebuf_w64(b, imm)
+}
+
+
+fs enc_mov_mr_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, base))
+    ebuf_w8(b, 0x8B)
+    ebuf_w8(b, modrm(2, dst, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_mov_mr(b: <ElfBuf>, dst: b64, disp: b64) := kosong {
+    enc_mov_mr_base(b, dst, abi_sysv::REG_RBP, disp)
+}
+
+
+fs enc_mov_rm_base(b: <ElfBuf>, src: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, base))
+    ebuf_w8(b, 0x89)
+    ebuf_w8(b, modrm(2, src, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_movzx_mr_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, base))
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0xB6)
+    ebuf_w8(b, modrm(2, dst, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_movb_rm_base(b: <ElfBuf>, src: b64, base: b64, disp: b64) := kosong {
+    rex: b64 = 0x40
+    jika src >= 8 { rex = rex | 0x04 }
+    jika base >= 8 { rex = rex | 0x01 }
+    jika rex != 0x40 {
+        ebuf_w8(b, rex)
+    }
+    ebuf_w8(b, 0x88)
+    ebuf_w8(b, modrm(2, src, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_mov_mr_mem(b: <ElfBuf>, dst: b64, op: <machir::MachOperan>) := kosong {
+    jika mem_indeks_ada(op) == salah {
+        enc_mov_mr_base(b, dst, (*op).base_reg, (*op).disp)
+        kembalikan
+    }
+    base: b64 = (*op).base_reg
+    idx: b64 = (*op).reg_id
+    sc: b64 = (*op).imm
+    ebuf_w8(b, rex_w_rxb(dst, idx, base))
+    ebuf_w8(b, 0x8B)
+    ebuf_w8(b, modrm(2, dst, 4))
+    ebuf_w8(b, sib_byte(base, idx, sc))
+    ebuf_w32(b, (*op).disp)
+}
+
+
+fs enc_mov_rm_mem(b: <ElfBuf>, src: b64, op: <machir::MachOperan>) := kosong {
+    jika mem_indeks_ada(op) == salah {
+        enc_mov_rm_base(b, src, (*op).base_reg, (*op).disp)
+        kembalikan
+    }
+    base: b64 = (*op).base_reg
+    idx: b64 = (*op).reg_id
+    sc: b64 = (*op).imm
+    ebuf_w8(b, rex_w_rxb(src, idx, base))
+    ebuf_w8(b, 0x89)
+    ebuf_w8(b, modrm(2, src, 4))
+    ebuf_w8(b, sib_byte(base, idx, sc))
+    ebuf_w32(b, (*op).disp)
+}
+
+
+fs enc_movzx_mr_mem(b: <ElfBuf>, dst: b64, op: <machir::MachOperan>) := kosong {
+    jika mem_indeks_ada(op) == salah {
+        enc_movzx_mr_base(b, dst, (*op).base_reg, (*op).disp)
+        kembalikan
+    }
+    base: b64 = (*op).base_reg
+    idx: b64 = (*op).reg_id
+    sc: b64 = (*op).imm
+    ebuf_w8(b, rex_w_rxb(dst, idx, base))
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0xB6)
+    ebuf_w8(b, modrm(2, dst, 4))
+    ebuf_w8(b, sib_byte(base, idx, sc))
+    ebuf_w32(b, (*op).disp)
+}
+
+
+fs enc_movb_rm_mem(b: <ElfBuf>, src: b64, op: <machir::MachOperan>) := kosong {
+    jika mem_indeks_ada(op) == salah {
+        enc_movb_rm_base(b, src, (*op).base_reg, (*op).disp)
+        kembalikan
+    }
+    base: b64 = (*op).base_reg
+    idx: b64 = (*op).reg_id
+    sc: b64 = (*op).imm
+    rex: b64 = 0x40
+    jika src >= 8 { rex = rex | 0x04 }
+    jika idx >= 8 { rex = rex | 0x02 }
+    jika base >= 8 { rex = rex | 0x01 }
+    jika rex != 0x40 {
+        ebuf_w8(b, rex)
+    }
+    ebuf_w8(b, 0x88)
+    ebuf_w8(b, modrm(2, src, 4))
+    ebuf_w8(b, sib_byte(base, idx, sc))
+    ebuf_w32(b, (*op).disp)
+}
+
+
+fs enc_mov_rm32_imm_mem(b: <ElfBuf>, op: <machir::MachOperan>, imm: b64) := kosong {
+    jika mem_indeks_ada(op) == salah {
+        enc_mov_rm32_imm_base(b, (*op).base_reg, (*op).disp, imm)
+        kembalikan
+    }
+    base: b64 = (*op).base_reg
+    idx: b64 = (*op).reg_id
+    sc: b64 = (*op).imm
+    ebuf_w8(b, rex_w_rxb(0, idx, base))
+    ebuf_w8(b, 0xC7)
+    ebuf_w8(b, modrm(2, 0, 4))
+    ebuf_w8(b, sib_byte(base, idx, sc))
+    ebuf_w32(b, (*op).disp)
+    ebuf_w32(b, imm)
+}
+
+
+fs enc_lea_rip(b: <ElfBuf>, dst: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, 5))
+    ebuf_w8(b, 0x8D)
+    ebuf_w8(b, modrm(0, dst, 5))
+    ebuf_w32(b, 0)
+}
+
+
+fs enc_lea_base_disp(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, base))
+    ebuf_w8(b, 0x8D)
+    ebuf_w8(b, modrm(2, dst, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_add_rr(b: <ElfBuf>, dst: b64, src: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, dst))
+    ebuf_w8(b, 0x01)
+    ebuf_w8(b, modrm(3, src, dst))
+}
+
+
+fs enc_add_ri(b: <ElfBuf>, dst: b64, imm: b64) := kosong {
+    rex: b64 = 0x48
+    jika dst >= 8 { rex = rex | 0x01 }
+    ebuf_w8(b, rex)
+    jika imm >= -128 && imm <= 127 {
+        ebuf_w8(b, 0x83)
+        ebuf_w8(b, modrm(3, 0, dst))
+        ebuf_w8(b, imm & 0xFF)
+    } lainnya {
+        ebuf_w8(b, 0x81)
+        ebuf_w8(b, modrm(3, 0, dst))
+        ebuf_w32(b, imm)
+    }
+}
+
+
+fs enc_add_mr_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    tmp: b64 = abi_sysv::SYSV_SCRATCH_REG
+    enc_mov_mr_base(b, tmp, base, disp)
+    enc_add_rr(b, dst, tmp)
+}
+
+
+fs enc_sub_rr(b: <ElfBuf>, dst: b64, src: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, dst))
+    ebuf_w8(b, 0x29)
+    ebuf_w8(b, modrm(3, src, dst))
+}
+
+
+fs enc_sub_ri(b: <ElfBuf>, dst: b64, imm: b64) := kosong {
+    rex: b64 = 0x48
+    jika dst >= 8 { rex = rex | 0x01 }
+    ebuf_w8(b, rex)
+    jika imm >= -128 && imm <= 127 {
+        ebuf_w8(b, 0x83)
+        ebuf_w8(b, modrm(3, 5, dst))
+        ebuf_w8(b, imm & 0xFF)
+    } lainnya {
+        ebuf_w8(b, 0x81)
+        ebuf_w8(b, modrm(3, 5, dst))
+        ebuf_w32(b, imm)
+    }
+}
+
+
+fs enc_bit_ri(b: <ElfBuf>, dst: b64, reg8: b64, imm: b64) := kosong {
+    rex: b64 = 0x48
+    jika dst >= 8 { rex = rex | 0x01 }
+    ebuf_w8(b, rex)
+    jika imm >= -128 && imm <= 127 {
+        ebuf_w8(b, 0x83)
+        ebuf_w8(b, modrm(3, reg8, dst))
+        ebuf_w8(b, imm & 0xFF)
+    } lainnya {
+        ebuf_w8(b, 0x81)
+        ebuf_w8(b, modrm(3, reg8, dst))
+        ebuf_w32(b, imm)
+    }
+}
+
+
+fs enc_sub_mr_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    tmp: b64 = abi_sysv::SYSV_SCRATCH_REG
+    enc_mov_mr_base(b, tmp, base, disp)
+    enc_sub_rr(b, dst, tmp)
+}
+
+
+fs enc_imul_rr(b: <ElfBuf>, dst: b64, src: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, src))
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0xAF)
+    ebuf_w8(b, modrm(3, dst, src))
+}
+
+
+fs enc_imul_ri(b: <ElfBuf>, dst: b64, src: <machir::MachOperan>, imm: b64) := kosong {
+    jika (*src).jenis == machir::MACH_OP_MEM {
+        base: b64 = (*src).base_reg
+        ebuf_w8(b, rex_w_rb(dst, base))
+        ebuf_w8(b, 0x69)
+        ebuf_w8(b, modrm(2, dst, base))
+        jika (base & 7) == 4 {
+            ebuf_w8(b, 0x24)
+        }
+        ebuf_w32(b, (*src).disp)
+        ebuf_w32(b, imm)
+    } lainnya {
+        ebuf_w8(b, rex_w_rb(dst, (*src).reg_id))
+        ebuf_w8(b, 0x69)
+        ebuf_w8(b, modrm(3, dst, (*src).reg_id))
+        ebuf_w32(b, imm)
+    }
+}
+
+
+fs enc_and_rr(b: <ElfBuf>, dst: b64, src: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, dst))
+    ebuf_w8(b, 0x21)
+    ebuf_w8(b, modrm(3, src, dst))
+}
+
+
+fs enc_or_rr(b: <ElfBuf>, dst: b64, src: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, dst))
+    ebuf_w8(b, 0x09)
+    ebuf_w8(b, modrm(3, src, dst))
+}
+
+
+fs enc_xor_rr(b: <ElfBuf>, dst: b64, src: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, dst))
+    ebuf_w8(b, 0x31)
+    ebuf_w8(b, modrm(3, src, dst))
+}
+
+
+fs enc_mov_rm32_imm_base(b: <ElfBuf>, base: b64, disp: b64, imm: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(0, base))
+    ebuf_w8(b, 0xC7)
+    ebuf_w8(b, modrm(2, 0, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+    ebuf_w32(b, imm)
+}
+
+
+fs enc_add_rm_base(b: <ElfBuf>, src: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, base))
+    ebuf_w8(b, 0x01)
+    ebuf_w8(b, modrm(2, src, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_add_rm_imm_base(b: <ElfBuf>, base: b64, disp: b64, imm: b64) := kosong {
+    rex: b64 = 0x48
+    jika base >= 8 { rex = rex | 0x01 }
+    ebuf_w8(b, rex)
+    jika imm >= -128 && imm <= 127 {
+        ebuf_w8(b, 0x83)
+        ebuf_w8(b, modrm(2, 0, base))
+        jika (base & 7) == 4 { ebuf_w8(b, 0x24) }
+        ebuf_w32(b, disp)
+        ebuf_w8(b, imm & 0xFF)
+    } lainnya {
+        ebuf_w8(b, 0x81)
+        ebuf_w8(b, modrm(2, 0, base))
+        jika (base & 7) == 4 { ebuf_w8(b, 0x24) }
+        ebuf_w32(b, disp)
+        ebuf_w32(b, imm)
+    }
+}
+
+
+fs enc_sub_rm_imm_base(b: <ElfBuf>, base: b64, disp: b64, imm: b64) := kosong {
+    rex: b64 = 0x48
+    jika base >= 8 { rex = rex | 0x01 }
+    ebuf_w8(b, rex)
+    jika imm >= -128 && imm <= 127 {
+        ebuf_w8(b, 0x83)
+        ebuf_w8(b, modrm(2, 5, base))
+        jika (base & 7) == 4 { ebuf_w8(b, 0x24) }
+        ebuf_w32(b, disp)
+        ebuf_w8(b, imm & 0xFF)
+    } lainnya {
+        ebuf_w8(b, 0x81)
+        ebuf_w8(b, modrm(2, 5, base))
+        jika (base & 7) == 4 { ebuf_w8(b, 0x24) }
+        ebuf_w32(b, disp)
+        ebuf_w32(b, imm)
+    }
+}
+
+
+fs enc_sub_rm_base(b: <ElfBuf>, src: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, base))
+    ebuf_w8(b, 0x29)
+    ebuf_w8(b, modrm(2, src, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_and_rm_base(b: <ElfBuf>, src: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, base))
+    ebuf_w8(b, 0x21)
+    ebuf_w8(b, modrm(2, src, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_or_rm_base(b: <ElfBuf>, src: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, base))
+    ebuf_w8(b, 0x09)
+    ebuf_w8(b, modrm(2, src, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_xor_rm_base(b: <ElfBuf>, src: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, base))
+    ebuf_w8(b, 0x31)
+    ebuf_w8(b, modrm(2, src, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_imul_rm_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, base))
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0xAF)
+    ebuf_w8(b, modrm(2, dst, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_cmp_rm_base(b: <ElfBuf>, src: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, base))
+    ebuf_w8(b, 0x39)
+    ebuf_w8(b, modrm(2, src, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_cmp_mr_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, base))
+    ebuf_w8(b, 0x3B)
+    ebuf_w8(b, modrm(2, dst, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_cmp_mi_base(b: <ElfBuf>, imm: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(0, base))
+    ebuf_w8(b, 0x81)
+    ebuf_w8(b, modrm(2, 7, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+    ebuf_w32(b, imm)
+}
+
+
+fs enc_and_mr_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, base))
+    ebuf_w8(b, 0x23)
+    ebuf_w8(b, modrm(2, dst, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_or_mr_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, base))
+    ebuf_w8(b, 0x0B)
+    ebuf_w8(b, modrm(2, dst, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_xor_mr_base(b: <ElfBuf>, dst: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, base))
+    ebuf_w8(b, 0x33)
+    ebuf_w8(b, modrm(2, dst, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_not_rm_base(b: <ElfBuf>, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(0, base))
+    ebuf_w8(b, 0xF7)
+    ebuf_w8(b, modrm(2, 2, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_shl_rm_cl_base(b: <ElfBuf>, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(0, base))
+    ebuf_w8(b, 0xD3)
+    ebuf_w8(b, modrm(2, 4, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_shr_rm_cl_base(b: <ElfBuf>, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(0, base))
+    ebuf_w8(b, 0xD3)
+    ebuf_w8(b, modrm(2, 5, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_sar_rm_cl_base(b: <ElfBuf>, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(0, base))
+    ebuf_w8(b, 0xD3)
+    ebuf_w8(b, modrm(2, 7, base))
+    jika (base & 7) == 4 {
+        ebuf_w8(b, 0x24)
+    }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_shift_src_ke_cl(b: <ElfBuf>, src: <machir::MachOperan>) := kosong {
+    j: b64 = (*src).jenis
+    jika j == machir::MACH_OP_MEM {
+        enc_mov_mr_base(b, abi_sysv::REG_RCX, (*src).base_reg, (*src).disp)
+    } lain jika j == machir::MACH_OP_IMM {
+        enc_mov_ri32(b, abi_sysv::REG_RCX, (*src).imm)
+    } lainnya {
+        jika (*src).reg_id != abi_sysv::REG_RCX {
+            enc_mov_rr(b, abi_sysv::REG_RCX, (*src).reg_id)
+        }
+    }
+}
+
+
+fs enc_not_r(b: <ElfBuf>, reg: b64) := kosong {
+    ebuf_w8(b, rex_w(reg))
+    ebuf_w8(b, 0xF7)
+    ebuf_w8(b, modrm(3, 2, reg))
+}
+
+
+fs enc_shl_cl(b: <ElfBuf>, reg: b64) := kosong {
+    ebuf_w8(b, rex_w(reg))
+    ebuf_w8(b, 0xD3)
+    ebuf_w8(b, modrm(3, 4, reg))
+}
+
+
+fs enc_shr_cl(b: <ElfBuf>, reg: b64) := kosong {
+    ebuf_w8(b, rex_w(reg))
+    ebuf_w8(b, 0xD3)
+    ebuf_w8(b, modrm(3, 5, reg))
+}
+
+
+fs enc_sar_cl(b: <ElfBuf>, reg: b64) := kosong {
+    ebuf_w8(b, rex_w(reg))
+    ebuf_w8(b, 0xD3)
+    ebuf_w8(b, modrm(3, 7, reg))
+}
+
+
+fs enc_cqo(b: <ElfBuf>) := kosong {
+    ebuf_w8(b, 0x48)
+    ebuf_w8(b, 0x99)
+}
+
+
+fs enc_idiv_r(b: <ElfBuf>, src: b64) := kosong {
+    ebuf_w8(b, rex_w(src))
+    ebuf_w8(b, 0xF7)
+    ebuf_w8(b, modrm(3, 7, src))
+}
+
+
+fs enc_div_r(b: <ElfBuf>, src: b64) := kosong {
+    ebuf_w8(b, rex_w(src))
+    ebuf_w8(b, 0xF7)
+    ebuf_w8(b, modrm(3, 6, src))
+}
+
+
+fs enc_cmp_rr(b: <ElfBuf>, dst: b64, src: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(src, dst))
+    ebuf_w8(b, 0x39)
+    ebuf_w8(b, modrm(3, src, dst))
+}
+
+
+fs enc_cmp_ri(b: <ElfBuf>, dst: b64, imm: b64) := kosong {
+    ebuf_w8(b, rex_w(dst))
+    i8: bensal = imm >= -128 && imm <= 127
+    jika i8 {
+        ebuf_w8(b, 0x83)
+    } lainnya {
+        ebuf_w8(b, 0x81)
+    }
+    ebuf_w8(b, modrm(3, 7, dst))
+    jika i8 {
+        ebuf_w8(b, imm & 0xFF)
+    } lainnya {
+        ebuf_w32(b, imm)
+    }
+}
+
+
+fs cc_byte(c: b64) := b64 {
+    jika c == machir::MACH_COND_E  { kembalikan 0x94 }
+    jika c == machir::MACH_COND_NE { kembalikan 0x95 }
+    jika c == machir::MACH_COND_L  { kembalikan 0x9C }
+    jika c == machir::MACH_COND_LE { kembalikan 0x9E }
+    jika c == machir::MACH_COND_G  { kembalikan 0x9F }
+    jika c == machir::MACH_COND_GE { kembalikan 0x9D }
+    jika c == machir::MACH_COND_B  { kembalikan 0x92 }
+    jika c == machir::MACH_COND_BE { kembalikan 0x96 }
+    jika c == machir::MACH_COND_A  { kembalikan 0x97 }
+    jika c == machir::MACH_COND_AE { kembalikan 0x93 }
+    util::panik("machir_emit_elf: cc_byte cond tidak dikenal")
+
+    kembalikan 0
+}
+
+
+fs enc_setcc(b: <ElfBuf>, cond: b64) := kosong {
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, cc_byte(cond))
+    ebuf_w8(b, 0xC0)
+}
+
+
+fs enc_movzx(b: <ElfBuf>, dst: b64) := kosong {
+    ebuf_w8(b, rex_w_rb(dst, 0))
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0xB6)
+    ebuf_w8(b, modrm(3, dst, 0))
+}
+
+
+fs enc_jmp_rel(b: <ElfBuf>, rel: b64) := kosong {
+    ebuf_w8(b, 0xE9)
+    ebuf_w32(b, rel)
+}
+
+
+fs jcc_op(c: b64) := b64 {
+    jika c == machir::MACH_COND_E  { kembalikan 0x84 }
+    jika c == machir::MACH_COND_NE { kembalikan 0x85 }
+    jika c == machir::MACH_COND_L  { kembalikan 0x8C }
+    jika c == machir::MACH_COND_LE { kembalikan 0x8E }
+    jika c == machir::MACH_COND_G  { kembalikan 0x8F }
+    jika c == machir::MACH_COND_GE { kembalikan 0x8D }
+    jika c == machir::MACH_COND_B  { kembalikan 0x82 }
+    jika c == machir::MACH_COND_BE { kembalikan 0x86 }
+    jika c == machir::MACH_COND_A  { kembalikan 0x87 }
+    jika c == machir::MACH_COND_AE { kembalikan 0x83 }
+    util::panik("machir_emit_elf: jcc_op cond tidak dikenal")
+
+    kembalikan 0
+}
+
+
+fs enc_jcc_rel(b: <ElfBuf>, cond: b64, rel: b64) := kosong {
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, jcc_op(cond))
+    ebuf_w32(b, rel)
+}
+
+
+fs enc_call_rel(b: <ElfBuf>) := kosong {
+    ebuf_w8(b, 0xE8)
+    ebuf_w32(b, 0)
+}
+
+
+fs enc_ret(b: <ElfBuf>) := kosong {
+    ebuf_w8(b, 0xC3)
+}
+
+
+fs enc_push(b: <ElfBuf>, reg: b64) := kosong {
+    jika reg >= 8 {
+        ebuf_w8(b, 0x41)
+        ebuf_w8(b, 0x50 + (reg - 8))
+    } lainnya {
+        ebuf_w8(b, 0x50 + reg)
+    }
+}
+
+
+fs enc_pop(b: <ElfBuf>, reg: b64) := kosong {
+    jika reg >= 8 {
+        ebuf_w8(b, 0x41)
+        ebuf_w8(b, 0x58 + (reg - 8))
+    } lainnya {
+        ebuf_w8(b, 0x58 + reg)
+    }
+}
+
+
+fs enc_sub_rsp_imm(b: <ElfBuf>, imm: b64) := kosong {
+    ebuf_w8(b, 0x48)
+    ebuf_w8(b, 0x81)
+    ebuf_w8(b, 0xEC)
+    ebuf_w32(b, imm)
+}
+
+
+fs enc_add_rsp_imm(b: <ElfBuf>, imm: b64) := kosong {
+    ebuf_w8(b, 0x48)
+    ebuf_w8(b, 0x81)
+    ebuf_w8(b, 0xC4)
+    ebuf_w32(b, imm)
+}
+
+
+fs enc_movabsq_imm64(b: <ElfBuf>, reg: b64, imm: b64) := kosong {
+    rex: b64 = 0x48
+    jika reg >= 8 { rex = 0x49 }
+    ebuf_w8(b, rex)
+    ebuf_w8(b, 0xB8 + (reg % 8))
+    ebuf_w64(b, imm)
+}
+
+
+fs enc_movq_gpr_xmm(b: <ElfBuf>, xmm: b64, gpr: b64) := kosong {
+    ebuf_w8(b, 0x66)
+    ebuf_w8(b, rex_w_rb(xmm, gpr))
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0x6E)
+    ebuf_w8(b, modrm(3, xmm, gpr))
+}
+
+
+fs enc_movq_xmm_gpr(b: <ElfBuf>, xmm: b64, gpr: b64) := kosong {
+    ebuf_w8(b, 0x66)
+    ebuf_w8(b, rex_w_rb(xmm, gpr))
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0x7E)
+    ebuf_w8(b, modrm(3, xmm, gpr))
+}
+
+
+fs enc_movq_mem_xmm(b: <ElfBuf>, xmm: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, 0xF3)
+    jika base >= 8 { ebuf_w8(b, 0x41) }
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0x7E)
+    ebuf_w8(b, modrm(2, xmm, base))
+    jika (base & 7) == 4 { ebuf_w8(b, 0x24) }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_movq_xmm_mem(b: <ElfBuf>, xmm: b64, base: b64, disp: b64) := kosong {
+    ebuf_w8(b, 0x66)
+    jika base >= 8 { ebuf_w8(b, 0x41) }
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0xD6)
+    ebuf_w8(b, modrm(2, xmm, base))
+    jika (base & 7) == 4 { ebuf_w8(b, 0x24) }
+    ebuf_w32(b, disp)
+}
+
+
+fs enc_fop_sd(b: <ElfBuf>, opcode: b64) := kosong {
+    ebuf_w8(b, 0xF2)
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, opcode)
+    ebuf_w8(b, 0xC1)
+}
+
+
+fs enc_ucomisd(b: <ElfBuf>) := kosong {
+    ebuf_w8(b, 0x66)
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0x2E)
+    ebuf_w8(b, 0xC1)
+}
+
+
+fs enc_cvtsi2sd(b: <ElfBuf>) := kosong {
+    ebuf_w8(b, 0xF2)
+    ebuf_w8(b, 0x48)
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0x2A)
+    ebuf_w8(b, 0xC0)
+}
+
+
+fs enc_cvttsd2si(b: <ElfBuf>) := kosong {
+    ebuf_w8(b, 0xF2)
+    ebuf_w8(b, 0x48)
+    ebuf_w8(b, 0x0F)
+    ebuf_w8(b, 0x2C)
+    ebuf_w8(b, 0xC0)
+}
+
+
+fs enc_movq_op_ke_rax(b: <ElfBuf>, op: <machir::MachOperan>) := kosong {
+    jika (*op).jenis == machir::MACH_OP_MEM {
+        ebuf_w8(b, rex_w_rb(abi_sysv::REG_RAX, (*op).base_reg))
+        ebuf_w8(b, 0x8B)
+        ebuf_w8(b, modrm(2, abi_sysv::REG_RAX, (*op).base_reg))
+        jika ((*op).base_reg & 7) == 4 { ebuf_w8(b, 0x24) }
+        ebuf_w32(b, (*op).disp)
+    } lainnya {
+        gpr: b64 = (*op).reg_id
+        jika gpr == abi_sysv::REG_RAX { kembalikan }
+        ebuf_w8(b, rex_w_rb(gpr, abi_sysv::REG_RAX))
+        ebuf_w8(b, 0x89)
+        ebuf_w8(b, modrm(3, gpr, abi_sysv::REG_RAX))
+    }
+}
+
+
+fs enc_movq_rax_ke_op(b: <ElfBuf>, op: <machir::MachOperan>) := kosong {
+    jika (*op).jenis == machir::MACH_OP_MEM {
+        ebuf_w8(b, rex_w_rb(abi_sysv::REG_RAX, (*op).base_reg))
+        ebuf_w8(b, 0x89)
+        ebuf_w8(b, modrm(2, abi_sysv::REG_RAX, (*op).base_reg))
+        jika ((*op).base_reg & 7) == 4 { ebuf_w8(b, 0x24) }
+        ebuf_w32(b, (*op).disp)
+    } lainnya {
+        gpr: b64 = (*op).reg_id
+        jika gpr == abi_sysv::REG_RAX { kembalikan }
+        ebuf_w8(b, rex_w_rb(abi_sysv::REG_RAX, gpr))
+        ebuf_w8(b, 0x89)
+        ebuf_w8(b, modrm(3, abi_sysv::REG_RAX, gpr))
+    }
+}
+
+
+fs ukuran_movq_ke_xmm(op: <machir::MachOperan>) := b64 {
+    jika (*op).jenis == machir::MACH_OP_MEM {
+        sz: b64 = 8
+        jika (*op).base_reg >= 8 { sz = sz + 1 }
+        jika ((*op).base_reg & 7) == 4 { sz = sz + 1 }
+        kembalikan sz
+    }
+
+    kembalikan 5
+}
+
+
+fs ukuran_movq_dari_xmm(op: <machir::MachOperan>) := b64 {
+    jika (*op).jenis == machir::MACH_OP_MEM {
+        sz: b64 = 8
+        jika (*op).base_reg >= 8 { sz = sz + 1 }
+        jika ((*op).base_reg & 7) == 4 { sz = sz + 1 }
+        kembalikan sz
+    }
+
+    kembalikan 5
+}
+
+
+fs ukuran_movq_ke_gpr(op: <machir::MachOperan>) := b64 {
+    jika (*op).jenis == machir::MACH_OP_MEM {
+        sz: b64 = 7
+        jika ((*op).base_reg & 7) == 4 { sz = sz + 1 }
+        kembalikan sz
+    }
+    jika (*op).reg_id == abi_sysv::REG_RAX { kembalikan 0 }
+
+    kembalikan 3
+}
+
+
+fs ukuran_movq_dari_gpr(op: <machir::MachOperan>) := b64 {
+    jika (*op).jenis == machir::MACH_OP_MEM {
+        sz: b64 = 7
+        jika ((*op).base_reg & 7) == 4 { sz = sz + 1 }
+        kembalikan sz
+    }
+    jika (*op).reg_id == abi_sysv::REG_RAX { kembalikan 0 }
+
+    kembalikan 3
+}
+
+
+fs enc_movq_op_ke_xmm(b: <ElfBuf>, xmm: b64, op: <machir::MachOperan>) := kosong {
+    jika (*op).jenis == machir::MACH_OP_MEM {
+        enc_movq_mem_xmm(b, xmm, (*op).base_reg, (*op).disp)
+    } lainnya {
+        enc_movq_gpr_xmm(b, xmm, (*op).reg_id)
+    }
+}
+
+
+fs enc_movq_xmm_ke_op(b: <ElfBuf>, xmm: b64, op: <machir::MachOperan>) := kosong {
+    jika (*op).jenis == machir::MACH_OP_MEM {
+        enc_movq_xmm_mem(b, xmm, (*op).base_reg, (*op).disp)
+    } lainnya {
+        enc_movq_xmm_gpr(b, xmm, (*op).reg_id)
+    }
+}
+
+
+fs hitung_callee_count(bitmap: b64) := b64 {
+    cnt: b64 = 0
+    r: b64 = abi_sysv::REG_RBX
+    selagi r <= abi_sysv::REG_R15 {
+        bit: b64 = (1 sebagai b64) << r
+        jika (bitmap & bit) != 0 { cnt = cnt + 1 }
+        r = r + 1
+    }
+
+    kembalikan cnt
+}
+
+
+fs hitung_callee_bytes(bitmap: b64) := b64 {
+    sz: b64 = 0
+    r: b64 = abi_sysv::REG_RBX
+    selagi r <= abi_sysv::REG_R15 {
+        bit: b64 = (1 sebagai b64) << r
+        jika (bitmap & bit) != 0 {
+            jika r >= 8 { sz = sz + 2 } lainnya { sz = sz + 1 }
+        }
+        r = r + 1
+    }
+
+    kembalikan sz
+}
+
+
+fs emit_prolog(b: <ElfBuf>, frame: b64, bitmap: b64) := kosong {
+    enc_push(b, abi_sysv::REG_RBP)
+    enc_mov_rr(b, abi_sysv::REG_RBP, abi_sysv::REG_RSP)
+    r: b64 = abi_sysv::REG_RBX
+    selagi r <= abi_sysv::REG_R15 {
+        bit: b64 = (1 sebagai b64) << r
+        jika (bitmap & bit) != 0 {
+            enc_push(b, r)
+        }
+        r = r + 1
+    }
+    enc_sub_rsp_imm(b, frame)
+}
+
+
+fs emit_epilog(b: <ElfBuf>, frame: b64, bitmap: b64) := kosong {
+    enc_add_rsp_imm(b, frame)
+    r: b64 = abi_sysv::REG_R15
+    selagi r >= abi_sysv::REG_RBX {
+        bit: b64 = (1 sebagai b64) << r
+        jika (bitmap & bit) != 0 {
+            enc_pop(b, r)
+        }
+        jika r == abi_sysv::REG_RBX { r = r - 1 } lainnya { r = r - 1 }
+    }
+    enc_pop(b, abi_sysv::REG_RBP)
+    enc_ret(b)
+}
+
+
+fs ukuran_inst(inst: <machir::MachInst>) := b64 {
+    op: b64 = (*inst).op
+
+    jika op == machir::MACH_INST_MOV || op == machir::MACH_INST_STORE {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        sj: b64 = (*src).jenis
+        dj: b64 = (*dst).jenis
+        jika sj == machir::MACH_OP_IMM {
+            imm: b64 = (*src).imm
+            jika dj == machir::MACH_OP_MEM {
+                jika imm >= -2147483648 && imm <= 2147483647 {
+                    jika mem_perlu_sib(dst) { kembalikan 12 }
+                    kembalikan 11
+                }
+                jika mem_perlu_sib(dst) { kembalikan 18 }
+                kembalikan 17
+            }
+            jika imm >= -2147483648 && imm <= 2147483647 { kembalikan 7 }
+            kembalikan 10
+        }
+        jika sj == machir::MACH_OP_MEM {
+            jika mem_perlu_sib(src) { kembalikan 8 }
+            kembalikan 7
+        }
+        jika dj == machir::MACH_OP_MEM {
+            jika mem_perlu_sib(dst) { kembalikan 8 }
+            kembalikan 7
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_ADD {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                iv: b64 = (*src).imm
+                has_sib: bensal = (((*dst).base_reg & 7) == 4)
+                jika iv >= -128 && iv <= 127 {
+                    jika has_sib { kembalikan 9 }
+                    kembalikan 8
+                } lainnya {
+                    jika has_sib { kembalikan 12 }
+                    kembalikan 11
+                }
+            } lainnya {
+                iv: b64 = (*src).imm
+                jika iv >= -128 && iv <= 127 { kembalikan 4 }
+                kembalikan 7
+            }
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            jika ((*src).base_reg & 7) == 4 { kembalikan 11 }
+            kembalikan 10
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_SUB {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                iv: b64 = (*src).imm
+                has_sib: bensal = (((*dst).base_reg & 7) == 4)
+                jika iv >= -128 && iv <= 127 {
+                    jika has_sib { kembalikan 9 }
+                    kembalikan 8
+                } lainnya {
+                    jika has_sib { kembalikan 12 }
+                    kembalikan 11
+                }
+            } lainnya {
+                iv: b64 = (*src).imm
+                jika iv >= -128 && iv <= 127 { kembalikan 4 }
+                kembalikan 7
+            }
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            jika ((*src).base_reg & 7) == 4 { kembalikan 11 }
+            kembalikan 10
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_IMUL {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        s2: <machir::MachOperan> = nihil sebagai <machir::MachOperan>
+        riskan {
+            s2 = (*inst).src2
+        }
+        s2_imm: bensal = salah
+        jika s2 != (nihil sebagai <machir::MachOperan>) {
+            sj2: b64 = 0
+            riskan {
+                sj2 = (*s2).jenis
+            }
+            jika sj2 == machir::MACH_OP_IMM {
+                s2_imm = benar
+            }
+        }
+        jika s2_imm {
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                nb: b64 = 0
+                jika (((*dst).base_reg & 7) == 4) {
+                    nb = 8
+                } lainnya {
+                    nb = 7
+                }
+                jika (*src).jenis == machir::MACH_OP_MEM {
+                    jika (((*src).base_reg & 7) == 4) {
+                        nb = nb + 12
+                    } lainnya {
+                        nb = nb + 11
+                    }
+                } lainnya {
+                    nb = nb + 7
+                }
+                jika (((*dst).base_reg & 7) == 4) {
+                    nb = nb + 8
+                } lainnya {
+                    nb = nb + 7
+                }
+                kembalikan nb
+            }
+            jika (*src).jenis == machir::MACH_OP_MEM {
+                jika (((*src).base_reg & 7) == 4) { kembalikan 12 }
+                kembalikan 11
+            }
+            kembalikan 7
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*src).reg_id == abi_sysv::SYSV_SCRATCH_REG) {
+                jika ((*dst).base_reg & 7) == 4 { kembalikan 17 }
+                kembalikan 15
+            }
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 20 }
+            kembalikan 18
+        }
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            jika ((*src).base_reg & 7) == 4 { kembalikan 9 }
+            kembalikan 8
+        }
+        kembalikan 4
+    }
+    jika op == machir::MACH_INST_AND {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            ivz: b64 = (*src).imm
+            nbit: b64 = 7
+            jika ivz >= -128 && ivz <= 127 { nbit = 4 }
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                ntm: b64 = 7
+                jika (((*dst).base_reg & 7) == 4) { ntm = 8 }
+                kembalikan ntm + nbit + ntm
+            }
+            kembalikan nbit
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            jika ((*src).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_OR {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            ivz: b64 = (*src).imm
+            nbit: b64 = 7
+            jika ivz >= -128 && ivz <= 127 { nbit = 4 }
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                ntm: b64 = 7
+                jika (((*dst).base_reg & 7) == 4) { ntm = 8 }
+                kembalikan ntm + nbit + ntm
+            }
+            kembalikan nbit
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            jika ((*src).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_XOR {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            ivz: b64 = (*src).imm
+            nbit: b64 = 7
+            jika ivz >= -128 && ivz <= 127 { nbit = 4 }
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                ntm: b64 = 7
+                jika (((*dst).base_reg & 7) == 4) { ntm = 8 }
+                kembalikan ntm + nbit + ntm
+            }
+            kembalikan nbit
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            jika ((*src).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_NOT {
+        dst: <machir::MachOperan> = (*inst).dst
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_SHL {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        prep: b64 = 0
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            prep = 7
+            jika ((*src).base_reg & 7) == 4 { prep = prep + 1 }
+        } lain jika (*src).jenis == machir::MACH_OP_IMM {
+            prep = 7
+        } lainnya {
+            jika (*src).reg_id != abi_sysv::REG_RCX { prep = 3 }
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 + prep }
+            kembalikan 7 + prep
+        }
+        kembalikan 3 + prep
+    }
+    jika op == machir::MACH_INST_SHR {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        prep: b64 = 0
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            prep = 7
+            jika ((*src).base_reg & 7) == 4 { prep = prep + 1 }
+        } lain jika (*src).jenis == machir::MACH_OP_IMM {
+            prep = 7
+        } lainnya {
+            jika (*src).reg_id != abi_sysv::REG_RCX { prep = 3 }
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 + prep }
+            kembalikan 7 + prep
+        }
+        kembalikan 3 + prep
+    }
+    jika op == machir::MACH_INST_SAR {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        prep: b64 = 0
+        jika (*src).jenis == machir::MACH_OP_MEM {
+            prep = 7
+            jika ((*src).base_reg & 7) == 4 { prep = prep + 1 }
+        } lain jika (*src).jenis == machir::MACH_OP_IMM {
+            prep = 7
+        } lainnya {
+            jika (*src).reg_id != abi_sysv::REG_RCX { prep = 3 }
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 + prep }
+            kembalikan 7 + prep
+        }
+        kembalikan 3 + prep
+    }
+    jika op == machir::MACH_INST_IDIV { kembalikan 5 }
+    jika op == machir::MACH_INST_DIV { kembalikan 3 }
+    jika op == machir::MACH_INST_CQO { kembalikan 2 }
+    jika op == machir::MACH_INST_CMP {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        sj: b64 = (*src).jenis
+        dj: b64 = (*dst).jenis
+        jika dj == machir::MACH_OP_MEM {
+            jika sj == machir::MACH_OP_IMM {
+                jika ((*dst).base_reg & 7) == 4 { kembalikan 12 }
+                kembalikan 11
+            }
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        jika sj == machir::MACH_OP_MEM {
+            jika ((*src).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        jika sj == machir::MACH_OP_IMM {
+            imm: b64 = (*src).imm
+            jika imm >= -128 && imm <= 127 { kembalikan 4 }
+            kembalikan 7
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_SETCC { kembalikan 3 }
+    jika op == machir::MACH_INST_MOVZX { kembalikan 4 }
+    jika op == machir::MACH_INST_LOAD8 {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        sz1: b64 = 8
+        jika mem_perlu_sib(src) { sz1 = 9 }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            sz2: b64 = 7
+            jika mem_perlu_sib(dst) { sz2 = 8 }
+            kembalikan sz1 + sz2
+        }
+        kembalikan sz1
+    }
+    jika op == machir::MACH_INST_STORE8 {
+        dst8: <machir::MachOperan> = (*inst).dst
+        src8u: <machir::MachOperan> = (*inst).src
+        ukur_st8: b64 = 6
+        jika mem_perlu_sib(dst8) { ukur_st8 = ukur_st8 + 1 }
+        r_ex_st8: b64 = 0x40
+        jika (*src8u).reg_id >= 8 { r_ex_st8 = r_ex_st8 | 0x04 }
+        jika (*dst8).base_reg >= 8 { r_ex_st8 = r_ex_st8 | 0x01 }
+        jika mem_indeks_ada(dst8) && (*dst8).reg_id >= 8 { r_ex_st8 = r_ex_st8 | 0x02 }
+        jika r_ex_st8 != 0x40 { ukur_st8 = ukur_st8 + 1 }
+        kembalikan ukur_st8
+    }
+    jika op == machir::MACH_INST_JMP { kembalikan 5 }
+    jika op == machir::MACH_INST_JCC { kembalikan 6 }
+    jika op == machir::MACH_INST_CALL { kembalikan 5 }
+    jika op == machir::MACH_INST_CALL_REG { kembalikan 2 }
+    jika op == machir::MACH_INST_RET { kembalikan 1 }
+    jika op == machir::MACH_INST_PUSH { kembalikan 1 }
+    jika op == machir::MACH_INST_POP { kembalikan 1 }
+    jika op == machir::MACH_INST_LEA {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dj: b64 = (*dst).jenis
+        dsiz: b64 = 7
+        jika (*src).jenis == machir::MACH_OP_LABEL {
+            jika dj == machir::MACH_OP_MEM {
+                jika ((*dst).base_reg & 7) == 4 { kembalikan 15 }
+                kembalikan 14
+            }
+            kembalikan 7
+        }
+        dsiz = 7
+        jika ((*src).base_reg & 7) == 4 { dsiz = 8 }
+        jika dj == machir::MACH_OP_MEM {
+            d2: b64 = 7
+            jika ((*dst).base_reg & 7) == 4 { d2 = 8 }
+            kembalikan dsiz + d2
+        }
+        kembalikan dsiz
+    }
+    jika op == machir::MACH_INST_MOVABSQ {
+        dst: <machir::MachOperan> = (*inst).dst
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 18 }
+            kembalikan 17
+        }
+        kembalikan 10
+    }
+    jika op == machir::MACH_INST_MOVSD {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        sj: b64 = (*src).jenis
+        dj: b64 = (*dst).jenis
+        jika sj == machir::MACH_OP_IMM {
+            imm: b64 = (*src).imm
+            jika dj == machir::MACH_OP_MEM {
+                jika imm >= -2147483648 && imm <= 2147483647 {
+                    jika ((*dst).base_reg & 7) == 4 { kembalikan 12 }
+                    kembalikan 11
+                }
+                jika ((*dst).base_reg & 7) == 4 { kembalikan 18 }
+                kembalikan 17
+            }
+            jika imm >= -2147483648 && imm <= 2147483647 { kembalikan 7 }
+            kembalikan 10
+        }
+        jika sj == machir::MACH_OP_MEM {
+            jika ((*src).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        jika dj == machir::MACH_OP_MEM {
+            jika ((*dst).base_reg & 7) == 4 { kembalikan 8 }
+            kembalikan 7
+        }
+        kembalikan 3
+    }
+    jika op == machir::MACH_INST_FADD || op == machir::MACH_INST_FSUB || op == machir::MACH_INST_FMUL || op == machir::MACH_INST_FDIV {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        kembalikan ukuran_movq_ke_xmm(dst) + ukuran_movq_ke_xmm(src) + 4 + ukuran_movq_dari_xmm(dst)
+    }
+    jika op == machir::MACH_INST_FCMP {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        kembalikan ukuran_movq_ke_xmm(dst) + ukuran_movq_ke_xmm(src) + 4
+    }
+    jika op == machir::MACH_INST_SITOF {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        kembalikan ukuran_movq_ke_gpr(src) + 5 + ukuran_movq_dari_xmm(dst)
+    }
+    jika op == machir::MACH_INST_FTOI {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        kembalikan ukuran_movq_ke_xmm(src) + 5 + ukuran_movq_dari_gpr(dst)
+    }
+    jika op == machir::MACH_INST_ASM_LINCAH {
+        tmpl_r: rangkaian = (*inst).etiket
+        jika stdrangkaian::erangkaian(tmpl_r, "syscall") { kembalikan 2 }
+        jika stdrangkaian::erangkaian(tmpl_r, "pause") { kembalikan 2 }
+        jika stdrangkaian::erangkaian(tmpl_r, "lfence") { kembalikan 3 }
+        jika stdrangkaian::erangkaian(tmpl_r, "sfence") { kembalikan 3 }
+        jika stdrangkaian::erangkaian(tmpl_r, "mfence") { kembalikan 3 }
+        jika stdrangkaian::erangkaian(tmpl_r, "rdtsc") { kembalikan 2 }
+        jika stdrangkaian::erangkaian(tmpl_r, "nop") { kembalikan 1 }
+        kembalikan 0
+    }
+
+    kembalikan 0
+}
+
+
+fs encode_inst(
+    b: <ElfBuf>,
+    inst: <machir::MachInst>,
+    f: <machir::MachFungsi>,
+    blok_offsets: <b64>,
+    n_blok: b64,
+    epilog_off: b64,
+    prolog_sz: b64,
+    fn_off: b64
+) := kosong {
+    op: b64 = (*inst).op
+
+    jika op == machir::MACH_INST_MOV || op == machir::MACH_INST_STORE {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        sj: b64 = (*src).jenis
+        dj: b64 = (*dst).jenis
+        jika sj == machir::MACH_OP_IMM {
+            imm: b64 = (*src).imm
+            dr: b64 = (*dst).reg_id
+            jika dj == machir::MACH_OP_MEM {
+                jika imm >= -2147483648 && imm <= 2147483647 {
+                    enc_mov_rm32_imm_mem(b, dst, imm)
+                } lainnya {
+                    enc_movabsq_imm64(b, abi_sysv::SYSV_SCRATCH_REG, imm)
+                    enc_mov_rm_mem(b, abi_sysv::SYSV_SCRATCH_REG, dst)
+                }
+            } lain jika imm >= -2147483648 && imm <= 2147483647 {
+                enc_mov_ri32(b, dr, imm)
+            } lainnya {
+                enc_mov_ri64(b, dr, imm)
+            }
+        } lain jika sj == machir::MACH_OP_MEM {
+            enc_mov_mr_mem(b, (*dst).reg_id, src)
+        } lain jika dj == machir::MACH_OP_MEM {
+            enc_mov_rm_mem(b, (*src).reg_id, dst)
+        } lainnya {
+            enc_mov_rr(b, (*dst).reg_id, (*src).reg_id)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_LOAD8 {
+        src8: <machir::MachOperan> = (*inst).src
+        dst8: <machir::MachOperan> = (*inst).dst
+        jika (*dst8).jenis == machir::MACH_OP_MEM {
+            enc_movzx_mr_mem(b, abi_sysv::SYSV_SCRATCH_REG, src8)
+            enc_mov_rm_mem(b, abi_sysv::SYSV_SCRATCH_REG, dst8)
+        } lainnya {
+            enc_movzx_mr_mem(b, (*dst8).reg_id, src8)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_STORE8 {
+        src8s: <machir::MachOperan> = (*inst).src
+        dst8s: <machir::MachOperan> = (*inst).dst
+        enc_movb_rm_mem(b, (*src8s).reg_id, dst8s)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_ADD {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dr: b64 = (*dst).reg_id
+        sr: b64 = (*src).reg_id
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                enc_add_rm_imm_base(b, (*dst).base_reg, (*dst).disp, (*src).imm)
+            } lainnya {
+                enc_add_ri(b, dr, (*src).imm)
+            }
+        } lain jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_add_rm_base(b, sr, (*dst).base_reg, (*dst).disp)
+        } lain jika (*src).jenis == machir::MACH_OP_MEM {
+            enc_add_mr_base(b, dr, (*src).base_reg, (*src).disp)
+        } lainnya {
+            enc_add_rr(b, dr, sr)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_SUB {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dr: b64 = (*dst).reg_id
+        sr: b64 = (*src).reg_id
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                enc_sub_rm_imm_base(b, (*dst).base_reg, (*dst).disp, (*src).imm)
+            } lainnya {
+                enc_sub_ri(b, dr, (*src).imm)
+            }
+        } lain jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_sub_rm_base(b, sr, (*dst).base_reg, (*dst).disp)
+        } lain jika (*src).jenis == machir::MACH_OP_MEM {
+            enc_sub_mr_base(b, dr, (*src).base_reg, (*src).disp)
+        } lainnya {
+            enc_sub_rr(b, dr, sr)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_IMUL {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dr: b64 = (*dst).reg_id
+        sr: b64 = (*src).reg_id
+        s2e: <machir::MachOperan> = nihil sebagai <machir::MachOperan>
+        riskan {
+            s2e = (*inst).src2
+        }
+        s2i: bensal = salah
+        jika s2e != (nihil sebagai <machir::MachOperan>) {
+            qe: b64 = 0
+            riskan {
+                qe = (*s2e).jenis
+            }
+            jika qe == machir::MACH_OP_IMM {
+                s2i = benar
+            }
+        }
+        jika s2i {
+            ive: b64 = 0
+            riskan {
+                ive = (*s2e).imm
+            }
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                tmp: b64 = abi_sysv::SYSV_SCRATCH_REG
+                enc_mov_mr_base(b, tmp, (*dst).base_reg, (*dst).disp)
+                enc_imul_ri(b, tmp, src, ive)
+                enc_mov_rm_base(b, tmp, (*dst).base_reg, (*dst).disp)
+            } lainnya {
+                dre: b64 = 0
+                riskan {
+                    dre = (*dst).reg_id
+                }
+                enc_imul_ri(b, dre, src, ive)
+            }
+            kembalikan
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            jika sr == abi_sysv::SYSV_SCRATCH_REG {
+                enc_imul_rm_base(b, abi_sysv::SYSV_SCRATCH_REG, (*dst).base_reg, (*dst).disp)
+                enc_mov_rm_base(b, abi_sysv::SYSV_SCRATCH_REG, (*dst).base_reg, (*dst).disp)
+            } lainnya {
+                enc_mov_mr_base(b, abi_sysv::SYSV_SCRATCH_REG, (*dst).base_reg, (*dst).disp)
+                enc_imul_rr(b, abi_sysv::SYSV_SCRATCH_REG, sr)
+                enc_mov_rm_base(b, abi_sysv::SYSV_SCRATCH_REG, (*dst).base_reg, (*dst).disp)
+            }
+        } lain jika (*src).jenis == machir::MACH_OP_MEM {
+            enc_imul_rm_base(b, dr, (*src).base_reg, (*src).disp)
+        } lainnya {
+            enc_imul_rr(b, dr, sr)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_AND {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dr: b64 = (*dst).reg_id
+        sr: b64 = (*src).reg_id
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            ivb: b64 = (*src).imm
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                tmp: b64 = abi_sysv::SYSV_SCRATCH_REG
+                enc_mov_mr_base(b, tmp, (*dst).base_reg, (*dst).disp)
+                enc_bit_ri(b, tmp, 4, ivb)
+                enc_mov_rm_base(b, tmp, (*dst).base_reg, (*dst).disp)
+            } lainnya {
+                drb: b64 = (*dst).reg_id
+                enc_bit_ri(b, drb, 4, ivb)
+            }
+            kembalikan
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_and_rm_base(b, sr, (*dst).base_reg, (*dst).disp)
+        } lain jika (*src).jenis == machir::MACH_OP_MEM {
+            enc_and_mr_base(b, dr, (*src).base_reg, (*src).disp)
+        } lainnya {
+            enc_and_rr(b, dr, sr)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_OR {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dr: b64 = (*dst).reg_id
+        sr: b64 = (*src).reg_id
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            ivb: b64 = (*src).imm
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                tmp: b64 = abi_sysv::SYSV_SCRATCH_REG
+                enc_mov_mr_base(b, tmp, (*dst).base_reg, (*dst).disp)
+                enc_bit_ri(b, tmp, 1, ivb)
+                enc_mov_rm_base(b, tmp, (*dst).base_reg, (*dst).disp)
+            } lainnya {
+                drb: b64 = (*dst).reg_id
+                enc_bit_ri(b, drb, 1, ivb)
+            }
+            kembalikan
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_or_rm_base(b, sr, (*dst).base_reg, (*dst).disp)
+        } lain jika (*src).jenis == machir::MACH_OP_MEM {
+            enc_or_mr_base(b, dr, (*src).base_reg, (*src).disp)
+        } lainnya {
+            enc_or_rr(b, dr, sr)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_XOR {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dr: b64 = (*dst).reg_id
+        sr: b64 = (*src).reg_id
+        jika (*src).jenis == machir::MACH_OP_IMM {
+            ivb: b64 = (*src).imm
+            jika (*dst).jenis == machir::MACH_OP_MEM {
+                tmp: b64 = abi_sysv::SYSV_SCRATCH_REG
+                enc_mov_mr_base(b, tmp, (*dst).base_reg, (*dst).disp)
+                enc_bit_ri(b, tmp, 6, ivb)
+                enc_mov_rm_base(b, tmp, (*dst).base_reg, (*dst).disp)
+            } lainnya {
+                drb: b64 = (*dst).reg_id
+                enc_bit_ri(b, drb, 6, ivb)
+            }
+            kembalikan
+        }
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_xor_rm_base(b, sr, (*dst).base_reg, (*dst).disp)
+        } lain jika (*src).jenis == machir::MACH_OP_MEM {
+            enc_xor_mr_base(b, dr, (*src).base_reg, (*src).disp)
+        } lainnya {
+            enc_xor_rr(b, dr, sr)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_NOT {
+        dst: <machir::MachOperan> = (*inst).dst
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_not_rm_base(b, (*dst).base_reg, (*dst).disp)
+        } lainnya {
+            enc_not_r(b, (*dst).reg_id)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_SHL {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_shift_src_ke_cl(b, src)
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_shl_rm_cl_base(b, (*dst).base_reg, (*dst).disp)
+        } lainnya {
+            enc_shl_cl(b, (*dst).reg_id)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_SHR {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_shift_src_ke_cl(b, src)
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_shr_rm_cl_base(b, (*dst).base_reg, (*dst).disp)
+        } lainnya {
+            enc_shr_cl(b, (*dst).reg_id)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_SAR {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_shift_src_ke_cl(b, src)
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_sar_rm_cl_base(b, (*dst).base_reg, (*dst).disp)
+        } lainnya {
+            enc_sar_cl(b, (*dst).reg_id)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_IDIV {
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_cqo(b)
+        enc_idiv_r(b, (*dst).reg_id)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_DIV {
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_div_r(b, (*dst).reg_id)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_CQO {
+        enc_cqo(b)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_CMP {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dr: b64 = (*dst).reg_id
+        sr: b64 = (*src).reg_id
+        sj: b64 = (*src).jenis
+        dj: b64 = (*dst).jenis
+        jika dj == machir::MACH_OP_MEM {
+            jika sj == machir::MACH_OP_IMM {
+                enc_cmp_mi_base(b, (*src).imm, (*dst).base_reg, (*dst).disp)
+            } lainnya {
+                enc_cmp_rm_base(b, sr, (*dst).base_reg, (*dst).disp)
+            }
+        } lain jika sj == machir::MACH_OP_MEM {
+            enc_cmp_mr_base(b, dr, (*src).base_reg, (*src).disp)
+        } lain jika sj == machir::MACH_OP_IMM {
+            enc_cmp_ri(b, dr, (*src).imm)
+        } lainnya {
+            enc_cmp_rr(b, dr, sr)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_SETCC {
+        enc_setcc(b, (*inst).cond)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_MOVZX {
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_movzx(b, (*dst).reg_id)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_JMP {
+        lbl: rangkaian = (*inst).etiket
+        tgt: b64 = 0
+        found: bensal = salah
+        cur_pos: b64 = (*b).ukuran - fn_off
+
+        idx_ep: b64 = -1
+        idx_ep = stdrangkaian::indeks_dari(lbl, "epilog_")
+        jika idx_ep >= 0 {
+            tgt = epilog_off
+            found = benar
+        }
+
+        jika found == salah {
+            arr_bl: <b8> = (*f).blok
+            bi: b64 = 0
+            selagi bi < n_blok {
+                slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+                b_ptr: <b8> = (*slot_b) sebagai <b8>
+                bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+                jika stdrangkaian::erangkaian((*bl).etiket, lbl) {
+                    slot_bo: <b64> = util::slot_pada(blok_offsets, bi) sebagai <b64>
+                    tgt = prolog_sz + (*slot_bo)
+                    found = benar
+                }
+                bi = bi + 1
+            }
+        }
+
+        rel: b64 = tgt - (cur_pos + 5)
+        enc_jmp_rel(b, rel)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_JCC {
+        lbl: rangkaian = (*inst).etiket
+        tgt: b64 = 0
+        found: bensal = salah
+        cur_pos: b64 = (*b).ukuran - fn_off
+
+        idx_ep: b64 = -1
+        idx_ep = stdrangkaian::indeks_dari(lbl, "epilog_")
+        jika idx_ep >= 0 {
+            tgt = epilog_off
+            found = benar
+        }
+
+        jika found == salah {
+            arr_bl: <b8> = (*f).blok
+            bi: b64 = 0
+            selagi bi < n_blok {
+                slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+                b_ptr: <b8> = (*slot_b) sebagai <b8>
+                bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+                jika stdrangkaian::erangkaian((*bl).etiket, lbl) {
+                    slot_bo: <b64> = util::slot_pada(blok_offsets, bi) sebagai <b64>
+                    tgt = prolog_sz + (*slot_bo)
+                    found = benar
+                }
+                bi = bi + 1
+            }
+        }
+
+        rel: b64 = tgt - (cur_pos + 6)
+        enc_jcc_rel(b, (*inst).cond, rel)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_CALL {
+        enc_call_rel(b)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_CALL_REG {
+        ebuf_w8(b, 0xFF)
+        ebuf_w8(b, 0xD0)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_MOVABSQ {
+        dst: <machir::MachOperan> = (*inst).dst
+        src: <machir::MachOperan> = (*inst).src
+        jika (*dst).jenis == machir::MACH_OP_MEM {
+            enc_movabsq_imm64(b, abi_sysv::SYSV_SCRATCH_REG, (*src).imm)
+            enc_mov_rm_base(b, abi_sysv::SYSV_SCRATCH_REG, (*dst).base_reg, (*dst).disp)
+        } lainnya {
+            enc_movabsq_imm64(b, (*dst).reg_id, (*src).imm)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_MOVSD {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        sj: b64 = (*src).jenis
+        dj: b64 = (*dst).jenis
+        jika sj == machir::MACH_OP_IMM {
+            imm: b64 = (*src).imm
+            dr: b64 = (*dst).reg_id
+            jika dj == machir::MACH_OP_MEM {
+                jika imm >= -2147483648 && imm <= 2147483647 {
+                    enc_mov_rm32_imm_base(b, (*dst).base_reg, (*dst).disp, imm)
+                } lainnya {
+                    enc_movabsq_imm64(b, abi_sysv::SYSV_SCRATCH_REG, imm)
+                    enc_mov_rm_base(b, abi_sysv::SYSV_SCRATCH_REG, (*dst).base_reg, (*dst).disp)
+                }
+            } lain jika imm >= -2147483648 && imm <= 2147483647 {
+                enc_mov_ri32(b, dr, imm)
+            } lainnya {
+                enc_mov_ri64(b, dr, imm)
+            }
+        } lain jika sj == machir::MACH_OP_MEM {
+            enc_mov_mr_base(b, (*dst).reg_id, (*src).base_reg, (*src).disp)
+        } lain jika dj == machir::MACH_OP_MEM {
+            enc_mov_rm_base(b, (*src).reg_id, (*dst).base_reg, (*dst).disp)
+        } lainnya {
+            enc_mov_rr(b, (*dst).reg_id, (*src).reg_id)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_FADD || op == machir::MACH_INST_FSUB || op == machir::MACH_INST_FMUL || op == machir::MACH_INST_FDIV {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        opcode: b64 = 0x58
+        jika op == machir::MACH_INST_FSUB { opcode = 0x5C }
+        jika op == machir::MACH_INST_FMUL { opcode = 0x59 }
+        jika op == machir::MACH_INST_FDIV { opcode = 0x5E }
+        enc_movq_op_ke_xmm(b, 0, dst)
+        enc_movq_op_ke_xmm(b, 1, src)
+        enc_fop_sd(b, opcode)
+        enc_movq_xmm_ke_op(b, 0, dst)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_FCMP {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_movq_op_ke_xmm(b, 0, dst)
+        enc_movq_op_ke_xmm(b, 1, src)
+        enc_ucomisd(b)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_SITOF {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_movq_op_ke_rax(b, src)
+        enc_cvtsi2sd(b)
+        enc_movq_xmm_ke_op(b, 0, dst)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_FTOI {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_movq_op_ke_xmm(b, 0, src)
+        enc_cvttsd2si(b)
+        enc_movq_rax_ke_op(b, dst)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_RET {
+        enc_ret(b)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_PUSH {
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_push(b, (*dst).reg_id)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_POP {
+        dst: <machir::MachOperan> = (*inst).dst
+        enc_pop(b, (*dst).reg_id)
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_LEA {
+        src: <machir::MachOperan> = (*inst).src
+        dst: <machir::MachOperan> = (*inst).dst
+        dr: b64 = (*dst).reg_id
+        dj: b64 = (*dst).jenis
+        jika dj == machir::MACH_OP_MEM {
+            jika (*src).jenis == machir::MACH_OP_LABEL {
+                enc_lea_rip(b, 11)
+            } lainnya {
+                enc_lea_base_disp(b, 11, (*src).base_reg, (*src).disp)
+            }
+            enc_mov_rm_base(b, 11, (*dst).base_reg, (*dst).disp)
+            kembalikan
+        }
+        jika (*src).jenis == machir::MACH_OP_LABEL {
+            enc_lea_rip(b, dr)
+        } lainnya {
+            enc_lea_base_disp(b, dr, (*src).base_reg, (*src).disp)
+        }
+        kembalikan
+    }
+
+    jika op == machir::MACH_INST_ASM_LINCAH {
+        tmpl_e: rangkaian = (*inst).etiket
+        jika stdrangkaian::erangkaian(tmpl_e, "syscall") {
+            ebuf_w8(b, 15)
+            ebuf_w8(b, 5)
+            kembalikan
+        }
+        jika stdrangkaian::erangkaian(tmpl_e, "pause") {
+            ebuf_w8(b, 243)
+            ebuf_w8(b, 144)
+            kembalikan
+        }
+        jika stdrangkaian::erangkaian(tmpl_e, "lfence") {
+            ebuf_w8(b, 15)
+            ebuf_w8(b, 174)
+            ebuf_w8(b, 232)
+            kembalikan
+        }
+        jika stdrangkaian::erangkaian(tmpl_e, "sfence") {
+            ebuf_w8(b, 15)
+            ebuf_w8(b, 174)
+            ebuf_w8(b, 248)
+            kembalikan
+        }
+        jika stdrangkaian::erangkaian(tmpl_e, "mfence") {
+            ebuf_w8(b, 15)
+            ebuf_w8(b, 174)
+            ebuf_w8(b, 240)
+            kembalikan
+        }
+        jika stdrangkaian::erangkaian(tmpl_e, "rdtsc") {
+            ebuf_w8(b, 15)
+            ebuf_w8(b, 49)
+            kembalikan
+        }
+        jika stdrangkaian::erangkaian(tmpl_e, "nop") {
+            ebuf_w8(b, 144)
+            kembalikan
+        }
+        kembalikan
+    }
+
+}
+
+
+struktur SimbolElf {
+    nama:       rangkaian,
+    nama_idx:   b64,
+    binding:    b64,
+    stype:      b64,
+    shndx:      b64,
+    value:      b64,
+    size:       b64
+}
+
+
+struktur RelokasiElf {
+    offset:     b64,
+    sym_idx:    b64,
+    rtype:      b64,
+    addend:     b64
+}
+
+
+fs ukuran_fungsi(f: <machir::MachFungsi>) := b64 {
+    frame: b64 = (*f).ukuran_frame
+    jika frame < 16 { frame = 16 }
+    sisa: b64 = frame % 16
+    jika sisa != 0 { frame = frame + (16 - sisa) }
+    bitmap: b64 = (*f).vreg_maks
+    n_cc: b64 = hitung_callee_count(bitmap)
+    n_ccb: b64 = hitung_callee_bytes(bitmap)
+
+    psz: b64 = 4   + n_ccb + 7
+    esz: b64 = 7   + n_ccb + 2
+
+    isz: b64 = 0
+    arr_bl: <b8> = (*f).blok
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+        arr_inst: <b8> = (*bl).inst
+        ii: b64 = 0
+        selagi ii < (*bl).jumlah {
+            slot_i: <b64> = util::slot_pada(arr_inst, ii) sebagai <b64>
+            i_ptr: <b8> = (*slot_i) sebagai <b8>
+            inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+            isz = isz + ukuran_inst(inst)
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+
+    kembalikan psz + isz + esz
+}
+
+
+fs encode_fungsi(b: <ElfBuf>, f: <machir::MachFungsi>, blok_offsets: <b64>) := b64 {
+    frame: b64 = (*f).ukuran_frame
+    jika frame < 16 { frame = 16 }
+    sisa: b64 = frame % 16
+    jika sisa != 0 { frame = frame + (16 - sisa) }
+    bitmap: b64 = (*f).vreg_maks
+    fn_off0: b64 = (*b).ukuran
+
+    emit_prolog(b, frame, bitmap)
+    prolog_sz: b64 = (*b).ukuran - fn_off0
+
+
+    total_inst_sz: b64 = 0
+    arr_bl0: <b8> = (*f).blok
+    bi0: b64 = 0
+    selagi bi0 < (*f).jumlah_blok {
+        slot_b0: <b64> = util::slot_pada(arr_bl0, bi0) sebagai <b64>
+        b_ptr0: <b8> = (*slot_b0) sebagai <b8>
+        bl0: <machir::MachBlok> = b_ptr0 sebagai <machir::MachBlok>
+        arr_inst0: <b8> = (*bl0).inst
+        ii0: b64 = 0
+        selagi ii0 < (*bl0).jumlah {
+            slot_i0: <b64> = util::slot_pada(arr_inst0, ii0) sebagai <b64>
+            i_ptr0: <b8> = (*slot_i0) sebagai <b8>
+            inst0: <machir::MachInst> = i_ptr0 sebagai <machir::MachInst>
+            total_inst_sz = total_inst_sz + ukuran_inst(inst0)
+            ii0 = ii0 + 1
+        }
+        bi0 = bi0 + 1
+    }
+    epilog_off: b64 = prolog_sz + total_inst_sz
+
+    arr_bl: <b8> = (*f).blok
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+        arr_inst: <b8> = (*bl).inst
+        ii: b64 = 0
+        selagi ii < (*bl).jumlah {
+            slot_i: <b64> = util::slot_pada(arr_inst, ii) sebagai <b64>
+            i_ptr: <b8> = (*slot_i) sebagai <b8>
+            inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+             encode_inst(b, inst, f, blok_offsets, (*f).jumlah_blok, epilog_off, prolog_sz, fn_off0)
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+
+    emit_epilog(b, frame, bitmap)
+
+    kembalikan (*b).ukuran - fn_off0
+}
+
+
+fs machir_emit_last_write_off(f: <machir::MachFungsi>, tidx: b64) := b64 {
+    jika tidx < 0 { kembalikan 0 }
+    last: b64 = -1
+    psz: b64 = 0
+    frame: b64 = (*f).ukuran_frame
+    jika frame < 16 { frame = 16 }
+    sisa: b64 = frame % 16
+    jika sisa != 0 { frame = frame + (16 - sisa) }
+    n_ccb: b64 = hitung_callee_bytes((*f).vreg_maks)
+    psz = 4 + n_ccb + 7
+
+    cur: b64 = 0
+    idx: b64 = 0
+    arr_bl: <b8> = (*f).blok
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+        arr_inst: <b8> = (*bl).inst
+        ii: b64 = 0
+        selagi ii < (*bl).jumlah {
+            slot_i: <b64> = util::slot_pada(arr_inst, ii) sebagai <b64>
+            i_ptr: <b8> = (*slot_i) sebagai <b8>
+            inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+            jika idx == tidx {
+                last = cur
+            }
+            cur = cur + ukuran_inst(inst)
+            idx = idx + 1
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+    jika last < 0 { kembalikan 0 }
+
+    kembalikan psz + last
+}
+
+
+fs machir_emit_pakai_off(f: <machir::MachFungsi>, tidx: b64) := b64 {
+    jika tidx < 0 { kembalikan 0 }
+    last: b64 = -1
+    psz: b64 = 0
+    frame: b64 = (*f).ukuran_frame
+    jika frame < 16 { frame = 16 }
+    sisa: b64 = frame % 16
+    jika sisa != 0 { frame = frame + (16 - sisa) }
+    n_ccb: b64 = hitung_callee_bytes((*f).vreg_maks)
+    psz = 4 + n_ccb + 7
+
+    cur: b64 = 0
+    idx: b64 = 0
+    arr_bl: <b8> = (*f).blok
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        slot_b: <b64> = util::slot_pada(arr_bl, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+        arr_inst: <b8> = (*bl).inst
+        ii: b64 = 0
+        selagi ii < (*bl).jumlah {
+            slot_i: <b64> = util::slot_pada(arr_inst, ii) sebagai <b64>
+            i_ptr: <b8> = (*slot_i) sebagai <b8>
+            inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+            jika idx == tidx {
+                last = cur + ukuran_inst(inst)
+            }
+            cur = cur + ukuran_inst(inst)
+            idx = idx + 1
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+    jika last < 0 { kembalikan 0 }
+
+    kembalikan psz + last
+}
+
+
+fs apakah_fungsi_lokal(mm: <machir::MachModul>, nama: rangkaian) := bensal {
+    n_f: b64 = (*mm).jumlah_fungsi
+    arr_f: <b8> = (*mm).fungsi
+    fi_c: b64 = 0
+    selagi fi_c < n_f {
+        slot_fc: <b64> = util::slot_pada(arr_f, fi_c) sebagai <b64>
+        fc_ptr: <b8> = (*slot_fc) sebagai <b8>
+        jika fc_ptr != (nihil sebagai <b8>) {
+            fc: <machir::MachFungsi> = fc_ptr sebagai <machir::MachFungsi>
+            jika stdrangkaian::erangkaian((*fc).nama, nama) {
+                kembalikan benar
+            }
+        }
+        fi_c = fi_c + 1
+    }
+    kembalikan salah
+}
+
+rahasia fs elf_tabel_nol(n: b64) := stdlarik::Larik<b64> {
+    t: stdlarik::Larik<b64> = stdlarik::buat_larik<b64>(n)
+    i: b64 = 0
+    selagi i < n {
+        stdlarik::larik_tambah<b64>(t, 0)
+        i = i + 1
+    }
+    kembalikan t
+}
+
+
+fs machir_tulis_berkas_elf(mm: <machir::MachModul>, path: rangkaian) := bensal {
+    n_fn: b64 = (*mm).jumlah_fungsi
+    jika n_fn == 0 {
+        stdio::cetak("machir_emit_elf: modul kosong")
+        kembalikan salah
+    }
+
+    fn_sizes: stdlarik::Larik<b64> = elf_tabel_nol(n_fn)
+    total_text: b64 = 0
+    arr_fn: <b8> = (*mm).fungsi
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada(arr_fn, fi) sebagai <b64>
+        f_ptr: <b8> = (*slot_f) sebagai <b8>
+        f: <machir::MachFungsi> = f_ptr sebagai <machir::MachFungsi>
+        sz: b64 = ukuran_fungsi(f)
+        stdlarik::larik_set<b64>(fn_sizes, fi, sz)
+        total_text = total_text + sz
+        fi = fi + 1
+    }
+
+    n_call: b64 = 0
+    n_lea_label: b64 = 0
+    fi2: b64 = 0
+    selagi fi2 < n_fn {
+        slot_f2: <b64> = util::slot_pada(arr_fn, fi2) sebagai <b64>
+        f_ptr2: <b8> = (*slot_f2) sebagai <b8>
+        f2: <machir::MachFungsi> = f_ptr2 sebagai <machir::MachFungsi>
+        arr_bl2: <b8> = (*f2).blok
+        bi2: b64 = 0
+        selagi bi2 < (*f2).jumlah_blok {
+            slot_b2: <b64> = util::slot_pada(arr_bl2, bi2) sebagai <b64>
+            b_ptr2: <b8> = (*slot_b2) sebagai <b8>
+            bl2: <machir::MachBlok> = b_ptr2 sebagai <machir::MachBlok>
+            arr_inst2: <b8> = (*bl2).inst
+            ii2: b64 = 0
+            selagi ii2 < (*bl2).jumlah {
+                slot_i2: <b64> = util::slot_pada(arr_inst2, ii2) sebagai <b64>
+                i_ptr2: <b8> = (*slot_i2) sebagai <b8>
+                inst2: <machir::MachInst> = i_ptr2 sebagai <machir::MachInst>
+                jika (*inst2).op == machir::MACH_INST_CALL { n_call = n_call + 1 }
+                jika (*inst2).op == machir::MACH_INST_LEA {
+                    src_lea: <machir::MachOperan> = (*inst2).src
+                    jika (*src_lea).jenis == machir::MACH_OP_LABEL { n_lea_label = n_lea_label + 1 }
+                }
+                ii2 = ii2 + 1
+            }
+            bi2 = bi2 + 1
+        }
+        fi2 = fi2 + 1
+    }
+    n_rela_total: b64 = n_call + n_lea_label
+
+    n_rodata: b64 = (*mm).jumlah_rodata
+    rodata_buf: <ElfBuf> = ebuf_alokasi()
+
+    rodata_off: stdlarik::Larik<b64> = elf_tabel_nol(n_rodata)
+    jika n_rodata > 0 {
+        rd_i: b64 = 0
+        selagi rd_i < n_rodata {
+            slot_rn: <b64> = util::slot_pada((*mm).rodata_nama, rd_i) sebagai <b64>
+            slot_rd: <b64> = util::slot_pada((*mm).rodata_data, rd_i) sebagai <b64>
+            slot_ru: <b64> = util::slot_pada((*mm).rodata_ukuran, rd_i) sebagai <b64>
+            rd_data: <b8> = (*slot_rd) sebagai <b8>
+            rd_len: b64 = (*slot_ru)
+
+            stdlarik::larik_set<b64>(rodata_off, rd_i, (*rodata_buf).ukuran)
+
+            jika rd_len > 0 {
+                ebuf_wbytes(rodata_buf, rd_data, rd_len)
+            }
+            tot_pad8: b64 = (rd_len + 1 + 7) & ~7
+            jika tot_pad8 > rd_len {
+                ebuf_wnol(rodata_buf, tot_pad8 - rd_len)
+            }
+            rd_i = rd_i + 1
+        }
+    }
+    rodata_sz: b64 = (*rodata_buf).ukuran
+
+    n_stat: b64 = 0
+    riskan { n_stat = (*mm).jumlah_stat }
+    data_buf: <ElfBuf> = ebuf_alokasi()
+    stat_off: stdlarik::Larik<b64> = elf_tabel_nol(n_stat)
+    jika n_stat > 0 {
+        st_i: b64 = 0
+        selagi st_i < n_stat {
+            slot_stv: <b64> = util::slot_pada((*mm).stat_nilai, st_i) sebagai <b64>
+            st_v: b64 = (*slot_stv)
+            stdlarik::larik_set<b64>(stat_off, st_i, (*data_buf).ukuran)
+            sh8: b64 = 0
+            selagi sh8 < 8 {
+                ebuf_w8(data_buf, (st_v >> (sh8 * 8)) & 0xFF)
+                sh8 = sh8 + 1
+            }
+            st_i = st_i + 1
+        }
+    }
+    data_sz: b64 = (*data_buf).ukuran
+
+    n_glob: b64 = (*mm).jumlah_global
+    n_sym_base: b64 = 2 + n_fn + n_glob
+
+    n_ext: b64 = 0
+    ext_names: <b8> = stdmemori::alokasi_nol(n_rela_total * 8) sebagai <b8>
+    fi_ext: b64 = 0
+    selagi fi_ext < n_fn {
+        slot_fext: <b64> = util::slot_pada(arr_fn, fi_ext) sebagai <b64>
+        f_ptr_ext: <b8> = (*slot_fext) sebagai <b8>
+        fext: <machir::MachFungsi> = f_ptr_ext sebagai <machir::MachFungsi>
+        arr_bl_ext: <b8> = (*fext).blok
+        bi_ext: b64 = 0
+        selagi bi_ext < (*fext).jumlah_blok {
+            slot_bext: <b64> = util::slot_pada(arr_bl_ext, bi_ext) sebagai <b64>
+            b_ptr_ext: <b8> = (*slot_bext) sebagai <b8>
+            blext: <machir::MachBlok> = b_ptr_ext sebagai <machir::MachBlok>
+            arr_inst_ext: <b8> = (*blext).inst
+            ii_ext: b64 = 0
+            selagi ii_ext < (*blext).jumlah {
+                slot_iext: <b64> = util::slot_pada(arr_inst_ext, ii_ext) sebagai <b64>
+                i_ptr_ext: <b8> = (*slot_iext) sebagai <b8>
+                inst_ext: <machir::MachInst> = i_ptr_ext sebagai <machir::MachInst>
+                jika (*inst_ext).op == machir::MACH_INST_CALL {
+                    tgt_nm: rangkaian = (*inst_ext).nama_fungsi
+                    jika apakah_fungsi_lokal(mm, tgt_nm) == salah {
+                        sudah: bensal = salah
+                        kj: b64 = 0
+                        selagi kj < n_ext {
+                            slot_ej: <b64> = util::slot_pada(ext_names, kj) sebagai <b64>
+                            ej_ptr: <b8> = (*slot_ej) sebagai <b8>
+                            ej: rangkaian = ej_ptr sebagai rangkaian
+                            jika stdrangkaian::erangkaian(ej, tgt_nm) { sudah = benar }
+                            kj = kj + 1
+                        }
+                        jika sudah == salah {
+                            slot_en: <b64> = util::slot_pada(ext_names, n_ext) sebagai <b64>
+                            (*slot_en) = tgt_nm sebagai b64
+                            n_ext = n_ext + 1
+                        }
+                    }
+                }
+                jika (*inst_ext).op == machir::MACH_INST_LEA {
+                    lea_src_ext: <machir::MachOperan> = (*inst_ext).src
+                    jika (*lea_src_ext).jenis == machir::MACH_OP_LABEL {
+                        lea_nm: rangkaian = (*lea_src_ext).etiket
+                        jika apakah_fungsi_lokal(mm, lea_nm) == salah {
+                            lea_is_global: bensal = salah
+                            gj: b64 = 0
+                            selagi gj < n_glob {
+                                slot_gj: <b64> = util::slot_pada((*mm).global_nama, gj) sebagai <b64>
+                                gj_nm: rangkaian = (*slot_gj) sebagai rangkaian
+                                jika stdrangkaian::erangkaian(gj_nm, lea_nm) { lea_is_global = benar }
+                                gj = gj + 1
+                            }
+                            jika lea_is_global == salah {
+                                sudah_lea: bensal = salah
+                                kj_lea: b64 = 0
+                                selagi kj_lea < n_ext {
+                                    slot_ejl: <b64> = util::slot_pada(ext_names, kj_lea) sebagai <b64>
+                                    ejl_ptr: <b8> = (*slot_ejl) sebagai <b8>
+                                    ejl: rangkaian = ejl_ptr sebagai rangkaian
+                                    jika stdrangkaian::erangkaian(ejl, lea_nm) { sudah_lea = benar }
+                                    kj_lea = kj_lea + 1
+                                }
+                                jika sudah_lea == salah {
+                                    slot_enl: <b64> = util::slot_pada(ext_names, n_ext) sebagai <b64>
+                                    (*slot_enl) = lea_nm sebagai b64
+                                    n_ext = n_ext + 1
+                                }
+                            }
+                        }
+                    }
+                }
+                ii_ext = ii_ext + 1
+            }
+            bi_ext = bi_ext + 1
+        }
+        fi_ext = fi_ext + 1
+    }
+    n_sym: b64 = n_sym_base + n_ext
+
+    syms: <SimbolElf> = stdmemori::alokasi_nol(n_sym * 56) sebagai <SimbolElf>
+    si: b64 = 0
+
+    s0: <SimbolElf> = util::slot_pada(syms, 0 * 7) sebagai <SimbolElf>
+    (*s0).nama = ""
+    (*s0).nama_idx = 0
+    (*s0).binding = STB_LOCAL
+    (*s0).stype = STT_NOTYPE
+    (*s0).shndx = 0
+    (*s0).value = 0
+    (*s0).size = 0
+    si = 1
+
+    s1: <SimbolElf> = util::slot_pada(syms, 1 * 7) sebagai <SimbolElf>
+    (*s1).nama = ".text"
+    (*s1).nama_idx = 0
+    (*s1).binding = STB_LOCAL
+    (*s1).stype = STT_NOTYPE
+    (*s1).shndx = 1
+    (*s1).value = 0
+    (*s1).size = total_text
+    si = 2
+
+    fn_off_arr: stdlarik::Larik<b64> = elf_tabel_nol(n_fn)
+    cur_off: b64 = 0
+    fi4: b64 = 0
+    selagi fi4 < n_fn {
+        slot_f4: <b64> = util::slot_pada(arr_fn, fi4) sebagai <b64>
+        f_ptr4: <b8> = (*slot_f4) sebagai <b8>
+        f4: <machir::MachFungsi> = f_ptr4 sebagai <machir::MachFungsi>
+        fsz: b64 = stdlarik::larik_ambil<b64>(fn_sizes, fi4)
+        stdlarik::larik_set<b64>(fn_off_arr, fi4, cur_off)
+
+        s4: <SimbolElf> = util::slot_pada(syms, si * 7) sebagai <SimbolElf>
+        (*s4).nama = (*f4).nama
+        (*s4).binding = STB_GLOBAL
+        (*s4).stype = STT_FUNC
+        (*s4).shndx = 1
+        (*s4).value = cur_off
+        (*s4).size = fsz
+        si = si + 1
+        cur_off = cur_off + fsz
+        fi4 = fi4 + 1
+    }
+    first_global: b64 = 2
+
+    gi: b64 = 0
+    selagi gi < n_glob {
+        slot_g: <b64> = util::slot_pada((*mm).global_nama, gi) sebagai <b64>
+        g_nm: rangkaian = (*slot_g) sebagai rangkaian
+        s_glob: <SimbolElf> = util::slot_pada(syms, si * 7) sebagai <SimbolElf>
+        (*s_glob).nama = g_nm
+        (*s_glob).binding = STB_GLOBAL
+        (*s_glob).stype = STT_OBJECT
+        g_fn_off: b64 = 0
+        g_is_fn: bensal = salah
+        g_fk: b64 = 0
+        selagi g_fk < n_fn {
+            slot_gf: <b64> = util::slot_pada(arr_fn, g_fk) sebagai <b64>
+            gf_ptr: <b8> = (*slot_gf) sebagai <b8>
+            jika gf_ptr != (nihil sebagai <b8>) {
+                gf: <machir::MachFungsi> = gf_ptr sebagai <machir::MachFungsi>
+                gf_nm: rangkaian = ""
+                riskan { gf_nm = (*gf).nama }
+                jika stdrangkaian::erangkaian(gf_nm, g_nm) {
+                    g_fn_off = stdlarik::larik_ambil<b64>(fn_off_arr, g_fk)
+                    g_is_fn = benar
+                    g_fk = n_fn
+                }
+            }
+            g_fk = g_fk + 1
+        }
+        jika g_is_fn {
+            (*s_glob).binding = STB_WEAK
+            (*s_glob).stype = STT_FUNC
+            (*s_glob).shndx = 1
+            (*s_glob).value = g_fn_off
+            (*s_glob).size = 0
+        } lainnya {
+        g_is_strlit: bensal = salah
+        g_pfx: rangkaian = "__strlit_"
+        g_pfx_len: b64 = g_pfx.panjang()
+        g_nm_len: b64 = g_nm.panjang()
+        jika g_nm_len >= g_pfx_len && n_rodata > 0 {
+            pfx_ok: bensal = benar
+            pk: b64 = 0
+            selagi pk < g_pfx_len {
+                jika g_nm[pk] != g_pfx[pk] { pfx_ok = salah }
+                pk = pk + 1
+            }
+            g_is_strlit = pfx_ok
+        }
+        jika g_is_strlit {
+            (*s_glob).shndx = 2
+            rd_found: bensal = salah
+            rd_ki: b64 = 0
+            selagi rd_ki < n_rodata {
+                slot_rk: <b64> = util::slot_pada((*mm).rodata_nama, rd_ki) sebagai <b64>
+                rk_nm: rangkaian = (*slot_rk) sebagai rangkaian
+                jika stdrangkaian::erangkaian(rk_nm, g_nm) {
+                    (*s_glob).value = stdlarik::larik_ambil<b64>(rodata_off, rd_ki)
+                    slot_rs: <b64> = util::slot_pada((*mm).rodata_ukuran, rd_ki) sebagai <b64>
+                    (*s_glob).size = (*slot_rs)
+                    rd_found = benar
+                    rd_ki = n_rodata
+                }
+                rd_ki = rd_ki + 1
+            }
+            jika rd_found == salah {
+                (*s_glob).shndx = SHN_COMMON
+                (*s_glob).value = 8
+                (*s_glob).size = 8
+            }
+        } lainnya {
+            st_ditemukan: bensal = salah
+            st_k: b64 = 0
+            selagi st_k < n_stat {
+                slot_stk: <b64> = util::slot_pada((*mm).stat_nama, st_k) sebagai <b64>
+                stk_nm: rangkaian = (*slot_stk) sebagai rangkaian
+                jika stdrangkaian::erangkaian(stk_nm, g_nm) {
+                    (*s_glob).shndx = 14
+                    (*s_glob).value = stdlarik::larik_ambil<b64>(stat_off, st_k)
+                    (*s_glob).size = 8
+                    st_ditemukan = benar
+                    st_k = n_stat
+                }
+                st_k = st_k + 1
+            }
+            jika st_ditemukan == salah {
+                (*s_glob).shndx = SHN_COMMON
+                (*s_glob).value = 8
+                (*s_glob).size = 8
+            }
+        }
+        }
+        si = si + 1
+        gi = gi + 1
+    }
+
+    ei: b64 = 0
+    selagi ei < n_ext {
+        slot_ei: <b64> = util::slot_pada(ext_names, ei) sebagai <b64>
+        enm: rangkaian = (*slot_ei) sebagai rangkaian
+        s_ext: <SimbolElf> = util::slot_pada(syms, si * 7) sebagai <SimbolElf>
+        (*s_ext).nama = enm
+        (*s_ext).binding = STB_GLOBAL
+        (*s_ext).stype = STT_NOTYPE
+        (*s_ext).shndx = 0
+        (*s_ext).value = 0
+        (*s_ext).size = 0
+        si = si + 1
+        ei = ei + 1
+    }
+
+    strtab: <ElfBuf> = ebuf_alokasi()
+    ebuf_w8(strtab, 0)
+    str_pos: b64 = 1
+    si2: b64 = 0
+    selagi si2 < n_sym {
+        s2: <SimbolElf> = util::slot_pada(syms, si2 * 7) sebagai <SimbolElf>
+        (*s2).nama_idx = str_pos
+        nm: rangkaian = (*s2).nama
+        nm_len: b64 = nm.panjang()
+        ebuf_wstr(strtab, nm)
+        str_pos = str_pos + nm_len + 1
+        si2 = si2 + 1
+    }
+    strtab_sz: b64 = (*strtab).ukuran
+
+    all_blok_off: <b64> = stdmemori::alokasi_nol(n_fn * 8) sebagai <b64>
+    fi6: b64 = 0
+    selagi fi6 < n_fn {
+        slot_f6: <b64> = util::slot_pada(arr_fn, fi6) sebagai <b64>
+        f_ptr6: <b8> = (*slot_f6) sebagai <b8>
+        f6: <machir::MachFungsi> = f_ptr6 sebagai <machir::MachFungsi>
+        nb: b64 = (*f6).jumlah_blok
+        boff: <b64> = stdmemori::alokasi_nol(nb * 8) sebagai <b64>
+        psz6: b64 = 0
+        frame6: b64 = (*f6).ukuran_frame
+        jika frame6 < 16 { frame6 = 16 }
+        sisa6: b64 = frame6 % 16
+        jika sisa6 != 0 { frame6 = frame6 + (16 - sisa6) }
+        bitmap6: b64 = (*f6).vreg_maks
+        n_cc6: b64 = hitung_callee_count(bitmap6)
+        n_ccb6: b64 = hitung_callee_bytes(bitmap6)
+        psz6 = 4 + n_ccb6 + 7
+
+        run: b64 = 0
+        arr_bl6: <b8> = (*f6).blok
+        bi6: b64 = 0
+        selagi bi6 < nb {
+            slot_bo6: <b64> = util::slot_pada(boff, bi6) sebagai <b64>
+            (*slot_bo6) = run
+            slot_b6: <b64> = util::slot_pada(arr_bl6, bi6) sebagai <b64>
+            b_ptr6: <b8> = (*slot_b6) sebagai <b8>
+            bl6: <machir::MachBlok> = b_ptr6 sebagai <machir::MachBlok>
+            arr_inst6: <b8> = (*bl6).inst
+            ii6: b64 = 0
+            selagi ii6 < (*bl6).jumlah {
+                slot_i6: <b64> = util::slot_pada(arr_inst6, ii6) sebagai <b64>
+                i_ptr6: <b8> = (*slot_i6) sebagai <b8>
+                inst6: <machir::MachInst> = i_ptr6 sebagai <machir::MachInst>
+                run = run + ukuran_inst(inst6)
+                ii6 = ii6 + 1
+            }
+            bi6 = bi6 + 1
+        }
+        slot_abo: <b64> = util::slot_pada(all_blok_off, fi6) sebagai <b64>
+        (*slot_abo) = boff sebagai b64
+        fi6 = fi6 + 1
+    }
+
+    text_buf: <ElfBuf> = ebuf_alokasi()
+    fi7: b64 = 0
+    selagi fi7 < n_fn {
+        slot_f7: <b64> = util::slot_pada(arr_fn, fi7) sebagai <b64>
+        f_ptr7: <b8> = (*slot_f7) sebagai <b8>
+        f7: <machir::MachFungsi> = f_ptr7 sebagai <machir::MachFungsi>
+        slot_abo7: <b64> = util::slot_pada(all_blok_off, fi7) sebagai <b64>
+        boff7: <b64> = (*slot_abo7) sebagai <b64>
+        encode_fungsi(text_buf, f7, boff7)
+        fi7 = fi7 + 1
+    }
+
+    n_rela: b64 = n_rela_total
+    rela: <RelokasiElf> = stdmemori::alokasi_nol(n_rela * 32) sebagai <RelokasiElf>
+    ri: b64 = 0
+
+    fi8: b64 = 0
+    selagi fi8 < n_fn {
+        slot_f8: <b64> = util::slot_pada(arr_fn, fi8) sebagai <b64>
+        f_ptr8: <b8> = (*slot_f8) sebagai <b8>
+        f8: <machir::MachFungsi> = f_ptr8 sebagai <machir::MachFungsi>
+        fn_off8: b64 = stdlarik::larik_ambil<b64>(fn_off_arr, fi8)
+        slot_abo8: <b64> = util::slot_pada(all_blok_off, fi8) sebagai <b64>
+        boff8: <b64> = (*slot_abo8) sebagai <b64>
+        psz8: b64 = 0
+        frame8: b64 = (*f8).ukuran_frame
+        jika frame8 < 16 { frame8 = 16 }
+        sisa8: b64 = frame8 % 16
+        jika sisa8 != 0 { frame8 = frame8 + (16 - sisa8) }
+        bitmap8: b64 = (*f8).vreg_maks
+        n_cc8: b64 = hitung_callee_count(bitmap8)
+        n_ccb8: b64 = hitung_callee_bytes(bitmap8)
+        psz8 = 4 + n_ccb8 + 7
+
+        cur: b64 = 0
+        arr_bl8: <b8> = (*f8).blok
+        bi8: b64 = 0
+        selagi bi8 < (*f8).jumlah_blok {
+            slot_b8: <b64> = util::slot_pada(arr_bl8, bi8) sebagai <b64>
+            b_ptr8: <b8> = (*slot_b8) sebagai <b8>
+            bl8: <machir::MachBlok> = b_ptr8 sebagai <machir::MachBlok>
+            slot_bo8: <b64> = util::slot_pada(boff8, bi8) sebagai <b64>
+            arr_inst8: <b8> = (*bl8).inst
+            ii8: b64 = 0
+            selagi ii8 < (*bl8).jumlah {
+                slot_i8: <b64> = util::slot_pada(arr_inst8, ii8) sebagai <b64>
+                i_ptr8: <b8> = (*slot_i8) sebagai <b8>
+                inst8: <machir::MachInst> = i_ptr8 sebagai <machir::MachInst>
+                jika (*inst8).op == machir::MACH_INST_CALL {
+                    call_off: b64 = fn_off8 + psz8 + cur + 1
+                    tgt_nm: rangkaian = (*inst8).nama_fungsi
+                    found_sym: b64 = 0
+                    sj3: b64 = 0
+                    selagi sj3 < n_sym {
+                        s3: <SimbolElf> = util::slot_pada(syms, sj3 * 7) sebagai <SimbolElf>
+                        jika stdrangkaian::erangkaian((*s3).nama, tgt_nm) {
+                            found_sym = sj3
+                            jika (*s3).shndx != 0 {
+                                sj3 = n_sym
+                            }
+                        }
+                        sj3 = sj3 + 1
+                    }
+
+                    r8: <RelokasiElf> = util::slot_pada(rela, ri * 4) sebagai <RelokasiElf>
+                    (*r8).offset = call_off
+                    (*r8).sym_idx = found_sym
+                    (*r8).rtype = R_X86_64_PLT32
+                    (*r8).addend = -4
+                    ri = ri + 1
+                }
+                jika (*inst8).op == machir::MACH_INST_LEA {
+                    lea_src_r: <machir::MachOperan> = (*inst8).src
+                    jika (*lea_src_r).jenis == machir::MACH_OP_LABEL {
+                        lea_off: b64 = fn_off8 + psz8 + cur + 3
+                        lea_tgt: rangkaian = (*lea_src_r).etiket
+                        found_lea_sym: b64 = 0
+                        sj_lea: b64 = 0
+                        selagi sj_lea < n_sym {
+                            sl: <SimbolElf> = util::slot_pada(syms, sj_lea * 7) sebagai <SimbolElf>
+                            jika stdrangkaian::erangkaian((*sl).nama, lea_tgt) {
+                                found_lea_sym = sj_lea
+                                jika (*sl).shndx != 0 {
+                                    sj_lea = n_sym
+                                }
+                            }
+                            sj_lea = sj_lea + 1
+                        }
+
+                        rl: <RelokasiElf> = util::slot_pada(rela, ri * 4) sebagai <RelokasiElf>
+                        (*rl).offset = lea_off
+                        (*rl).sym_idx = found_lea_sym
+                        (*rl).rtype = R_X86_64_PC32
+                        (*rl).addend = -4
+                        ri = ri + 1
+                    }
+                }
+                cur = cur + ukuran_inst(inst8)
+                ii8 = ii8 + 1
+            }
+            bi8 = bi8 + 1
+        }
+        fi8 = fi8 + 1
+    }
+
+    text_sz: b64 = (*text_buf).ukuran
+
+    debug_line_buf: <ElfBuf> = ebuf_alokasi()
+    debug_info_buf: <ElfBuf> = ebuf_alokasi()
+    debug_abbrev_buf: <ElfBuf> = ebuf_alokasi()
+    debug_loc_buf: <ElfBuf> = ebuf_alokasi()
+    src_nama: rangkaian = (*mm).nama
+    jika src_nama.panjang() == 0 { src_nama = "modul.hi" }
+
+    ebuf_w32(debug_line_buf, 0)
+    ebuf_w16(debug_line_buf, 4)
+    ebuf_w32(debug_line_buf, 0)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 0xFB)
+    ebuf_w8(debug_line_buf, 14)
+    ebuf_w8(debug_line_buf, 13)
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_wstr(debug_line_buf, src_nama)
+    ebuf_wuleb(debug_line_buf, 0)
+    ebuf_wuleb(debug_line_buf, 0)
+    ebuf_wuleb(debug_line_buf, 0)
+    ebuf_w8(debug_line_buf, 0)
+    dl_prog_start: b64 = (*debug_line_buf).ukuran
+
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_wuleb(debug_line_buf, 9)
+    ebuf_w8(debug_line_buf, 2)
+    rela_dl_off: b64 = (*debug_line_buf).ukuran
+    ebuf_w64(debug_line_buf, 0)
+    dl_cur_off: b64 = 0
+    dl_cur_line: b64 = 1
+    dfi: b64 = 0
+    selagi dfi < n_fn {
+        slot_df: <b64> = util::slot_pada(arr_fn, dfi) sebagai <b64>
+        df_ptr: <b8> = (*slot_df) sebagai <b8>
+        df: <machir::MachFungsi> = df_ptr sebagai <machir::MachFungsi>
+        df_off: b64 = stdlarik::larik_ambil<b64>(fn_off_arr, dfi)
+        df_baris: b64 = (*df).baris
+        jika df_off > dl_cur_off {
+            ebuf_w8(debug_line_buf, 2)
+            ebuf_wuleb(debug_line_buf, df_off - dl_cur_off)
+            dl_cur_off = df_off
+        }
+        jika df_baris > 0 {
+            jika df_baris != dl_cur_line {
+                ebuf_w8(debug_line_buf, 3)
+                ebuf_wsleb(debug_line_buf, df_baris - dl_cur_line)
+                dl_cur_line = df_baris
+            }
+            ebuf_w8(debug_line_buf, 1)
+        }
+
+        lframe: b64 = (*df).ukuran_frame
+        jika lframe < 16 { lframe = 16 }
+        lsisa: b64 = lframe % 16
+        jika lsisa != 0 { lframe = lframe + (16 - lsisa) }
+        lpsz: b64 = 4 + hitung_callee_bytes((*df).vreg_maks) + 7
+        lcur: b64 = 0
+        lblk: <b8> = (*df).blok
+        lbi: b64 = 0
+        selagi lbi < (*df).jumlah_blok {
+            slot_lb: <b64> = util::slot_pada(lblk, lbi) sebagai <b64>
+            lb_ptr: <b8> = (*slot_lb) sebagai <b8>
+            bl_l: <machir::MachBlok> = lb_ptr sebagai <machir::MachBlok>
+            larr: <b8> = (*bl_l).inst
+            lii: b64 = 0
+            selagi lii < (*bl_l).jumlah {
+                slot_li: <b64> = util::slot_pada(larr, lii) sebagai <b64>
+                li_ptr: <b8> = (*slot_li) sebagai <b8>
+                lin: <machir::MachInst> = li_ptr sebagai <machir::MachInst>
+                lbaris: b64 = (*lin).baris
+                jika lbaris > 0 && lbaris != dl_cur_line {
+                    laddr: b64 = df_off + lpsz + lcur
+                    jika laddr > dl_cur_off {
+                        ebuf_w8(debug_line_buf, 2)
+                        ebuf_wuleb(debug_line_buf, laddr - dl_cur_off)
+                        dl_cur_off = laddr
+                    }
+                    ebuf_w8(debug_line_buf, 3)
+                    ebuf_wsleb(debug_line_buf, lbaris - dl_cur_line)
+                    dl_cur_line = lbaris
+                    ebuf_w8(debug_line_buf, 1)
+                }
+                lcur = lcur + ukuran_inst(lin)
+                lii = lii + 1
+            }
+            lbi = lbi + 1
+        }
+        dfi = dfi + 1
+    }
+    ebuf_w8(debug_line_buf, 0)
+    ebuf_wuleb(debug_line_buf, 1)
+    ebuf_w8(debug_line_buf, 1)
+    ebuf_patch_w32(debug_line_buf, 0, (*debug_line_buf).ukuran - 4)
+    ebuf_patch_w32(debug_line_buf, 6, dl_prog_start - 10)
+
+    ebuf_w32(debug_info_buf, 0)
+    ebuf_w16(debug_info_buf, 4)
+    ebuf_w32(debug_info_buf, 0)
+    ebuf_w8(debug_info_buf, 8)
+    ebuf_wuleb(debug_info_buf, 1)
+    ebuf_wstr(debug_info_buf, "Hinis Gen3 native backend (DWARF v4)")
+    ebuf_w16(debug_info_buf, DW_LANG_C)
+    ebuf_wstr(debug_info_buf, src_nama)
+    ebuf_w32(debug_info_buf, 0)
+    n_loc: b64 = 0
+    dfi_h: b64 = 0
+    selagi dfi_h < n_fn {
+        slot_dfh: <b64> = util::slot_pada(arr_fn, dfi_h) sebagai <b64>
+        dfh_ptr: <b8> = (*slot_dfh) sebagai <b8>
+        dfh: <machir::MachFungsi> = dfh_ptr sebagai <machir::MachFungsi>
+        npa_h: b64 = (*dfh).jumlah_param
+        pj_h: b64 = 0
+        selagi pj_h < npa_h {
+            slot_pnh: <b64> = util::slot_pada((*dfh).param_nama, pj_h) sebagai <b64>
+            pnh: rangkaian = (*slot_pnh) sebagai rangkaian
+            jika pnh.panjang() > 0 {
+                slot_pph: <b64> = util::slot_pada((*dfh).param_pakai_idx, pj_h) sebagai <b64>
+                jika (*slot_pph) >= 0 { n_loc = n_loc + 1 }
+            }
+            pj_h = pj_h + 1
+        }
+        nlo_h: b64 = (*dfh).jumlah_lokal
+        lj_h: b64 = 0
+        selagi lj_h < nlo_h {
+            slot_lnh: <b64> = util::slot_pada((*dfh).lokal_nama, lj_h) sebagai <b64>
+            lnh: rangkaian = (*slot_lnh) sebagai rangkaian
+            jika lnh.panjang() > 0 {
+                slot_lvh: <b64> = util::slot_pada((*dfh).lokal_tulis_idx, lj_h) sebagai <b64>
+                jika (*slot_lvh) >= 0 { n_loc = n_loc + 1 }
+            }
+            lj_h = lj_h + 1
+        }
+        dfi_h = dfi_h + 1
+    }
+    n_rela_di: b64 = n_fn
+    rela_di_offs: stdlarik::Larik<b64> = elf_tabel_nol(n_rela_di)
+    rela_di_adds: stdlarik::Larik<b64> = elf_tabel_nol(n_rela_di)
+    n_rela_loc: b64 = n_loc * 2
+    rela_loc_offs: stdlarik::Larik<b64> = elf_tabel_nol(n_rela_loc)
+    rela_loc_adds: stdlarik::Larik<b64> = elf_tabel_nol(n_rela_loc)
+    ebuf_w64(debug_info_buf, 0)
+    ebuf_w64(debug_info_buf, text_sz)
+
+    base_type_refs: [b64 :> 8]
+    bt_z: b64 = 0
+    selagi bt_z < 8 {
+        base_type_refs[bt_z] = 0
+        bt_z = bt_z + 1
+    }
+    bt_i: b64 = 1
+    selagi bt_i <= 7 {
+        base_type_refs[bt_i] = (*debug_info_buf).ukuran
+        ebuf_wuleb(debug_info_buf, 4 + bt_i)
+        jika bt_i == hinisir::HINIS_TIPE_I64 {
+            ebuf_wstr(debug_info_buf, "long")
+            ebuf_w8(debug_info_buf, 8)
+            ebuf_w8(debug_info_buf, DW_ATE_SIGNED)
+        } lain jika bt_i == hinisir::HINIS_TIPE_PTR {
+            ebuf_wstr(debug_info_buf, "ptr")
+            ebuf_w8(debug_info_buf, 8)
+            ebuf_w8(debug_info_buf, DW_ATE_ADDRESS)
+        } lain jika bt_i == hinisir::HINIS_TIPE_F16 {
+            ebuf_wstr(debug_info_buf, "half")
+            ebuf_w8(debug_info_buf, 2)
+            ebuf_w8(debug_info_buf, DW_ATE_FLOAT)
+        } lain jika bt_i == hinisir::HINIS_TIPE_F32 {
+            ebuf_wstr(debug_info_buf, "float")
+            ebuf_w8(debug_info_buf, 4)
+            ebuf_w8(debug_info_buf, DW_ATE_FLOAT)
+        } lain jika bt_i == hinisir::HINIS_TIPE_F64 {
+            ebuf_wstr(debug_info_buf, "double")
+            ebuf_w8(debug_info_buf, 8)
+            ebuf_w8(debug_info_buf, DW_ATE_FLOAT)
+        } lain jika bt_i == hinisir::HINIS_TIPE_F128 {
+            ebuf_wstr(debug_info_buf, "quad")
+            ebuf_w8(debug_info_buf, 16)
+            ebuf_w8(debug_info_buf, DW_ATE_FLOAT)
+        } lain jika bt_i == hinisir::HINIS_TIPE_I8 {
+            ebuf_wstr(debug_info_buf, "signed char")
+            ebuf_w8(debug_info_buf, 1)
+            ebuf_w8(debug_info_buf, DW_ATE_SIGNED)
+        } lainnya {
+            ebuf_wstr(debug_info_buf, "long")
+            ebuf_w8(debug_info_buf, 8)
+            ebuf_w8(debug_info_buf, DW_ATE_SIGNED)
+        }
+        bt_i = bt_i + 1
+    }
+
+    dfi2: b64 = 0
+    lc: b64 = 0
+    selagi dfi2 < n_fn {
+        slot_df2: <b64> = util::slot_pada(arr_fn, dfi2) sebagai <b64>
+        df2_ptr: <b8> = (*slot_df2) sebagai <b8>
+        df2: <machir::MachFungsi> = df2_ptr sebagai <machir::MachFungsi>
+        df_off2: b64 = stdlarik::larik_ambil<b64>(fn_off_arr, dfi2)
+        df_sz2: b64 = stdlarik::larik_ambil<b64>(fn_sizes, dfi2)
+        ebuf_wuleb(debug_info_buf, 2)
+        ebuf_wstr(debug_info_buf, (*df2).nama)
+        stdlarik::larik_set<b64>(rela_di_offs, dfi2, (*debug_info_buf).ukuran)
+        stdlarik::larik_set<b64>(rela_di_adds, dfi2, df_off2)
+        ebuf_w64(debug_info_buf, df_off2)
+        ebuf_w64(debug_info_buf, df_sz2)
+        ebuf_w32(debug_info_buf, (*df2).baris)
+
+        npa: b64 = (*df2).jumlah_param
+        pj: b64 = 0
+        selagi pj < npa {
+            slot_pn: <b64> = util::slot_pada((*df2).param_nama, pj) sebagai <b64>
+            pn: rangkaian = (*slot_pn) sebagai rangkaian
+            jika pn.panjang() > 0 {
+                slot_pl: <b64> = util::slot_pada((*df2).param_lok, pj) sebagai <b64>
+                plok: b64 = (*slot_pl)
+                slot_pt: <b64> = util::slot_pada((*df2).param_tipe, pj) sebagai <b64>
+                ptipe: b64 = (*slot_pt)
+                btp_val: b64 = base_type_refs[ptipe]
+                slot_pp: <b64> = util::slot_pada((*df2).param_pakai_idx, pj) sebagai <b64>
+                ppk: b64 = (*slot_pp)
+                jika ppk >= 0 {
+                    pp_off: b64 = machir_emit_pakai_off(df2, ppk)
+                    ebuf_wuleb(debug_info_buf, 13)
+                    ebuf_wstr(debug_info_buf, pn)
+                    ebuf_w32(debug_info_buf, (*debug_loc_buf).ukuran)
+                    ebuf_w32(debug_info_buf, btp_val)
+                    stdlarik::larik_set<b64>(rela_loc_offs, 2 * lc, (*debug_loc_buf).ukuran)
+                    stdlarik::larik_set<b64>(rela_loc_adds, 2 * lc, df_off2)
+                    ebuf_w64(debug_loc_buf, 0)
+                    stdlarik::larik_set<b64>(rela_loc_offs, 2 * lc + 1, (*debug_loc_buf).ukuran)
+                    stdlarik::larik_set<b64>(rela_loc_adds, 2 * lc + 1, df_off2 + pp_off)
+                    ebuf_w64(debug_loc_buf, 0)
+                    ebuf_wloc16(debug_loc_buf, plok)
+                    ebuf_w64(debug_loc_buf, 0)
+                    ebuf_w64(debug_loc_buf, 0)
+                    lc = lc + 1
+                } lainnya {
+                    ebuf_wuleb(debug_info_buf, 3)
+                    ebuf_wstr(debug_info_buf, pn)
+                    ebuf_wloc(debug_info_buf, plok)
+                    ebuf_w32(debug_info_buf, btp_val)
+                }
+            }
+            pj = pj + 1
+        }
+
+        nlo: b64 = (*df2).jumlah_lokal
+        lj: b64 = 0
+        selagi lj < nlo {
+            slot_ln: <b64> = util::slot_pada((*df2).lokal_nama, lj) sebagai <b64>
+            ln: rangkaian = (*slot_ln) sebagai rangkaian
+            jika ln.panjang() > 0 {
+                slot_lv: <b64> = util::slot_pada((*df2).lokal_tulis_idx, lj) sebagai <b64>
+                lv2: b64 = (*slot_lv)
+                lw_off: b64 = machir_emit_last_write_off(df2, lv2)
+                slot_ll: <b64> = util::slot_pada((*df2).lokal_lok, lj) sebagai <b64>
+                llok: b64 = (*slot_ll)
+                slot_lt: <b64> = util::slot_pada((*df2).lokal_tipe, lj) sebagai <b64>
+                ltipe: b64 = (*slot_lt)
+                btl_val: b64 = base_type_refs[ltipe]
+                jika lv2 >= 0 {
+                    slot_lpk: <b64> = util::slot_pada((*df2).lokal_pakai_idx, lj) sebagai <b64>
+                    lpk: b64 = (*slot_lpk)
+                    lend: b64 = lpk
+                    jika lend < lv2 { lend = lv2 }
+                    lend_off: b64 = machir_emit_pakai_off(df2, lend)
+                    ebuf_wuleb(debug_info_buf, 12)
+                    ebuf_wstr(debug_info_buf, ln)
+                    ebuf_w32(debug_info_buf, (*debug_loc_buf).ukuran)
+                    ebuf_w32(debug_info_buf, btl_val)
+                    stdlarik::larik_set<b64>(rela_loc_offs, 2 * lc, (*debug_loc_buf).ukuran)
+                    stdlarik::larik_set<b64>(rela_loc_adds, 2 * lc, df_off2 + lw_off)
+                    ebuf_w64(debug_loc_buf, 0)
+                    stdlarik::larik_set<b64>(rela_loc_offs, 2 * lc + 1, (*debug_loc_buf).ukuran)
+                    stdlarik::larik_set<b64>(rela_loc_adds, 2 * lc + 1, df_off2 + lend_off)
+                    ebuf_w64(debug_loc_buf, 0)
+                    ebuf_wloc16(debug_loc_buf, llok)
+                    ebuf_w64(debug_loc_buf, 0)
+                    ebuf_w64(debug_loc_buf, 0)
+                    lc = lc + 1
+                } lainnya {
+                    ebuf_wuleb(debug_info_buf, 4)
+                    ebuf_wstr(debug_info_buf, ln)
+                    ebuf_wloc(debug_info_buf, llok)
+                    ebuf_w32(debug_info_buf, btl_val)
+                }
+            }
+            lj = lj + 1
+        }
+
+        ebuf_w8(debug_info_buf, 0)
+        dfi2 = dfi2 + 1
+    }
+    ebuf_w64(debug_loc_buf, 0)
+    ebuf_w64(debug_loc_buf, 0)
+    ebuf_w8(debug_info_buf, 0)
+    ebuf_patch_w32(debug_info_buf, 0, (*debug_info_buf).ukuran - 4)
+
+    ebuf_wuleb(debug_abbrev_buf, 1)
+    ebuf_wuleb(debug_abbrev_buf, DW_TAG_COMPILE_UNIT)
+    ebuf_w8(debug_abbrev_buf, 1)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_PRODUCER)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_STRING)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_LANGUAGE)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_DATA2)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_NAME)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_STRING)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_STMT_LIST)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_SEC_OFFSET)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_LOW_PC)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_ADDR)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_HIGH_PC)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_DATA8)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_wuleb(debug_abbrev_buf, 2)
+    ebuf_wuleb(debug_abbrev_buf, DW_TAG_SUBPROGRAM)
+    ebuf_w8(debug_abbrev_buf, 1)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_NAME)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_STRING)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_LOW_PC)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_ADDR)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_HIGH_PC)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_DATA8)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_DECL_LINE)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_DATA4)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_wuleb(debug_abbrev_buf, 3)
+    ebuf_wuleb(debug_abbrev_buf, DW_TAG_FORMAL_PARAMETER)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_NAME)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_STRING)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_LOCATION)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_EXPRLOC)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_TYPE)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_REF4)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_wuleb(debug_abbrev_buf, 4)
+    ebuf_wuleb(debug_abbrev_buf, DW_TAG_VARIABLE)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_NAME)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_STRING)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_LOCATION)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_EXPRLOC)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_TYPE)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_REF4)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ab_i: b64 = 5
+    selagi ab_i <= 11 {
+        ebuf_wuleb(debug_abbrev_buf, ab_i)
+        ebuf_wuleb(debug_abbrev_buf, DW_TAG_BASE_TYPE)
+        ebuf_w8(debug_abbrev_buf, 0)
+        ebuf_wuleb(debug_abbrev_buf, DW_AT_NAME)
+        ebuf_wuleb(debug_abbrev_buf, DW_FORM_STRING)
+        ebuf_wuleb(debug_abbrev_buf, DW_AT_BYTE_SIZE)
+        ebuf_wuleb(debug_abbrev_buf, DW_FORM_DATA1)
+        ebuf_wuleb(debug_abbrev_buf, DW_AT_ENCODING)
+        ebuf_wuleb(debug_abbrev_buf, DW_FORM_DATA1)
+        ebuf_w8(debug_abbrev_buf, 0)
+        ebuf_w8(debug_abbrev_buf, 0)
+        ab_i = ab_i + 1
+    }
+    ebuf_wuleb(debug_abbrev_buf, 12)
+    ebuf_wuleb(debug_abbrev_buf, DW_TAG_VARIABLE)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_NAME)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_STRING)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_LOCATION)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_SEC_OFFSET)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_TYPE)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_REF4)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_wuleb(debug_abbrev_buf, 13)
+    ebuf_wuleb(debug_abbrev_buf, DW_TAG_FORMAL_PARAMETER)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_NAME)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_STRING)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_LOCATION)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_SEC_OFFSET)
+    ebuf_wuleb(debug_abbrev_buf, DW_AT_TYPE)
+    ebuf_wuleb(debug_abbrev_buf, DW_FORM_REF4)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_w8(debug_abbrev_buf, 0)
+    ebuf_w8(debug_abbrev_buf, 0)
+
+    debug_info_sz: b64 = (*debug_info_buf).ukuran
+    debug_abbrev_sz: b64 = (*debug_abbrev_buf).ukuran
+    debug_line_sz: b64 = (*debug_line_buf).ukuran
+    debug_loc_sz: b64 = (*debug_loc_buf).ukuran
+
+    rodata_file_off: b64 = 64 + text_sz
+    data_file_off: b64 = rodata_file_off + rodata_sz
+    rela_off: b64 = data_file_off + data_sz
+    symtab_off: b64 = rela_off + n_rela * 24
+    strtab_off2: b64 = symtab_off + n_sym * 24
+    debug_info_off: b64 = strtab_off2 + strtab_sz
+    debug_abbrev_off: b64 = debug_info_off + debug_info_sz
+    debug_line_off: b64 = debug_abbrev_off + debug_abbrev_sz
+    debug_loc_off: b64 = debug_line_off + debug_line_sz
+    rela_debug_info_off: b64 = debug_loc_off + debug_loc_sz
+    rela_debug_line_off: b64 = rela_debug_info_off + n_rela_di * 24
+    rela_debug_loc_off: b64 = rela_debug_line_off + 24
+    shstrtab_buf: <ElfBuf> = ebuf_alokasi()
+    ebuf_w8(shstrtab_buf, 0)
+    ebuf_w8(shstrtab_buf, 0x2E)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0x65)
+    ebuf_w8(shstrtab_buf, 0x78)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0)
+    ebuf_w8(shstrtab_buf, 0x2E)
+    ebuf_w8(shstrtab_buf, 0x72)
+    ebuf_w8(shstrtab_buf, 0x6F)
+    ebuf_w8(shstrtab_buf, 0x64)
+    ebuf_w8(shstrtab_buf, 0x61)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0x61)
+    ebuf_w8(shstrtab_buf, 0)
+    ebuf_w8(shstrtab_buf, 0x2E)
+    ebuf_w8(shstrtab_buf, 0x72)
+    ebuf_w8(shstrtab_buf, 0x65)
+    ebuf_w8(shstrtab_buf, 0x6C)
+    ebuf_w8(shstrtab_buf, 0x61)
+    ebuf_w8(shstrtab_buf, 0x2E)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0x65)
+    ebuf_w8(shstrtab_buf, 0x78)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0)
+    ebuf_w8(shstrtab_buf, 0x2E)
+    ebuf_w8(shstrtab_buf, 0x73)
+    ebuf_w8(shstrtab_buf, 0x79)
+    ebuf_w8(shstrtab_buf, 0x6D)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0x61)
+    ebuf_w8(shstrtab_buf, 0x62)
+    ebuf_w8(shstrtab_buf, 0)
+    ebuf_w8(shstrtab_buf, 0x2E)
+    ebuf_w8(shstrtab_buf, 0x73)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0x72)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0x61)
+    ebuf_w8(shstrtab_buf, 0x62)
+    ebuf_w8(shstrtab_buf, 0)
+    ebuf_w8(shstrtab_buf, 0x2E)
+    ebuf_w8(shstrtab_buf, 0x73)
+    ebuf_w8(shstrtab_buf, 0x68)
+    ebuf_w8(shstrtab_buf, 0x73)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0x72)
+    ebuf_w8(shstrtab_buf, 0x74)
+    ebuf_w8(shstrtab_buf, 0x61)
+    ebuf_w8(shstrtab_buf, 0x62)
+    ebuf_w8(shstrtab_buf, 0)
+    shstr_data: b64 = shstr_tambah(shstrtab_buf, ".data")
+    shstr_debug_info: b64 = shstr_tambah(shstrtab_buf, ".debug_info")
+    shstr_debug_abbrev: b64 = shstr_tambah(shstrtab_buf, ".debug_abbrev")
+    shstr_debug_line: b64 = shstr_tambah(shstrtab_buf, ".debug_line")
+    shstr_rela_debug_info: b64 = shstr_tambah(shstrtab_buf, ".rela.debug_info")
+    shstr_rela_debug_line: b64 = shstr_tambah(shstrtab_buf, ".rela.debug_line")
+    shstr_debug_loc: b64 = shstr_tambah(shstrtab_buf, ".debug_loc")
+    shstr_rela_debug_loc: b64 = shstr_tambah(shstrtab_buf, ".rela.debug_loc")
+    shstrtab_sz: b64 = (*shstrtab_buf).ukuran
+    shstrtab_off2: b64 = rela_debug_loc_off + n_rela_loc * 24
+    shoff: b64 = shstrtab_off2 + shstrtab_sz
+
+    fd: b64 = stdberkas::buka_tulis(path)
+    jika fd < 0 {
+        stdio::cetak(stdrangkaian::gabung("machir_emit_elf: gagal buka ", path))
+        kembalikan salah
+    }
+
+    out: <ElfBuf> = ebuf_alokasi()
+
+    ebuf_w8(out, 0x7F)
+    ebuf_w8(out, 0x45)
+    ebuf_w8(out, 0x4C)
+    ebuf_w8(out, 0x46)
+    ebuf_w8(out, 2)
+    ebuf_w8(out, 1)
+    ebuf_w8(out, 1)
+    ebuf_w8(out, 0)
+    ebuf_wnol(out, 8)
+    ebuf_w16(out, E_ET_REL)
+    ebuf_w16(out, E_EM_X86_64)
+    ebuf_w32(out, E_EV)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, shoff)
+    ebuf_w32(out, 0)
+    ebuf_w16(out, 64)
+    ebuf_w16(out, 0)
+    ebuf_w16(out, 0)
+    ebuf_w16(out, 64)
+    ebuf_w16(out, 15)
+    ebuf_w16(out, 6)
+
+    ebuf_wbuf(out, text_buf)
+
+    ebuf_wbuf(out, rodata_buf)
+
+    ebuf_wbuf(out, data_buf)
+
+    ri2: b64 = 0
+    selagi ri2 < n_rela {
+        r2: <RelokasiElf> = util::slot_pada(rela, ri2 * 4) sebagai <RelokasiElf>
+        ebuf_w64(out, (*r2).offset)
+        ebuf_w64(out, ((*r2).sym_idx << 32) | (*r2).rtype)
+        ebuf_w64(out, (*r2).addend)
+        ri2 = ri2 + 1
+    }
+
+    si3: b64 = 0
+    selagi si3 < n_sym {
+        s3: <SimbolElf> = util::slot_pada(syms, si3 * 7) sebagai <SimbolElf>
+        ebuf_w32(out, (*s3).nama_idx)
+        ebuf_w8(out, ((*s3).binding << 4) | (*s3).stype)
+        ebuf_w8(out, 0)
+        ebuf_w16(out, (*s3).shndx)
+        ebuf_w64(out, (*s3).value)
+        ebuf_w64(out, (*s3).size)
+        si3 = si3 + 1
+    }
+
+    ebuf_wbuf(out, strtab)
+
+    ebuf_wbuf(out, debug_info_buf)
+
+    ebuf_wbuf(out, debug_abbrev_buf)
+
+    ebuf_wbuf(out, debug_line_buf)
+
+    ebuf_wbuf(out, debug_loc_buf)
+
+    rdj: b64 = 0
+    selagi rdj < n_rela_di {
+        ebuf_w64(out, stdlarik::larik_ambil<b64>(rela_di_offs, rdj))
+        ebuf_w64(out, (1 << 32) | R_X86_64_64)
+        ebuf_w64(out, stdlarik::larik_ambil<b64>(rela_di_adds, rdj))
+        rdj = rdj + 1
+    }
+
+    ebuf_w64(out, rela_dl_off)
+    ebuf_w64(out, (1 << 32) | R_X86_64_64)
+    ebuf_w64(out, 0)
+
+    rlj: b64 = 0
+    selagi rlj < n_rela_loc {
+        ebuf_w64(out, stdlarik::larik_ambil<b64>(rela_loc_offs, rlj))
+        ebuf_w64(out, (1 << 32) | R_X86_64_64)
+        ebuf_w64(out, stdlarik::larik_ambil<b64>(rela_loc_adds, rlj))
+        rlj = rlj + 1
+    }
+
+    ebuf_wbuf(out, shstrtab_buf)
+
+    ebuf_wnol(out, 64)
+
+    ebuf_w32(out, 1)
+    ebuf_w32(out, SHT_PROGBITS)
+    ebuf_w64(out, SHF_ALLOC | SHF_EXECINSTR)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 64)
+    ebuf_w64(out, text_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 16)
+    ebuf_w64(out, 0)
+
+    ebuf_w32(out, 7)
+    ebuf_w32(out, SHT_PROGBITS)
+    ebuf_w64(out, SHF_ALLOC)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, rodata_file_off)
+    ebuf_w64(out, rodata_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 1)
+    ebuf_w64(out, 0)
+
+    ebuf_w32(out, 15)
+    ebuf_w32(out, SHT_RELA)
+    ebuf_w64(out, SHF_INFO_LINK)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, rela_off)
+    ebuf_w64(out, n_rela * 24)
+    ebuf_w32(out, 4)
+    ebuf_w32(out, 1)
+    ebuf_w64(out, 8)
+    ebuf_w64(out, 24)
+
+    ebuf_w32(out, 26)
+    ebuf_w32(out, SHT_SYMTAB)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, symtab_off)
+    ebuf_w64(out, n_sym * 24)
+    ebuf_w32(out, 5)
+    ebuf_w32(out, first_global)
+    ebuf_w64(out, 8)
+    ebuf_w64(out, 24)
+
+    ebuf_w32(out, 34)
+    ebuf_w32(out, SHT_STRTAB)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, strtab_off2)
+    ebuf_w64(out, strtab_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 1)
+    ebuf_w64(out, 0)
+
+    ebuf_w32(out, 42)
+    ebuf_w32(out, SHT_STRTAB)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, shstrtab_off2)
+    ebuf_w64(out, shstrtab_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 1)
+    ebuf_w64(out, 0)
+
+    ebuf_w32(out, shstr_debug_info)
+    ebuf_w32(out, SHT_PROGBITS)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, debug_info_off)
+    ebuf_w64(out, debug_info_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 1)
+    ebuf_w64(out, 0)
+
+    ebuf_w32(out, shstr_debug_abbrev)
+    ebuf_w32(out, SHT_PROGBITS)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, debug_abbrev_off)
+    ebuf_w64(out, debug_abbrev_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 1)
+    ebuf_w64(out, 0)
+
+    ebuf_w32(out, shstr_debug_line)
+    ebuf_w32(out, SHT_PROGBITS)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, debug_line_off)
+    ebuf_w64(out, debug_line_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 1)
+    ebuf_w64(out, 0)
+
+    ebuf_w32(out, shstr_debug_loc)
+    ebuf_w32(out, SHT_PROGBITS)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, debug_loc_off)
+    ebuf_w64(out, debug_loc_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 1)
+    ebuf_w64(out, 0)
+
+    ebuf_w32(out, shstr_rela_debug_info)
+    ebuf_w32(out, SHT_RELA)
+    ebuf_w64(out, SHF_INFO_LINK)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, rela_debug_info_off)
+    ebuf_w64(out, n_rela_di * 24)
+    ebuf_w32(out, 4)
+    ebuf_w32(out, 7)
+    ebuf_w64(out, 8)
+    ebuf_w64(out, 24)
+
+    ebuf_w32(out, shstr_rela_debug_line)
+    ebuf_w32(out, SHT_RELA)
+    ebuf_w64(out, SHF_INFO_LINK)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, rela_debug_line_off)
+    ebuf_w64(out, 24)
+    ebuf_w32(out, 4)
+    ebuf_w32(out, 9)
+    ebuf_w64(out, 8)
+    ebuf_w64(out, 24)
+
+    ebuf_w32(out, shstr_rela_debug_loc)
+    ebuf_w32(out, SHT_RELA)
+    ebuf_w64(out, SHF_INFO_LINK)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, rela_debug_loc_off)
+    ebuf_w64(out, n_rela_loc * 24)
+    ebuf_w32(out, 4)
+    ebuf_w32(out, 10)
+    ebuf_w64(out, 8)
+    ebuf_w64(out, 24)
+
+    ebuf_w32(out, shstr_data)
+    ebuf_w32(out, SHT_PROGBITS)
+    ebuf_w64(out, SHF_ALLOC | SHF_WRITE)
+    ebuf_w64(out, 0)
+    ebuf_w64(out, data_file_off)
+    ebuf_w64(out, data_sz)
+    ebuf_w32(out, 0)
+    ebuf_w32(out, 0)
+    ebuf_w64(out, 8)
+    ebuf_w64(out, 0)
+
+
+    stdberkas::tulis_buffer(fd, (*out).data, (*out).ukuran)
+    stdberkas::tutup(fd)
+
+    ebuf_bebas(out)
+    ebuf_bebas(text_buf)
+    ebuf_bebas(rodata_buf)
+    ebuf_bebas(data_buf)
+    ebuf_bebas(strtab)
+    ebuf_bebas(shstrtab_buf)
+    ebuf_bebas(debug_line_buf)
+    ebuf_bebas(debug_info_buf)
+    ebuf_bebas(debug_abbrev_buf)
+    ebuf_bebas(debug_loc_buf)
+    stdmemori::bebaskan(syms)
+    stdmemori::bebaskan(rela)
+    stdmemori::bebaskan(all_blok_off)
+    stdmemori::bebaskan(ext_names)
+
+    stdio::cetak(stdrangkaian::gabung("machir B6: ELF .o → ", path))
+
+    kembalikan benar
+}

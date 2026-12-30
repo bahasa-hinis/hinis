@@ -1,0 +1,946 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pemancar teks assembly RISC-V 64-bit dari MachIR beserta manajemen prolog/epilog. */
+
+butuh "../../../ir/machir"
+butuh "./abi_riscv64"
+butuh "../../../util/util"
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+butuh "std/stdio"
+butuh "std/stdlingkungan"
+
+g_emita_trace_rv: b64 = 0
+
+
+fs emita_trace_aktif_rv() := bensal {
+    jika g_emita_trace_rv == 0 {
+        v_t: rangkaian = stdlingkungan::ambil("HINIS_TRACE_BACK")
+        jika v_t.panjang() > 0 { g_emita_trace_rv = 2 } lainnya { g_emita_trace_rv = 1 }
+    }
+
+    kembalikan g_emita_trace_rv == 2
+}
+
+fs riscv64_fmt_b64(n: b64) := rangkaian {
+    jika n == 0 { kembalikan "0" }
+    jika n < 0 {
+        neg_max: b64 = -9223372036854775808
+        jika n == neg_max { kembalikan "-9223372036854775808" }
+        pos: b64 = -n
+        kembalikan stdrangkaian::gabung("-", riscv64_fmt_b64(pos))
+    }
+    q: b64 = n / 10
+    r: b64 = n % 10
+    digit: rangkaian = "0"
+    jika r == 1 { digit = "1" }
+    jika r == 2 { digit = "2" }
+    jika r == 3 { digit = "3" }
+    jika r == 4 { digit = "4" }
+    jika r == 5 { digit = "5" }
+    jika r == 6 { digit = "6" }
+    jika r == 7 { digit = "7" }
+    jika r == 8 { digit = "8" }
+    jika r == 9 { digit = "9" }
+    jika q == 0 {
+        kembalikan digit
+    }
+
+    kembalikan stdrangkaian::gabung(riscv64_fmt_b64(q), digit)
+}
+
+
+fs riscv64_arg_pad(f: <machir::MachFungsi>) := b64 {
+    pad: b64 = ((*f).arg_stack_maks + 15) & ~(15 sebagai b64)
+    jika pad < 16 { pad = 16 }
+    kembalikan pad
+}
+
+
+fs riscv64_mangle_nama(nama: rangkaian) := rangkaian {
+    jika stdrangkaian::indeks_dari(nama, "::") < 0 {
+        kembalikan nama
+    }
+    hasil: rangkaian = nama
+    pos: b64 = 0
+    selagi pos >= 0 {
+        sebelum: rangkaian = stdrangkaian::salin_subrangkaian(hasil, 0, pos)
+        sesudah: rangkaian = ""
+        n_h: b64 = hasil.panjang()
+        jika pos + 2 < n_h {
+            sesudah = stdrangkaian::salin_subrangkaian(hasil, pos + 2, n_h - (pos + 2))
+        }
+        hasil = stdrangkaian::gabung(stdrangkaian::gabung(sebelum, "__"), sesudah)
+        pos = stdrangkaian::indeks_dari(hasil, "::")
+    }
+
+    kembalikan hasil
+}
+
+
+struktur AsmBufRV {
+    data:       <b8>,
+    ukuran:     b64,
+    kapasitas:  b64
+}
+
+
+fs asm_buf_baru_rv() := <AsmBufRV> {
+    b: <AsmBufRV> = stdmemori::alokasi_nol(24) sebagai <AsmBufRV>
+    init_cap: b64 = 65536
+    (*b).data = stdmemori::alokasi_nol(init_cap) sebagai <b8>
+    (*b).ukuran = 0
+    (*b).kapasitas = init_cap
+
+    kembalikan b
+}
+
+
+fs asm_buf_hancurkan_rv(b: <AsmBufRV>) := kosong {
+    jika b != (nihil sebagai <AsmBufRV>) {
+        jika (*b).data != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*b).data)
+        }
+        stdmemori::bebaskan(b sebagai <b8>)
+    }
+}
+
+
+fs asm_buf_teks_rv(b: <AsmBufRV>, s: rangkaian) := kosong {
+    ns: b64 = s.panjang()
+    jika ns == 0 { kembalikan }
+    jika (*b).ukuran + ns + 1 > (*b).kapasitas {
+        cap: b64 = (*b).kapasitas * 2
+        selagi cap < (*b).ukuran + ns + 1 { cap = cap * 2 }
+        nd: <b8> = stdmemori::alokasi_nol(cap) sebagai <b8>
+        jika (*b).ukuran > 0 {
+            stdmemori::salin_memori(nd, (*b).data, (*b).ukuran)
+        }
+        stdmemori::bebaskan((*b).data)
+        (*b).data = nd
+        (*b).kapasitas = cap
+    }
+    riskan {
+        d_ptr: <b8> = ((*b).data sebagai b64 + (*b).ukuran) sebagai <b8>
+        s_ptr: <b8> = s sebagai <b8>
+        stdmemori::salin_memori(d_ptr, s_ptr, ns)
+    }
+    (*b).ukuran = (*b).ukuran + ns
+}
+
+
+fs asm_buf_hasil_rv(b: <AsmBufRV>) := rangkaian {
+    z: <b8> = ((*b).data sebagai b64 + (*b).ukuran) sebagai <b8>
+    (*z) = 0 sebagai b8
+
+    kembalikan (*b).data sebagai rangkaian
+}
+
+
+fs machir_emit_riscv64_fmt_operan(op: <machir::MachOperan>) := rangkaian {
+    jika op == (nihil sebagai <machir::MachOperan>) {
+        kembalikan ""
+    }
+    j: b64 = (*op).jenis
+    jika j == machir::MACH_OP_IMM {
+        kembalikan riscv64_fmt_b64((*op).imm)
+    }
+    jika j == machir::MACH_OP_PREG || j == machir::MACH_OP_VREG {
+        r: b64 = (*op).reg_id
+        jika j == machir::MACH_OP_PREG {
+            kembalikan abi_riscv64::abi_riscv64_reg_nama(r)
+        }
+        kembalikan stdrangkaian::gabung("vreg", riscv64_fmt_b64(r))
+    }
+    jika j == machir::MACH_OP_MEM {
+        base_name: rangkaian = abi_riscv64::abi_riscv64_reg_nama((*op).base_reg)
+        disp: b64 = (*op).disp
+        jika disp == 0 {
+            kembalikan stdrangkaian::gabung("0(", stdrangkaian::gabung(base_name, ")"))
+        }
+        kembalikan stdrangkaian::gabung(riscv64_fmt_b64(disp), stdrangkaian::gabung("(", stdrangkaian::gabung(base_name, ")")))
+    }
+    jika j == machir::MACH_OP_LABEL {
+        kembalikan (*op).etiket
+    }
+    util::panik("machir_emit_riscv64: jenis operan tidak dikenal")
+
+    kembalikan ""
+}
+
+
+fs riscv64_emit_li(dst_s: rangkaian, imm: b64) := rangkaian {
+    jika imm >= -2147483648 && imm <= 4294967295 {
+        kembalikan stdrangkaian::gabung("    li ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", riscv64_fmt_b64(imm))))
+    }
+    hi: b64 = (imm >> 32) & 4294967295
+    lo: b64 = imm & 4294967295
+    temp_lo: rangkaian = "t6"
+    jika stdrangkaian::erangkaian(dst_s, "t6") { temp_lo = "t5" }
+    s_r: rangkaian = stdrangkaian::gabung("    li ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", riscv64_fmt_b64(hi))))
+    s_r = stdrangkaian::gabung(s_r, stdrangkaian::gabung("\n    slli ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(dst_s, ", 32")))))
+    s_r = stdrangkaian::gabung(s_r, stdrangkaian::gabung("\n    li ", stdrangkaian::gabung(temp_lo, stdrangkaian::gabung(", ", riscv64_fmt_b64(lo)))))
+    s_r = stdrangkaian::gabung(s_r, stdrangkaian::gabung("\n    add ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", temp_lo))))))
+
+    kembalikan s_r
+}
+
+
+fs riscv64_emit_alamat_mem_pre(base_reg: b64, disp: b64, addr_r: rangkaian) := rangkaian {
+    base_n: rangkaian = abi_riscv64::abi_riscv64_reg_nama(base_reg)
+    pos: b64 = disp
+    jika disp < 0 { pos = -disp }
+    jika pos <= 2047 {
+        jika disp < 0 {
+            kembalikan stdrangkaian::gabung("    addi ", stdrangkaian::gabung(addr_r, stdrangkaian::gabung(", ", stdrangkaian::gabung(base_n, stdrangkaian::gabung(", -", riscv64_fmt_b64(pos))))))
+        }
+        kembalikan stdrangkaian::gabung("    addi ", stdrangkaian::gabung(addr_r, stdrangkaian::gabung(", ", stdrangkaian::gabung(base_n, stdrangkaian::gabung(", ", riscv64_fmt_b64(disp))))))
+    }
+    s_pre: rangkaian = riscv64_emit_li(addr_r, disp)
+    kembalikan stdrangkaian::gabung(s_pre, stdrangkaian::gabung("\n    add ", stdrangkaian::gabung(addr_r, stdrangkaian::gabung(", ", stdrangkaian::gabung(base_n, stdrangkaian::gabung(", ", addr_r))))))
+}
+
+
+fs riscv64_emit_sp_mem(reg_nama: rangkaian, disp: b64, muat: bensal) := rangkaian {
+    pos: b64 = disp
+    jika disp < 0 { pos = -disp }
+    mn: rangkaian = "sd "
+    jika muat { mn = "ld " }
+    jika pos <= 2047 {
+        kembalikan stdrangkaian::gabung("    ", stdrangkaian::gabung(mn, stdrangkaian::gabung(reg_nama, stdrangkaian::gabung(", ", stdrangkaian::gabung(riscv64_fmt_b64(disp), "(sp)\n")))))
+    }
+    pre: rangkaian = riscv64_emit_alamat_mem_pre(abi_riscv64::RV_SP, disp, "t5")
+    kembalikan stdrangkaian::gabung(pre, stdrangkaian::gabung("\n    ", stdrangkaian::gabung(mn, stdrangkaian::gabung(reg_nama, ", 0(t5)\n"))))
+}
+
+
+fs riscv64_op3_mnemonik(op: b64) := rangkaian {
+    jika op == machir::MACH_INST_ADD  { kembalikan "add" }
+    jika op == machir::MACH_INST_SUB  { kembalikan "sub" }
+    jika op == machir::MACH_INST_IMUL { kembalikan "mul" }
+    jika op == machir::MACH_INST_IDIV { kembalikan "div" }
+    jika op == machir::MACH_INST_DIV  { kembalikan "divu" }
+    jika op == machir::MACH_INST_AND  { kembalikan "and" }
+    jika op == machir::MACH_INST_OR   { kembalikan "or" }
+    jika op == machir::MACH_INST_XOR  { kembalikan "xor" }
+    jika op == machir::MACH_INST_SLT  { kembalikan "slt" }
+    jika op == machir::MACH_INST_SHL  { kembalikan "sll" }
+    jika op == machir::MACH_INST_SHR  { kembalikan "srl" }
+    jika op == machir::MACH_INST_SAR  { kembalikan "sra" }
+
+    kembalikan ""
+}
+
+
+fs machir_emit_riscv64_inst_asm(op: b64, dst_op: <machir::MachOperan>, src_op: <machir::MachOperan>, cond: b64, etiket: rangkaian, nama_fungsi: rangkaian) := rangkaian {
+    jika op == machir::MACH_INST_MOV {
+        dst_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        src_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        jika dst_op != (nihil sebagai <machir::MachOperan>) && (*dst_op).jenis == machir::MACH_OP_MEM {
+
+            disp_d: b64 = (*dst_op).disp
+            jangkauan_d: bensal = disp_d >= -2048 && disp_d <= 2047
+            jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+                imm_i: b64 = (*src_op).imm
+                pre_i: rangkaian = riscv64_emit_li("t6", imm_i)
+                jika jangkauan_d == salah {
+                    mem_ai: rangkaian = riscv64_emit_alamat_mem_pre((*dst_op).base_reg, disp_d, "t5")
+                    kembalikan stdrangkaian::gabung(pre_i, stdrangkaian::gabung("\n", stdrangkaian::gabung(mem_ai, "\n    sd t6, 0(t5)")))
+                }
+                kembalikan stdrangkaian::gabung(pre_i, stdrangkaian::gabung("\n    sd t6, ", dst_s))
+            }
+            jika jangkauan_d == salah {
+                mem_a: rangkaian = riscv64_emit_alamat_mem_pre((*dst_op).base_reg, disp_d, "t5")
+                kembalikan stdrangkaian::gabung(mem_a, stdrangkaian::gabung("\n    sd ", stdrangkaian::gabung(src_s, ", 0(t5)")))
+            }
+            kembalikan stdrangkaian::gabung("    sd ", stdrangkaian::gabung(src_s, stdrangkaian::gabung(", ", dst_s)))
+        }
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_MEM {
+            disp_s: b64 = (*src_op).disp
+            jika disp_s < -2048 || disp_s > 2047 {
+                mem_b: rangkaian = riscv64_emit_alamat_mem_pre((*src_op).base_reg, disp_s, "t5")
+                kembalikan stdrangkaian::gabung(mem_b, stdrangkaian::gabung("\n    ld ", stdrangkaian::gabung(dst_s, ", 0(t5)")))
+            }
+            kembalikan stdrangkaian::gabung("    ld ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", src_s)))
+        }
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            imm_v: b64 = (*src_op).imm
+            kembalikan riscv64_emit_li(dst_s, imm_v)
+        }
+        jika stdrangkaian::mulai_dengan(dst_s, "fa") && stdrangkaian::mulai_dengan(src_s, "x") {
+            kembalikan stdrangkaian::gabung("    fmv.d.x ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", src_s)))
+        }
+        jika stdrangkaian::mulai_dengan(dst_s, "x") && stdrangkaian::mulai_dengan(src_s, "fa") {
+            kembalikan stdrangkaian::gabung("    fmv.x.d ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", src_s)))
+        }
+        kembalikan stdrangkaian::gabung("    mv ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", src_s)))
+    }
+    jika op == machir::MACH_INST_LOAD8 {
+        dst_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        src_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        disp8: b64 = (*src_op).disp
+        jangkauan8: bensal = disp8 >= -2048 && disp8 <= 2047
+        jika jangkauan8 == salah {
+            mem8: rangkaian = riscv64_emit_alamat_mem_pre((*src_op).base_reg, disp8, "t5")
+            kembalikan stdrangkaian::gabung(mem8, stdrangkaian::gabung("\n    lbu ", stdrangkaian::gabung(dst_s, ", 0(t5)")))
+        }
+        kembalikan stdrangkaian::gabung("    lbu ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", src_s)))
+    }
+    jika op == machir::MACH_INST_STORE8 {
+        s8_dst: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        s8_src: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        disp8_s: b64 = (*dst_op).disp
+        jangkauan8_s: bensal = disp8_s >= -2048 && disp8_s <= 2047
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            pre_s8: rangkaian = riscv64_emit_li("t6", (*src_op).imm)
+            jika jangkauan8_s == salah {
+                mem8_i: rangkaian = riscv64_emit_alamat_mem_pre((*dst_op).base_reg, disp8_s, "t5")
+                kembalikan stdrangkaian::gabung(pre_s8, stdrangkaian::gabung("\n", stdrangkaian::gabung(mem8_i, "\n    sb t6, 0(t5)")))
+            }
+            kembalikan stdrangkaian::gabung(pre_s8, stdrangkaian::gabung("\n    sb t6, ", s8_dst))
+        }
+        jika jangkauan8_s == salah {
+            mem8_s: rangkaian = riscv64_emit_alamat_mem_pre((*dst_op).base_reg, disp8_s, "t5")
+            kembalikan stdrangkaian::gabung(mem8_s, stdrangkaian::gabung("\n    sb ", stdrangkaian::gabung(s8_src, ", 0(t5)")))
+        }
+        kembalikan stdrangkaian::gabung("    sb ", stdrangkaian::gabung(s8_src, stdrangkaian::gabung(", ", s8_dst)))
+    }
+    jika op == machir::MACH_INST_LOAD16 {
+        dst16_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        src16_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        disp16: b64 = (*src_op).disp
+        jangkauan16: bensal = disp16 >= -2048 && disp16 <= 2047
+        jika jangkauan16 == salah {
+            mem16: rangkaian = riscv64_emit_alamat_mem_pre((*src_op).base_reg, disp16, "t5")
+            kembalikan stdrangkaian::gabung(mem16, stdrangkaian::gabung("\n    lhu ", stdrangkaian::gabung(dst16_s, ", 0(t5)")))
+        }
+        kembalikan stdrangkaian::gabung("    lhu ", stdrangkaian::gabung(dst16_s, stdrangkaian::gabung(", ", src16_s)))
+    }
+    jika op == machir::MACH_INST_STORE16 {
+        s16_dst: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        s16_src: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        disp16_s: b64 = (*dst_op).disp
+        jangkauan16_s: bensal = disp16_s >= -2048 && disp16_s <= 2047
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            pre_s16: rangkaian = riscv64_emit_li("t6", (*src_op).imm)
+            jika jangkauan16_s == salah {
+                mem16_i: rangkaian = riscv64_emit_alamat_mem_pre((*dst_op).base_reg, disp16_s, "t5")
+                kembalikan stdrangkaian::gabung(pre_s16, stdrangkaian::gabung("\n", stdrangkaian::gabung(mem16_i, "\n    sh t6, 0(t5)")))
+            }
+            kembalikan stdrangkaian::gabung(pre_s16, stdrangkaian::gabung("\n    sh t6, ", s16_dst))
+        }
+        jika jangkauan16_s == salah {
+            mem16_s: rangkaian = riscv64_emit_alamat_mem_pre((*dst_op).base_reg, disp16_s, "t5")
+            kembalikan stdrangkaian::gabung(mem16_s, stdrangkaian::gabung("\n    sh ", stdrangkaian::gabung(s16_src, ", 0(t5)")))
+        }
+        kembalikan stdrangkaian::gabung("    sh ", stdrangkaian::gabung(s16_src, stdrangkaian::gabung(", ", s16_dst)))
+    }
+    jika op == machir::MACH_INST_LOAD32 {
+        dst32_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        src32_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        disp32: b64 = (*src_op).disp
+        jangkauan32: bensal = disp32 >= -2048 && disp32 <= 2047
+        jika jangkauan32 == salah {
+            mem32: rangkaian = riscv64_emit_alamat_mem_pre((*src_op).base_reg, disp32, "t5")
+            kembalikan stdrangkaian::gabung(mem32, stdrangkaian::gabung("\n    lw ", stdrangkaian::gabung(dst32_s, ", 0(t5)")))
+        }
+        kembalikan stdrangkaian::gabung("    lw ", stdrangkaian::gabung(dst32_s, stdrangkaian::gabung(", ", src32_s)))
+    }
+    jika op == machir::MACH_INST_STORE32 {
+        s32_dst: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        s32_src: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        disp32_s: b64 = (*dst_op).disp
+        jangkauan32_s: bensal = disp32_s >= -2048 && disp32_s <= 2047
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            pre_s32: rangkaian = riscv64_emit_li("t6", (*src_op).imm)
+            jika jangkauan32_s == salah {
+                mem32_i: rangkaian = riscv64_emit_alamat_mem_pre((*dst_op).base_reg, disp32_s, "t5")
+                kembalikan stdrangkaian::gabung(pre_s32, stdrangkaian::gabung("\n", stdrangkaian::gabung(mem32_i, "\n    sw t6, 0(t5)")))
+            }
+            kembalikan stdrangkaian::gabung(pre_s32, stdrangkaian::gabung("\n    sw t6, ", s32_dst))
+        }
+        jika jangkauan32_s == salah {
+            mem32_s: rangkaian = riscv64_emit_alamat_mem_pre((*dst_op).base_reg, disp32_s, "t5")
+            kembalikan stdrangkaian::gabung(mem32_s, stdrangkaian::gabung("\n    sw ", stdrangkaian::gabung(s32_src, ", 0(t5)")))
+        }
+        kembalikan stdrangkaian::gabung("    sw ", stdrangkaian::gabung(s32_src, stdrangkaian::gabung(", ", s32_dst)))
+    }
+    jika op == machir::MACH_INST_LEA {
+        dst_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_LABEL {
+            lbl: rangkaian = riscv64_mangle_nama((*src_op).etiket)
+            kembalikan stdrangkaian::gabung("    la ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", lbl)))
+        }
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_MEM {
+            base_n: rangkaian = abi_riscv64::abi_riscv64_reg_nama((*src_op).base_reg)
+            dsp_v: b64 = (*src_op).disp
+            pos2: b64 = dsp_v
+            jika dsp_v < 0 { pos2 = -dsp_v }
+            jika pos2 <= 2047 {
+                jika dsp_v < 0 {
+                    kembalikan stdrangkaian::gabung("    addi ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(base_n, stdrangkaian::gabung(", -", riscv64_fmt_b64(pos2))))))
+                }
+                kembalikan stdrangkaian::gabung("    addi ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(base_n, stdrangkaian::gabung(", ", riscv64_fmt_b64(dsp_v))))))
+            }
+            s_big: rangkaian = riscv64_emit_li("t6", dsp_v)
+            kembalikan stdrangkaian::gabung(s_big, stdrangkaian::gabung("\n    add ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(base_n, ", t6")))))
+        }
+        util::panik("machir_emit_riscv64: LEA tanpa label/mem")
+        kembalikan ""
+    }
+    mn3: rangkaian = riscv64_op3_mnemonik(op)
+    jika mn3.panjang() > 0 {
+        dst_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        src_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            scr_imm: rangkaian = "t6"
+            jika stdrangkaian::erangkaian(dst_s, "x31") { scr_imm = "x30" }
+            pre_imm: rangkaian = riscv64_emit_li(scr_imm, (*src_op).imm)
+            kembalikan stdrangkaian::gabung(pre_imm, stdrangkaian::gabung("\n    ", stdrangkaian::gabung(mn3, stdrangkaian::gabung(" ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", scr_imm))))))))
+        }
+        kembalikan stdrangkaian::gabung("    ", stdrangkaian::gabung(mn3, stdrangkaian::gabung(" ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", src_s)))))))
+    }
+    jika op == machir::MACH_INST_CMP {
+        dst_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        src_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            scr_c: rangkaian = "t6"
+            jika stdrangkaian::erangkaian(dst_s, "x31") { scr_c = "x30" }
+            pre_c: rangkaian = riscv64_emit_li(scr_c, (*src_op).imm)
+            kembalikan stdrangkaian::gabung(pre_c, stdrangkaian::gabung("\n    sub ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", scr_c))))))
+        }
+        kembalikan stdrangkaian::gabung("    sub ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", src_s)))))
+    }
+    jika op == machir::MACH_INST_FADD || op == machir::MACH_INST_FSUB || op == machir::MACH_INST_FMUL || op == machir::MACH_INST_FDIV {
+        f_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        f_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        f_pre: rangkaian = ""
+        f_dr: rangkaian = f_d
+        f_sr: rangkaian = f_s
+        jika dst_op != (nihil sebagai <machir::MachOperan>) && (*dst_op).jenis == machir::MACH_OP_IMM {
+            f_pre = stdrangkaian::gabung(f_pre, stdrangkaian::gabung("    li t6, ", f_d))
+            f_pre = stdrangkaian::gabung(f_pre, "\n")
+            f_dr = "t6"
+        }
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            f_scr: rangkaian = "t6"
+            jika stdrangkaian::erangkaian(f_dr, "x31") { f_scr = "x30" }
+            f_pre = stdrangkaian::gabung(f_pre, stdrangkaian::gabung("    li ", stdrangkaian::gabung(f_scr, stdrangkaian::gabung(", ", f_s))))
+            f_pre = stdrangkaian::gabung(f_pre, "\n")
+            f_sr = f_scr
+        }
+        fop_s: rangkaian = "fadd.d"
+        jika op == machir::MACH_INST_FSUB { fop_s = "fsub.d" }
+        jika op == machir::MACH_INST_FMUL { fop_s = "fmul.d" }
+        jika op == machir::MACH_INST_FDIV { fop_s = "fdiv.d" }
+        kembalikan stdrangkaian::gabung(f_pre, stdrangkaian::gabung("    fmv.d.x f16, ", stdrangkaian::gabung(f_dr, stdrangkaian::gabung("\n    fmv.d.x f17, ", stdrangkaian::gabung(f_sr, stdrangkaian::gabung("\n    ", stdrangkaian::gabung(fop_s, stdrangkaian::gabung(" f16, f16, f17\n    fmv.x.d ", stdrangkaian::gabung(f_dr, ", f16")))))))))
+    }
+    jika op == machir::MACH_INST_FCMP {
+        fc_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        fc_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        fc_pre: rangkaian = ""
+        fc_dr: rangkaian = fc_d
+        fc_sr: rangkaian = fc_s
+        jika dst_op != (nihil sebagai <machir::MachOperan>) && (*dst_op).jenis == machir::MACH_OP_IMM {
+            fc_pre = stdrangkaian::gabung(fc_pre, stdrangkaian::gabung("    li t6, ", fc_d))
+            fc_pre = stdrangkaian::gabung(fc_pre, "\n")
+            fc_dr = "t6"
+        }
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            fc_scr: rangkaian = "t6"
+            jika stdrangkaian::erangkaian(fc_dr, "x31") { fc_scr = "x30" }
+            fc_pre = stdrangkaian::gabung(fc_pre, stdrangkaian::gabung("    li ", stdrangkaian::gabung(fc_scr, stdrangkaian::gabung(", ", fc_s))))
+            fc_pre = stdrangkaian::gabung(fc_pre, "\n")
+            fc_sr = fc_scr
+        }
+        fcop: rangkaian = "feq.d"
+        jika cond == machir::MACH_COND_L { fcop = "flt.d" }
+        jika cond == machir::MACH_COND_LE { fcop = "fle.d" }
+        jika cond == machir::MACH_COND_G { fcop = "flt.d" }
+        jika cond == machir::MACH_COND_GE { fcop = "fle.d" }
+        fc_ne: bensal = salah
+        jika cond == machir::MACH_COND_NE { fc_ne = benar }
+
+        jika cond == machir::MACH_COND_G || cond == machir::MACH_COND_GE {
+            g_hasil: rangkaian = stdrangkaian::gabung(fc_pre, stdrangkaian::gabung("    fmv.d.x f16, ", stdrangkaian::gabung(fc_sr, stdrangkaian::gabung("\n    fmv.d.x f17, ", stdrangkaian::gabung(fc_dr, stdrangkaian::gabung("\n    ", stdrangkaian::gabung(fcop, stdrangkaian::gabung(" ", stdrangkaian::gabung(fc_dr, ", f16, f17")))))))))
+            jika fc_ne {
+                g_hasil = stdrangkaian::gabung(g_hasil, stdrangkaian::gabung("\n    xori ", stdrangkaian::gabung(fc_dr, stdrangkaian::gabung(", ", stdrangkaian::gabung(fc_dr, ", 1")))))
+            }
+            kembalikan g_hasil
+        }
+        n_hasil: rangkaian = stdrangkaian::gabung(fc_pre, stdrangkaian::gabung("    fmv.d.x f16, ", stdrangkaian::gabung(fc_dr, stdrangkaian::gabung("\n    fmv.d.x f17, ", stdrangkaian::gabung(fc_sr, stdrangkaian::gabung("\n    ", stdrangkaian::gabung(fcop, stdrangkaian::gabung(" ", stdrangkaian::gabung(fc_dr, ", f16, f17")))))))))
+        jika fc_ne {
+            n_hasil = stdrangkaian::gabung(n_hasil, stdrangkaian::gabung("\n    xori ", stdrangkaian::gabung(fc_dr, stdrangkaian::gabung(", ", stdrangkaian::gabung(fc_dr, ", 1")))))
+        }
+        kembalikan n_hasil
+    }
+    jika op == machir::MACH_INST_SITOF {
+        si_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        si_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        si_pre: rangkaian = ""
+        si_sr: rangkaian = si_s
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            si_pre = stdrangkaian::gabung("    li t6, ", si_s)
+            si_pre = stdrangkaian::gabung(si_pre, "\n")
+            si_sr = "t6"
+        }
+        kembalikan stdrangkaian::gabung(si_pre, stdrangkaian::gabung("    fcvt.d.l f16, ", stdrangkaian::gabung(si_sr, stdrangkaian::gabung("\n    fmv.x.d ", stdrangkaian::gabung(si_d, ", f16")))))
+    }
+    jika op == machir::MACH_INST_FTOI {
+        fi_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        fi_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        fi_pre: rangkaian = ""
+        fi_sr: rangkaian = fi_s
+        jika src_op != (nihil sebagai <machir::MachOperan>) && (*src_op).jenis == machir::MACH_OP_IMM {
+            fi_pre = stdrangkaian::gabung("    li t6, ", fi_s)
+            fi_pre = stdrangkaian::gabung(fi_pre, "\n")
+            fi_sr = "t6"
+        }
+        kembalikan stdrangkaian::gabung(fi_pre, stdrangkaian::gabung("    fmv.d.x f16, ", stdrangkaian::gabung(fi_sr, stdrangkaian::gabung("\n    fcvt.l.d ", stdrangkaian::gabung(fi_d, ", f16, rtz")))))
+    }
+    jika op == machir::MACH_INST_FCVT_F32_TO_F64 {
+        c32_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        c32_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        kembalikan stdrangkaian::gabung("    fmv.w.x f16, ", stdrangkaian::gabung(c32_s, stdrangkaian::gabung("\n    fcvt.d.s f16, f16\n    fmv.x.d ", stdrangkaian::gabung(c32_d, ", f16"))))
+    }
+    jika op == machir::MACH_INST_FCVT_F64_TO_F32 {
+        c64_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        c64_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        kembalikan stdrangkaian::gabung("    fmv.d.x f16, ", stdrangkaian::gabung(c64_s, stdrangkaian::gabung("\n    fcvt.s.d f16, f16\n    fmv.x.w ", stdrangkaian::gabung(c64_d, ", f16"))))
+    }
+    jika op == machir::MACH_INST_FCVT_F16_TO_F64 {
+        c16_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        c16_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        kembalikan stdrangkaian::gabung("    fmv.h.x f16, ", stdrangkaian::gabung(c16_s, stdrangkaian::gabung("\n    fcvt.d.h f16, f16\n    fmv.x.d ", stdrangkaian::gabung(c16_d, ", f16"))))
+    }
+    jika op == machir::MACH_INST_FCVT_F64_TO_F16 {
+        c61_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        c61_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        kembalikan stdrangkaian::gabung("    fmv.d.x f16, ", stdrangkaian::gabung(c61_s, stdrangkaian::gabung("\n    fcvt.h.d f16, f16\n    fmv.x.h ", stdrangkaian::gabung(c61_d, ", f16"))))
+    }
+    jika op == machir::MACH_INST_FCVT_F128_TO_F64 {
+        c18_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        c18_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        kembalikan stdrangkaian::gabung("    mv ", stdrangkaian::gabung(c18_d, stdrangkaian::gabung(", ", c18_s)))
+    }
+    jika op == machir::MACH_INST_FCVT_F64_TO_F128 {
+        c81_d: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        c81_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        kembalikan stdrangkaian::gabung("    mv ", stdrangkaian::gabung(c81_d, stdrangkaian::gabung(", ", c81_s)))
+    }
+    jika op == machir::MACH_INST_NOT {
+        dst_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        src_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        kembalikan stdrangkaian::gabung("    not ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", src_s)))
+    }
+    jika op == machir::MACH_INST_SETCC {
+        dst_s: rangkaian = machir_emit_riscv64_fmt_operan(dst_op)
+        acc_s: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        jika cond == machir::MACH_COND_E {
+            kembalikan stdrangkaian::gabung("    seqz ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", acc_s)))
+        }
+        jika cond == machir::MACH_COND_NE {
+            kembalikan stdrangkaian::gabung("    snez ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", acc_s)))
+        }
+        jika cond == machir::MACH_COND_L {
+            kembalikan stdrangkaian::gabung("    sltz ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", acc_s)))
+        }
+        jika cond == machir::MACH_COND_G {
+            kembalikan stdrangkaian::gabung("    sgtz ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", acc_s)))
+        }
+        jika cond == machir::MACH_COND_LE {
+            s_le: rangkaian = stdrangkaian::gabung("    sgtz ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", acc_s)))
+            kembalikan stdrangkaian::gabung(s_le, stdrangkaian::gabung("\n    xori ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(dst_s, ", 1")))))
+        }
+        jika cond == machir::MACH_COND_GE {
+            s_ge: rangkaian = stdrangkaian::gabung("    sltz ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", acc_s)))
+            kembalikan stdrangkaian::gabung(s_ge, stdrangkaian::gabung("\n    xori ", stdrangkaian::gabung(dst_s, stdrangkaian::gabung(", ", stdrangkaian::gabung(dst_s, ", 1")))))
+        }
+        util::panik(stdrangkaian::gabung("machir_emit_riscv64: SETCC kondisi tak didukung ", riscv64_fmt_b64(cond)))
+        kembalikan ""
+    }
+    jika op == machir::MACH_INST_JMP {
+        kembalikan stdrangkaian::gabung("    j .", stdrangkaian::gabung(nama_fungsi, stdrangkaian::gabung("_", etiket)))
+    }
+    jika op == machir::MACH_INST_JCC {
+
+        acc_j: rangkaian = machir_emit_riscv64_fmt_operan(src_op)
+        lbl_j: rangkaian = stdrangkaian::gabung(" .", stdrangkaian::gabung(nama_fungsi, stdrangkaian::gabung("_", etiket)))
+        jika cond == machir::MACH_COND_NE {
+            kembalikan stdrangkaian::gabung("    bnez ", stdrangkaian::gabung(acc_j, stdrangkaian::gabung(", ", lbl_j)))
+        }
+        jika cond == machir::MACH_COND_E {
+            kembalikan stdrangkaian::gabung("    beqz ", stdrangkaian::gabung(acc_j, stdrangkaian::gabung(", ", lbl_j)))
+        }
+        jika cond == machir::MACH_COND_L {
+            kembalikan stdrangkaian::gabung("    bltz ", stdrangkaian::gabung(acc_j, stdrangkaian::gabung(", ", lbl_j)))
+        }
+        jika cond == machir::MACH_COND_GE {
+            kembalikan stdrangkaian::gabung("    bgez ", stdrangkaian::gabung(acc_j, stdrangkaian::gabung(", ", lbl_j)))
+        }
+        jika cond == machir::MACH_COND_G {
+            kembalikan stdrangkaian::gabung("    bgtz ", stdrangkaian::gabung(acc_j, stdrangkaian::gabung(", ", lbl_j)))
+        }
+        jika cond == machir::MACH_COND_LE {
+            kembalikan stdrangkaian::gabung("    blez ", stdrangkaian::gabung(acc_j, stdrangkaian::gabung(", ", lbl_j)))
+        }
+        util::panik(stdrangkaian::gabung("machir_emit_riscv64: JCC kondisi tak didukung ", riscv64_fmt_b64(cond)))
+        kembalikan ""
+    }
+    jika op == machir::MACH_INST_CALL {
+        fn_nm: rangkaian = etiket
+        jika fn_nm.panjang() == 0 { fn_nm = nama_fungsi }
+        kembalikan stdrangkaian::gabung("    call ", fn_nm)
+    }
+    jika op == machir::MACH_INST_CALL_REG {
+        kembalikan "    jalr t6"
+    }
+    jika op == machir::MACH_INST_RET {
+        kembalikan "    ret"
+    }
+    jika op == machir::MACH_INST_ASM_LINCAH {
+        tmpl_raw: rangkaian = etiket
+        tmpl_ok: rangkaian = ""
+        tp: b64 = 0
+        selagi tp < tmpl_raw.panjang() {
+            ch_t: b64 = 0
+            ch_t = tmpl_raw[tp] sebagai b64
+            jika ch_t == '%' {
+                ch2: b64 = 0
+                jika tp + 1 < tmpl_raw.panjang() {
+                    ch2 = tmpl_raw[tp + 1] sebagai b64
+                }
+                jika ch2 == '%' {
+                    tmpl_ok = stdrangkaian::gabung(tmpl_ok, "%")
+                    tp = tp + 2
+                    lanjutkan
+                }
+            }
+            tmpl_ok = stdrangkaian::gabung(tmpl_ok, stdrangkaian::salin_subrangkaian(tmpl_raw, tp, 1))
+            tp = tp + 1
+        }
+        kembalikan stdrangkaian::gabung("    ", tmpl_ok)
+    }
+
+    util::panik(stdrangkaian::gabung("machir_emit_riscv64: opcode instruksi tidak dikenal ", riscv64_fmt_b64(op)))
+
+    kembalikan ""
+}
+
+
+fs machir_emit_riscv64_modul_asm(mod: <machir::MachModul>, berkas_keluar: rangkaian) := bensal {
+    jika mod == (nihil sebagai <machir::MachModul>) { kembalikan salah }
+
+    fd_ao: b64 = stdberkas::buka_tulis(berkas_keluar)
+    jika fd_ao < 0 { kembalikan salah }
+    stdberkas::tulis(fd_ao, "    .text\n    .option norvc\n\n")
+    buf_ao: <AsmBufRV> = asm_buf_baru_rv()
+    n_fn: b64 = (*mod).jumlah_fungsi
+    arr_f: <b8> = (*mod).fungsi
+    fi: b64 = 0
+
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada(arr_f, fi) sebagai <b64>
+        f_ptr: <b8> = (*slot_f) sebagai <b8>
+        f: <machir::MachFungsi> = f_ptr sebagai <machir::MachFungsi>
+
+        jika emita_trace_aktif_rv() {
+            brk: b64 = fi % 50
+            jika brk == 0 {
+                stdio::cetak(stdrangkaian::gabung("EMIT ", stdrangkaian::gabung(util::fmt_b64(fi), stdrangkaian::gabung(" ", stdrangkaian::gabung((*f).nama, "\n")))))
+            }
+        }
+
+        sudah_ada: bensal = salah
+        fi2: b64 = 0
+        selagi fi2 < fi {
+            slot_f2: <b64> = util::slot_pada(arr_f, fi2) sebagai <b64>
+            f2_ptr: <b8> = (*slot_f2) sebagai <b8>
+            f2: <machir::MachFungsi> = f2_ptr sebagai <machir::MachFungsi>
+            jika stdrangkaian::erangkaian((*f2).nama, (*f).nama) {
+                sudah_ada = benar
+                hentikan
+            }
+            fi2 = fi2 + 1
+        }
+        jika sudah_ada {
+            fi = fi + 1
+            lanjutkan
+        }
+
+        asm_buf_teks_rv(buf_ao, stdrangkaian::gabung("    .globl ", stdrangkaian::gabung((*f).nama, "\n")))
+        asm_buf_teks_rv(buf_ao, stdrangkaian::gabung("    .type ", stdrangkaian::gabung((*f).nama, ", @function\n")))
+        asm_buf_teks_rv(buf_ao, stdrangkaian::gabung((*f).nama, ":\n"))
+        frame: b64 = (*f).ukuran_frame
+        jika frame < 16 { frame = 16 }
+        pro: rangkaian = ""
+        jika frame <= 2047 {
+            pro = stdrangkaian::gabung("    addi sp, sp, -", riscv64_fmt_b64(frame))
+        } lainnya {
+            pro = riscv64_emit_li("t6", frame)
+            pro = stdrangkaian::gabung(pro, "\n    sub sp, sp, t6")
+        }
+        pro = stdrangkaian::gabung(pro, stdrangkaian::gabung("\n", riscv64_emit_sp_mem("ra", frame - 8, salah)))
+        pro = stdrangkaian::gabung(pro, riscv64_emit_sp_mem("s0", frame - 16, salah))
+        pro = stdrangkaian::gabung(pro, "\n    mv s0, sp\n")
+        asm_buf_teks_rv(buf_ao, stdrangkaian::gabung(pro, "\n"))
+        cb_p: b64 = (*f).callee_bitmap
+        bit_p: b64 = 0
+        selagi cb_p != 0 {
+            jika (cb_p & 1) != 0 {
+                off_p: b64 = riscv64_arg_pad(f) + bit_p * 8
+                nm_p: rangkaian = abi_riscv64::abi_riscv64_reg_nama(abi_riscv64::RV_S1)
+                jika bit_p > 0 {
+                    nm_p = abi_riscv64::abi_riscv64_reg_nama(abi_riscv64::RV_S2 + (bit_p - 1))
+                }
+                asm_buf_teks_rv(buf_ao, riscv64_emit_sp_mem(nm_p, off_p, salah))
+            }
+            cb_p = cb_p >> 1
+            bit_p = bit_p + 1
+        }
+        n_blok: b64 = (*f).jumlah_blok
+        arr_b: <b8> = (*f).blok
+        bi: b64 = 0
+
+        selagi bi < n_blok {
+            slot_b: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+            b_ptr: <b8> = (*slot_b) sebagai <b8>
+            bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+
+            asm_buf_teks_rv(buf_ao, stdrangkaian::gabung(".", stdrangkaian::gabung((*f).nama, stdrangkaian::gabung("_", stdrangkaian::gabung((*bl).etiket, ":\n")))))
+            n_inst: b64 = (*bl).jumlah
+            arr_i: <b8> = (*bl).inst
+            ii: b64 = 0
+
+            selagi ii < n_inst {
+                slot_i: <b64> = util::slot_pada(arr_i, ii) sebagai <b64>
+                i_ptr: <b8> = (*slot_i) sebagai <b8>
+                inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+
+                fn_ctx: rangkaian = (*f).nama
+                jika (*inst).nama_fungsi.panjang() > 0 {
+                    fn_ctx = (*inst).nama_fungsi
+                }
+                jika (*inst).op == machir::MACH_INST_RET {
+                    cb_e: b64 = (*f).callee_bitmap
+                    bit_e: b64 = 0
+                    selagi cb_e != 0 {
+                        jika (cb_e & 1) != 0 {
+                            off_e: b64 = riscv64_arg_pad(f) + bit_e * 8
+                            nm_e: rangkaian = abi_riscv64::abi_riscv64_reg_nama(abi_riscv64::RV_S1)
+                            jika bit_e > 0 {
+                                nm_e = abi_riscv64::abi_riscv64_reg_nama(abi_riscv64::RV_S2 + (bit_e - 1))
+                            }
+                            asm_buf_teks_rv(buf_ao, riscv64_emit_sp_mem(nm_e, off_e, benar))
+                        }
+                        cb_e = cb_e >> 1
+                        bit_e = bit_e + 1
+                    }
+                    epi: rangkaian = ""
+                    epi = stdrangkaian::gabung(epi, riscv64_emit_sp_mem("s0", frame - 16, benar))
+                    epi = stdrangkaian::gabung(epi, riscv64_emit_sp_mem("ra", frame - 8, benar))
+                    f_up: b64 = frame
+                    jika f_up <= 2047 {
+                        epi = stdrangkaian::gabung(epi, stdrangkaian::gabung("    addi sp, sp, ", riscv64_fmt_b64(f_up)))
+                    } lainnya {
+                        epi = stdrangkaian::gabung(epi, riscv64_emit_li("t6", f_up))
+                        epi = stdrangkaian::gabung(epi, "\n    add sp, sp, t6")
+                    }
+                    epi = stdrangkaian::gabung(epi, "\n    ret\n")
+                    asm_buf_teks_rv(buf_ao, epi)
+                } lainnya {
+                    line_e: rangkaian = machir_emit_riscv64_inst_asm((*inst).op, (*inst).dst, (*inst).src, (*inst).cond, (*inst).etiket, fn_ctx)
+                    asm_buf_teks_rv(buf_ao, stdrangkaian::gabung(line_e, "\n"))
+                }
+                ii = ii + 1
+            }
+            n_last: b64 = (*bl).jumlah
+            perlu_epi: bensal = benar
+            jatuh_berikut: bensal = salah
+            jika n_last > 0 {
+                sl_l: <b64> = util::slot_pada(arr_i, n_last - 1) sebagai <b64>
+                inst_l: <machir::MachInst> = (*sl_l) sebagai <machir::MachInst>
+                jika inst_l != (nihil sebagai <machir::MachInst>) {
+                    op_l: b64 = (*inst_l).op
+                    jika op_l == machir::MACH_INST_RET || op_l == machir::MACH_INST_JMP || op_l == machir::MACH_INST_JCC {
+                        perlu_epi = salah
+                    }
+                }
+            }
+            jika perlu_epi && bi + 1 < n_blok {
+                slot_bn: <b64> = util::slot_pada(arr_b, bi + 1) sebagai <b64>
+                bl_n: <machir::MachBlok> = (*slot_bn) sebagai <machir::MachBlok>
+                lbl_n: rangkaian = ""
+                riskan { lbl_n = (*bl_n).etiket }
+                asm_buf_teks_rv(buf_ao, stdrangkaian::gabung("    j .", stdrangkaian::gabung((*f).nama, stdrangkaian::gabung("_", stdrangkaian::gabung(lbl_n, "\n")))))
+                jatuh_berikut = benar
+            }
+            jika jatuh_berikut {
+                perlu_epi = salah
+            }
+            jika perlu_epi {
+                cb_g: b64 = (*f).callee_bitmap
+                bit_g: b64 = 0
+                selagi cb_g != 0 {
+                    jika (cb_g & 1) != 0 {
+                        off_g: b64 = riscv64_arg_pad(f) + bit_g * 8
+                        nm_g: rangkaian = abi_riscv64::abi_riscv64_reg_nama(abi_riscv64::RV_S1)
+                        jika bit_g > 0 {
+                            nm_g = abi_riscv64::abi_riscv64_reg_nama(abi_riscv64::RV_S2 + (bit_g - 1))
+                        }
+                        asm_buf_teks_rv(buf_ao, riscv64_emit_sp_mem(nm_g, off_g, benar))
+                    }
+                    cb_g = cb_g >> 1
+                    bit_g = bit_g + 1
+                }
+                epi_g: rangkaian = ""
+                epi_g = stdrangkaian::gabung(epi_g, riscv64_emit_sp_mem("s0", frame - 16, benar))
+                epi_g = stdrangkaian::gabung(epi_g, riscv64_emit_sp_mem("ra", frame - 8, benar))
+                f_g: b64 = frame
+                jika f_g <= 2047 {
+                    epi_g = stdrangkaian::gabung(epi_g, stdrangkaian::gabung("    addi sp, sp, ", riscv64_fmt_b64(f_g)))
+                } lainnya {
+                    epi_g = stdrangkaian::gabung(epi_g, riscv64_emit_li("t6", f_g))
+                    epi_g = stdrangkaian::gabung(epi_g, "\n    add sp, sp, t6")
+                }
+                epi_g = stdrangkaian::gabung(epi_g, "\n    ret\n")
+                asm_buf_teks_rv(buf_ao, epi_g)
+            }
+            bi = bi + 1
+        }
+        asm_buf_teks_rv(buf_ao, "\n")
+        fi = fi + 1
+    }
+
+    n_ro: b64 = 0
+    riskan { n_ro = (*mod).jumlah_rodata }
+    jika n_ro > 0 {
+        asm_buf_teks_rv(buf_ao, "\n  .section .rodata\n")
+        ri: b64 = 0
+        selagi ri < n_ro {
+            riskan {
+                slot_rn: <b64> = util::slot_pada((*mod).rodata_nama, ri) sebagai <b64>
+                rd_nama: rangkaian = (*slot_rn) sebagai rangkaian
+                slot_rd: <b64> = util::slot_pada((*mod).rodata_data, ri) sebagai <b64>
+                rd_data: <b8> = (*slot_rd) sebagai <b8>
+                slot_ru: <b64> = util::slot_pada((*mod).rodata_ukuran, ri) sebagai <b64>
+                rd_len: b64 = (*slot_ru)
+                mr_nama: rangkaian = riscv64_mangle_nama(rd_nama)
+                asm_buf_teks_rv(buf_ao, stdrangkaian::gabung(mr_nama, ":\n  .byte "))
+                bi: b64 = 0
+                selagi bi < rd_len {
+                    val_b: b64 = (*(rd_data + bi)) sebagai b64
+                    jika val_b < 0 { val_b = val_b + 256 }
+                    asm_buf_teks_rv(buf_ao, stdrangkaian::gabung(riscv64_fmt_b64(val_b), ", "))
+                    bi = bi + 1
+                }
+                asm_buf_teks_rv(buf_ao, "0\n")
+                pad: b64 = ((rd_len + 9) & ~7) - rd_len
+                pk: b64 = 0
+                selagi pk < pad {
+                    asm_buf_teks_rv(buf_ao, "  .byte 0\n")
+                    pk = pk + 1
+                }
+            }
+            ri = ri + 1
+        }
+    }
+
+    n_stat: b64 = 0
+    riskan { n_stat = (*mod).jumlah_stat }
+    jika n_stat > 0 {
+        asm_buf_teks_rv(buf_ao, "\n  .data\n  .align 8\n")
+        sti2: b64 = 0
+        selagi sti2 < n_stat {
+            riskan {
+                slot_stn: <b64> = util::slot_pada((*mod).stat_nama, sti2) sebagai <b64>
+                st_nama: rangkaian = (*slot_stn) sebagai rangkaian
+                slot_stv: <b64> = util::slot_pada((*mod).stat_nilai, sti2) sebagai <b64>
+                st_nilai: b64 = (*slot_stv)
+                st_mangled: rangkaian = riscv64_mangle_nama(st_nama)
+                asm_buf_teks_rv(buf_ao, stdrangkaian::gabung("  .globl ", stdrangkaian::gabung(st_mangled, "\n")))
+                asm_buf_teks_rv(buf_ao, stdrangkaian::gabung(st_mangled, ":\n"))
+                asm_buf_teks_rv(buf_ao, stdrangkaian::gabung("  .quad ", stdrangkaian::gabung(riscv64_fmt_b64(st_nilai), "\n")))
+            }
+            sti2 = sti2 + 1
+        }
+    }
+
+    n_glob: b64 = 0
+    riskan { n_glob = (*mod).jumlah_global }
+    n_fn_g: b64 = 0
+    riskan { n_fn_g = (*mod).jumlah_fungsi }
+    jika n_glob > 0 {
+        asm_buf_teks_rv(buf_ao, "\n  .bss\n")
+        gi: b64 = 0
+        selagi gi < n_glob {
+            riskan {
+                slot_gl: <b64> = util::slot_pada((*mod).global_nama, gi) sebagai <b64>
+                gl_nama: rangkaian = (*slot_gl) sebagai rangkaian
+                gl_mangled: rangkaian = riscv64_mangle_nama(gl_nama)
+                jika stdrangkaian::indeks_dari(gl_nama, "__strlit_") >= 0 {
+                    gi = gi + 1
+                    lanjutkan
+                }
+                gl_is_fn_s: bensal = salah
+                gk: b64 = 0
+                selagi gk < n_fn_g {
+                    slot_gf: <b64> = util::slot_pada((*mod).fungsi, gk) sebagai <b64>
+                    gf_ptr: <b8> = (*slot_gf) sebagai <b8>
+                    jika gf_ptr != (nihil sebagai <b8>) {
+                        gf: <machir::MachFungsi> = gf_ptr sebagai <machir::MachFungsi>
+                        gf_nm: rangkaian = ""
+                        riskan { gf_nm = (*gf).nama }
+                        jika stdrangkaian::erangkaian(gl_mangled, riscv64_mangle_nama(gf_nm)) {
+                            gl_is_fn_s = benar
+                            hentikan
+                        }
+                    }
+                    gk = gk + 1
+                }
+                gl_is_stat: bensal = salah
+                jika gl_is_fn_s == salah && n_stat > 0 {
+                    sk: b64 = 0
+                    selagi sk < n_stat {
+                        sst: rangkaian = ""
+                        riskan {
+                            sst_s: <b64> = util::slot_pada((*mod).stat_nama, sk) sebagai <b64>
+                            sst = (*sst_s) sebagai rangkaian
+                        }
+                        jika stdrangkaian::erangkaian(gl_mangled, riscv64_mangle_nama(sst)) {
+                            gl_is_stat = benar
+                            hentikan
+                        }
+                        sk = sk + 1
+                    }
+                }
+                jika gl_is_fn_s == salah && gl_is_stat == salah {
+                    asm_buf_teks_rv(buf_ao, stdrangkaian::gabung("  .comm ", stdrangkaian::gabung(gl_mangled, ",8\n")))
+                }
+            }
+            gi = gi + 1
+        }
+    }
+
+    stdberkas::tulis(fd_ao, asm_buf_hasil_rv(buf_ao))
+    asm_buf_hancurkan_rv(buf_ao)
+    stdberkas::tutup(fd_ao)
+
+    kembalikan benar
+}

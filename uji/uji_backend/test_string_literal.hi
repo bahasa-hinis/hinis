@@ -1,0 +1,30 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+fs utama() := b64 {
+    /* String literal harus masuk ke .rodata sebagai penunjuk */
+     s1: rangkaian = "hello"
+     s2: rangkaian = "world"
+    /* Konversi rangkaian → b64 (alamat) — LEA harus menghasilkan alamat != 0 */
+     a1: b64 = s1 sebagai b64
+     a2: b64 = s2 sebagai b64
+    /* Kedua alamat harus non-zero */
+    jika a1 == 0 { kembalikan 1 }
+    jika a2 == 0 { kembalikan 2 }
+    /* Dua string literal berbeda harus memiliki alamat berbeda */
+    jika a1 == a2 { kembalikan 3 }
+    kembalikan 0
+}

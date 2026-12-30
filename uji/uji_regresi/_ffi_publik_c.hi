@@ -1,0 +1,86 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+// Uji coba FFI ke berbagai macam pustaka publik & pihak ketiga C
+butuh "std/stdio"
+butuh "zlib.h"
+butuh "sqlite3.h"
+butuh "curl/curl.h"
+butuh "openssl/crypto.h"
+butuh "event2/event.h"
+butuh "ruby-3.3.0/ruby.h"
+
+// 1. Pustaka zlib (Kompresi data)
+luar fs zlib::zlibVersion() := <b8>
+luar fs zlib::crc32(crc: tb64, buf: <b8>, len: tb32) := tb64
+
+// 2. Pustaka SQLite3 (Basis data relasional C terpopuler)
+luar fs sqlite3::sqlite3_libversion() := <b8>
+luar fs sqlite3::sqlite3_sourceid() := <b8>
+
+// 3. Pustaka libcurl (Jaringan / HTTP client)
+luar fs curl::curl_version() := <b8>
+
+// 4. Pustaka OpenSSL / libcrypto (Kriptografi & TLS)
+luar fs crypto::OpenSSL_version(t: b32) := <b8>
+
+// 5. Pustaka libevent (Asynchronous event notification library)
+luar fs event::event_get_version() := <b8>
+
+// 6. Pustaka Ruby (Runtime bahasa dinamis dengan versioned library)
+luar fs ruby::ruby_init() := kosong
+luar fs ruby::ruby_init_loadpath() := kosong
+luar fs ruby::rb_eval_string(str: rangkaian) := rangkaian
+
+fs utama() := b64 {
+    stdio::cetak("=== PENGUJIAN FFI MULTI-PUSTAKA PUBLIK C ===")
+
+    riskan {
+        // Test 1: zlib
+         v_zlib: <b8> = zlib::zlibVersion()
+        stdio::cetak("[zlib] Versi: %{v_zlib sebagai rangkaian}")
+
+         data: rangkaian = "Hinis C FFI Universal Test"
+         crc: tb64 = zlib::crc32(0 sebagai tb64, data sebagai <b8>, 28 sebagai tb32)
+        stdio::cetak("[zlib] CRC32 hash data berhasil dihitung: %{crc}")
+
+        // Test 2: SQLite3
+         v_sqlite: <b8> = sqlite3::sqlite3_libversion()
+         src_sqlite: <b8> = sqlite3::sqlite3_sourceid()
+        stdio::cetak("[SQLite3] Versi: %{v_sqlite sebagai rangkaian}")
+        stdio::cetak("[SQLite3] Source ID: %{src_sqlite sebagai rangkaian}")
+
+        // Test 3: libcurl
+         v_curl: <b8> = curl::curl_version()
+        stdio::cetak("[curl] Versi: %{v_curl sebagai rangkaian}")
+
+        // Test 4: OpenSSL (libcrypto)
+         v_ssl: <b8> = crypto::OpenSSL_version(0 sebagai b32)
+        stdio::cetak("[OpenSSL] Versi: %{v_ssl sebagai rangkaian}")
+
+        // Test 5: libevent
+         v_event: <b8> = event::event_get_version()
+        stdio::cetak("[libevent] Versi: %{v_event sebagai rangkaian}")
+
+        // Test 6: Ruby
+        ruby::ruby_init()
+        ruby::ruby_init_loadpath()
+        ruby::rb_eval_string("puts '[Ruby] Ruby VM berhasil diinisialisasi dan di-link dengan libruby-3.3!'")
+    }
+
+    stdio::cetak("=== SEMUA PUSTAKA PUBLIK C BERHASIL DI-LINK DAN BERJALAN DENGAN SEMPURNA ===")
+    kembalikan 0
+}

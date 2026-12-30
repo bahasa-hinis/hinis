@@ -1,0 +1,466 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Definisi node AST (ekspresi, instruksi, deklarasi, program) beserta enum penanda jenisnya. */
+
+butuh "./types"
+butuh "./token"
+
+
+enum JenisEkspresi {
+    EKSPRESI_TIDAK_DIKETAHUI = 0,
+    EKSPRESI_INT,
+    EKSPRESI_FLOAT,
+    EKSPRESI_RANGKAIAN,
+    EKSPRESI_KARAKTER,
+    EKSPRESI_BENSAL,
+    EKSPRESI_TAMBAH,
+    EKSPRESI_KURANG,
+    EKSPRESI_BAGI,
+    EKSPRESI_KALI,
+    EKSPRESI_VAR,
+    EKSPRESI_LEBIH_BESAR,
+    EKSPRESI_LEBIH_KECIL_SAMA,
+    EKSPRESI_SAMA_DENGAN,
+    EKSPRESI_TAMBAH_SAMA,
+    EKSPRESI_KURANG_SAMA,
+    EKSPRESI_KALI_SAMA,
+    EKSPRESI_BAGI_SAMA,
+    EKSPRESI_MODULO_SAMA,
+    EKSPRESI_DAN_SAMA,
+    EKSPRESI_ATAU_SAMA,
+    EKSPRESI_XOR_SAMA,
+    EKSPRESI_GESER_KIRI_SAMA,
+    EKSPRESI_GESER_KANAN_SAMA,
+    EKSPRESI_RANGKAIAN_INTERPOLASI,
+    EKSPRESI_DEREF,
+    EKSPRESI_PANGKAT,
+    EKSPRESI_BIT_DAN,
+    EKSPRESI_BIT_ATAU,
+    EKSPRESI_LOGIKA_DAN,
+    EKSPRESI_LOGIKA_ATAU,
+    EKSPRESI_SAMA_PERSIS,
+    EKSPRESI_LEBIH_KECIL,
+    EKSPRESI_LEBIH_BESAR_SAMA,
+    EKSPRESI_TIDAK_SAMA,
+    EKSPRESI_NEGATIF,
+    EKSPRESI_XOR,
+    EKSPRESI_GESER_KIRI,
+    EKSPRESI_GESER_KANAN,
+    EKSPRESI_BIT_TIDAK,
+    EKSPRESI_BIT_BALIK,
+    EKSPRESI_MODULO,
+    EKSPRESI_TERNARY,
+    EKSPRESI_TIDAK,
+    EKSPRESI_SUSUNAN,
+    EKSPRESI_INDEKS,
+    EKSPRESI_FIELD,
+    EKSPRESI_SEBAGAI,
+    EKSPRESI_STRUKTUR,
+    EKSPRESI_CLOSURE,
+    EKSPRESI_ALAMAT_DARI,
+    EKSPRESI_WADAH,
+    EKSPRESI_PANGGIL_METHOD,
+    EKSPRESI_NIHIL,
+    EKSPRESI_PANGGIL,
+    EKSPRESI_UKURAN,
+    EKSPRESI_TIPEDARI,
+    EKSPRESI_TUPEL,
+    EKSPRESI_SEMAI,
+    EKSPRESI_KIRIM,
+    EKSPRESI_RENTANG
+}
+
+
+enum JenisInstruksi {
+    INSTRUKSI_TIDAK_DIKETAHUI = 0,
+
+    INSTRUKSI_PASTIKAN,
+
+    INSTRUKSI_KEKAL,
+    INSTRUKSI_FANA,
+
+    INSTRUKSI_JIKA,
+    INSTRUKSI_LAIN_JIKA,
+    INSTRUKSI_LAINNYA,
+
+    INSTRUKSI_ULANGI,
+    INSTRUKSI_SELAGI,
+    INSTRUKSI_LAKUKAN_SELAGI,
+
+    INSTRUKSI_KEPADA = 11,
+
+    INSTRUKSI_DI,
+
+    INSTRUKSI_KEMBALIKAN,
+    INSTRUKSI_HENTIKAN,
+    INSTRUKSI_LANJUTKAN,
+
+    INSTRUKSI_PERGIKE,
+    INSTRUKSI_LABEL,
+
+    INSTRUKSI_TUNDA,
+
+    INSTRUKSI_SINGKAP,
+    INSTRUKSI_KETIKA,
+
+    INSTRUKSI_COBA,
+    INSTRUKSI_TANGKAP,
+    INSTRUKSI_LEMPAR,
+
+    INSTRUKSI_SEBUTAN,
+    INSTRUKSI_STRUKTUR,
+    INSTRUKSI_ENUM,
+    INSTRUKSI_PERILAKU,
+    INSTRUKSI_GABUNGAN,
+
+    INSTRUKSI_BUTUH,
+    INSTRUKSI_LUAR,
+
+    INSTRUKSI_TERUSKAN,
+
+    INSTRUKSI_NEURALTENSOR,
+    INSTRUKSI_QBIT,
+
+    INSTRUKSI_EKSPRESI,
+    INSTRUKSI_BLOK,
+
+    INSTRUKSI_TIPEDATA,
+
+    INSTRUKSI_RISKAN,
+
+    INSTRUKSI_ASM_LINCAH,
+
+
+    INSTRUKSI_TERIMA,
+    INSTRUKSI_DESTRUKTUR_TUPEL,
+    INSTRUKSI_DESTRUKTUR_STRUKTUR
+}
+
+
+enum JenisRiskan {
+    RISKAN_TIDAK_ADA,
+    RISKAN_DEREF_PENUNJUK,
+    RISKAN_ARITMATIKA_PENUNJUK,
+    RISKAN_PANGGILAN_FFI,
+    RISKAN_SYSCALL,
+    RISKAN_TRANSMUTE,
+    RISKAN_AKSES_GABUNGAN,
+    RISKAN_ASM_SEBARIS
+}
+
+
+struktur Parameter {
+    nama:                       rangkaian,
+    tipe_data:                  types::JenisTipeData,
+    nama_tipe:                  rangkaian,
+    baris:                      b64,
+    apakah_fana:                bensal,
+    apakah_kekal:               bensal,
+    apakah_penunjuk:            bensal,
+    kedalaman_penunjuk:         b64,
+    tipe_dalam_penunjuk:        types::JenisTipeData,
+    nama_tipe_dalam_penunjuk:   rangkaian,
+    tipe_dasar_penunjuk:        types::JenisTipeData,
+    nama_tipe_dasar_penunjuk:   rangkaian
+}
+
+
+struktur Ekspresi {
+    jenis:                  JenisEkspresi,
+    nama:                   rangkaian,
+    tipe_data:              types::JenisTipeData,
+    baris:                  b64,
+    kolom:                  b64,
+
+    kiri:                   <b8>,
+    kanan:                  <b8>,
+    operan:                 <b8>,
+
+    jumlah_argumen:         b64,
+    argumen:                <b8>,
+    nama_argumen:           <b8>,
+
+    apakah_negatif:         bensal,
+
+    nama_tipe_resolve:      rangkaian,
+    nama_tipe_elemen:       rangkaian,
+    tipe_elemen:            types::JenisTipeData,
+    ukuran_susunan:         b64,
+    apakah_penunjuk:        bensal,
+    kedalaman_penunjuk:     b64,
+    tipe_dasar_penunjuk:    types::JenisTipeData,
+    apakah_mutable:         bensal,
+    apakah_lvalue:          bensal,
+    apakah_global:          bensal,
+    apakah_infer:           bensal,
+    apakah_arc:             bensal,
+    jenis_riskan:           JenisRiskan,
+
+    simbol_ekspresi:        <b8>,
+    tipe_elemen_dalam:      types::JenisTipeData,
+    ukuran_susunan_dalam:   b64,
+    field_offset:           b64,
+
+    nilai_bilangan:         b64,
+    nilai_pecahan:          a64,
+    nilai_karakter:         b8,
+    nilai_bita:             b8,
+
+    nama_sistem:            rangkaian,
+    templat_asm:            rangkaian
+}
+
+
+struktur Blok {
+    item:       <b8>,
+    jumlah:     b64,
+    kapasitas:  b64
+}
+
+
+struktur Instruksi {
+    jenis:                  JenisInstruksi,
+    baris:                  b64,
+    kolom:                  b64,
+
+    nama:                   rangkaian,
+    nama_tipe:              rangkaian,
+    jalur:                  rangkaian,
+    abi_ffi:                rangkaian,
+
+    apakah_rahasia:         bensal,
+
+    nama_modul:             rangkaian,
+
+    dipakai:                b64,
+    boleh_dce:              b64,
+    peringati_tak_dipakai:  b64,
+    abaikan_warning:        b64,
+    melempar_tanda:         b64,
+    generik_csv:            rangkaian,
+    isi:                    <b8>
+}
+
+
+struktur InsJika {
+    kondisi:    <b8>,
+    tubuh:      <b8>,
+    alternatif: <b8>
+}
+
+struktur InsSelagi {
+    kondisi:    <b8>,
+    tubuh:      <b8>
+}
+
+struktur InsUlangi {
+    tubuh:      <b8>
+}
+
+struktur InsCoba {
+    tubuh:      <b8>,
+    alternatif: <b8>
+}
+
+struktur InsKembali {
+    ekspresi:   <b8>
+}
+
+struktur InsPastikan {
+    ekspresi:   <b8>
+}
+
+struktur InsLempar {
+    ekspresi:   <b8>
+}
+
+struktur InsEkspresiStmt {
+    ekspresi:   <b8>,
+    kondisi:    <b8>
+}
+
+struktur InsFanaKekal {
+    init:       <b8>
+}
+
+struktur InsLuar {
+    nparam:     b64
+}
+
+struktur InsTunda {
+    ekspresi:   <b8>,
+    tubuh:      <b8>
+}
+
+struktur InsKepada {
+    ekspresi:   <b8>,
+    kondisi:    <b8>,
+    tubuh:      <b8>,
+    alternatif: <b8>
+}
+
+
+struktur InsTubuh {
+    tubuh:      <b8>
+}
+
+
+struktur Fungsi {
+    nama:                       rangkaian,
+    mangled:                    rangkaian,
+    nama_berkualifikasi:        rangkaian,
+    nama_link:                  rangkaian,
+
+    baris:                      b64,
+    kolom:                      b64,
+
+    parameter:                  <b8>,
+    jumlah_parameter:           b64,
+
+    tubuh:                      <b8>,
+    jumlah_instruksi:           b64,
+
+    tipe_kembalian:             types::JenisTipeData,
+    nama_tipe_kembalian:        rangkaian,
+    nama_tipe_channel:          rangkaian,
+
+    apakah_utama:               bensal,
+    apakah_luar:                bensal,
+    apakah_c:                   bensal,
+    apakah_impor:               bensal,
+    apakah_rahasia:             bensal,
+    apakah_internal_runtime:    b64,
+
+    nama_berkas:                rangkaian,
+
+    dipakai:                    b64,
+    boleh_dce:                  b64,
+    peringati_tak_dipakai:      b64,
+    abaikan_warning:            b64,
+    melempar_tanda:             b64,
+    jumlah_param_generik:       b64,
+    nama_param_generik:         <b8>
+}
+
+
+struktur InfoField {
+    nama:                       rangkaian,
+    nama_tipe:                  rangkaian,
+    jenis:                      b64,
+    offset:                     b64,
+
+    apakah_susunan:             bensal,
+    apakah_susunan_dinamis:     bensal,
+    ukuran_susunan:             b64,
+    nama_tipe_elemen_susunan:   rangkaian,
+    tipe_elemen_susunan:        b64
+}
+
+
+struktur DefinisiStruktur {
+    nama:               rangkaian,
+    bidang:             <b8>,
+    jumlah_bidang:      b64,
+    kapasitas_bidang:   b64,
+
+    metode:             <b8>,
+    jumlah_metode:      b64,
+    kapasitas_metode:   b64,
+
+    perilaku_diadopsi:  <b8>,
+    jumlah_perilaku:    b64,
+
+    param_generik:      <b8>,
+    jumlah_generik:     b64,
+
+    apakah_rahasia:     bensal,
+    baris:              b64,
+    kolom:              b64
+}
+
+
+struktur VarianEnum {
+    nama:               rangkaian,
+    nilai:              b64,
+    apakah_eksplisit:   bensal
+}
+
+
+struktur DefinisiEnum {
+    nama:               rangkaian,
+    nama_modul:         rangkaian,
+    varian:             <b8>,
+    jumlah_varian:      b64,
+    kapasitas_varian:   b64,
+
+    nilai_selanjutnya:  b64,
+    apakah_rahasia:     bensal,
+    baris:              b64,
+    kolom:              b64
+}
+
+
+struktur VarianGabungan {
+    nama:               rangkaian,
+    nama_tipe:          rangkaian,
+    tipe:               types::JenisTipeData
+}
+
+
+struktur DefinisiGabungan {
+    nama:               rangkaian,
+    varian:             <b8>,
+    jumlah_varian:      b64,
+    kapasitas_varian:   b64,
+
+    apakah_rahasia:     bensal,
+    baris:              b64,
+    kolom:              b64
+}
+
+
+struktur Program {
+    nama_berkas:            rangkaian,
+    nama_sumber_berkas:     rangkaian,
+
+    fungsi:                 <b8>,
+    jumlah_fungsi:          b64,
+    kapasitas_fungsi:       b64,
+
+    deklarasi:              <b8>,
+    jumlah_deklarasi:       b64,
+    kapasitas_deklarasi:    b64,
+
+    definisi_struktur:      <b8>,
+    jumlah_struktur:        b64,
+    kapasitas_struktur:     b64,
+
+    definisi_enum:          <b8>,
+    jumlah_enum:            b64,
+    kapasitas_enum:         b64,
+
+    definisi_gabungan:      <b8>,
+    jumlah_gabungan:        b64,
+    kapasitas_gabungan:     b64,
+
+    butuh_libc:             bensal,
+
+    link_flags_c:           rangkaian,
+
+    tabel_tipe:             <b8>,
+    tabel_simbol:           <b8>
+}

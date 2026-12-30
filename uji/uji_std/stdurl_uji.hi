@@ -1,0 +1,69 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji unit pustaka standar stdurl.hi */
+butuh "std/stdio"
+butuh "std/stdurl"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* 1. url_enkod & url_dekod */
+    s: rangkaian = "halo dunia! test 123"
+    enc: rangkaian = stdurl::url_enkod(s)
+    jika !stdrangkaian::erangkaian(enc, "halo%20dunia%21%20test%20123") {
+        kembalikan 1
+    }
+    dec: rangkaian = stdurl::url_dekod(enc)
+    jika !stdrangkaian::erangkaian(dec, s) {
+        kembalikan 2
+    }
+
+    /* 2. url_enkod_path & url_enkod_segmen */
+    path: rangkaian = "/api/v1/pustaka/paket coba/unduh"
+    p_enc: rangkaian = stdurl::url_enkod_path(path)
+    jika !stdrangkaian::erangkaian(p_enc, "/api/v1/pustaka/paket%20coba/unduh") {
+        kembalikan 3
+    }
+
+    seg: rangkaian = "paket/coba"
+    s_enc: rangkaian = stdurl::url_enkod_segmen(seg)
+    jika !stdrangkaian::erangkaian(s_enc, "paket%2Fcoba") {
+        kembalikan 4
+    }
+
+    /* 3. url_bangun_query & url_urai_query */
+    nama: [rangkaian :> 4] = ["limit", "cari"]
+    nilai: [rangkaian :> 4] = ["50", "hinis core"]
+    q: rangkaian = stdurl::url_bangun_query(nama, nilai, 2)
+    jika !stdrangkaian::erangkaian(q, "limit=50&cari=hinis%20core") {
+        kembalikan 5
+    }
+
+    q_nama: [rangkaian :> 4]
+    q_nilai: [rangkaian :> 4]
+    n: b64 = stdurl::url_urai_query(q, q_nama, q_nilai, 4)
+    jika n != 2 {
+        kembalikan 6
+    }
+    jika !stdrangkaian::erangkaian(q_nama[0], "limit") || !stdrangkaian::erangkaian(q_nilai[0], "50") {
+        kembalikan 7
+    }
+    jika !stdrangkaian::erangkaian(q_nama[1], "cari") || !stdrangkaian::erangkaian(q_nilai[1], "hinis core") {
+        kembalikan 8
+    }
+
+    kembalikan 0
+}

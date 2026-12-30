@@ -1,0 +1,36 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+// maks-error: 3
+// Unifikasi struktural harus mendeteksi konflik dari param bertipe
+// struktur generic: T terikat b64 lewat argumen pertama, lalu
+//argumen kedua menuntut T=r_series.
+struktur Hasil<T, E> {
+    tanda: b64,
+    nilai: T,
+    galat: E
+}
+
+fs samakan<T>(a: Hasil<T, b64>, b: Hasil<T, b64>) := b64 {
+    kembalikan a.tanda + b.tanda
+}
+
+fs utama() := b64 {
+     satu: Hasil<b64, b64> = Hasil { tanda: 0, nilai: 1, galat: 0 }
+     dua: Hasil<r_series, b64> = Hasil { tanda: 0, nilai: "x", galat: 0 }
+     x: b64 = samakan(satu, dua)
+    kembalikan x
+}

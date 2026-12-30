@@ -1,0 +1,249 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "./llvm/llvm"
+butuh "std/stdio"
+butuh "std/stdproses"
+butuh "std/stdrangkaian"
+
+
+fs utama() := b64 {
+    stdio::cetak("LLVM siap, Hinis siap bergema!")
+
+    kekal m_name: rangkaian = "c_24.hi"
+    kekal object: rangkaian = "c_24.o"
+    kekal binary: rangkaian = "c_24"
+    kekal ir_llvm: rangkaian = "c_24.ll"
+
+    riskan {
+        // Inisialisasi 
+         context: llvm::LLVMContextRef = llvm::__get_global_context()
+         module: llvm::LLVMModuleRef = llvm::__module_create_with_name_in_context(m_name, context)
+         builder: llvm::LLVMBuilderRef = llvm::__create_builder_in_context(context)
+
+         i8_ptr : b64 = llvm::__pointer_type_in_context(context, 0 sebagai tb32)
+    
+        // Buat fungsi main
+         tipe_main: llvm::LLVMTypeRef = llvm::__function_type(llvm::__int64_type_in_context(context), &i8_ptr, 0 sebagai tb32, salah)
+         main_func: llvm::LLVMValueRef = llvm::__add_function(module, "main", tipe_main)
+        llvm::__set_linkage(main_func, llvm::LLVMExternalLinkage)
+         entry: llvm::LLVMBasicBlockRef = llvm::__append_basic_block_in_context(context, main_func, "entry")
+        llvm::__position_builder_at_end(builder, entry)
+    
+        // new line otomatis dari fungsi cetak
+         s1: rangkaian = "Halo dari Hinis"
+         str: llvm::LLVMValueRef = llvm::__build_global_string_ptr(builder, s1, "str")
+
+         s2: rangkaian = "Hinis siap beraksi"
+         str2: llvm::LLVMValueRef = llvm::__build_global_string_ptr(builder, s2, "str2")
+
+         s3: rangkaian = "LLVM IR berhasil dibangun"
+         str3: llvm::LLVMValueRef = llvm::__build_global_string_ptr(builder, s3, "str3")
+
+         s4: rangkaian = "Compiler tahap-1 bootstrap OK"
+         str4: llvm::LLVMValueRef = llvm::__build_global_string_ptr(builder, s4, "str4")
+
+         s5: rangkaian = "Jakarta, Kamis, 09-04-2026 16.33 Wib"
+         str5: llvm::LLVMValueRef = llvm::__build_global_string_ptr(builder, s5, "str5")
+
+        /* Deklarasi fungsi cetak */
+         cetak_type: llvm::LLVMTypeRef = llvm::__function_type(
+            llvm::__int64_type_in_context(context),  // ← return type: b64
+            &i8_ptr,                                // ← parameter: i8*
+            1 sebagai tb32,                         // ← jumlah param
+            salah                                   // ← vararg = false
+        )
+
+         cetak_func: llvm::LLVMValueRef = llvm::__add_function(module, "cetak", cetak_type)
+
+        llvm::__set_linkage(cetak_func, llvm::LLVMExternalLinkage)
+    
+        llvm::__build_call2(builder, cetak_type, cetak_func, &str, 1 sebagai tb32, "")
+        llvm::__build_call2(builder, cetak_type, cetak_func, &str2, 1 sebagai tb32, "")
+        llvm::__build_call2(builder, cetak_type, cetak_func, &str3, 1 sebagai tb32, "")
+        llvm::__build_call2(builder, cetak_type, cetak_func, &str4, 1 sebagai tb32, "")
+        llvm::__build_call2(builder, cetak_type, cetak_func, &str5, 1 sebagai tb32, "")
+
+        stdio::cetak("Setelah LLVMBuildCall2")
+    
+        // Kembalikan 0
+        llvm::__build_ret(
+            builder,
+            llvm::__const_int(
+                llvm::__int64_type_in_context(context),
+                0 sebagai tb64,
+                salah
+            )
+        )
+        stdio::cetak("Setelah LLVMBuildRet")
+    
+        // Cetak IR ke terminal
+         ir: rangkaian = llvm::__print_module_to_string(module)
+        stdio::cetak(ir)
+        llvm::__dispose_message(ir)
+    
+         err: rangkaian = nihil
+        stdio::cetak(err)
+    
+        jika llvm::__verify_module(module, llvm::LLVMPrintMessageAction, &err) {
+            stdio::cetakmasalah("Error: Gagal memverifikasi modul")
+            stdio::cetakmasalah(err)
+            llvm::__dispose_message(err)
+            stdio::keluar(benar)
+        }
+
+        llvm::__dispose_message(err)
+        stdio::cetak("Modul divalidasi")
+    
+         triple: rangkaian = llvm::__get_deafult_target_triple()
+        stdio::cetak(triple)
+    
+        // Inisialisasi target machine tanpa llvm_target.c
+        llvm::__initialize_native_target()
+         tar: llvm::LLVMTargetRef = nihil
+        jika llvm::__get_target_from_triple(triple, &tar, &err) {
+            stdio::cetakmasalah("Error: Gagal mendapatkan target")
+            stdio::cetakmasalah(err)
+            llvm::__dispose_message(err)
+            stdio::keluar(benar)
+        }
+         hasil: llvm::LLVMTargetRef = tar
+    
+        //stdio::cetak("Sebelum LLVMGetTargetDescription")
+        //fana des: rangkaian = llvm::__get_target_description(hasil)
+        //stdio::cetak(des)
+    
+        // Gunakan CPU dan features dari host
+         cpu : rangkaian = llvm::__get_host_cpu_name()
+        kekal features : rangkaian = llvm::__get_host_cpu_features()
+    
+        stdio::cetak("Sebelum LLVMCreateTargetMachine")
+         target_machine: llvm::LLVMTargetMachineRef = llvm::__create_target_machine(hasil, triple, cpu, features, llvm::LLVMCodeGenLevelAggressive, llvm::LLVMRelocPIC, llvm::LLVMCodeModelDefault)
+    
+        llvm::__dispose_message(cpu)
+    
+        kekal len: tb32 = 15
+         idx: b32 = -1
+         len_features: tb32 = stdrangkaian::prangkaian(features) sebagai tb32
+    
+        llvm::__add_attribute_at_index(main_func, idx, llvm::__create_string_attribute(context, "target-features", len, features, len_features))
+    
+        llvm::__dispose_message(features)
+
+        stdio::cetak("Sebelum LLVMCreateTargetDataLayout")
+         tdr: llvm::LLVMTargetDataRef = llvm::__create_target_data_layout(target_machine)
+        llvm::__set_module_data_layout(module, tdr)
+        llvm::__dispose_target_data(tdr)
+
+        stdio::cetak("Sebelum LLVMSetTarget")
+        llvm::__set_target(module, triple)
+        llvm::__dispose_message(triple)
+
+        stdio::cetak("Sebelum LLVMPrintModuleToFile")
+        // Simpan ke file
+        jika llvm::__print_module_to_file(module, "hasil/%{ir_llvm}", &err) {
+            stdio::cetakmasalah("Gagal membuat file llvm")
+        }
+
+        stdio::cetak("IR berhasil dibuat: %{ir_llvm}")
+    
+         o_output : rangkaian = "hasil/%{object}"
+    
+        llvm::__target_machine_emit_to_file(target_machine, module, o_output, llvm::LLVMObjectFile, &err)
+    
+        //LLVMDisposeMessage(err)
+        llvm::__dispose_target_machine(target_machine)
+        stdio::cetak("Berkas objek berhasil dibuat")
+    
+        //fana lpath = "/data/data/com.termux/files/usr/bin/clang-21"
+         x86_64_path : rangkaian = "/usr/bin/clang-20"
+         aarch64_path : rangkaian = "/data/data/com.termux/files/usr/bin/clang"
+         aarch64_ld_lld_path : rangkaian = "/data/data/com.termux/files/usr/bin/ld.lld"
+         n: rangkaian = nihil
+    
+         aarch64_argv: [rangkaian :> 11] = [
+            "clang-21",
+            "-fuse-ld=lld",
+            o_output,
+            "hasil/cetak_aarch64.o",
+            "hasil/sysa.o",
+            "-o",
+            "hasil/%{binary}",
+            "-fPIE",
+            "-z",
+            "noexecstack",
+            n
+        ]
+    
+         aarch64_ld_lld: [rangkaian :> 14] = [
+            "ld.lld",
+            "--nostdlib",
+            "-O2",
+            "--strip-all",
+            "--gc-sections",
+            "--icf=all",
+            o_output,
+            "hasil/cetak_aarch64.o",
+            "hasil/sysa.o",
+            "pustaka/lrt0/aarch64/lrt0.o",
+            "pustaka/lrt0/hinis_args.o",
+            "-o",
+            "hasil/%{binary}",
+            n
+        ]
+    
+        /* Bare metal: ld.lld ... pustaka/crt0/aarch64/crt0.o -T pustaka/crt0/aarch64/linker.ld */
+    
+        /* Hosted Linux */
+        /* ld.lld ... pustaka/lrt0/aarch64/lrt0.o pustaka/lrt0/hinis_args.o */
+    
+        /* clang-20 c_11.o pengujian/cetak_x86_64.o pengujian/sys64.o -o c_11 */
+        // clang-20 -fuse-ld=lld o_output, hasil/cetak_x86_64.o hasil/sys_x86_64.o -o hasil/c_14 -fPIE -z noexecstack
+        // clang -fuse-ld=lld c_15.o hasil/cetak_x86_64.o hasil/sys_x86_64.o -o hasil/c_14 -fPIE -z noexecstack
+         x_86_64_argv: [rangkaian :> 11] = [
+            "clang-20",
+            "-fuse-ld=lld",
+            o_output,
+            "hasil/cetak_x86_64.o",
+            "hasil/sys_x86_64.o",
+            "-o",
+            "hasil/%{binary}",
+            "-fPIE",
+            "-z",
+            "noexecstack",
+            n
+        ]
+
+         envp: [rangkaian :> 1] = [n]
+
+        jika stdproses::ganti_program(x86_64_path, x_86_64_argv, 11, envp, 1) {
+            stdio::cetakmasalah("Kompilasi gagal")
+        }
+
+        /*
+        jika stdproses::ganti_program(aarch64_ld_lld_path, aarch64_ld_lld, 14, envp, 1) {
+            stdio::cetakmasalah("Kompilasi gagal")
+        }
+        */
+    
+        stdio::cetak("Berkas objek berhasil dikompilasi")
+    
+        // Cleanup builder dan module
+        llvm::__dispose_builder(builder)
+        llvm::__dispose_module(module)
+    }
+    kembalikan 0
+}

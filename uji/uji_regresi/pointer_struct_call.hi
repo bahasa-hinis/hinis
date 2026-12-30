@@ -1,0 +1,58 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+fs kali_dua(n: b64) := b64 {
+    kembalikan n * 2
+}
+
+fs kuadrat(n: b64) := b64 {
+    kembalikan n * n
+}
+
+struktur Operasi {
+    faktor: b64,
+    aksi: fs(b64) -> b64,
+
+    fs hitung(diri: Operasi, x: b64) := b64 {
+        kembalikan diri.faktor + x
+    }
+}
+
+fs utama() := b64 {
+    op: Operasi = Operasi {
+        faktor: 10,
+        aksi: kali_dua
+    }
+    p: <Operasi> = &op
+
+    // 1. Panggil method lewat pointer
+    m1: b64 = p.hitung(5)
+    jika m1 != 15 { kembalikan 1 }
+
+    // 2. Panggil function pointer lewat pointer
+    f1: b64 = p.aksi(7)
+    jika f1 != 14 { kembalikan 2 }
+
+    // 3. Modifikasi penunjuk fungsi lalu panggil lagi
+    op.aksi = kuadrat
+    f2: b64 = p.aksi(7)
+    jika f2 != 49 { kembalikan 3 }
+
+    stdio::cetak("Lolos pengujian pointer struct call!")
+    kembalikan 0
+}

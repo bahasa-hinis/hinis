@@ -1,0 +1,40 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* mulai_dengan & berakhiran — bergantung pada s[i] indexing. */
+     s: rangkaian = "hello world"
+
+    /* mulai_dengan */
+    jika stdrangkaian::mulai_dengan(s, "hello") == salah { kembalikan 1 }
+    jika stdrangkaian::mulai_dengan(s, "hell") == salah { kembalikan 2 }
+    jika stdrangkaian::mulai_dengan(s, "world") == benar { kembalikan 3 }
+    jika stdrangkaian::mulai_dengan(s, "hello world!") == benar { kembalikan 4 }
+    /* prefix kosong selalu benar */
+    jika stdrangkaian::mulai_dengan(s, "") == salah { kembalikan 5 }
+
+    /* berakhiran */
+    jika stdrangkaian::berakhiran(s, "world") == salah { kembalikan 6 }
+    jika stdrangkaian::berakhiran(s, "orld") == salah { kembalikan 7 }
+    jika stdrangkaian::berakhiran(s, "hello") == benar { kembalikan 8 }
+    jika stdrangkaian::berakhiran(s, "x world") == benar { kembalikan 9 }
+    /* suffix kosong selalu benar */
+    jika stdrangkaian::berakhiran(s, "") == salah { kembalikan 10 }
+
+    kembalikan 0
+}

@@ -1,0 +1,1195 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Alokator register dan manajemen slot tumpukan untuk backend riscv64. */
+
+butuh "../../../ir/machir"
+butuh "./abi_riscv64"
+butuh "../../../util/util"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+butuh "std/stdlingkungan"
+butuh "std/stdwaktu"
+
+
+fs machir_ra_riscv64_teks_b64(n: b64) := rangkaian {
+    jika n < 0 {
+        kembalikan stdrangkaian::gabung("-", machir_ra_riscv64_teks_b64(-n))
+    }
+    jika n == 0 { kembalikan "0" }
+    q: b64 = n / 10
+    r: b64 = n - (q * 10)
+    digit: rangkaian = "0"
+    jika r == 1 { digit = "1" }
+    jika r == 2 { digit = "2" }
+    jika r == 3 { digit = "3" }
+    jika r == 4 { digit = "4" }
+    jika r == 5 { digit = "5" }
+    jika r == 6 { digit = "6" }
+    jika r == 7 { digit = "7" }
+    jika r == 8 { digit = "8" }
+    jika r == 9 { digit = "9" }
+    jika q == 0 { kembalikan digit }
+    kembalikan stdrangkaian::gabung(machir_ra_riscv64_teks_b64(q), digit)
+}
+
+
+fs machir_ra_riscv64_alok(sz: b64) := <b8> {
+    perlu: b64 = sz
+    jika perlu <= 0 {
+        perlu = 8
+    }
+    p: <b8> = stdmemori::alokasi_nol(perlu)
+    jika p == (nihil sebagai <b8>) {
+        util::panik(stdrangkaian::gabung("machir_ra_riscv64: alokasi buffer RA gagal (ukuran ", stdrangkaian::gabung(machir_ra_riscv64_teks_b64(sz), " bita)")))
+    }
+    kembalikan p
+
+}
+
+
+fs machir_ra_riscv64_alok_nol(sz: b64) := <b8> {
+    perlu: b64 = sz
+    jika perlu <= 0 {
+        perlu = 8
+    }
+    p: <b8> = stdmemori::alokasi_nol(perlu)
+    jika p == (nihil sebagai <b8>) {
+        util::panik(stdrangkaian::gabung("machir_ra_riscv64: alokasi buffer RA nol gagal (ukuran ", stdrangkaian::gabung(machir_ra_riscv64_teks_b64(sz), " bita)")))
+    }
+    kembalikan p
+}
+
+
+fs machir_ra_riscv64_bebas_buffers(live_start: <b8>, live_end: <b8>, mapped_preg: <b8>, spill_off: <b8>, tulis_mask: <b8>, pool_in_use: <b8>, lintas_call: <b8>) := kosong {
+    stdmemori::bebaskan(live_start)
+    stdmemori::bebaskan(live_end)
+    stdmemori::bebaskan(mapped_preg)
+    stdmemori::bebaskan(spill_off)
+    stdmemori::bebaskan(tulis_mask)
+    stdmemori::bebaskan(pool_in_use)
+    stdmemori::bebaskan(lintas_call)
+
+}
+
+
+g_ra_fase_aktif: b64 = -1
+
+fs ra_fase_mulai() := b64 {
+    jika g_ra_fase_aktif == -1 {
+        g_ra_fase_aktif = 0
+        s: rangkaian = stdlingkungan::ambil("HINIS_RA_FASE")
+        jika s.panjang() > 0 { g_ra_fase_aktif = 1 }
+    }
+    jika g_ra_fase_aktif != 1 { kembalikan 0 }
+    kembalikan stdwaktu::waktu_monotonik_ns()
+}
+
+fs ra_fase_selesai(nama: rangkaian, t_fase: b64) := kosong {
+    jika g_ra_fase_aktif == 1 && t_fase != 0 {
+        stdio::cetak("[RA-FASE] %{nama} %{stdwaktu::waktu_monotonik_ns() - t_fase}")
+    }
+
+}
+
+
+fs ra_label_hash(s: rangkaian) := b64 {
+    h: b64 = -3750763034362895579
+    i: b64 = 0
+    n: b64 = s.panjang()
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            p: <b8> = s sebagai <b8>
+            c = ((*(p + i)) sebagai b64) & 255
+        }
+        h = (h ^ c) * 1099511628211
+        i = i + 1
+    }
+    kembalikan h
+}
+
+
+fs ra_label_sisip(n_hash: b64, slot: <b64>, hh: <b64>, hl: <b64>, lbl: rangkaian, nilai: b64) := kosong {
+    h: b64 = ra_label_hash(lbl)
+    probing: b64 = h & (n_hash - 1)
+    selagi probing < n_hash {
+        isi: b64 = 0
+        hh_s: b64 = 0
+        hl_s: rangkaian = ""
+        riskan {
+            isi = *(slot + probing)
+            hh_s = *(hh + probing)
+            hl_s = *(hl + probing) sebagai rangkaian
+        }
+        jika isi == 0 {
+            riskan {
+                *(slot + probing) = nilai
+                *(hh + probing) = h
+                *(hl + probing) = lbl sebagai b64
+            }
+            hentikan
+        }
+        jika hh_s == h && stdrangkaian::erangkaian(hl_s, lbl) {
+            hentikan
+        }
+        probing = (probing + 1) & (n_hash - 1)
+    }
+}
+
+
+fs ra_label_cari(n_hash: b64, slot: <b64>, hh: <b64>, hl: <b64>, lbl: rangkaian) := b64 {
+    h: b64 = ra_label_hash(lbl)
+    probing: b64 = h & (n_hash - 1)
+    selagi probing < n_hash {
+        isi: b64 = 0
+        hh_s: b64 = 0
+        hl_s: rangkaian = ""
+        riskan {
+            isi = *(slot + probing)
+            hh_s = *(hh + probing)
+            hl_s = *(hl + probing) sebagai rangkaian
+        }
+        jika isi == 0 {
+            hentikan
+        }
+        jika hh_s == h && stdrangkaian::erangkaian(hl_s, lbl) {
+            kembalikan isi
+        }
+        probing = (probing + 1) & (n_hash - 1)
+    }
+    kembalikan 0
+}
+
+
+kekal RISCV64_RA_POOL_UKURAN: b64 = 24
+
+
+fs machir_ra_riscv64_peta_pool(idx: b64) := b64 {
+    jika idx >= 0 && idx <= 2 {
+        kembalikan abi_riscv64::RV_T0 + idx
+    }
+    jika idx >= 3 && idx <= 10 {
+        kembalikan abi_riscv64::RV_A0 + (idx - 3)
+    }
+    jika idx == 11 || idx == 12 {
+        kembalikan 0
+    }
+    jika idx == 13 {
+        kembalikan abi_riscv64::RV_S1
+    }
+    jika idx >= 14 && idx < RISCV64_RA_POOL_UKURAN {
+        kembalikan abi_riscv64::RV_S2 + (idx - 14)
+    }
+
+    kembalikan 0
+}
+
+fs machir_ra_riscv64_callee_bit(preg: b64) := b64 {
+    jika preg == abi_riscv64::RV_S1 {
+        kembalikan 0
+    }
+    jika preg >= abi_riscv64::RV_S2 && preg <= abi_riscv64::RV_S11 {
+        kembalikan preg - abi_riscv64::RV_S2 + 1
+    }
+
+    kembalikan -1
+}
+
+
+fs machir_ra_riscv64_op_baca_dst(op: b64) := bensal {
+    jika op == machir::MACH_INST_CMP { kembalikan benar }
+    jika op == machir::MACH_INST_FCMP { kembalikan benar }
+    jika op == machir::MACH_INST_ADD { kembalikan benar }
+    jika op == machir::MACH_INST_SUB { kembalikan benar }
+    jika op == machir::MACH_INST_IMUL { kembalikan benar }
+    jika op == machir::MACH_INST_IDIV { kembalikan benar }
+    jika op == machir::MACH_INST_DIV { kembalikan benar }
+    jika op == machir::MACH_INST_AND { kembalikan benar }
+    jika op == machir::MACH_INST_OR { kembalikan benar }
+    jika op == machir::MACH_INST_XOR { kembalikan benar }
+    jika op == machir::MACH_INST_SLT { kembalikan benar }
+    jika op == machir::MACH_INST_SHL { kembalikan benar }
+    jika op == machir::MACH_INST_SHR { kembalikan benar }
+    jika op == machir::MACH_INST_SAR { kembalikan benar }
+    jika op == machir::MACH_INST_FADD { kembalikan benar }
+    jika op == machir::MACH_INST_FSUB { kembalikan benar }
+    jika op == machir::MACH_INST_FMUL { kembalikan benar }
+    jika op == machir::MACH_INST_FDIV { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs machir_ra_riscv64_inst_mov(dst: <machir::MachOperan>, src: <machir::MachOperan>) := <machir::MachInst> {
+    inst: <machir::MachInst> = machir::machir_inst_baru()
+    jika inst != (nihil sebagai <machir::MachInst>) {
+        riskan {
+            (*inst).op = machir::MACH_INST_MOV
+            (*inst).cond = 0
+            (*inst).dst = dst
+            (*inst).src = src
+            (*inst).etiket = ""
+            (*inst).nama_fungsi = ""
+            (*inst).baris = 0
+        }
+    }
+
+    kembalikan inst
+}
+
+
+fs machir_ra_riscv64_tulis_inst(arr: <b8>, idx: b64, inst: <machir::MachInst>) := kosong {
+    slot: <b64> = util::slot_pada(arr, idx) sebagai <b64>
+    (*slot) = inst sebagai b64
+}
+
+
+fs machir_ra_riscv64_inst_ld(scr: b64, disp: b64) := <machir::MachInst> {
+    dst_op: <machir::MachOperan> = machir::machir_operan_preg(scr)
+    src_op: <machir::MachOperan> = machir::machir_operan_mem(abi_riscv64::RISCV64_FRAME_REG, disp)
+
+    kembalikan machir_ra_riscv64_inst_mov(dst_op, src_op)
+}
+
+
+fs machir_ra_riscv64_inst_st(scr: b64, disp: b64) := <machir::MachInst> {
+    dst_op: <machir::MachOperan> = machir::machir_operan_mem(abi_riscv64::RISCV64_FRAME_REG, disp)
+    src_op: <machir::MachOperan> = machir::machir_operan_preg(scr)
+
+    kembalikan machir_ra_riscv64_inst_mov(dst_op, src_op)
+}
+
+
+fs machir_ra_riscv64_alokasi_fungsi(f: <machir::MachFungsi>) := b64 {
+    jika f == (nihil sebagai <machir::MachFungsi>) { kembalikan 1 }
+
+    vreg_maks: b64 = (*f).vreg_maks
+    jika vreg_maks == 0 { kembalikan 0 }
+
+
+    live_start:  <b64> = machir_ra_riscv64_alok(vreg_maks * 8) sebagai <b64>
+    live_end:    <b64> = machir_ra_riscv64_alok(vreg_maks * 8) sebagai <b64>
+    mapped_preg: <b64> = machir_ra_riscv64_alok_nol(vreg_maks * 8) sebagai <b64>
+    spill_off:   <b64> = machir_ra_riscv64_alok_nol(vreg_maks * 8) sebagai <b64>
+
+    vi: b64 = 0
+    selagi vi < vreg_maks {
+        riskan {
+            *(live_start + vi) = -1
+            *(live_end + vi)   = -1
+        }
+        vi = vi + 1
+    }
+
+
+    fase_1: b64 = ra_fase_mulai()
+    inst_idx: b64 = 0
+    n_blok: b64 = (*f).jumlah_blok
+    arr_b: <b8> = (*f).blok
+    bi: b64 = 0
+
+    selagi bi < n_blok {
+        slot_b: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+
+        n_inst: b64 = (*bl).jumlah
+        arr_i: <b8> = (*bl).inst
+        ii: b64 = 0
+
+        selagi ii < n_inst {
+            slot_i: <b64> = util::slot_pada(arr_i, ii) sebagai <b64>
+            i_ptr: <b8> = (*slot_i) sebagai <b8>
+            inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+
+            ops: <<machir::MachOperan>> = machir_ra_riscv64_alok(2 * 8) sebagai <<machir::MachOperan>>
+            ops[0] = (*inst).dst
+            ops[1] = (*inst).src
+
+            oi: b64 = 0
+            selagi oi < 2 {
+                op: <machir::MachOperan> = ops[oi]
+                jika op != (nihil sebagai <machir::MachOperan>) {
+                    jika (*op).jenis == machir::MACH_OP_VREG {
+                        vr: b64 = (*op).reg_id
+                        jika vr > 0 && vr < vreg_maks {
+                            riskan {
+                                jika *(live_start + vr) == -1 {
+                                    *(live_start + vr) = inst_idx
+                                }
+                                *(live_end + vr) = inst_idx
+                            }
+                        }
+                    }
+                }
+                oi = oi + 1
+            }
+
+            stdmemori::bebaskan(ops sebagai <b8>)
+            inst_idx = inst_idx + 1
+            ii = ii + 1
+        }
+        bi = bi + 1
+    }
+
+    ra_fase_selesai("1-interval", fase_1)
+
+
+    fase_2a: b64 = ra_fase_mulai()
+    n_pos_total: b64 = inst_idx
+    tulis_mask: <b64> = machir_ra_riscv64_alok_nol(n_pos_total * 8) sebagai <b64>
+    ada_tulis: b64 = 0
+    p_t: b64 = 0
+    bi = 0
+    selagi bi < n_blok {
+        slot_bt: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+        bpt: <b8> = (*slot_bt) sebagai <b8>
+        blt: <machir::MachBlok> = bpt sebagai <machir::MachBlok>
+        n_it: b64 = (*blt).jumlah
+        arr_it: <b8> = (*blt).inst
+        iit: b64 = 0
+        selagi iit < n_it {
+            slot_it: <b64> = util::slot_pada(arr_it, iit) sebagai <b64>
+            ipt: <b8> = (*slot_it) sebagai <b8>
+            instt: <machir::MachInst> = ipt sebagai <machir::MachInst>
+            dst_t: <machir::MachOperan> = (*instt).dst
+            jika dst_t != (nihil sebagai <machir::MachOperan>) && (*dst_t).jenis == machir::MACH_OP_PREG {
+                pr_t: b64 = (*dst_t).reg_id
+                idx_t: b64 = -1
+                jika pr_t >= abi_riscv64::RV_T0 && pr_t <= abi_riscv64::RV_T2 {
+                    idx_t = pr_t - abi_riscv64::RV_T0
+                } lain jika pr_t >= abi_riscv64::RV_A0 && pr_t <= abi_riscv64::RV_A7 {
+                    idx_t = 3 + (pr_t - abi_riscv64::RV_A0)
+                } lain jika pr_t >= abi_riscv64::RV_T3 && pr_t <= abi_riscv64::RV_T4 {
+                    idx_t = 11 + (pr_t - abi_riscv64::RV_T3)
+                } lain jika pr_t == abi_riscv64::RV_S1 {
+                    idx_t = 13
+                } lain jika pr_t >= abi_riscv64::RV_S2 && pr_t <= abi_riscv64::RV_S11 {
+                    idx_t = 14 + (pr_t - abi_riscv64::RV_S2)
+                }
+                jika idx_t >= 0 {
+                    m_old: b64 = 0
+                    riskan { m_old = *(tulis_mask + p_t) }
+                    riskan { *(tulis_mask + p_t) = m_old | ((1 sebagai b64) << idx_t) }
+                    ada_tulis = 1
+                }
+            }
+            p_t = p_t + 1
+            iit = iit + 1
+        }
+        bi = bi + 1
+    }
+
+    ra_fase_selesai("2a-clobber", fase_2a)
+
+    fase_1b: b64 = ra_fase_mulai()
+    blk_nama: <b8> = machir_ra_riscv64_alok(n_blok * 8)
+    blk_mulai: <b8> = machir_ra_riscv64_alok(n_blok * 8)
+    blk_akhir: <b8> = machir_ra_riscv64_alok(n_blok * 8)
+    inst_idx = 0
+    bi = 0
+    selagi bi < n_blok {
+        slot_bn: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+        bp_bn: <b8> = (*slot_bn) sebagai <b8>
+        bl_bn: <machir::MachBlok> = bp_bn sebagai <machir::MachBlok>
+        riskan {
+            slot_nn: <b64> = util::slot_pada(blk_nama, bi) sebagai <b64>
+            (*slot_nn) = (*bl_bn).etiket sebagai b64
+            slot_mn: <b64> = util::slot_pada(blk_mulai, bi) sebagai <b64>
+            (*slot_mn) = inst_idx
+        }
+        inst_idx = inst_idx + (*bl_bn).jumlah
+        riskan {
+            slot_an: <b64> = util::slot_pada(blk_akhir, bi) sebagai <b64>
+            (*slot_an) = inst_idx - 1
+        }
+        bi = bi + 1
+    }
+    n_hash: b64 = 64
+    selagi n_hash < n_blok * 2 {
+        n_hash = n_hash * 2
+    }
+    ra_h_slot: <b64> = machir_ra_riscv64_alok_nol(n_hash * 8) sebagai <b64>
+    ra_h_hash: <b64> = machir_ra_riscv64_alok_nol(n_hash * 8) sebagai <b64>
+    ra_h_lbl:  <b64> = machir_ra_riscv64_alok_nol(n_hash * 8) sebagai <b64>
+    {
+        hb: b64 = 0
+        selagi hb < n_blok {
+            slot_hb: <b64> = util::slot_pada(blk_nama, hb) sebagai <b64>
+            nm_hb: rangkaian = (*slot_hb) sebagai rangkaian
+            ra_label_sisip(n_hash, ra_h_slot, ra_h_hash, ra_h_lbl, nm_hb, hb + 1)
+            hb = hb + 1
+        }
+    }
+
+    bi = 0
+    selagi bi < n_blok {
+        slot_bc: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+        bp_bc: <b8> = (*slot_bc) sebagai <b8>
+        bl_bc: <machir::MachBlok> = bp_bc sebagai <machir::MachBlok>
+        n_ic: b64 = (*bl_bc).jumlah
+        arr_ic: <b8> = (*bl_bc).inst
+        iic: b64 = 0
+        selagi iic < n_ic {
+            slot_ic: <b64> = util::slot_pada(arr_ic, iic) sebagai <b64>
+            ipc: <b8> = (*slot_ic) sebagai <b8>
+            instc: <machir::MachInst> = ipc sebagai <machir::MachInst>
+            jika (*instc).op == machir::MACH_INST_JMP || (*instc).op == machir::MACH_INST_JCC {
+                idx_t: b64 = ra_label_cari(n_hash, ra_h_slot, ra_h_hash, ra_h_lbl, (*instc).etiket)
+                idx_t = idx_t - 1
+                jika idx_t >= 0 && idx_t <= bi {
+                    bj2: b64 = idx_t
+                    selagi bj2 <= bi {
+                        slot_bl: <b64> = util::slot_pada(arr_b, bj2) sebagai <b64>
+                        bp_bl: <b8> = (*slot_bl) sebagai <b8>
+                        bl_bl: <machir::MachBlok> = bp_bl sebagai <machir::MachBlok>
+                        n_il: b64 = (*bl_bl).jumlah
+                        arr_il: <b8> = (*bl_bl).inst
+                        iil: b64 = 0
+                        selagi iil < n_il {
+                            slot_il: <b64> = util::slot_pada(arr_il, iil) sebagai <b64>
+                            ipl: <b8> = (*slot_il) sebagai <b8>
+                            instl: <machir::MachInst> = ipl sebagai <machir::MachInst>
+                            opsl: <<machir::MachOperan>> = machir_ra_riscv64_alok(2 * 8) sebagai <<machir::MachOperan>>
+                            opsl[0] = (*instl).dst
+                            opsl[1] = (*instl).src
+                            oil: b64 = 0
+                            selagi oil < 2 {
+                                opl: <machir::MachOperan> = opsl[oil]
+                                jika opl != (nihil sebagai <machir::MachOperan>) && (*opl).jenis == machir::MACH_OP_VREG {
+                                    vrl: b64 = (*opl).reg_id
+                                    jika vrl > 0 && vrl < vreg_maks {
+                                        akh_l: b64 = 0
+                                        riskan {
+                                            slot_akh: <b64> = util::slot_pada(blk_akhir, bi) sebagai <b64>
+                                            akh_l = *slot_akh
+                                        }
+                                        st_v: b64 = 0
+                                        mulai_h: b64 = 0
+                                        riskan {
+                                            st_v = *(live_start + vrl)
+                                            slot_mh: <b64> = util::slot_pada(blk_mulai, idx_t) sebagai <b64>
+                                            mulai_h = *slot_mh
+                                        }
+                                        perlu_ext: bensal = st_v < mulai_h
+                                        jika bj2 == idx_t {
+                                            perlu_ext = benar
+                                        }
+                                        en_l: b64 = 0
+                                        riskan { en_l = *(live_end + vrl) }
+                                        jika perlu_ext && akh_l > en_l {
+                                            riskan { *(live_end + vrl) = akh_l }
+                                        }
+                                    }
+                                }
+                                oil = oil + 1
+                            }
+                            stdmemori::bebaskan(opsl sebagai <b8>)
+                            iil = iil + 1
+                        }
+                        bj2 = bj2 + 1
+                    }
+                }
+            }
+            iic = iic + 1
+        }
+        bi = bi + 1
+    }
+    stdmemori::bebaskan(blk_nama sebagai <b8>)
+    stdmemori::bebaskan(blk_mulai sebagai <b8>)
+    stdmemori::bebaskan(blk_akhir sebagai <b8>)
+    stdmemori::bebaskan(ra_h_slot sebagai <b8>)
+    stdmemori::bebaskan(ra_h_hash sebagai <b8>)
+    stdmemori::bebaskan(ra_h_lbl sebagai <b8>)
+
+    ra_fase_selesai("1b-loop", fase_1b)
+
+    fase_1c: b64 = ra_fase_mulai()
+    next_spill_offset: b64 = 64
+    inst_idx = 0
+    bi = 0
+    selagi bi < n_blok {
+        slot_bf: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+        b_ptrf: <b8> = (*slot_bf) sebagai <b8>
+        blf: <machir::MachBlok> = b_ptrf sebagai <machir::MachBlok>
+        n_if: b64 = (*blf).jumlah
+        arr_if: <b8> = (*blf).inst
+        iif: b64 = 0
+        selagi iif < n_if {
+            slot_if: <b64> = util::slot_pada(arr_if, iif) sebagai <b64>
+            ipf: <b8> = (*slot_if) sebagai <b8>
+            instf: <machir::MachInst> = ipf sebagai <machir::MachInst>
+            jika (*instf).op == machir::MACH_INST_LEA && (*instf).src != (nihil sebagai <machir::MachOperan>) {
+                srcf: <machir::MachOperan> = (*instf).src
+                jika (*srcf).jenis == machir::MACH_OP_MEM {
+                    bvf: b64 = (*srcf).base_reg
+                    jika bvf > 0 && bvf < vreg_maks {
+                        sff: b64 = 0
+                        riskan { sff = *(spill_off + bvf) }
+                        jika sff == 0 {
+                            riskan {
+                                *(spill_off + bvf) = next_spill_offset
+                            }
+                            next_spill_offset = next_spill_offset + 8
+                        }
+                    }
+                }
+            }
+            iif = iif + 1
+        }
+        bi = bi + 1
+    }
+
+    ra_fase_selesai("1c-addr-of", fase_1c)
+
+    fase_2: b64 = ra_fase_mulai()
+    lintas_call: <b64> = machir_ra_riscv64_alok(vreg_maks * 8) sebagai <b64>
+    vi = 0
+    selagi vi < vreg_maks {
+        riskan { *(lintas_call + vi) = 0 }
+        vi = vi + 1
+    }
+    {
+        bl_p: <b8> = (*f).blok
+        n_bp: b64 = (*f).jumlah_blok
+        jika n_bp > 0 {
+            sl_bp: <b64> = util::slot_pada(bl_p, 0) sebagai <b64>
+            bl0_p: <machir::MachBlok> = (*sl_bp) sebagai <machir::MachBlok>
+            n_ip: b64 = (*bl0_p).jumlah
+            ip_p: b64 = 0
+            selagi ip_p < n_ip && ip_p < 24 {
+                sl_ip: <b64> = util::slot_pada((*bl0_p).inst, ip_p) sebagai <b64>
+                inst_p: <machir::MachInst> = (*sl_ip) sebagai <machir::MachInst>
+                jika inst_p != (nihil sebagai <machir::MachInst>) {
+                    op_p2: b64 = (*inst_p).op
+                    dst_p2: <machir::MachOperan> = (*inst_p).dst
+                    src_p2: <machir::MachOperan> = (*inst_p).src
+                    jika op_p2 == machir::MACH_INST_MOV && dst_p2 != (nihil sebagai <machir::MachOperan>) && (*dst_p2).jenis == machir::MACH_OP_VREG && src_p2 != (nihil sebagai <machir::MachOperan>) && (*src_p2).jenis == machir::MACH_OP_PREG {
+                        vparam: b64 = (*dst_p2).reg_id
+                        jika vparam > 0 && vparam < vreg_maks {
+                            riskan { *(lintas_call + vparam) = 1 }
+                        }
+                    }
+                }
+                ip_p = ip_p + 1
+            }
+        }
+    }
+    call_pre: <b64> = machir_ra_riscv64_alok_nol((n_pos_total + 2) * 8) sebagai <b64>
+    inst_idx = 0
+    bi = 0
+    selagi bi < n_blok {
+        slot_b2: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+        b_ptr2: <b8> = (*slot_b2) sebagai <b8>
+        bl2: <machir::MachBlok> = b_ptr2 sebagai <machir::MachBlok>
+        n_i2: b64 = (*bl2).jumlah
+        arr_i2: <b8> = (*bl2).inst
+        ii2: b64 = 0
+        selagi ii2 < n_i2 {
+            slot_i2: <b64> = util::slot_pada(arr_i2, ii2) sebagai <b64>
+            ip2: <b8> = (*slot_i2) sebagai <b8>
+            inst2: <machir::MachInst> = ip2 sebagai <machir::MachInst>
+            jika (*inst2).op == machir::MACH_INST_CALL || (*inst2).op == machir::MACH_INST_CALL_REG || (*inst2).op == machir::MACH_INST_ASM_LINCAH {
+                riskan { *(call_pre + inst_idx + 1) = 1 }
+            }
+            inst_idx = inst_idx + 1
+            ii2 = ii2 + 1
+        }
+        bi = bi + 1
+    }
+    cp: b64 = 1
+    selagi cp < n_pos_total + 2 {
+        riskan { *(call_pre + cp) = *(call_pre + cp) + *(call_pre + cp - 1) }
+        cp = cp + 1
+    }
+    vi = 1
+    selagi vi < vreg_maks {
+        lsc2: b64 = 0
+        lec2: b64 = 0
+        riskan {
+            lsc2 = *(live_start + vi)
+            lec2 = *(live_end + vi)
+        }
+        jika lsc2 != -1 {
+            n_call: b64 = 0
+            riskan { n_call = *(call_pre + lec2 + 1) - *(call_pre + lsc2) }
+            jika n_call > 0 {
+                riskan { *(lintas_call + vi) = 1 }
+            }
+        }
+        vi = vi + 1
+    }
+    stdmemori::bebaskan(call_pre sebagai <b8>)
+
+    ra_fase_selesai("2-lintas-call", fase_2)
+
+    fase_3: b64 = ra_fase_mulai()
+    asm_bm: b64 = (*f).asm_callee_bitmap
+    pool_in_use: <b64> = machir_ra_riscv64_alok(RISCV64_RA_POOL_UKURAN * 8) sebagai <b64>
+    pi: b64 = 0
+    selagi pi < RISCV64_RA_POOL_UKURAN {
+        riskan { *(pool_in_use + pi) = -1 }
+        pi = pi + 1
+    }
+
+
+    vreg_order: <b64> = machir_ra_riscv64_alok(vreg_maks * 8) sebagai <b64>
+    n_kunci: b64 = n_pos_total + 2
+    bucket: <b64> = machir_ra_riscv64_alok(n_kunci * 8) sebagai <b64>
+    {
+        bz: b64 = 0
+        selagi bz < n_kunci {
+            riskan { *(bucket + bz) = 0 }
+            bz = bz + 1
+        }
+        vc1: b64 = 1
+        selagi vc1 < vreg_maks {
+            stc: b64 = 0
+            riskan { stc = *(live_start + vc1) }
+            kunci: b64 = n_pos_total + 1
+            jika stc != -1 { kunci = stc }
+            riskan { *(bucket + kunci) = *(bucket + kunci) + 1 }
+            vc1 = vc1 + 1
+        }
+
+        bpk: b64 = 0
+        acc: b64 = 0
+        selagi bpk < n_kunci {
+            c_now: b64 = 0
+            riskan { c_now = *(bucket + bpk) }
+            riskan { *(bucket + bpk) = acc }
+            acc = acc + c_now
+            bpk = bpk + 1
+        }
+        vc2: b64 = 1
+        selagi vc2 < vreg_maks {
+            stc2: b64 = 0
+            riskan { stc2 = *(live_start + vc2) }
+            kunci2: b64 = n_pos_total + 1
+            jika stc2 != -1 { kunci2 = stc2 }
+            pos2: b64 = 0
+            riskan { pos2 = *(bucket + kunci2) + 1 }
+            riskan {
+                *(vreg_order + pos2) = vc2
+                *(bucket + kunci2) = pos2
+            }
+            vc2 = vc2 + 1
+        }
+    }
+    stdmemori::bebaskan(bucket sebagai <b8>)
+    jika vreg_maks > 0 {
+        riskan { *(vreg_order + 0) = 0 }
+    }
+
+    ra_fase_selesai("3a-sort", fase_3)
+    fase_3b: b64 = ra_fase_mulai()
+
+    vi = 1
+    selagi vi < vreg_maks {
+        st: b64
+        en: b64
+        vi_sorted: b64
+        riskan { vi_sorted = *(vreg_order + vi) }
+        riskan {
+            st = *(live_start + vi_sorted)
+            en = *(live_end + vi_sorted)
+        }
+
+        jika st != -1 {
+            mask_v: b64 = 0
+            jika ada_tulis != 0 {
+                pos_v: b64 = st
+                selagi pos_v <= en {
+                    m_t: b64 = 0
+                    riskan { m_t = *(tulis_mask + pos_v) }
+                    mask_v = mask_v | m_t
+                    pos_v = pos_v + 1
+                }
+            }
+            dipesan_dulu: b64 = 0
+            riskan { dipesan_dulu = *(spill_off + vi_sorted) }
+            jika dipesan_dulu == 0 {
+
+                pi = 0
+                selagi pi < RISCV64_RA_POOL_UKURAN {
+                    occ_vreg: b64
+                    riskan { occ_vreg = *(pool_in_use + pi) }
+                    jika occ_vreg != -1 {
+                        occ_end: b64
+                        riskan { occ_end = *(live_end + occ_vreg) }
+                        jika occ_end < st {
+                            riskan { *(pool_in_use + pi) = -1 }
+                        }
+                    }
+                    pi = pi + 1
+                }
+
+                preg_allocated: b64 = 0
+                mulai_pool: b64 = 0
+                riskan {
+                    jika *(lintas_call + vi_sorted) != 0 {
+                        mulai_pool = 13
+                    }
+                }
+                pi = mulai_pool
+                selagi pi < RISCV64_RA_POOL_UKURAN {
+                    occ_vreg: b64
+                    riskan { occ_vreg = *(pool_in_use + pi) }
+                        jika occ_vreg == -1 {
+                            bit_pi: b64 = (1 sebagai b64) << pi
+                            jika (mask_v & bit_pi) == 0 {
+                                preg_c: b64 = machir_ra_riscv64_peta_pool(pi)
+                                jika preg_c == 0 {
+                                    pi = pi + 1
+                                    lanjutkan
+                                }
+                            dipakai_asm: bensal = salah
+                            cb_k: b64 = machir_ra_riscv64_callee_bit(preg_c)
+                            jika cb_k >= 0 {
+                                jika ((asm_bm >> cb_k) & 1) != 0 {
+                                    dipakai_asm = benar
+                                }
+                            }
+                            jika !dipakai_asm {
+                                preg_allocated = preg_c
+                                riskan {
+                                    *(pool_in_use + pi) = vi_sorted
+                                    *(mapped_preg + vi_sorted) = preg_allocated
+                                }
+                                hentikan
+                            }
+                        }
+                    }
+                    pi = pi + 1
+                }
+
+                jika preg_allocated == 0 {
+                    riskan {
+                        *(spill_off + vi_sorted) = next_spill_offset
+                    }
+                    next_spill_offset = next_spill_offset + 8
+                }
+            }
+        }
+        vi = vi + 1
+    }
+    stdmemori::bebaskan(vreg_order sebagai <b8>)
+    ra_fase_selesai("3b-alokasi", fase_3b)
+
+    spill_area: b64 = next_spill_offset - 16
+    jika spill_area < 0 { spill_area = 0 }
+
+    fase_3c: b64 = ra_fase_mulai()
+    callee_bitmap: b64 = 0
+    vi = 1
+    selagi vi < vreg_maks {
+        pr_c: b64
+        riskan { pr_c = *(mapped_preg + vi) }
+        cb_v: b64 = machir_ra_riscv64_callee_bit(pr_c)
+        jika cb_v >= 0 {
+            callee_bitmap = callee_bitmap | (1 sebagai b64) << cb_v
+        }
+        vi = vi + 1
+    }
+    callee_bitmap = callee_bitmap | asm_bm
+    n_callee: b64 = 0
+    cb_t: b64 = callee_bitmap
+    selagi cb_t != 0 {
+        n_callee = n_callee + 1
+        cb_t = cb_t >> 1
+    }
+
+    jika callee_bitmap != 0 {
+        cb_t2: b64 = callee_bitmap
+        n_bit: b64 = 0
+        selagi cb_t2 != 0 {
+            cb_t2 = cb_t2 >> 1
+            n_bit = n_bit + 1
+        }
+        jika n_bit > n_callee {
+            n_callee = n_bit
+        }
+    }
+
+    arg_pad: b64 = ((*f).arg_stack_maks + 15) & ~(15 sebagai b64)
+    jika arg_pad < 16 { arg_pad = 16 }
+    dasar_spill: b64 = arg_pad + n_callee * 8 - 64
+
+    ra_fase_selesai("3c-callee", fase_3c)
+    frame: b64 = arg_pad + n_callee * 8 + spill_area
+    frame = (frame + 15) & ~(15 sebagai b64)
+    (*f).ukuran_frame = frame
+    (*f).callee_bitmap = callee_bitmap
+
+    jika frame > 16 {
+        koreksi_f: b64 = frame - 16
+        bf2: b64 = 0
+        selagi bf2 < n_blok {
+            slot_bf2: <b64> = util::slot_pada(arr_b, bf2) sebagai <b64>
+            bp_bf2: <b8> = (*slot_bf2) sebagai <b8>
+            bl_bf2: <machir::MachBlok> = bp_bf2 sebagai <machir::MachBlok>
+            n_if2: b64 = (*bl_bf2).jumlah
+            arr_if2: <b8> = (*bl_bf2).inst
+            iif2: b64 = 0
+            selagi iif2 < n_if2 {
+                slot_if2: <b64> = util::slot_pada(arr_if2, iif2) sebagai <b64>
+                ipf2: <b8> = (*slot_if2) sebagai <b8>
+                instf2: <machir::MachInst> = ipf2 sebagai <machir::MachInst>
+                opsf2: <<machir::MachOperan>> = machir_ra_riscv64_alok(2 * 8) sebagai <<machir::MachOperan>>
+                opsf2[0] = (*instf2).dst
+                opsf2[1] = (*instf2).src
+                oif2: b64 = 0
+                selagi oif2 < 2 {
+                    opf2: <machir::MachOperan> = opsf2[oif2]
+                    jika opf2 != (nihil sebagai <machir::MachOperan>) && (*opf2).jenis == machir::MACH_OP_MEM {
+                        jika (*opf2).base_reg == abi_riscv64::RISCV64_FRAME_REG && (*opf2).disp > 0 {
+                            riskan { (*opf2).disp = (*opf2).disp + koreksi_f }
+                        }
+                    }
+                    oif2 = oif2 + 1
+                }
+                stdmemori::bebaskan(opsf2 sebagai <b8>)
+                iif2 = iif2 + 1
+            }
+            bf2 = bf2 + 1
+        }
+    }
+
+    fase_4: b64 = ra_fase_mulai()
+    bi = 0
+    selagi bi < n_blok {
+        slot_b: <b64> = util::slot_pada(arr_b, bi) sebagai <b64>
+        b_ptr: <b8> = (*slot_b) sebagai <b8>
+        bl: <machir::MachBlok> = b_ptr sebagai <machir::MachBlok>
+
+        n_inst: b64 = (*bl).jumlah
+        arr_i: <b8> = (*bl).inst
+        kap_baru: b64 = (n_inst + 1) * 6
+        arr_baru: <b8> = machir_ra_riscv64_alok_nol(kap_baru * 8)
+        n_baru: b64 = 0
+        ii: b64 = 0
+
+        selagi ii < n_inst {
+            slot_i: <b64> = util::slot_pada(arr_i, ii) sebagai <b64>
+            i_ptr: <b8> = (*slot_i) sebagai <b8>
+            inst: <machir::MachInst> = i_ptr sebagai <machir::MachInst>
+            op: b64 = (*inst).op
+
+            jika (*inst).dst != (nihil sebagai <machir::MachOperan>) {
+                dst_c: <machir::MachOperan> = machir::machir_operan_salin((*inst).dst)
+                (*inst).dst = dst_c
+            }
+            jika (*inst).src != (nihil sebagai <machir::MachOperan>) {
+                src_c: <machir::MachOperan> = machir::machir_operan_salin((*inst).src)
+                (*inst).src = src_c
+            }
+            dst: <machir::MachOperan> = (*inst).dst
+            src: <machir::MachOperan> = (*inst).src
+
+            dst_vs: bensal = salah
+            src_vs: bensal = salah
+            dst_bs: bensal = salah
+            src_bs: bensal = salah
+            dst_off: b64 = 0
+            src_off: b64 = 0
+            riskan {
+                jika dst != (nihil sebagai <machir::MachOperan>) {
+                    jika (*dst).jenis == machir::MACH_OP_VREG {
+                        dvr: b64 = (*dst).reg_id
+                        jika dvr > 0 && dvr < vreg_maks {
+                            riskan { dst_off = *(spill_off + dvr) }
+                            jika dst_off > 0 { dst_vs = benar }
+                        }
+                    } lain jika (*dst).jenis == machir::MACH_OP_MEM {
+                        dbs: b64 = (*dst).base_reg
+                        jika dbs > 31 && dbs < vreg_maks {
+                            dbs_sp: b64
+                            riskan { dbs_sp = *(spill_off + dbs) }
+                            jika dbs_sp > 0 { dst_bs = benar }
+                        }
+                    }
+                }
+                jika src != (nihil sebagai <machir::MachOperan>) {
+                    jika (*src).jenis == machir::MACH_OP_VREG {
+                        svr: b64 = (*src).reg_id
+                        jika svr > 0 && svr < vreg_maks {
+                            riskan { src_off = *(spill_off + svr) }
+                            jika src_off > 0 { src_vs = benar }
+                        }
+                    } lain jika (*src).jenis == machir::MACH_OP_MEM {
+                        sbs: b64 = (*src).base_reg
+                        jika sbs > 31 && sbs < vreg_maks {
+                            sbs_sp: b64
+                            riskan { sbs_sp = *(spill_off + sbs) }
+                            jika sbs_sp > 0 { src_bs = benar }
+                        }
+                    }
+                }
+            }
+
+            scr_a: b64 = abi_riscv64::RV_T4
+            scr_b: b64 = abi_riscv64::RV_T3
+
+            jika op == machir::MACH_INST_LEA {
+                jika src != (nihil sebagai <machir::MachOperan>) && (*src).jenis == machir::MACH_OP_MEM {
+                    base_v: b64 = (*src).base_reg
+                    jika base_v > 0 && base_v < vreg_maks {
+                        base_sp: b64 = 0
+                        riskan { base_sp = *(spill_off + base_v) }
+                        jika base_sp > 0 {
+                            (*src).base_reg = abi_riscv64::RISCV64_FRAME_REG
+                            (*src).disp = dasar_spill + base_sp
+                        } lainnya {
+                            util::panik("machir_ra_riscv64: ADDR_OF butuh vreg ter-spill (register tidak punya alamat)")
+                        }
+                    }
+                }
+            } lainnya {
+            jika dst_bs {
+                bsp_d: b64 = 0
+                riskan { bsp_d = *(spill_off + (*dst).base_reg) }
+                machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_a, dasar_spill + bsp_d))
+                n_baru = n_baru + 1
+                (*dst).base_reg = scr_a
+            }
+            jika src_bs {
+                bsp_s: b64 = 0
+                riskan { bsp_s = *(spill_off + (*src).base_reg) }
+                machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_a, dasar_spill + bsp_s))
+                n_baru = n_baru + 1
+                (*src).base_reg = scr_a
+            }
+            }
+
+            jika op == machir::MACH_INST_MOV {
+                dst_mem_ra: bensal = dst != (nihil sebagai <machir::MachOperan>) && (*dst).jenis == machir::MACH_OP_MEM
+                jika dst_mem_ra {
+                    jika src != (nihil sebagai <machir::MachOperan>) {
+                        src_j3: b64 = (*src).jenis
+                        jika src_j3 == machir::MACH_OP_VREG && src_vs {
+                            machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_a, dasar_spill + src_off))
+                            n_baru = n_baru + 1
+                            (*src).jenis = machir::MACH_OP_PREG
+                            (*src).reg_id = scr_a
+                        } lain jika src_j3 == machir::MACH_OP_MEM {
+                            ld_base3: b64 = (*src).base_reg
+                            ld_disp3: b64 = (*src).disp
+                            ld_dst3: <machir::MachOperan> = machir::machir_operan_preg(scr_a)
+                            ld_src3: <machir::MachOperan> = machir::machir_operan_mem(ld_base3, ld_disp3)
+                            machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_mov(ld_dst3, ld_src3))
+                            n_baru = n_baru + 1
+                            (*src).jenis = machir::MACH_OP_PREG
+                            (*src).reg_id = scr_a
+                        }
+                    }
+                } lain jika dst_vs {
+                    jika src != (nihil sebagai <machir::MachOperan>) {
+                        src_j: b64 = (*src).jenis
+                        jika src_j == machir::MACH_OP_VREG || src_j == machir::MACH_OP_MEM {
+                            s_off_m: b64 = 0
+                            riskan {
+                                jika src_j == machir::MACH_OP_VREG {
+                                    s_off_m = *(spill_off + (*src).reg_id)
+                                }
+                            }
+                            jika src_j == machir::MACH_OP_VREG && s_off_m > 0 {
+                                machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_a, dasar_spill + s_off_m))
+                                n_baru = n_baru + 1
+                                (*src).jenis = machir::MACH_OP_PREG
+                                (*src).reg_id = scr_a
+                            } lain jika src_j == machir::MACH_OP_MEM {
+                                ld_base: b64 = (*src).base_reg
+                                ld_disp: b64 = (*src).disp
+                                ld_dst: <machir::MachOperan> = machir::machir_operan_preg(scr_a)
+                                ld_src: <machir::MachOperan> = machir::machir_operan_mem(ld_base, ld_disp)
+                                machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_mov(ld_dst, ld_src))
+                                n_baru = n_baru + 1
+                                (*src).jenis = machir::MACH_OP_PREG
+                                (*src).reg_id = scr_a
+                            }
+                        }
+                    }
+                    (*dst).jenis = machir::MACH_OP_MEM
+                    (*dst).base_reg = abi_riscv64::RISCV64_FRAME_REG
+                    (*dst).disp = dasar_spill + dst_off
+                } lain jika src_vs {
+                    (*src).jenis = machir::MACH_OP_MEM
+                    (*src).base_reg = abi_riscv64::RISCV64_FRAME_REG
+                    (*src).disp = dasar_spill + src_off
+                }
+            } lain jika op == machir::MACH_INST_LOAD8 || op == machir::MACH_INST_STORE8 || op == machir::MACH_INST_LOAD16 || op == machir::MACH_INST_STORE16 || op == machir::MACH_INST_LOAD32 || op == machir::MACH_INST_STORE32 {
+                dst_mem8: bensal = dst != (nihil sebagai <machir::MachOperan>) && (*dst).jenis == machir::MACH_OP_MEM
+                jika dst_mem8 {
+                    jika src != (nihil sebagai <machir::MachOperan>) && (*src).jenis == machir::MACH_OP_VREG && src_vs {
+                        machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_a, dasar_spill + src_off))
+                        n_baru = n_baru + 1
+                        (*src).jenis = machir::MACH_OP_PREG
+                        (*src).reg_id = scr_a
+                    }
+                } lain jika dst_vs {
+                    (*dst).jenis = machir::MACH_OP_PREG
+                    (*dst).reg_id = scr_a
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, inst)
+                    n_baru = n_baru + 1
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_st(scr_a, dasar_spill + dst_off))
+                    n_baru = n_baru + 1
+                    ii = ii + 1
+                    lanjutkan
+                } lain jika src_vs {
+                    (*src).jenis = machir::MACH_OP_MEM
+                    (*src).base_reg = abi_riscv64::RISCV64_FRAME_REG
+                    (*src).disp = dasar_spill + src_off
+                }
+            } lain jika op == machir::MACH_INST_JCC {
+                jika src != (nihil sebagai <machir::MachOperan>) && (*src).jenis == machir::MACH_OP_VREG && src_vs {
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_b, dasar_spill + src_off))
+                    n_baru = n_baru + 1
+                    (*src).jenis = machir::MACH_OP_PREG
+                    (*src).reg_id = scr_b
+                }
+            } lain jika op == machir::MACH_INST_NOT || op == machir::MACH_INST_SETCC || op == machir::MACH_INST_SITOF || op == machir::MACH_INST_FTOI {
+                jika src_vs {
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_a, dasar_spill + src_off))
+                    n_baru = n_baru + 1
+                    (*src).jenis = machir::MACH_OP_PREG
+                    (*src).reg_id = scr_a
+                }
+                jika dst_vs {
+                    jika src != (nihil sebagai <machir::MachOperan>) && (*src).jenis == machir::MACH_OP_VREG {
+                        svr4: b64 = (*src).reg_id
+                        jika svr4 > 0 && svr4 < vreg_maks {
+                            spr4: b64 = 0
+                            riskan { spr4 = *(mapped_preg + svr4) }
+                            jika spr4 > 0 {
+                                (*src).jenis = machir::MACH_OP_PREG
+                                (*src).reg_id = spr4
+                            }
+                        }
+                    }
+                    (*dst).jenis = machir::MACH_OP_PREG
+                    (*dst).reg_id = scr_a
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, inst)
+                    n_baru = n_baru + 1
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_st(scr_a, dasar_spill + dst_off))
+                    n_baru = n_baru + 1
+                    ii = ii + 1
+                    lanjutkan
+                }
+            } lain jika op == machir::MACH_INST_LEA {
+
+                jika dst_vs {
+                    (*dst).jenis = machir::MACH_OP_PREG
+                    (*dst).reg_id = scr_a
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, inst)
+                    n_baru = n_baru + 1
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_st(scr_a, dasar_spill + dst_off))
+                    n_baru = n_baru + 1
+                    ii = ii + 1
+                    lanjutkan
+                }
+            } lain jika machir_ra_riscv64_op_baca_dst(op) {
+                jika src_vs {
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_a, dasar_spill + src_off))
+                    n_baru = n_baru + 1
+                    (*src).jenis = machir::MACH_OP_PREG
+                    (*src).reg_id = scr_a
+                }
+                jika dst_vs {
+                    scr_d: b64 = scr_a
+                    jika src_vs {
+                        scr_d = scr_b
+                    }
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_ld(scr_d, dasar_spill + dst_off))
+                    n_baru = n_baru + 1
+                    (*dst).jenis = machir::MACH_OP_PREG
+                    (*dst).reg_id = scr_d
+                    jika src != (nihil sebagai <machir::MachOperan>) && (*src).jenis == machir::MACH_OP_VREG {
+                        svr5: b64 = (*src).reg_id
+                        jika svr5 > 0 && svr5 < vreg_maks {
+                            spr5: b64 = 0
+                            riskan { spr5 = *(mapped_preg + svr5) }
+                            jika spr5 > 0 {
+                                (*src).jenis = machir::MACH_OP_PREG
+                                (*src).reg_id = spr5
+                            }
+                        }
+                    }
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, inst)
+                    n_baru = n_baru + 1
+                    machir_ra_riscv64_tulis_inst(arr_baru, n_baru, machir_ra_riscv64_inst_st(scr_d, dasar_spill + dst_off))
+                    n_baru = n_baru + 1
+                    ii = ii + 1
+                    lanjutkan
+                }
+            }
+
+            riskan {
+                jika dst != (nihil sebagai <machir::MachOperan>) && (*dst).jenis == machir::MACH_OP_VREG {
+                    dvr2: b64 = (*dst).reg_id
+                    jika dvr2 > 0 && dvr2 < vreg_maks {
+                        dpr: b64
+                        riskan { dpr = *(mapped_preg + dvr2) }
+                        jika dpr > 0 {
+                            (*dst).jenis = machir::MACH_OP_PREG
+                            (*dst).reg_id = dpr
+                        }
+                    }
+                }
+                jika src != (nihil sebagai <machir::MachOperan>) && (*src).jenis == machir::MACH_OP_VREG {
+                    svr2: b64 = (*src).reg_id
+                    jika svr2 > 0 && svr2 < vreg_maks {
+                        spr: b64
+                        riskan { spr = *(mapped_preg + svr2) }
+                        jika spr > 0 {
+                            (*src).jenis = machir::MACH_OP_PREG
+                            (*src).reg_id = spr
+                        }
+                    }
+                }
+            }
+
+            machir_ra_riscv64_tulis_inst(arr_baru, n_baru, inst)
+            n_baru = n_baru + 1
+            ii = ii + 1
+        }
+
+        jika n_baru > kap_baru {
+            stdio::cetak("RA FATAL: buffer rewrite blok meluap (%{n_baru} > %{kap_baru}), kapasitas (n_inst+1)*6 tidak cukup\n")
+            stdmemori::bebaskan(arr_baru sebagai <b8>)
+            machir_ra_riscv64_bebas_buffers(live_start sebagai <b8>, live_end sebagai <b8>, mapped_preg sebagai <b8>, spill_off sebagai <b8>, tulis_mask sebagai <b8>, pool_in_use sebagai <b8>, lintas_call sebagai <b8>)
+
+            kembalikan 1
+        }
+        jika n_baru > 0 {
+            jika arr_i != (nihil sebagai <b8>) {
+                stdmemori::bebaskan(arr_i)
+            }
+            (*bl).inst = arr_baru
+            (*bl).jumlah = n_baru
+            (*bl).kapasitas = kap_baru
+        } lainnya {
+            stdmemori::bebaskan(arr_baru)
+        }
+        bi = bi + 1
+    }
+
+    machir_ra_riscv64_bebas_buffers(live_start sebagai <b8>, live_end sebagai <b8>, mapped_preg sebagai <b8>, spill_off sebagai <b8>, tulis_mask sebagai <b8>, pool_in_use sebagai <b8>, lintas_call sebagai <b8>)
+    ra_fase_selesai("4-rewrite", fase_4)
+
+    kembalikan 0
+}

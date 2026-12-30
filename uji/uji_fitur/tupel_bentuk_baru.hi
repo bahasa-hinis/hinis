@@ -1,0 +1,133 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Hinis — tipe tupel bentuk baru: (T, U, …)
+ *
+ * Bentuk `tupel(T, U, …)` sudah menjadi KATA KUNCI yang dihapus (2026-10).
+ * Satu-satunya bentuk tipe tupel di permukaan sekarang `(T, U, …)`.
+ *
+ * ENCODE internal tetap "tupel(T,U)" — string itu jadi kontrak antara
+ * parser dan seluruh analyzer/codegen (types_kind, semantic_adalah_nama_
+ * tupel, codegen_types_*_tupel, cache AST biner). Yang berubah hanya
+ * permukaan di parser.
+ *
+ * Cakupan uji (sesuai-forms yang sudah diverifikasi):
+ *   - literal + akses .0 / .1 / .2
+ *   - mutasi elemen
+ *   - tupel bersarang ((b64,b128), b32) dan akses .0.0 / .1
+ *   - param + return fungsi bertipe tupel (call ≠ literal arg-tupel)
+ *   - return type fungsi `:= (T, U)`
+ *   - ekspresi cast: `nihil sebagai penunjuk<(b64,b128)>` dan `(a,b) sebagai (T,U)`
+ *   - konstanta global `kekal`
+ *   - di kondisi `jika` dan di dalam loop
+ *
+ * Catatan: `tupel` kini identifier biasa (bukan kata kunci) — lihat
+ * uji_lagi/tupel_bentuk_baru_kata_biasa.hi.
+ */
+
+fs jumlah_pair(p: (b64, b64)) := b64 {
+    kembalikan p.0 + p.1
+}
+
+fs buat_pair(a: b64, b: b64) := (b64, b64) {
+    /* Return ≠ arg-tuple: tangkap bug codegen yang menyimpan argumen
+       sebagai literal. */
+    kembalikan (a + 1, b + 1)
+}
+
+/* konstanta global bertipe tupel — bentuk baru */
+kekal G_PAIR: (b64, b128) = (11, 22)
+kekal G_NEST: ((b64, b128), b32) = ((5, 6), 7)
+
+fs main_tupel() := b64 {
+    /* --- 1. Literal + akses --- */
+    t: (b64, b64, b64) = (1, 2, 3)
+    jika t.0 != 1 { kembalikan 1 }
+    jika t.1 != 2 { kembalikan 2 }
+    jika t.2 != 3 { kembalikan 3 }
+
+    /* --- 2. Mutasi elemen --- */
+    t.0 = 10
+    jika t.0 != 10 { kembalikan 4 }
+    t.1 = 20
+    jika t.1 != 20 { kembalikan 5 }
+
+    /* --- 3. Tupel bersarang --- */
+    n: ((b64, b128), b32) = ((5, 6), 7)
+    jika n.0.0 != 5 { kembalikan 6 }
+    jika n.0.1 != 6 { kembalikan 7 }
+    jika n.1 != 7 { kembalikan 8 }
+
+    /* --- 4. Konstanta global bertipe tupel --- */
+    jika G_PAIR.0 != 11 { kembalikan 9 }
+    jika G_PAIR.1 != 22 { kembalikan 10 }
+    jika G_NEST.0.0 != 5 { kembalikan 11 }
+    jika G_NEST.1 != 7 { kembalikan 12 }
+
+    /* --- 5. Param + return fungsi (call bukan literal arg-tupel) --- */
+    p: (b64, b64) = buat_pair(7, 8)
+    jika jumlah_pair(p) != 17 { kembalikan 13 }
+    jika p.0 != 8 { kembalikan 14 }
+    jika p.1 != 9 { kembalikan 15 }
+
+    /* --- 5b. Penunjuk bersarang dgn tupel di dalam ---
+       `>>` di-munch lexer sebagai satu token GESER_KANAN; parser memecahnya
+       lewat kredit g_sisa_tutup_sudut (satu `>` untuk pemanggil). */
+    p2: <<(b64, b128)>> = nihil sebagai <<(b64, b128)>>
+    p3: <((b64, b128), b32)> = nihil sebagai <((b64, b128), b32)>
+    p4: <<<b64>>> = nihil sebagai <<<b64>>>
+
+    /* --- 6. Ekspresi cast bertipe tupel --- */
+    q: <(b64, b128)> = nihil sebagai <(b64, b128)>
+    s: (b64, b64) = (4, 5) sebagai (b64, b64)
+    jika s.0 != 4 { kembalikan 16 }
+    jika s.1 != 5 { kembalikan 17 }
+
+    /* --- 7. Di kondisi `jika` --- */
+    z: (b64, b64) = (6, 6)
+    apa: b64 = 0
+    jika z.0 == z.1 { apa = 1 }
+    jika z.0 != z.1 { apa = 2 }
+    jika apa != 1 { kembalikan 18 }
+
+    /* --- 8. Di dalam loop (mutasi elemen tupel) --- */
+    acc: (b64, b64) = (0, 0)
+    i: b64 = 0
+    selagi i < 3 {
+        acc.0 = acc.0 + i
+        i = i + 1
+    }
+    jika acc.0 != 3 { kembalikan 19 }
+
+    /* --- 9. Campuran skalar --- */
+    m: (b64, bensal, rangkaian) = (42, benar, "halo")
+    jika m.0 != 42 { kembalikan 20 }
+    jika m.1 != benar { kembalikan 21 }
+    jika m.2 != "halo" { kembalikan 22 }
+
+    kembalikan 0
+}
+
+/* Titik masuk: memanggil pembanding agar bentuk baru ikut ter-cover.
+   (`tupel` kini identifier biasa — sudah diuji terpisah sebagai
+   `fs utama() { tupel: b64 = 5; kembalikan tupel }`.) */
+fs utama() := b64 {
+    /* 0 = semua assert di main_tupel() lulus */
+    hsl: b64 = main_tupel()
+    jika hsl != 0 { kembalikan 99 }
+    kembalikan 0
+}

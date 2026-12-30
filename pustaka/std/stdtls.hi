@@ -1,0 +1,1068 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Primitif protokol TLS (record layer, cipher suite, derivasi kunci sesi). */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdhashkripto"
+butuh "std/stdsalut"
+butuh "std/stdsandi"
+
+
+fs tls13_label_kembang(
+    rahasia32: <b8>,
+    nama_label: rangkaian,
+    konteks: <b8>,
+    nkonteks: b64,
+    keluar: <b8>,
+    nkeluar: b64
+) := b8 {
+    nol: b8 = 0 sebagai b8
+    nol = nol
+    jika rahasia32 == (nihil sebagai <b8>) {
+        kembalikan 0 sebagai b8
+    }
+    jika keluar == (nihil sebagai <b8>) {
+        kembalikan 0 sebagai b8
+    }
+    nl: b64 = nama_label.panjang()
+    jika nl > 240 || nkeluar < 0 || nkeluar > 8160 {
+        kembalikan 0 sebagai b8
+    }
+    jika nkonteks < 0 || nkonteks > 255 {
+        kembalikan 0 sebagai b8
+    }
+    jika nkonteks > 0 && konteks == (nihil sebagai <b8>) {
+        kembalikan 0 sebagai b8
+    }
+
+    ninfo: b64 = 2 + 1 + 6 + nl + 1 + nkonteks
+    info: <b8> = nihil sebagai <b8>
+    riskan {
+        info = stdmemori::alokasi_nol(ninfo)
+    }
+    jika info == (nihil sebagai <b8>) {
+        kembalikan 0 sebagai b8
+    }
+    *((info sebagai b64) sebagai <b8>) = ((nkeluar >> 8) & 255) sebagai b8
+    *((info sebagai b64 + 1) sebagai <b8>) = (nkeluar & 255) sebagai b8
+    *((info sebagai b64 + 2) sebagai <b8>) = (6 + nl) sebagai b8
+    awalan: rangkaian = "tls13 "
+    stdmemori::salin_memori((info sebagai b64 + 3) sebagai <b8>, awalan sebagai <b8>, 6)
+    stdmemori::salin_memori((info sebagai b64 + 9) sebagai <b8>, nama_label sebagai <b8>, nl)
+    *((info sebagai b64 + 9 + nl) sebagai <b8>) = nkonteks sebagai b8
+    jika nkonteks > 0 {
+        stdmemori::salin_memori((info sebagai b64 + 10 + nl) sebagai <b8>, konteks, nkonteks)
+    }
+    ok: bensal = stdsandi::hkdf_kembang(rahasia32, info, ninfo, keluar, nkeluar)
+    riskan {
+        stdmemori::bebaskan(info)
+    }
+    jika ok {
+        kembalikan 1 sebagai b8
+    }
+    kembalikan 0 sebagai b8
+}
+
+
+fs tls13_ekstrak(
+    garam: <b8>,
+    ngaram: b64,
+    bahan: <b8>,
+    nbahan: b64,
+    prk32: <b8>
+) := kosong {
+    stdsandi::hkdf_ekstrak(garam, ngaram, bahan, nbahan, prk32)
+}
+
+
+fs tls13_kunci_trafik(
+    sekret32: <b8>,
+    kunci32: <b8>,
+    iv12: <b8>
+) := b8 {
+    jika tls13_label_kembang(sekret32, "key", nihil sebagai <b8>, 0, kunci32, 32) != (1 sebagai b8) {
+        kembalikan 0 sebagai b8
+    }
+    kembalikan tls13_label_kembang(sekret32, "iv", nihil sebagai <b8>, 0, iv12, 12)
+}
+
+
+rahasia fs _tls_nonce(iv12: <b8>, seq: b64, keluar12: <b8>) := kosong {
+    stdmemori::salin_memori(keluar12, iv12, 12)
+    k: b64 = 0
+    selagi k < 8 {
+        sb: b64 = (seq >> ((7 - k) * 8)) & 255
+        lama: b64 = ((*((keluar12 sebagai b64 + 4 + k) sebagai <b8>)) sebagai b64)
+        *((keluar12 sebagai b64 + 4 + k) sebagai <b8>) = (lama ^ sb) sebagai b8
+        k = k + 1
+    }
+}
+
+
+fs tls13_rekaman_lindung(
+    kunci32: <b8>,
+    iv12: <b8>,
+    seq: b64,
+    tipe: b64,
+    frag: <b8>,
+    nfrag: b64,
+    keluar: <b8>
+) := b64 {
+    jika kunci32 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika iv12 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika nfrag < 0 || tipe < 0 || tipe > 255 {
+        kembalikan -1
+    }
+    jika nfrag > 0 && frag == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    nonce: [b8 :> 12]
+    _tls_nonce(iv12, seq, (&nonce) sebagai <b8>)
+    dalam_n: b64 = nfrag + 1
+    buf_dalam: <b8> = nihil sebagai <b8>
+    riskan {
+        buf_dalam = stdmemori::alokasi_nol(dalam_n)
+    }
+    jika buf_dalam == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika nfrag > 0 {
+        stdmemori::salin_memori(buf_dalam, frag, nfrag)
+    }
+    *((buf_dalam sebagai b64 + nfrag) sebagai <b8>) = tipe sebagai b8
+    nct: b64 = dalam_n + 16
+    *keluar = 23 sebagai b8
+    *((keluar sebagai b64 + 1) sebagai <b8>) = 3 sebagai b8
+    *((keluar sebagai b64 + 2) sebagai <b8>) = 3 sebagai b8
+    *((keluar sebagai b64 + 3) sebagai <b8>) = ((nct >> 8) & 255) sebagai b8
+    *((keluar sebagai b64 + 4) sebagai <b8>) = (nct & 255) sebagai b8
+    rc: b64 = -1
+    coba {
+        w: b64 = stdsalut::aead_kemas(kunci32, (&nonce) sebagai <b8>, keluar, 5, buf_dalam, dalam_n, keluar + 5)
+        w = w
+        rc = 5 + nct
+    } tangkap e {
+        rc = -1
+    }
+    riskan {
+        stdmemori::bebaskan(buf_dalam)
+    }
+    kembalikan rc
+}
+
+
+fs tls13_rekaman_buka(
+    kunci32: <b8>,
+    iv12: <b8>,
+    seq: b64,
+    rekaman: <b8>,
+    nrek: b64,
+    tipe_keluar: <b64>,
+    frag_keluar: <b8>,
+    frag_n: <b64>
+) := b64 {
+    jika nrek < 5 + 16 + 1 {
+        kembalikan -2
+    }
+    t0: b64 = ((*rekaman) sebagai b64)
+    jika t0 != 23 {
+        kembalikan -2
+    }
+    pn: b64 = (((*((rekaman sebagai b64 + 3) sebagai <b8>)) sebagai b64) << 8) | (((*((rekaman sebagai b64 + 4) sebagai <b8>)) sebagai b64))
+    jika pn + 5 != nrek {
+        kembalikan -2
+    }
+    nonce: [b8 :> 12]
+    _tls_nonce(iv12, seq, (&nonce) sebagai <b8>)
+    buf_dalam: <b8> = nihil sebagai <b8>
+    riskan {
+        buf_dalam = stdmemori::alokasi_nol(pn - 16)
+    }
+    jika buf_dalam == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    rc: b64 = -1
+    coba {
+        dn: b64 = stdsalut::aead_buka(kunci32, (&nonce) sebagai <b8>, rekaman, 5, rekaman + 5, pn, buf_dalam)
+
+        i: b64 = dn - 1
+        selagi i > 0 && ((*(buf_dalam + i)) sebagai b64) == 0 {
+            i = i - 1
+        }
+        tp: b64 = ((*(buf_dalam + i)) sebagai b64)
+        jika tp < 0 || tp > 255 {
+            rc = -1
+        } lainnya {
+            stdmemori::salin_memori(frag_keluar, buf_dalam, i)
+            *tipe_keluar = tp
+            *frag_n = i
+            rc = i
+        }
+    } tangkap e {
+        rc = -1
+    }
+    riskan {
+        stdmemori::bebaskan(buf_dalam)
+    }
+    kembalikan rc
+}
+
+
+fs tls13_clienthello(
+    acak32: <b8>,
+    pub32: <b8>,
+    sni: rangkaian,
+    keluar: <b8>
+) := b64 {
+    jika acak32 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika pub32 == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    nsni: b64 = sni.panjang()
+    jika nsni > 255 {
+        kembalikan -1
+    }
+
+    b: <b8> = (keluar sebagai b64 + 9) sebagai <b8>
+    *b = 3 sebagai b8
+    *((b sebagai b64 + 1) sebagai <b8>) = 3 sebagai b8
+    stdmemori::salin_memori((b sebagai b64 + 2) sebagai <b8>, acak32, 32)
+    *((b sebagai b64 + 34) sebagai <b8>) = 0 sebagai b8
+    *((b sebagai b64 + 35) sebagai <b8>) = 0 sebagai b8
+    *((b sebagai b64 + 36) sebagai <b8>) = 2 sebagai b8
+    *((b sebagai b64 + 37) sebagai <b8>) = 0x13 sebagai b8
+    *((b sebagai b64 + 38) sebagai <b8>) = 0x03 sebagai b8
+    *((b sebagai b64 + 39) sebagai <b8>) = 1 sebagai b8
+    *((b sebagai b64 + 40) sebagai <b8>) = 0 sebagai b8
+
+    e: <b8> = (b sebagai b64 + 43) sebagai <b8>
+    eo: b64 = 0
+
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x2b sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = 3 sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = 2 sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = 3 sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = 4 sebagai b8
+    eo = eo + 7
+
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x0a sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = 4 sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = 2 sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 7) sebagai <b8>) = 0x1d sebagai b8
+    eo = eo + 8
+
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x0d sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = 4 sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = 2 sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = 8 sebagai b8
+    *((e sebagai b64 + eo + 7) sebagai <b8>) = 7 sebagai b8
+    eo = eo + 8
+
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x33 sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = 38 sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = 36 sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 7) sebagai <b8>) = 0x1d sebagai b8
+    *((e sebagai b64 + eo + 8) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 9) sebagai <b8>) = 32 sebagai b8
+    stdmemori::salin_memori((e sebagai b64 + eo + 10) sebagai <b8>, pub32, 32)
+    eo = eo + 42
+    jika nsni > 0 {
+
+        elen: b64 = 2 + 1 + 2 + nsni
+        *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+        *((e sebagai b64 + eo + 1) sebagai <b8>) = 0 sebagai b8
+        *((e sebagai b64 + eo + 2) sebagai <b8>) = ((elen >> 8) & 255) sebagai b8
+        *((e sebagai b64 + eo + 3) sebagai <b8>) = (elen & 255) sebagai b8
+        llen: b64 = 1 + 2 + nsni
+        *((e sebagai b64 + eo + 4) sebagai <b8>) = ((llen >> 8) & 255) sebagai b8
+        *((e sebagai b64 + eo + 5) sebagai <b8>) = (llen & 255) sebagai b8
+        *((e sebagai b64 + eo + 6) sebagai <b8>) = 0 sebagai b8
+        *((e sebagai b64 + eo + 7) sebagai <b8>) = ((nsni >> 8) & 255) sebagai b8
+        *((e sebagai b64 + eo + 8) sebagai <b8>) = (nsni & 255) sebagai b8
+        stdmemori::salin_memori((e sebagai b64 + eo + 9) sebagai <b8>, sni sebagai <b8>, nsni)
+        eo = eo + 4 + elen
+    }
+    *((b sebagai b64 + 41) sebagai <b8>) = ((eo >> 8) & 255) sebagai b8
+    *((b sebagai b64 + 42) sebagai <b8>) = (eo & 255) sebagai b8
+    nbody: b64 = 43 + eo
+    nhs: b64 = 4 + nbody
+    *keluar = 22 sebagai b8
+    *((keluar sebagai b64 + 1) sebagai <b8>) = 3 sebagai b8
+    *((keluar sebagai b64 + 2) sebagai <b8>) = 1 sebagai b8
+    *((keluar sebagai b64 + 3) sebagai <b8>) = ((nbody + 4 >> 8) & 255) sebagai b8
+    *((keluar sebagai b64 + 4) sebagai <b8>) = ((nbody + 4) & 255) sebagai b8
+    *((keluar sebagai b64 + 5) sebagai <b8>) = 1 sebagai b8
+    *((keluar sebagai b64 + 6) sebagai <b8>) = ((nbody >> 16) & 255) sebagai b8
+    *((keluar sebagai b64 + 7) sebagai <b8>) = ((nbody >> 8) & 255) sebagai b8
+    *((keluar sebagai b64 + 8) sebagai <b8>) = (nbody & 255) sebagai b8
+    kembalikan 5 + nhs
+}
+
+
+fs tls13_serverhello_urai(
+    sh: <b8>,
+    nsh: b64,
+    acak_keluar32: <b8>,
+    pub_keluar32: <b8>
+) := b64 {
+    jika nsh < 4 + 2 + 32 + 1 + 2 + 1 + 2 {
+        kembalikan -1
+    }
+    jika ((*sh) sebagai b64) != 2 {
+        kembalikan -1
+    }
+    hlen: b64 = (((*((sh sebagai b64 + 1) sebagai <b8>)) sebagai b64) << 16) | (((*((sh sebagai b64 + 2) sebagai <b8>)) sebagai b64) << 8) | (((*((sh sebagai b64 + 3) sebagai <b8>)) sebagai b64))
+    jika hlen + 4 != nsh {
+        kembalikan -1
+    }
+    b: <b8> = (sh sebagai b64 + 4) sebagai <b8>
+    jika (((*b) sebagai b64) != 3) || (((*((b sebagai b64 + 1) sebagai <b8>)) sebagai b64) != 3) {
+        kembalikan -2
+    }
+    stdmemori::salin_memori(acak_keluar32, (b sebagai b64 + 2) sebagai <b8>, 32)
+    p: b64 = 34
+    sl: b64 = ((*((b sebagai b64 + p) sebagai <b8>)) sebagai b64)
+    p = p + 1 + sl
+    jika p + 2 + 1 + 2 > hlen {
+        kembalikan -1
+    }
+    cs0: b64 = ((*((b sebagai b64 + p) sebagai <b8>)) sebagai b64)
+    cs1: b64 = ((*((b sebagai b64 + p + 1) sebagai <b8>)) sebagai b64)
+    jika cs0 != 0x13 || cs1 != 0x03 {
+        kembalikan -2
+    }
+    jika (((*((b sebagai b64 + p + 2) sebagai <b8>)) sebagai b64) != 0) {
+        kembalikan -2
+    }
+    p = p + 3
+    jika p + 2 > hlen {
+        kembalikan -1
+    }
+    el: b64 = (((*((b sebagai b64 + p) sebagai <b8>)) sebagai b64) << 8) | (((*((b sebagai b64 + p + 1) sebagai <b8>)) sebagai b64))
+    p = p + 2
+    jika p + el != hlen {
+        kembalikan -1
+    }
+    ada_versi: bensal = salah
+    ok_grup: bensal = salah
+    akhir: b64 = p + el
+    selagi p + 4 <= akhir {
+        et: b64 = (((*((b sebagai b64 + p) sebagai <b8>)) sebagai b64) << 8) | (((*((b sebagai b64 + p + 1) sebagai <b8>)) sebagai b64))
+        el2: b64 = (((*((b sebagai b64 + p + 2) sebagai <b8>)) sebagai b64) << 8) | (((*((b sebagai b64 + p + 3) sebagai <b8>)) sebagai b64))
+        jika p + 4 + el2 > akhir {
+            kembalikan -1
+        }
+        jika et == 0x2b {
+            jika el2 == 2 && (((*((b sebagai b64 + p + 4) sebagai <b8>)) sebagai b64) == 3) && (((*((b sebagai b64 + p + 5) sebagai <b8>)) sebagai b64) == 4) {
+                ada_versi = benar
+            }
+        } lainnya {
+            jika et == 0x33 {
+                jika el2 >= 36 {
+                    g0: b64 = ((*((b sebagai b64 + p + 4) sebagai <b8>)) sebagai b64)
+                    g1: b64 = ((*((b sebagai b64 + p + 5) sebagai <b8>)) sebagai b64)
+                    kl: b64 = (((*((b sebagai b64 + p + 6) sebagai <b8>)) sebagai b64) << 8) | (((*((b sebagai b64 + p + 7) sebagai <b8>)) sebagai b64))
+                    jika g0 == 0 && g1 == 0x1d && kl == 32 && el2 == 36 {
+                        stdmemori::salin_memori(pub_keluar32, (b sebagai b64 + p + 8) sebagai <b8>, 32)
+                        ok_grup = benar
+                    }
+                }
+            }
+        }
+        p = p + 4 + el2
+    }
+    jika p != akhir {
+        kembalikan -1
+    }
+    jika !ada_versi || !ok_grup {
+        kembalikan -2
+    }
+    kembalikan 0
+}
+
+
+fs tls13_transkrip_baru() := <b8> {
+    st: <b8> = nihil sebagai <b8>
+    riskan {
+        st = stdmemori::alokasi_nol(144)
+    }
+    jika st == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <b8>
+    }
+    stdhashkripto::sha256_mulai(st)
+    kembalikan st
+}
+
+fs tls13_transkrip_tambah(st: <b8>, data: <b8>, n: b64) := kosong {
+    jika st == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    jika n <= 0 {
+        kembalikan
+    }
+    stdhashkripto::sha256_proses(st, data, n)
+}
+
+fs tls13_transkrip_ringkasan(st: <b8>, keluar32: <b8>) := kosong {
+    klon: <b8> = nihil sebagai <b8>
+    riskan {
+        klon = stdmemori::alokasi_nol(144)
+    }
+    jika klon == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    jika st == (nihil sebagai <b8>) || keluar32 == (nihil sebagai <b8>) {
+        riskan {
+            stdmemori::bebaskan(klon)
+        }
+        kembalikan
+    }
+    stdmemori::salin_memori(klon, st, 144)
+    stdhashkripto::sha256_selesai(klon, keluar32)
+    riskan {
+        stdmemori::bebaskan(klon)
+    }
+}
+
+fs tls13_transkrip_lepas(st: <b8>) := kosong {
+    riskan {
+        jika st != (nihil sebagai <b8>) {
+            stdmemori::bebaskan(st)
+        }
+    }
+}
+
+
+fs tls13_rah_berbagi(priv32: <b8>, pub32: <b8>, keluar32: <b8>) := b8 {
+    jika stdsandi::x25519(keluar32, priv32, pub32) {
+        kembalikan 1 sebagai b8
+    }
+    kembalikan 0 sebagai b8
+}
+
+
+fs tls13_rahasia_handshake(berbagi32: <b8>, hs_keluar32: <b8>) := kosong {
+    nol32: [b8 :> 32]
+    stdmemori::isi_memori((&nol32) sebagai <b8>, 0 sebagai b8, 32)
+    dini: [b8 :> 32]
+    tls13_ekstrak(nihil sebagai <b8>, 0, (&nol32) sebagai <b8>, 32, (&dini) sebagai <b8>)
+    kosong_hash: [b8 :> 32]
+    stdhashkripto::sha256_satu(nihil sebagai <b8>, 0, (&kosong_hash) sebagai <b8>)
+    turun: [b8 :> 32]
+    tls13_label_kembang((&dini) sebagai <b8>, "derived", (&kosong_hash) sebagai <b8>, 32, (&turun) sebagai <b8>, 32)
+    tls13_ekstrak((&turun) sebagai <b8>, 32, berbagi32, 32, hs_keluar32)
+}
+
+
+fs tls13_rahasia_trafik(hs32: <b8>, hash_ch_sh32: <b8>, c_hs32: <b8>, s_hs32: <b8>) := kosong {
+    tls13_label_kembang(hs32, "c hs traffic", hash_ch_sh32, 32, c_hs32, 32)
+    tls13_label_kembang(hs32, "s hs traffic", hash_ch_sh32, 32, s_hs32, 32)
+}
+
+
+fs tls13_kunci_finished(trafik32: <b8>, fin_keluar32: <b8>) := kosong {
+    tls13_label_kembang(trafik32, "finished", nihil sebagai <b8>, 0, fin_keluar32, 32)
+}
+
+
+fs tls13_periksa_finished(
+    fin_key32: <b8>,
+    hash_tr32: <b8>,
+    data_verifikasi: <b8>,
+    n_data: b64
+) := b8 {
+    jika n_data != 32 {
+        kembalikan 0 sebagai b8
+    }
+    harap: [b8 :> 32]
+    stdhashkripto::hmac_sha256(fin_key32, 32, hash_tr32, 32, (&harap) sebagai <b8>)
+    beda: b64 = 0
+    i: b64 = 0
+    selagi i < 32 {
+        a: b64 = ((*((data_verifikasi sebagai b64 + i) sebagai <b8>)) sebagai b64)
+        b: b64 = ((*(((&harap) sebagai <b8> + i) sebagai <b8>)) sebagai b64)
+        jika a != b {
+            beda = 1
+        }
+        i = i + 1
+    }
+    jika beda == 0 {
+        kembalikan 1 sebagai b8
+    }
+    kembalikan 0 sebagai b8
+}
+
+fs tls13_finished_bangun(trafik32: <b8>, hash_tr32: <b8>, keluar: <b8>) := b64 {
+    jika trafik32 == (nihil sebagai <b8>) || hash_tr32 == (nihil sebagai <b8>) || keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    fin_key: [b8 :> 32]
+    tls13_kunci_finished(trafik32, (&fin_key) sebagai <b8>)
+    verify: [b8 :> 32]
+    stdhashkripto::hmac_sha256((&fin_key) sebagai <b8>, 32, hash_tr32, 32, (&verify) sebagai <b8>)
+    *keluar = 20 sebagai b8
+    *((keluar sebagai b64 + 1) sebagai <b8>) = 0 sebagai b8
+    *((keluar sebagai b64 + 2) sebagai <b8>) = 0 sebagai b8
+    *((keluar sebagai b64 + 3) sebagai <b8>) = 32 sebagai b8
+    stdmemori::salin_memori((keluar sebagai b64 + 4) sebagai <b8>, (&verify) sebagai <b8>, 32)
+    kembalikan 36
+}
+
+fs tls13_rahasia_master(hs32: <b8>, master32: <b8>) := kosong {
+    nol32: [b8 :> 32]
+    stdmemori::isi_memori((&nol32) sebagai <b8>, 0 sebagai b8, 32)
+    kosong_hash: [b8 :> 32]
+    stdhashkripto::sha256_satu(nihil sebagai <b8>, 0, (&kosong_hash) sebagai <b8>)
+    turun: [b8 :> 32]
+    tls13_label_kembang(hs32, "derived", (&kosong_hash) sebagai <b8>, 32, (&turun) sebagai <b8>, 32)
+    tls13_ekstrak((&turun) sebagai <b8>, 32, (&nol32) sebagai <b8>, 32, master32)
+}
+
+fs tls13_rahasia_trafik_aplikasi(master32: <b8>, hash_ch_sf32: <b8>, c_ap32: <b8>, s_ap32: <b8>) := kosong {
+    tls13_label_kembang(master32, "c ap traffic", hash_ch_sf32, 32, c_ap32, 32)
+    tls13_label_kembang(master32, "s ap traffic", hash_ch_sf32, 32, s_ap32, 32)
+}
+
+
+rahasia fs _t_u16(p: <b8>, off: b64) := b64 {
+    a: b64 = 0
+    b: b64 = 0
+    riskan {
+        a = (*(p + off)) sebagai b64
+        b = (*(p + off + 1)) sebagai b64
+    }
+
+    kembalikan ((a & 255) << 8) | (b & 255)
+}
+
+
+rahasia fs _t_u24(p: <b8>, off: b64) := b64 {
+    a: b64 = 0
+    b: b64 = 0
+    c: b64 = 0
+    riskan {
+        a = (*(p + off)) sebagai b64
+        b = (*(p + off + 1)) sebagai b64
+        c = (*(p + off + 2) sebagai b64)
+    }
+
+    kembalikan ((a & 255) << 16) | ((b & 255) << 8) | (c & 255)
+}
+
+
+rahasia fs _t_w16(p: <b8>, off: b64, v: b64) := kosong {
+    riskan {
+        *(p + off) = ((v >> 8) & 255) sebagai b8
+        *(p + off + 1) = (v & 255) sebagai b8
+    }
+}
+
+
+rahasia fs _t_w24(p: <b8>, off: b64, v: b64) := kosong {
+    riskan {
+        *(p + off) = ((v >> 16) & 255) sebagai b8
+        *(p + off + 1) = ((v >> 8) & 255) sebagai b8
+        *(p + off + 2) = (v & 255) sebagai b8
+    }
+}
+
+
+fs tls13_rahasia_handshake_psk(psk32: <b8>, hs_keluar32: <b8>) := kosong {
+    dini: [b8 :> 32]
+    tls13_ekstrak(nihil sebagai <b8>, 0, psk32, 32, (&dini) sebagai <b8>)
+    kosong_hash: [b8 :> 32]
+    stdhashkripto::sha256_satu(nihil sebagai <b8>, 0, (&kosong_hash) sebagai <b8>)
+    turun: [b8 :> 32]
+    tls13_label_kembang((&dini) sebagai <b8>, "derived", (&kosong_hash) sebagai <b8>, 32, (&turun) sebagai <b8>, 32)
+    nol32: [b8 :> 32]
+    stdmemori::isi_memori((&nol32) sebagai <b8>, 0 sebagai b8, 32)
+    tls13_ekstrak((&turun) sebagai <b8>, 32, (&nol32) sebagai <b8>, 32, hs_keluar32)
+}
+
+
+fs tls13_clienthello_urai(
+    msg: <b8>,
+    nmsg: b64,
+    acak32: <b8>,
+    pub32: <b8>,
+    sni: <b8>,
+    sni_kap: b64,
+    sni_n: <b64>,
+    sid: <b8>,
+    sid_n: <b64>
+) := b64 {
+    jika msg == (nihil sebagai <b8>) || nmsg < 4 + 2 + 32 + 1 + 2 + 1 + 2 {
+        kembalikan -1
+    }
+    t0: b64 = 0
+    riskan { t0 = (*msg) sebagai b64 }
+    jika (t0 & 255) != 1 {
+        kembalikan -1
+    }
+    hlen: b64 = _t_u24(msg, 1)
+    jika hlen + 4 != nmsg {
+        kembalikan -1
+    }
+    b: <b8> = (msg sebagai b64 + 4) sebagai <b8>
+    jika _t_u16(b, 0) != 0x0303 {
+        kembalikan -2
+    }
+    stdmemori::salin_memori(acak32, (b sebagai b64 + 2) sebagai <b8>, 32)
+    p: b64 = 34
+    sl: b64 = 0
+    riskan { sl = (*(b + p)) sebagai b64 }
+    sl = sl & 255
+    jika sl > 32 {
+        kembalikan -1
+    }
+    jika sl > 0 {
+        stdmemori::salin_memori(sid, (b sebagai b64 + p + 1) sebagai <b8>, sl)
+    }
+    riskan {
+        *sid_n = sl
+    }
+    p = p + 1 + sl
+    jika p + 2 > hlen {
+        kembalikan -1
+    }
+    ncs: b64 = _t_u16(b, p)
+    p = p + 2
+    jika p + ncs > hlen {
+        kembalikan -2
+    }
+    ada_suite: bensal = salah
+    q: b64 = 0
+    selagi q + 1 < ncs {
+        jika _t_u16((b sebagai b64 + p + q) sebagai <b8>, 0) == 0x1303 {
+            ada_suite = benar
+        }
+        q = q + 2
+    }
+    jika !ada_suite {
+        kembalikan -1
+    }
+    p = p + ncs
+    jika p + 1 > hlen {
+        kembalikan -1
+    }
+    ncomp: b64 = 0
+    riskan { ncomp = (*(b + p)) sebagai b64 }
+    ncomp = ncomp & 255
+    p = p + 1 + ncomp
+    jika p + 2 > hlen {
+        kembalikan -1
+    }
+    el: b64 = _t_u16(b, p)
+    p = p + 2
+    jika p + el != hlen {
+        kembalikan -1
+    }
+    ada_versi: bensal = salah
+    akhir: b64 = p + el
+    sn_len: b64 = 0
+    sn_off: b64 = -1
+    selagi p + 4 <= akhir {
+        et: b64 = _t_u16(b, p)
+        el2: b64 = _t_u16(b, p + 2)
+        jika p + 4 + el2 > akhir {
+            kembalikan -1
+        }
+        jika et == 0x2b {
+
+            vl: b64 = 0
+            riskan { vl = (*(b + p + 4)) sebagai b64 }
+            vl = vl & 255
+            jika 1 + vl > el2 {
+                kembalikan -1
+            }
+            r: b64 = 0
+            selagi r + 1 < vl {
+                jika _t_u16(b, p + 5 + r) == 0x0304 {
+                    ada_versi = benar
+                }
+                r = r + 2
+            }
+        } lain jika et == 0x33 {
+
+            ll2: b64 = _t_u16(b, p + 4)
+            jika ll2 + 2 > el2 {
+                kembalikan -1
+            }
+            q2: b64 = 0
+            dapat_ks: bensal = salah
+            selagi q2 + 4 <= ll2 {
+                gg: b64 = _t_u16(b, p + 6 + q2)
+                kl: b64 = _t_u16(b, p + 8 + q2)
+                jika gg == 0x1d && kl == 32 && q2 + 4 + 32 <= ll2 {
+                    stdmemori::salin_memori(pub32, (b sebagai b64 + p + 10 + q2) sebagai <b8>, 32)
+                    dapat_ks = benar
+                    hentikan
+                }
+                q2 = q2 + 4 + kl
+            }
+            jika !dapat_ks {
+                kembalikan -2
+            }
+        } lain jika et == 0 {
+
+            jika el2 >= 2 {
+                ll: b64 = _t_u16(b, p + 4)
+                jika 2 + ll <= el2 && ll >= 5 {
+                    tp0: b64 = 0
+                    riskan { tp0 = (*(b + p + 6)) sebagai b64 }
+                    hl: b64 = _t_u16(b, p + 7)
+                    jika (tp0 & 255) == 0 && hl > 0 && 5 + hl <= el2 {
+                        sn_len = hl
+                        sn_off = p + 9
+                    }
+                }
+            }
+        }
+        p = p + 4 + el2
+    }
+    jika p != akhir {
+        kembalikan -1
+    }
+    jika !ada_versi {
+        kembalikan -2
+    }
+    tulis: b64 = sn_len
+    jika tulis > sni_kap {
+        tulis = sni_kap
+    }
+    jika tulis > 0 {
+        stdmemori::salin_memori(sni, (b sebagai b64 + sn_off) sebagai <b8>, tulis)
+    }
+    riskan {
+        *sni_n = tulis
+    }
+
+    kembalikan 0
+}
+
+
+fs tls13_psk_cari(msg: <b8>, nmsg: b64, off_keluar: <b64>, n_keluar: <b64>) := b64 {
+    jika msg == (nihil sebagai <b8>) || nmsg < 4 {
+        kembalikan -801
+    }
+    hlen: b64 = _t_u24(msg, 1)
+    jika hlen + 4 != nmsg {
+        kembalikan -802
+    }
+    b: <b8> = (msg sebagai b64 + 4) sebagai <b8>
+    p: b64 = 34
+    sl: b64 = 0
+    riskan { sl = (*(b + p)) sebagai b64 }
+    sl = sl & 255
+    p = p + 1 + sl
+    ncs: b64 = _t_u16(b, p)
+    p = p + 2 + ncs
+    ncomp: b64 = 0
+    riskan { ncomp = (*(b + p)) sebagai b64 }
+    ncomp = ncomp & 255
+    p = p + 1 + ncomp
+    el: b64 = _t_u16(b, p)
+    p = p + 2
+    akhir: b64 = p + el
+    selagi p + 4 <= akhir {
+        et: b64 = _t_u16(b, p)
+        el2: b64 = _t_u16(b, p + 2)
+        jika et == 0x29 {
+            riskan {
+                *off_keluar = p + 8
+                *n_keluar = el2
+            }
+
+            kembalikan 0
+        }
+        p = p + 4 + el2
+    }
+
+    kembalikan -803
+}
+
+
+fs tls13_serverhello_bangun(acak32: <b8>, pub32: <b8>, sid: <b8>, nsid: b64, keluar: <b8>) := b64 {
+    jika acak32 == (nihil sebagai <b8>) || pub32 == (nihil sebagai <b8>) || keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika nsid < 0 || nsid > 32 {
+        kembalikan -1
+    }
+    b: <b8> = (keluar sebagai b64 + 9) sebagai <b8>
+    _t_w16(b, 0, 0x0303)
+    stdmemori::salin_memori((b sebagai b64 + 2) sebagai <b8>, acak32, 32)
+    riskan { *(b + 34) = nsid sebagai b8 }
+    jika nsid > 0 {
+        stdmemori::salin_memori((b sebagai b64 + 35) sebagai <b8>, sid, nsid)
+    }
+    q: b64 = 35 + nsid
+    _t_w16(b, q, 0x1303)
+    riskan { *(b + q + 2) = 0 sebagai b8 }
+
+    _t_w16(b, q + 3, 46)
+    _t_w16(b, q + 5, 0x2b)
+    _t_w16(b, q + 7, 2)
+    _t_w16(b, q + 9, 0x0304)
+    _t_w16(b, q + 11, 0x33)
+    _t_w16(b, q + 13, 36)
+    _t_w16(b, q + 15, 0x1d)
+    _t_w16(b, q + 17, 32)
+    stdmemori::salin_memori((b sebagai b64 + q + 19) sebagai <b8>, pub32, 32)
+    nbody: b64 = q + 5 + 46
+    riskan {
+        *keluar = 22 sebagai b8
+        *(keluar + 1) = 3 sebagai b8
+        *(keluar + 2) = 1 sebagai b8
+    }
+    _t_w16(keluar, 3, nbody + 4)
+    riskan {
+        *(keluar + 5) = 2 sebagai b8
+    }
+    _t_w24(keluar, 6, nbody)
+    nrec: b64 = 5 + 4 + nbody
+
+    kembalikan nrec
+}
+
+
+fs tls13_ee_bangun(keluar: <b8>) := b64 {
+    jika keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    riskan {
+        *keluar = 8 sebagai b8
+        *(keluar + 1) = 0 sebagai b8
+        *(keluar + 2) = 0 sebagai b8
+        *(keluar + 3) = 2 sebagai b8
+        *(keluar + 4) = 0 sebagai b8
+        *(keluar + 5) = 0 sebagai b8
+    }
+
+    kembalikan 6
+}
+
+
+fs tls13_sertifikat_bangun(der: <b8>, nder: b64, keluar: <b8>) := b64 {
+    jika der == (nihil sebagai <b8>) || nder <= 0 || nder > 16000 || keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    riskan {
+        *keluar = 11 sebagai b8
+    }
+    _t_w24(keluar, 1, 1 + 3 + 3 + nder + 2)
+    riskan {
+        *(keluar + 4) = 0 sebagai b8
+    }
+    _t_w24(keluar, 5, 3 + nder + 2)
+    _t_w24(keluar, 8, nder)
+    stdmemori::salin_memori((keluar sebagai b64 + 11) sebagai <b8>, der, nder)
+    _t_w16(keluar, 11 + nder, 0)
+    nbody: b64 = 4 + 1 + 3 + 3 + nder + 2
+
+    kembalikan nbody
+}
+
+
+fs tls13_tiket_bangun(hidup_detik: b64, umur_tambah: b64, nonce: <b8>, nnonce: b64, tiket: <b8>, ntiket: b64, keluar: <b8>) := b64 {
+    jika nonce == (nihil sebagai <b8>) || tiket == (nihil sebagai <b8>) || keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika nnonce <= 0 || nnonce > 255 || ntiket <= 0 || ntiket > 65535 {
+        kembalikan -1
+    }
+    riskan {
+        *keluar = 4 sebagai b8
+    }
+    nbody: b64 = 4 + 4 + 1 + nnonce + 2 + ntiket + 2
+    _t_w24(keluar, 1, nbody)
+    riskan {
+        *(keluar + 4) = ((hidup_detik >> 24) & 255) sebagai b8
+        *(keluar + 5) = ((hidup_detik >> 16) & 255) sebagai b8
+        *(keluar + 6) = ((hidup_detik >> 8) & 255) sebagai b8
+        *(keluar + 7) = (hidup_detik & 255) sebagai b8
+        *(keluar + 8) = ((umur_tambah >> 24) & 255) sebagai b8
+        *(keluar + 9) = ((umur_tambah >> 16) & 255) sebagai b8
+        *(keluar + 10) = ((umur_tambah >> 8) & 255) sebagai b8
+        *(keluar + 11) = (umur_tambah & 255) sebagai b8
+        *(keluar + 12) = nnonce sebagai b8
+    }
+    stdmemori::salin_memori((keluar sebagai b64 + 13) sebagai <b8>, nonce, nnonce)
+    _t_w16(keluar, 13 + nnonce, ntiket)
+    stdmemori::salin_memori((keluar sebagai b64 + 15 + nnonce) sebagai <b8>, tiket, ntiket)
+    _t_w16(keluar, 15 + nnonce + ntiket, 0)
+    nmsg: b64 = 4 + nbody
+
+    kembalikan nmsg
+}
+
+
+fs tls13_clienthello_psk(
+    acak32: <b8>,
+    pub32: <b8>,
+    sni: rangkaian,
+    tiket: <b8>,
+    ntiket: b64,
+    umur_ms: b64,
+    keluar: <b8>,
+    binder_off_keluar: <b64>
+) := b64 {
+    jika acak32 == (nihil sebagai <b8>) || pub32 == (nihil sebagai <b8>) || keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika tiket == (nihil sebagai <b8>) || ntiket <= 0 || ntiket > 65535 {
+        kembalikan -1
+    }
+    nsni: b64 = sni.panjang()
+    jika nsni > 255 {
+        kembalikan -1
+    }
+    b: <b8> = (keluar sebagai b64 + 9) sebagai <b8>
+    *b = 3 sebagai b8
+    *((b sebagai b64 + 1) sebagai <b8>) = 3 sebagai b8
+    stdmemori::salin_memori((b sebagai b64 + 2) sebagai <b8>, acak32, 32)
+    *((b sebagai b64 + 34) sebagai <b8>) = 0 sebagai b8
+    *((b sebagai b64 + 35) sebagai <b8>) = 0 sebagai b8
+    *((b sebagai b64 + 36) sebagai <b8>) = 2 sebagai b8
+    *((b sebagai b64 + 37) sebagai <b8>) = 0x13 sebagai b8
+    *((b sebagai b64 + 38) sebagai <b8>) = 0x03 sebagai b8
+    *((b sebagai b64 + 39) sebagai <b8>) = 1 sebagai b8
+    *((b sebagai b64 + 40) sebagai <b8>) = 0 sebagai b8
+    e: <b8> = (b sebagai b64 + 43) sebagai <b8>
+    eo: b64 = 0
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x2b sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = 3 sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = 2 sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = 3 sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = 4 sebagai b8
+    eo = eo + 7
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x0a sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = 4 sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = 2 sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 7) sebagai <b8>) = 0x1d sebagai b8
+    eo = eo + 8
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x0d sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = 4 sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = 2 sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = 8 sebagai b8
+    *((e sebagai b64 + eo + 7) sebagai <b8>) = 7 sebagai b8
+    eo = eo + 8
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x33 sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = 38 sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = 36 sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 7) sebagai <b8>) = 0x1d sebagai b8
+    *((e sebagai b64 + eo + 8) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 9) sebagai <b8>) = 32 sebagai b8
+    stdmemori::salin_memori((e sebagai b64 + eo + 10) sebagai <b8>, pub32, 32)
+    eo = eo + 42
+    jika nsni > 0 {
+        elen: b64 = 2 + 1 + 2 + nsni
+        *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+        *((e sebagai b64 + eo + 1) sebagai <b8>) = 0 sebagai b8
+        *((e sebagai b64 + eo + 2) sebagai <b8>) = ((elen >> 8) & 255) sebagai b8
+        *((e sebagai b64 + eo + 3) sebagai <b8>) = (elen & 255) sebagai b8
+        llen: b64 = 1 + 2 + nsni
+        *((e sebagai b64 + eo + 4) sebagai <b8>) = ((llen >> 8) & 255) sebagai b8
+        *((e sebagai b64 + eo + 5) sebagai <b8>) = (llen & 255) sebagai b8
+        *((e sebagai b64 + eo + 6) sebagai <b8>) = 0 sebagai b8
+        *((e sebagai b64 + eo + 7) sebagai <b8>) = ((nsni >> 8) & 255) sebagai b8
+        *((e sebagai b64 + eo + 8) sebagai <b8>) = (nsni & 255) sebagai b8
+        stdmemori::salin_memori((e sebagai b64 + eo + 9) sebagai <b8>, sni sebagai <b8>, nsni)
+        eo = eo + 4 + elen
+    }
+
+    idn: b64 = 2 + ntiket + 4
+    pskn: b64 = 2 + idn + 2 + 33
+    *((e sebagai b64 + eo) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 1) sebagai <b8>) = 0x29 sebagai b8
+    *((e sebagai b64 + eo + 2) sebagai <b8>) = ((pskn >> 8) & 255) sebagai b8
+    *((e sebagai b64 + eo + 3) sebagai <b8>) = (pskn & 255) sebagai b8
+    *((e sebagai b64 + eo + 4) sebagai <b8>) = ((idn >> 8) & 255) sebagai b8
+    *((e sebagai b64 + eo + 5) sebagai <b8>) = (idn & 255) sebagai b8
+    *((e sebagai b64 + eo + 6) sebagai <b8>) = ((ntiket >> 8) & 255) sebagai b8
+    *((e sebagai b64 + eo + 7) sebagai <b8>) = (ntiket & 255) sebagai b8
+    stdmemori::salin_memori((e sebagai b64 + eo + 8) sebagai <b8>, tiket, ntiket)
+    *((e sebagai b64 + eo + 8 + ntiket) sebagai <b8>) = ((umur_ms >> 24) & 255) sebagai b8
+    *((e sebagai b64 + eo + 9 + ntiket) sebagai <b8>) = ((umur_ms >> 16) & 255) sebagai b8
+    *((e sebagai b64 + eo + 10 + ntiket) sebagai <b8>) = ((umur_ms >> 8) & 255) sebagai b8
+    *((e sebagai b64 + eo + 11 + ntiket) sebagai <b8>) = (umur_ms & 255) sebagai b8
+    *((e sebagai b64 + eo + 12 + ntiket) sebagai <b8>) = 0 sebagai b8
+    *((e sebagai b64 + eo + 13 + ntiket) sebagai <b8>) = 33 sebagai b8
+    *((e sebagai b64 + eo + 14 + ntiket) sebagai <b8>) = 32 sebagai b8
+    stdmemori::isi_memori((e sebagai b64 + eo + 15 + ntiket) sebagai <b8>, 0 sebagai b8, 32)
+    boff: b64 = 9 + 43 + eo + 15 + ntiket
+    eo = eo + 4 + pskn
+    *((b sebagai b64 + 41) sebagai <b8>) = ((eo >> 8) & 255) sebagai b8
+    *((b sebagai b64 + 42) sebagai <b8>) = (eo & 255) sebagai b8
+    nbody: b64 = 43 + eo
+    nhs: b64 = 4 + nbody
+    *keluar = 22 sebagai b8
+    *((keluar sebagai b64 + 1) sebagai <b8>) = 3 sebagai b8
+    *((keluar sebagai b64 + 2) sebagai <b8>) = 1 sebagai b8
+    *((keluar sebagai b64 + 3) sebagai <b8>) = ((nbody + 4 >> 8) & 255) sebagai b8
+    *((keluar sebagai b64 + 4) sebagai <b8>) = ((nbody + 4) & 255) sebagai b8
+    *((keluar sebagai b64 + 5) sebagai <b8>) = 1 sebagai b8
+    *((keluar sebagai b64 + 6) sebagai <b8>) = ((nbody >> 16) & 255) sebagai b8
+    *((keluar sebagai b64 + 7) sebagai <b8>) = ((nbody >> 8) & 255) sebagai b8
+    *((keluar sebagai b64 + 8) sebagai <b8>) = (nbody & 255) sebagai b8
+    riskan {
+        *binder_off_keluar = boff
+    }
+    nrec: b64 = 5 + nhs
+
+    kembalikan nrec
+}

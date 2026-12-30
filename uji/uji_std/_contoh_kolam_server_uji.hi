@@ -1,0 +1,117 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Contoh server kanal + worker pool (manual: awalan `_` = tak ikut gate).
+ *
+ * Pola: antrean permintaan (kanal) → dispatcher → kolam pekerja →
+ * kumpulkan hasil. Menunjukkan timeout terima + penutupan bersih.
+ * Jalankan: hinis --root=source source/uji/uji_std/_contoh_kolam_server_uji.hi -ke /tmp/kolam_server && /tmp/kolam_server
+ */
+butuh "std/stdio"
+butuh "std/stdkanal"
+butuh "std/stdkolam"
+
+/* "Handler" sisi pekerja: kuadrat + konstanta layanan. */
+fs layani(nomor: b64) := b64 {
+    kembalikan nomor * nomor + 7
+}
+
+fs utama() := b64 {
+    /* 1. Antrean permintaan: elemen 8 byte (satu b64), kapasitas 8. */
+     antre: <stdkanal::Kanal> = stdkanal::kanal_baru(8, 8)
+    jika antre == (nihil sebagai <stdkanal::Kanal>) {
+        stdio::cetakmasalah("gagal buat kanal antrean")
+        kembalikan 1
+    }
+    /* 2. Kolam 3 pekerja. */
+     kolam: <stdkolam::Kolam> = stdkolam::kolam_mulai(3)
+    jika kolam == (nihil sebagai <stdkolam::Kolam>) {
+        stdio::cetakmasalah("gagal mulai kolam")
+        stdkanal::kanal_lepas(antre)
+        kembalikan 2
+    }
+    /* 3. Produsen: 8 permintaan masuk antrean. */
+     i: b64 = 0
+    selagi i < 8 {
+         paket: [b64 :> 1]
+        paket[0] = i
+        jika stdkanal::kanal_kirim(antre, (&paket) sebagai <b8>) == salah {
+            stdio::cetakmasalah("antrean penuh")
+            stdkolam::kolam_lepas(kolam)
+            stdkanal::kanal_lepas(antre)
+            kembalikan 3
+        }
+        i = i + 1
+    }
+    /* 4. Dispatcher: ambil dari antrean → serahkan ke kolam. */
+     dikirim: b64 = 0
+    selagi dikirim < 8 {
+         ambil: [b64 :> 1]
+        jika stdkanal::kanal_terima_batas(antre, (&ambil) sebagai <b8>, 2000) != 1 {
+            stdio::cetakmasalah("batas dispatcher: antrean macet")
+            stdkolam::kolam_lepas(kolam)
+            stdkanal::kanal_lepas(antre)
+            kembalikan 4
+        }
+         nomor: b64 = ambil[0]
+        jika stdkolam::kolam_kirim(kolam, nomor, layani, nomor) == salah {
+            stdio::cetakmasalah("kolam menolak tugas")
+            stdkolam::kolam_lepas(kolam)
+            stdkanal::kanal_lepas(antre)
+            kembalikan 5
+        }
+        dikirim = dikirim + 1
+    }
+    /* 5. Kumpulkan 8 hasil; verifikasi. */
+     terkumpul: b64 = 0
+    selagi terkumpul < 8 {
+         id: b64 = 0
+         hasil: b64 = 0
+        jika stdkolam::kolam_ambil(kolam, &id, &hasil) == salah {
+            stdio::cetakmasalah("gagal ambil hasil")
+            stdkolam::kolam_lepas(kolam)
+            stdkanal::kanal_lepas(antre)
+            kembalikan 6
+        }
+        jika hasil != id * id + 7 {
+            stdio::cetakmasalah("hasil salah")
+            stdkolam::kolam_lepas(kolam)
+            stdkanal::kanal_lepas(antre)
+            kembalikan 7
+        }
+        terkumpul = terkumpul + 1
+    }
+    /* 6. Timeout di antrean kosong (0), lalu tutup → -1. */
+     buang: [b64 :> 1]
+    jika stdkanal::kanal_terima_batas(antre, (&buang) sebagai <b8>, 50) != 0 {
+        stdio::cetakmasalah("harusnya batas di antrean kosong")
+        stdkolam::kolam_lepas(kolam)
+        stdkanal::kanal_lepas(antre)
+        kembalikan 8
+    }
+    stdkanal::kanal_tutup(antre)
+    jika stdkanal::kanal_terima_batas(antre, (&buang) sebagai <b8>, 50) != (0 - 1) {
+        stdio::cetakmasalah("harusnya -1 pasca-tutup")
+        stdkolam::kolam_lepas(kolam)
+        stdkanal::kanal_lepas(antre)
+        kembalikan 9
+    }
+    /* 7. Matikan bersih. */
+    stdkolam::kolam_lepas(kolam)
+    stdkanal::kanal_lepas(antre)
+    stdio::cetak("server kanal+kolam: 8/8 dilayani, tutup bersih")
+    kembalikan 0
+}

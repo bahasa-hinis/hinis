@@ -1,0 +1,212 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Fungsi hash non-kriptografis cepat (FNV-1a dan sejenisnya) untuk tabel hash. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdformat"
+butuh "std/stdmemori"
+
+
+fs djb2(r: rangkaian) := b64 {
+    hash: b64 = 5381
+    len: b64 = r.panjang()
+    i: b64 = 0
+
+    jika len == 0 {
+        kembalikan hash
+    }
+
+    lakukan {
+        hash = (hash * 33) + (r[i] sebagai b64)
+        i = i + 1
+    } selagi i < len
+
+
+    kembalikan hash & 0x7FFFFFFFFFFFFFFF
+}
+
+
+fs sdbm(r: rangkaian) := b64 {
+    hash: b64 = 0
+    len: b64 = r.panjang()
+    i: b64 = 0
+
+    jika len == 0 {
+        kembalikan hash
+    }
+
+    lakukan {
+        hash = (r[i] sebagai b64) + (hash * 65536) + (hash * 64) - hash
+        i = i + 1
+    } selagi i < len
+
+    kembalikan hash
+}
+
+
+rahasia fs crc_byte(kini: b64, b: b64) := b64 {
+    c: b64 = (kini ^ b) & 4294967295
+    k: b64 = 0
+    selagi k < 8 {
+        jika (c & 1) != 0 {
+            c = (c >> 1) ^ 0xEDB88320
+        } lainnya {
+            c = c >> 1
+        }
+        c = c & 4294967295
+        k = k + 1
+    }
+    kembalikan c
+}
+
+
+rahasia fs crc_hitung(teks: rangkaian) := b64 {
+    c: b64 = 4294967295
+    n: b64 = teks.panjang()
+    i: b64 = 0
+    selagi i < n {
+        b: karakter = teks[i]
+        c = crc_byte(c, (b sebagai b64) & 255)
+        i = i + 1
+    }
+    kembalikan (c ^ 4294967295) & 4294967295
+}
+
+fs crc32(teks: rangkaian) := b64 {
+    kembalikan crc_hitung(teks)
+}
+
+
+fs crc32_mulai() := b64 {
+    kembalikan 4294967295
+}
+
+
+fs crc32_perbarui(state: b64, potongan: rangkaian) := b64 {
+    c: b64 = state
+    n: b64 = potongan.panjang()
+    i: b64 = 0
+    selagi i < n {
+        b: karakter = potongan[i]
+        c = crc_byte(c, (b sebagai b64) & 255)
+        i = i + 1
+    }
+    kembalikan c
+}
+
+
+fs crc32_tuntas(state: b64) := b64 {
+    kembalikan (state ^ 4294967295) & 4294967295
+}
+
+
+fs adler32(teks: rangkaian) := b64 {
+    a: b64 = 1
+    b: b64 = 0
+    n: b64 = teks.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: karakter = teks[i]
+        a = (a + ((c sebagai b64) & 255)) % 65521
+        b = (b + a) % 65521
+        i = i + 1
+    }
+    kembalikan b * 65536 + a
+}
+
+
+fs crc32_buf(p: <b8>, n: b64) := b64 {
+    c: b64 = 4294967295
+    i: b64 = 0
+    selagi i < n {
+        b: b64 = 0
+        riskan { b = (*(p + i)) sebagai b64 }
+        c = crc_byte(c, b & 255)
+        i = i + 1
+    }
+    kembalikan (c ^ 4294967295) & 4294967295
+}
+
+fs adler32_buf(p: <b8>, n: b64) := b64 {
+    a: b64 = 1
+    b: b64 = 0
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan { c = (*(p + i)) sebagai b64 }
+        a = (a + (c & 255)) % 65521
+        b = (b + a) % 65521
+        i = i + 1
+    }
+    kembalikan b * 65536 + a
+}
+
+
+rahasia fs _crc32_val_ke_pembangun(pb: <stdformat::Pembangun>, val: b64) := bensal {
+    jika pb == (nihil sebagai <stdformat::Pembangun>) {
+        kembalikan salah
+    }
+    jika stdformat::pembangun_pastikan_kapasitas(pb, stdformat::pembangun_panjang(pb) + 8) == salah {
+        kembalikan salah
+    }
+    kekal DIGITAS: rangkaian = "0123456789abcdef"
+    riskan {
+        buf: <b8> = (*pb).buf
+        pj: b64 = (*pb).panjang
+        shift: b64 = 28
+        selagi shift >= 0 {
+            d: b64 = (val >> shift) & 15
+            buf[pj] = (DIGITAS[d]) sebagai b8
+            pj = pj + 1
+            shift = shift - 4
+        }
+        buf[pj] = 0 sebagai b8
+        (*pb).panjang = pj
+    }
+    kembalikan benar
+}
+
+
+fs crc32_ke_pembangun(pb: <stdformat::Pembangun>, teks: rangkaian) := bensal {
+    val: b64 = crc32(teks)
+    kembalikan _crc32_val_ke_pembangun(pb, val)
+}
+
+
+fs crc32_heksa(teks: rangkaian) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(16)
+    _crc32_val_ke_pembangun((&pb) sebagai <stdformat::Pembangun>, crc32(teks))
+    hasil: rangkaian = stdformat::pembangun_ke_rangkaian((&pb) sebagai <stdformat::Pembangun>)
+    stdformat::Pembangun_lepas((&pb) sebagai <stdformat::Pembangun>)
+    kembalikan hasil
+}
+
+
+fs crc32_buf_ke_pembangun(pb: <stdformat::Pembangun>, p: <b8>, n: b64) := bensal {
+    val: b64 = crc32_buf(p, n)
+    kembalikan _crc32_val_ke_pembangun(pb, val)
+}
+
+
+fs crc32_buf_heksa(p: <b8>, n: b64) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(16)
+    _crc32_val_ke_pembangun((&pb) sebagai <stdformat::Pembangun>, crc32_buf(p, n))
+    hasil: rangkaian = stdformat::pembangun_ke_rangkaian((&pb) sebagai <stdformat::Pembangun>)
+    stdformat::Pembangun_lepas((&pb) sebagai <stdformat::Pembangun>)
+    kembalikan hasil
+}

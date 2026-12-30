@@ -1,0 +1,2995 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pass optimasi pada HinisIR sebelum dikirim ke seleksi instruksi backend. */
+
+butuh "../util/util"
+butuh "./hinisir"
+butuh "../optimasi/optimasi"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdlarik"
+
+
+kekal MAKS_ALLOC_OPT: b64 = 512
+
+
+fs hinisir_opt_tabel_nol(n: b64) := stdlarik::Larik<b64> {
+    t: stdlarik::Larik<b64> = stdlarik::buat_larik<b64>(n)
+    i: b64 = 0
+    selagi i < n {
+        stdlarik::larik_tambah<b64>(t, 0)
+        i = i + 1
+    }
+    kembalikan t
+}
+
+
+fs hinisir_opt_cari_store_blok(
+    f: <hinisir::HinisFungsi>,
+    blok: <hinisir::HinisBlok>,
+    ptr_id: b64,
+    limit_inst_idx: b64
+) := b64 {
+    jika blok == (nihil sebagai <hinisir::HinisBlok>) { kembalikan 0 }
+    riskan {
+        ji: b64 = limit_inst_idx
+        jika ji >= (*blok).jumlah { ji = (*blok).jumlah - 1 }
+        selagi ji >= 0 {
+            si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+            inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+            jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                jika (*inst).op == hinisir::HIR_OP_STORE && (*inst).arg1 == ptr_id {
+
+                    kembalikan (*inst).arg0
+                }
+            }
+            jika ji == 0 { hentikan }
+            ji = ji - 1
+        }
+    }
+
+    kembalikan 0
+}
+
+
+fs hinisir_opt_constfold_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    MAKS_VAL: b64 = 0
+    riskan { MAKS_VAL = (*f).id_berikut + 64 }
+    jika MAKS_VAL < 64 { MAKS_VAL = 64 }
+    is_const: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(MAKS_VAL)
+    const_val: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(MAKS_VAL)
+
+    riskan {
+        bi: b64 = 0
+        selagi bi < (*f).jumlah_blok {
+            sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+            jika blok != (nihil sebagai <hinisir::HinisBlok>) {
+                ji: b64 = 0
+                selagi ji < (*blok).jumlah {
+                    si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                    inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                    jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                        op: b64 = (*inst).op
+                        hid: b64 = (*inst).hasil_id
+
+                        jika op == hinisir::HIR_OP_CONST_I64 {
+                            jika hid < MAKS_VAL {
+                                stdlarik::larik_set<b64>(is_const, hid, 1)
+                                stdlarik::larik_set<b64>(const_val, hid, (*inst).imm)
+                            }
+                        } lain jika op == hinisir::HIR_OP_ADD || op == hinisir::HIR_OP_SUB ||
+                                   op == hinisir::HIR_OP_MUL || op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_MOD {
+                            a0: b64 = (*inst).arg0
+                            a1: b64 = (*inst).arg1
+                            jika a0 < MAKS_VAL && a1 < MAKS_VAL {
+                                jika stdlarik::larik_ambil<b64>(is_const, a0) != 0 && stdlarik::larik_ambil<b64>(is_const, a1) != 0 {
+                                    res: b64 = 0
+                                    v0: b64 = stdlarik::larik_ambil<b64>(const_val, a0)
+                                    v1: b64 = stdlarik::larik_ambil<b64>(const_val, a1)
+                                    valid: bensal = benar
+                                    jika op == hinisir::HIR_OP_ADD { res = v0 + v1 }
+                                    jika op == hinisir::HIR_OP_SUB { res = v0 - v1 }
+                                    jika op == hinisir::HIR_OP_MUL { res = v0 * v1 }
+                                    jika op == hinisir::HIR_OP_DIV {
+                                        jika v1 != 0 { res = v0 / v1 } lainnya { valid = salah }
+                                    }
+                                    jika op == hinisir::HIR_OP_MOD {
+                                        jika v1 != 0 { res = v0 % v1 } lainnya { valid = salah }
+                                    }
+                                    jika valid {
+                                        (*inst).op = hinisir::HIR_OP_CONST_I64
+                                        (*inst).imm = res
+                                        ada_perubahan = benar
+                                        jika hid < MAKS_VAL {
+                                            stdlarik::larik_set<b64>(is_const, hid, 1)
+                                            stdlarik::larik_set<b64>(const_val, hid, res)
+                                        }
+                                    }
+                                }
+                            }
+                        } lain jika op == hinisir::HIR_OP_AND || op == hinisir::HIR_OP_OR ||
+                                   op == hinisir::HIR_OP_XOR || op == hinisir::HIR_OP_SHL ||
+                                   op == hinisir::HIR_OP_SHR || op == hinisir::HIR_OP_SAR {
+                            a0_b: b64 = (*inst).arg0
+                            a1_b: b64 = (*inst).arg1
+                            jika a0_b < MAKS_VAL && a1_b < MAKS_VAL {
+                                jika stdlarik::larik_ambil<b64>(is_const, a0_b) != 0 && stdlarik::larik_ambil<b64>(is_const, a1_b) != 0 {
+                                    vb0: b64 = stdlarik::larik_ambil<b64>(const_val, a0_b)
+                                    vb1: b64 = stdlarik::larik_ambil<b64>(const_val, a1_b)
+                                    res_b: b64 = 0
+                                    jika op == hinisir::HIR_OP_AND { res_b = vb0 & vb1 }
+                                    jika op == hinisir::HIR_OP_OR { res_b = vb0 | vb1 }
+                                    jika op == hinisir::HIR_OP_XOR { res_b = vb0 ^ vb1 }
+                                    jika op == hinisir::HIR_OP_SHL { res_b = vb0 << vb1 }
+                                    jika op == hinisir::HIR_OP_SHR { res_b = vb0 >> vb1 }
+                                    jika op == hinisir::HIR_OP_SAR { res_b = vb0 >> vb1 }
+
+                                    (*inst).op = hinisir::HIR_OP_CONST_I64
+                                    (*inst).imm = res_b
+                                    ada_perubahan = benar
+                                    jika hid < MAKS_VAL {
+                                        stdlarik::larik_set<b64>(is_const, hid, 1)
+                                        stdlarik::larik_set<b64>(const_val, hid, res_b)
+                                    }
+                                }
+                            }
+                        } lain jika op == hinisir::HIR_OP_CMP {
+                            ca0_c: b64 = (*inst).arg0
+                            ca1_c: b64 = (*inst).arg1
+                            jika ca0_c < MAKS_VAL && ca1_c < MAKS_VAL {
+                                jika stdlarik::larik_ambil<b64>(is_const, ca0_c) != 0 && stdlarik::larik_ambil<b64>(is_const, ca1_c) != 0 {
+                                    v0_c: b64 = stdlarik::larik_ambil<b64>(const_val, ca0_c)
+                                    v1_c: b64 = stdlarik::larik_ambil<b64>(const_val, ca1_c)
+                                    pr: b64 = (*inst).pred
+                                    c_res: b64 = 0
+                                    jika pr == hinisir::HINIS_PRED_EQ { jika v0_c == v1_c { c_res = 1 } }
+                                    jika pr == hinisir::HINIS_PRED_NE { jika v0_c != v1_c { c_res = 1 } }
+                                    jika pr == hinisir::HINIS_PRED_LT { jika v0_c < v1_c { c_res = 1 } }
+                                    jika pr == hinisir::HINIS_PRED_LE { jika v0_c <= v1_c { c_res = 1 } }
+                                    jika pr == hinisir::HINIS_PRED_GT { jika v0_c > v1_c { c_res = 1 } }
+                                    jika pr == hinisir::HINIS_PRED_GE { jika v0_c >= v1_c { c_res = 1 } }
+
+                                    (*inst).op = hinisir::HIR_OP_CONST_I64
+                                    (*inst).imm = c_res
+                                    ada_perubahan = benar
+                                    jika hid < MAKS_VAL {
+                                        stdlarik::larik_set<b64>(is_const, hid, 1)
+                                        stdlarik::larik_set<b64>(const_val, hid, c_res)
+                                    }
+                                }
+                            }
+                        } lain jika op == hinisir::HIR_OP_CBR {
+                            cond: b64 = (*inst).arg0
+                            jika cond < MAKS_VAL {
+                                jika stdlarik::larik_ambil<b64>(is_const, cond) != 0 {
+                                    t_target: rangkaian = (*inst).target1
+                                    jika stdlarik::larik_ambil<b64>(const_val, cond) != 0 {
+                                        t_target = (*inst).target0
+                                    }
+                                    (*inst).op = hinisir::HIR_OP_BR
+                                    (*inst).nama_kal = stdrangkaian::salin_rangkaian(t_target)
+                                    ada_perubahan = benar
+                                }
+                            }
+                        } lain jika op == hinisir::HIR_OP_PHI {
+                            n_p: b64 = (*inst).jumlah_arg
+                            jika n_p > 0 {
+                                p_first_v: b64 = 0
+                                p_all_same: bensal = benar
+                                p_all_const: bensal = benar
+                                k_p: b64 = 0
+                                selagi k_p < n_p {
+                                    vp: <b64> = util::slot_pada((*inst).arg_ids, k_p) sebagai <b64>
+                                    v_id: b64 = (*vp)
+                                    jika v_id < MAKS_VAL {
+                                        jika stdlarik::larik_ambil<b64>(is_const, v_id) != 0 {
+                                            jika k_p == 0 {
+                                                p_first_v = stdlarik::larik_ambil<b64>(const_val, v_id)
+                                            } lainnya {
+                                                jika stdlarik::larik_ambil<b64>(const_val, v_id) != p_first_v { p_all_same = salah }
+                                            }
+                                        } lainnya {
+                                            p_all_const = salah
+                                        }
+                                    } lainnya {
+                                        p_all_const = salah
+                                    }
+                                    k_p = k_p + 1
+                                }
+                                jika p_all_const && p_all_same {
+                                    (*inst).op = hinisir::HIR_OP_CONST_I64
+                                    (*inst).imm = p_first_v
+                                    ada_perubahan = benar
+                                    jika hid < MAKS_VAL {
+                                        stdlarik::larik_set<b64>(is_const, hid, 1)
+                                        stdlarik::larik_set<b64>(const_val, hid, p_first_v)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ji = ji + 1
+                }
+            }
+            bi = bi + 1
+        }
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_dce_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    MAKS_VAL: b64 = 0
+    riskan { MAKS_VAL = (*f).id_berikut + 64 }
+    jika MAKS_VAL < 64 { MAKS_VAL = 64 }
+    use_cnt: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(MAKS_VAL)
+    ada_perubahan: bensal = salah
+
+    riskan {
+
+        bi: b64 = 0
+        selagi bi < (*f).jumlah_blok {
+            sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+            jika blok != (nihil sebagai <hinisir::HinisBlok>) {
+                ji: b64 = 0
+                selagi ji < (*blok).jumlah {
+                    si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                    inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                    jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                        op: b64 = (*inst).op
+                        jika op == hinisir::HIR_OP_RET || op == hinisir::HIR_OP_LOAD || op == hinisir::HIR_OP_CBR || op == hinisir::HIR_OP_RET_VOID ||
+                           op == hinisir::HIR_OP_LOAD_MEM || op == hinisir::HIR_OP_LOAD_MEM_B8 || op == hinisir::HIR_OP_LOAD_MEM_B16 || op == hinisir::HIR_OP_LOAD_MEM_B32 || op == hinisir::HIR_OP_CALL_IND ||
+                           op == hinisir::HIR_OP_ADDR_OF || op == hinisir::HIR_OP_NOT || op == hinisir::HIR_OP_SITOF || op == hinisir::HIR_OP_FTOI || op == hinisir::HIR_OP_FCVT_F16_TO_F64 || op == hinisir::HIR_OP_FCVT_F64_TO_F16 || op == hinisir::HIR_OP_FCVT_F32_TO_F64 || op == hinisir::HIR_OP_FCVT_F64_TO_F32 || op == hinisir::HIR_OP_FCVT_F128_TO_F64 || op == hinisir::HIR_OP_FCVT_F64_TO_F128 {
+                            a0: b64 = (*inst).arg0
+                            jika a0 < MAKS_VAL {
+                                stdlarik::larik_set<b64>(use_cnt, a0, stdlarik::larik_ambil<b64>(use_cnt, a0) + 1)
+                            }
+                        }
+                        jika op == hinisir::HIR_OP_STORE || op == hinisir::HIR_OP_ADD ||
+                           op == hinisir::HIR_OP_SUB || op == hinisir::HIR_OP_MUL ||
+                           op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_MOD || op == hinisir::HIR_OP_UDIV || op == hinisir::HIR_OP_UMOD ||
+                           op == hinisir::HIR_OP_CMP || op == hinisir::HIR_OP_FCMP ||
+                           op == hinisir::HIR_OP_AND || op == hinisir::HIR_OP_OR || op == hinisir::HIR_OP_XOR ||
+                           op == hinisir::HIR_OP_SHL || op == hinisir::HIR_OP_SHR || op == hinisir::HIR_OP_SAR ||
+                           op == hinisir::HIR_OP_FADD || op == hinisir::HIR_OP_FSUB || op == hinisir::HIR_OP_FMUL || op == hinisir::HIR_OP_FDIV ||
+                           op == hinisir::HIR_OP_STORE_MEM || op == hinisir::HIR_OP_STORE_MEM_B8 || op == hinisir::HIR_OP_STORE_MEM_B16 || op == hinisir::HIR_OP_STORE_MEM_B32 {
+                            a0_2: b64 = (*inst).arg0
+                            a1_2: b64 = (*inst).arg1
+                            jika a0_2 < MAKS_VAL {
+                                stdlarik::larik_set<b64>(use_cnt, a0_2, stdlarik::larik_ambil<b64>(use_cnt, a0_2) + 1)
+                            }
+                            jika a1_2 < MAKS_VAL {
+                                stdlarik::larik_set<b64>(use_cnt, a1_2, stdlarik::larik_ambil<b64>(use_cnt, a1_2) + 1)
+                            }
+                        }
+                        jika op == hinisir::HIR_OP_CALL || op == hinisir::HIR_OP_CALL_IND {
+                            n_ca: b64 = (*inst).jumlah_arg
+                            k_ca: b64 = 0
+                            selagi k_ca < n_ca {
+                                vca: <b64> = util::slot_pada((*inst).arg_ids, k_ca) sebagai <b64>
+                                v_id_ca: b64 = (*vca)
+                                jika v_id_ca < MAKS_VAL {
+                                    stdlarik::larik_set<b64>(use_cnt, v_id_ca, stdlarik::larik_ambil<b64>(use_cnt, v_id_ca) + 1)
+                                }
+                                k_ca = k_ca + 1
+                            }
+                        }
+                        jika op == hinisir::HIR_OP_ASM_LINCAH && (*inst).asm_operan != (nihil sebagai <b8>) {
+                            n_asm_op: b64 = (*inst).jumlah_operan
+                            k_asm: b64 = 0
+                            selagi k_asm < n_asm_op {
+                                asm_op: <hinisir::HinisAsmOperan> = (((*inst).asm_operan sebagai b64) + k_asm * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+                                jika asm_op != (nihil sebagai <hinisir::HinisAsmOperan>) {
+                                    jika ((*asm_op).peran == hinisir::HINIS_ASM_KELUARAN || (*asm_op).peran == hinisir::HINIS_ASM_MASUKAN) && (*asm_op).vreg != 0 {
+                                        jika (*asm_op).vreg < MAKS_VAL {
+                                            stdlarik::larik_set<b64>(use_cnt, (*asm_op).vreg, stdlarik::larik_ambil<b64>(use_cnt, (*asm_op).vreg) + 1)
+                                        }
+                                    }
+                                }
+                                k_asm = k_asm + 1
+                            }
+                        }
+                        jika op == hinisir::HIR_OP_PHI {
+                            n_p: b64 = (*inst).jumlah_arg
+                            k_p: b64 = 0
+                            selagi k_p < n_p {
+                                vp: <b64> = util::slot_pada((*inst).arg_ids, k_p) sebagai <b64>
+                                v_id: b64 = (*vp)
+                                jika v_id < MAKS_VAL {
+                                    stdlarik::larik_set<b64>(use_cnt, v_id, stdlarik::larik_ambil<b64>(use_cnt, v_id) + 1)
+                                }
+                                k_p = k_p + 1
+                            }
+                        }
+                    }
+                    ji = ji + 1
+                }
+            }
+            bi = bi + 1
+        }
+
+        bi = 0
+        selagi bi < (*f).jumlah_blok {
+            sb2: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok2: <hinisir::HinisBlok> = (*sb2) sebagai <hinisir::HinisBlok>
+            jika blok2 != (nihil sebagai <hinisir::HinisBlok>) {
+                n_baru: b64 = 0
+                arr_simpan: <b8> = stdmemori::alokasi_nol((*blok2).kapasitas * 8)
+                ji2: b64 = 0
+                selagi ji2 < (*blok2).jumlah {
+                    si2: <b64> = util::slot_pada((*blok2).inst, ji2) sebagai <b64>
+                    inst2: <hinisir::HinisInst> = (*si2) sebagai <hinisir::HinisInst>
+                    buang: bensal = salah
+                    jika inst2 != (nihil sebagai <hinisir::HinisInst>) {
+                        op2: b64 = (*inst2).op
+                        hid2: b64 = (*inst2).hasil_id
+                        jika op2 == hinisir::HIR_OP_CONST_I64 || op2 == hinisir::HIR_OP_CONST_F64 ||
+                           op2 == hinisir::HIR_OP_ADD || op2 == hinisir::HIR_OP_SUB || op2 == hinisir::HIR_OP_MUL ||
+                           op2 == hinisir::HIR_OP_DIV || op2 == hinisir::HIR_OP_MOD || op2 == hinisir::HIR_OP_UDIV || op2 == hinisir::HIR_OP_UMOD ||
+                           op2 == hinisir::HIR_OP_AND || op2 == hinisir::HIR_OP_OR || op2 == hinisir::HIR_OP_XOR ||
+                           op2 == hinisir::HIR_OP_SHL || op2 == hinisir::HIR_OP_SHR || op2 == hinisir::HIR_OP_SAR || op2 == hinisir::HIR_OP_NOT ||
+                           op2 == hinisir::HIR_OP_CMP || op2 == hinisir::HIR_OP_FCMP ||
+                           op2 == hinisir::HIR_OP_FADD || op2 == hinisir::HIR_OP_FSUB || op2 == hinisir::HIR_OP_FMUL || op2 == hinisir::HIR_OP_FDIV ||
+                           op2 == hinisir::HIR_OP_LOAD || op2 == hinisir::HIR_OP_LOAD_MEM || op2 == hinisir::HIR_OP_LOAD_MEM_B8 || op2 == hinisir::HIR_OP_LOAD_MEM_B16 || op2 == hinisir::HIR_OP_LOAD_MEM_B32 ||
+                           op2 == hinisir::HIR_OP_ALLOCA || op2 == hinisir::HIR_OP_PHI ||
+                           op2 == hinisir::HIR_OP_SITOF || op2 == hinisir::HIR_OP_FTOI || op2 == hinisir::HIR_OP_FCVT_F16_TO_F64 || op2 == hinisir::HIR_OP_FCVT_F64_TO_F16 || op2 == hinisir::HIR_OP_FCVT_F32_TO_F64 || op2 == hinisir::HIR_OP_FCVT_F64_TO_F32 || op2 == hinisir::HIR_OP_FCVT_F128_TO_F64 || op2 == hinisir::HIR_OP_FCVT_F64_TO_F128 ||
+                           op2 == hinisir::HIR_OP_ADDR_OF || op2 == hinisir::HIR_OP_GLOBAL_ADDR {
+                            jika hid2 < MAKS_VAL {
+                                jika stdlarik::larik_ambil<b64>(use_cnt, hid2) == 0 {
+                                    buang = benar
+                                    ada_perubahan = benar
+                                }
+                            }
+                        }
+                    }
+                    jika buang == salah {
+                        d_slot: <b64> = util::slot_pada(arr_simpan, n_baru) sebagai <b64>
+                        (*d_slot) = (*si2)
+                        n_baru = n_baru + 1
+                    }
+                    ji2 = ji2 + 1
+                }
+                stdmemori::bebaskan((*blok2).inst)
+                (*blok2).inst = arr_simpan
+                (*blok2).jumlah = n_baru
+            }
+            bi = bi + 1
+        }
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_simplifycfg_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    riskan {
+        n_b: b64 = (*f).jumlah_blok
+        jika n_b <= 1 { kembalikan salah }
+
+        terjangkau: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(n_b)
+        stdlarik::larik_set<b64>(terjangkau, 0, 1)
+
+        changed_reach: bensal = benar
+        selagi changed_reach {
+            changed_reach = salah
+            bi: b64 = 0
+            selagi bi < n_b {
+                jika stdlarik::larik_ambil<b64>(terjangkau, bi) != 0 {
+                    sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+                    blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+                    jika blok != (nihil sebagai <hinisir::HinisBlok>) && (*blok).jumlah > 0 {
+                        last_idx: b64 = (*blok).jumlah - 1
+                        si: <b64> = util::slot_pada((*blok).inst, last_idx) sebagai <b64>
+                        inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                        jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                            op: b64 = (*inst).op
+                            jika op == hinisir::HIR_OP_BR {
+                                b_target: <hinisir::HinisBlok> = hinisir::hinisir_cari_blok(f, (*inst).nama_kal)
+                                jika b_target != (nihil sebagai <hinisir::HinisBlok>) {
+                                    k: b64 = 0
+                                    selagi k < n_b {
+                                        sbk: <b64> = util::slot_pada((*f).blok, k) sebagai <b64>
+                                        jika (*sbk) == (b_target sebagai b64) {
+                                            jika stdlarik::larik_ambil<b64>(terjangkau, k) == 0 {
+                                                stdlarik::larik_set<b64>(terjangkau, k, 1)
+                                                changed_reach = benar
+                                            }
+                                        }
+                                        k = k + 1
+                                    }
+                                }
+                            } lain jika op == hinisir::HIR_OP_CBR {
+                                b_t0: <hinisir::HinisBlok> = hinisir::hinisir_cari_blok(f, (*inst).target0)
+                                b_t1: <hinisir::HinisBlok> = hinisir::hinisir_cari_blok(f, (*inst).target1)
+                                k2: b64 = 0
+                                selagi k2 < n_b {
+                                    sbk2: <b64> = util::slot_pada((*f).blok, k2) sebagai <b64>
+                                    jika (*sbk2) == (b_t0 sebagai b64) || (*sbk2) == (b_t1 sebagai b64) {
+                                        jika stdlarik::larik_ambil<b64>(terjangkau, k2) == 0 {
+                                            stdlarik::larik_set<b64>(terjangkau, k2, 1)
+                                            changed_reach = benar
+                                        }
+                                    }
+                                    k2 = k2 + 1
+                                }
+                            }
+                        }
+                    }
+                }
+                bi = bi + 1
+            }
+        }
+
+        n_hapus: b64 = 0
+        etiket_hapus: stdlarik::Larik<b64> = hinisir_opt_tabel_nol((n_b + 1))
+        bi2: b64 = 0
+        selagi bi2 < n_b {
+            sb2: <b64> = util::slot_pada((*f).blok, bi2) sebagai <b64>
+            jika stdlarik::larik_ambil<b64>(terjangkau, bi2) != 0 || bi2 == 0 {
+            } lainnya {
+                blk_hapus: <hinisir::HinisBlok> = (*sb2) sebagai <hinisir::HinisBlok>
+                jika blk_hapus != (nihil sebagai <hinisir::HinisBlok>) {
+                    stdlarik::larik_set<b64>(etiket_hapus, n_hapus, ((*blk_hapus).etiket sebagai b64))
+                    n_hapus = n_hapus + 1
+                }
+                ada_perubahan = benar
+            }
+            bi2 = bi2 + 1
+        }
+
+        jika n_hapus > 0 {
+            bi3: b64 = 0
+            selagi bi3 < n_b {
+                sb3: <b64> = util::slot_pada((*f).blok, bi3) sebagai <b64>
+                blk3: <hinisir::HinisBlok> = (*sb3) sebagai <hinisir::HinisBlok>
+                jika blk3 != (nihil sebagai <hinisir::HinisBlok>) {
+                    ji3: b64 = 0
+                    selagi ji3 < (*blk3).jumlah {
+                        si3: <b64> = util::slot_pada((*blk3).inst, ji3) sebagai <b64>
+                        inst3: <hinisir::HinisInst> = (*si3) sebagai <hinisir::HinisInst>
+                        jika inst3 != (nihil sebagai <hinisir::HinisInst>) && (*inst3).op == hinisir::HIR_OP_PHI {
+                            n_phi3: b64 = (*inst3).jumlah_arg
+                            n_sisa3: b64 = 0
+                            arr_v3: <b8> = stdmemori::alokasi_nol((n_phi3 + 1) * 8)
+                            arr_l3: <b8> = stdmemori::alokasi_nol((n_phi3 + 1) * 8)
+                            ki3: b64 = 0
+                            selagi ki3 < n_phi3 {
+                                sv3: <b64> = util::slot_pada((*inst3).arg_ids, ki3) sebagai <b64>
+                                sl3: <rangkaian> = util::slot_pada((*inst3).phi_labels, ki3) sebagai <rangkaian>
+                                buang3: bensal = salah
+                                hi3: b64 = 0
+                                selagi hi3 < n_hapus {
+                                    eh_str: rangkaian = stdlarik::larik_ambil<b64>(etiket_hapus, hi3) sebagai rangkaian
+                                    jika stdrangkaian::erangkaian(eh_str, (*sl3)) == benar {
+                                        buang3 = benar
+                                    }
+                                    hi3 = hi3 + 1
+                                }
+                                jika buang3 == salah {
+                                    d_v3: <b64> = util::slot_pada(arr_v3, n_sisa3) sebagai <b64>
+                                    (*d_v3) = (*sv3)
+                                    d_l3: <rangkaian> = util::slot_pada(arr_l3, n_sisa3) sebagai <rangkaian>
+                                    (*d_l3) = (*sl3)
+                                    n_sisa3 = n_sisa3 + 1
+                                }
+                                ki3 = ki3 + 1
+                            }
+                            stdmemori::bebaskan((*inst3).arg_ids)
+                            stdmemori::bebaskan((*inst3).phi_labels)
+                            (*inst3).arg_ids = arr_v3
+                            (*inst3).phi_labels = arr_l3
+                            (*inst3).jumlah_arg = n_sisa3
+                        }
+                        ji3 = ji3 + 1
+                    }
+                }
+                bi3 = bi3 + 1
+            }
+        }
+
+        n_simpan: b64 = 0
+        arr_b_baru: <b8> = stdmemori::alokasi_nol((*f).kapasitas_blok * 8)
+        bi4: b64 = 0
+        selagi bi4 < n_b {
+            sb4: <b64> = util::slot_pada((*f).blok, bi4) sebagai <b64>
+            jika stdlarik::larik_ambil<b64>(terjangkau, bi4) != 0 || bi4 == 0 {
+                d_sb4: <b64> = util::slot_pada(arr_b_baru, n_simpan) sebagai <b64>
+                (*d_sb4) = (*sb4)
+                n_simpan = n_simpan + 1
+            }
+            bi4 = bi4 + 1
+        }
+        stdmemori::bebaskan((*f).blok)
+        (*f).blok = arr_b_baru
+        (*f).jumlah_blok = n_simpan
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+rahasia fs hinisir_opt_alloca_aman_promosi(f: <hinisir::HinisFungsi>, ptr_id: b64) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) {
+        kembalikan salah
+    }
+    jika ptr_id <= 0 {
+        kembalikan salah
+    }
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blok != (nihil sebagai <hinisir::HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blok).jumlah {
+                si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                    op: b64 = (*inst).op
+                    jika (*inst).hasil_id == ptr_id && op != hinisir::HIR_OP_ALLOCA {
+                        kembalikan salah
+                    }
+                    jika op != hinisir::HIR_OP_ALLOCA {
+
+                        jika (*inst).arg0 == ptr_id && op != hinisir::HIR_OP_LOAD {
+                            kembalikan salah
+                        }
+                        jika (*inst).arg1 == ptr_id && op != hinisir::HIR_OP_STORE {
+                            kembalikan salah
+                        }
+                        jika (*inst).jumlah_arg > 0 && (*inst).arg_ids != (nihil sebagai <b8>) {
+                            ai: b64 = 0
+                            selagi ai < (*inst).jumlah_arg {
+                                sa: <b64> = util::slot_pada((*inst).arg_ids, ai) sebagai <b64>
+                                jika (*sa) == ptr_id {
+                                    kembalikan salah
+                                }
+                                ai = ai + 1
+                            }
+                        }
+                        jika op == hinisir::HIR_OP_ASM_LINCAH && (*inst).asm_operan != (nihil sebagai <b8>) {
+                            n_asm: b64 = (*inst).jumlah_operan
+                            k_asm: b64 = 0
+                            selagi k_asm < n_asm {
+                                asm_op: <hinisir::HinisAsmOperan> = (((*inst).asm_operan sebagai b64) + k_asm * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+                                jika asm_op != (nihil sebagai <hinisir::HinisAsmOperan>) {
+                                    jika (*asm_op).vreg == ptr_id {
+                                        kembalikan salah
+                                    }
+                                }
+                                k_asm = k_asm + 1
+                            }
+                        }
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs hinisir_opt_mem2reg_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+
+    riskan {
+        bi: b64 = 0
+        selagi bi < (*f).jumlah_blok {
+            sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+            jika blok != (nihil sebagai <hinisir::HinisBlok>) {
+                ji: b64 = 0
+                selagi ji < (*blok).jumlah {
+                    si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                    inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                    jika inst != (nihil sebagai <hinisir::HinisInst>) && (*inst).op == hinisir::HIR_OP_ALLOCA {
+                        ptr_id: b64 = (*inst).hasil_id
+
+
+                        total_stores: b64 = 0
+                        single_store_val: b64 = 0
+
+                        slot_ditulis_asm: bensal = salah
+
+                        sbi: b64 = 0
+                        selagi sbi < (*f).jumlah_blok {
+                            sb_s: <b64> = util::slot_pada((*f).blok, sbi) sebagai <b64>
+                            blk_s: <hinisir::HinisBlok> = (*sb_s) sebagai <hinisir::HinisBlok>
+                            jika blk_s != (nihil sebagai <hinisir::HinisBlok>) {
+                                sji: b64 = 0
+                                selagi sji < (*blk_s).jumlah {
+                                    ssi: <b64> = util::slot_pada((*blk_s).inst, sji) sebagai <b64>
+                                    sinst: <hinisir::HinisInst> = (*ssi) sebagai <hinisir::HinisInst>
+                                    jika sinst != (nihil sebagai <hinisir::HinisInst>) {
+                                        jika (*sinst).op == hinisir::HIR_OP_STORE && (*sinst).arg1 == ptr_id {
+                                            total_stores = total_stores + 1
+                                            single_store_val = (*sinst).arg0
+                                        }
+                                        jika (*sinst).op == hinisir::HIR_OP_ASM_LINCAH && (*sinst).asm_operan != (nihil sebagai <b8>) && slot_ditulis_asm == salah {
+                                            n_asm2: b64 = (*sinst).jumlah_operan
+                                            k_asm2: b64 = 0
+                                            selagi k_asm2 < n_asm2 {
+                                                asm_op2: <hinisir::HinisAsmOperan> = (((*sinst).asm_operan sebagai b64) + k_asm2 * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+                                                jika asm_op2 != (nihil sebagai <hinisir::HinisAsmOperan>) {
+                                                    jika (*asm_op2).peran == hinisir::HINIS_ASM_KELUARAN && (*asm_op2).vreg == ptr_id {
+                                                        slot_ditulis_asm = benar
+                                                        k_asm2 = n_asm2
+                                                    }
+                                                }
+                                                k_asm2 = k_asm2 + 1
+                                            }
+                                        }
+                                    }
+                                    sji = sji + 1
+                                }
+                            }
+                            sbi = sbi + 1
+                        }
+
+                        jika slot_ditulis_asm == salah && total_stores == 1 && single_store_val != 0 && hinisir_opt_alloca_aman_promosi(f, ptr_id) {
+                            b_rep: b64 = 0
+                            selagi b_rep < (*f).jumlah_blok {
+                                sb_r: <b64> = util::slot_pada((*f).blok, b_rep) sebagai <b64>
+                                blk_r: <hinisir::HinisBlok> = (*sb_r) sebagai <hinisir::HinisBlok>
+                                jika blk_r != (nihil sebagai <hinisir::HinisBlok>) {
+                                    j_r: b64 = 0
+                                    selagi j_r < (*blk_r).jumlah {
+                                        si_r: <b64> = util::slot_pada((*blk_r).inst, j_r) sebagai <b64>
+                                        inst_r: <hinisir::HinisInst> = (*si_r) sebagai <hinisir::HinisInst>
+                                        jika inst_r != (nihil sebagai <hinisir::HinisInst>) {
+                                            jika (*inst_r).op == hinisir::HIR_OP_LOAD && (*inst_r).arg0 == ptr_id {
+                                                load_res_id: b64 = (*inst_r).hasil_id
+                                                b_all: b64 = 0
+                                                selagi b_all < (*f).jumlah_blok {
+                                                    sb_a: <b64> = util::slot_pada((*f).blok, b_all) sebagai <b64>
+                                                    blk_a: <hinisir::HinisBlok> = (*sb_a) sebagai <hinisir::HinisBlok>
+                                                    jika blk_a != (nihil sebagai <hinisir::HinisBlok>) {
+                                                        j_a: b64 = 0
+                                                        selagi j_a < (*blk_a).jumlah {
+                                                            si_a: <b64> = util::slot_pada((*blk_a).inst, j_a) sebagai <b64>
+                                                            inst_a: <hinisir::HinisInst> = (*si_a) sebagai <hinisir::HinisInst>
+                                                            jika inst_a != (nihil sebagai <hinisir::HinisInst>) {
+                                                                jika (*inst_a).arg0 == load_res_id {
+                                                                    (*inst_a).arg0 = single_store_val
+                                                                    ada_perubahan = benar
+                                                                }
+                                                                jika (*inst_a).arg1 == load_res_id {
+                                                                    (*inst_a).arg1 = single_store_val
+                                                                    ada_perubahan = benar
+                                                                }
+                                                            }
+                                                            j_a = j_a + 1
+                                                        }
+                                                    }
+                                                    b_all = b_all + 1
+                                                }
+                                            }
+                                        }
+                                        j_r = j_r + 1
+                                    }
+                                }
+                                b_rep = b_rep + 1
+                            }
+                        } lain jika slot_ditulis_asm == salah && total_stores > 1 && hinisir_opt_alloca_aman_promosi(f, ptr_id) {
+                            b_rep2: b64 = 0
+                            selagi b_rep2 < (*f).jumlah_blok {
+                                sb_r2: <b64> = util::slot_pada((*f).blok, b_rep2) sebagai <b64>
+                                blk_r2: <hinisir::HinisBlok> = (*sb_r2) sebagai <hinisir::HinisBlok>
+                                jika blk_r2 != (nihil sebagai <hinisir::HinisBlok>) {
+                                    j_r2: b64 = 0
+                                    selagi j_r2 < (*blk_r2).jumlah {
+                                        si_r2: <b64> = util::slot_pada((*blk_r2).inst, j_r2) sebagai <b64>
+                                        inst_r2: <hinisir::HinisInst> = (*si_r2) sebagai <hinisir::HinisInst>
+                                        jika inst_r2 != (nihil sebagai <hinisir::HinisInst>) {
+                                            jika (*inst_r2).op == hinisir::HIR_OP_LOAD && (*inst_r2).arg0 == ptr_id {
+                                                load_res_id2: b64 = (*inst_r2).hasil_id
+                                                store_val2: b64 = hinisir_opt_cari_store_blok(f, blk_r2, ptr_id, j_r2)
+                                                jika store_val2 != 0 {
+                                                    j_s2: b64 = j_r2 + 1
+                                                    selagi j_s2 < (*blk_r2).jumlah {
+                                                        si_s2: <b64> = util::slot_pada((*blk_r2).inst, j_s2) sebagai <b64>
+                                                        inst_s2: <hinisir::HinisInst> = (*si_s2) sebagai <hinisir::HinisInst>
+                                                        jika inst_s2 != (nihil sebagai <hinisir::HinisInst>) {
+                                                            jika (*inst_s2).op == hinisir::HIR_OP_STORE && (*inst_s2).arg1 == ptr_id {
+                                                                hentikan
+                                                            }
+                                                            jika (*inst_s2).arg0 == load_res_id2 {
+                                                                (*inst_s2).arg0 = store_val2
+                                                                ada_perubahan = benar
+                                                            }
+                                                            jika (*inst_s2).arg1 == load_res_id2 {
+                                                                (*inst_s2).arg1 = store_val2
+                                                                ada_perubahan = benar
+                                                            }
+                                                        }
+                                                        j_s2 = j_s2 + 1
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        j_r2 = j_r2 + 1
+                                    }
+                                }
+                                b_rep2 = b_rep2 + 1
+                            }
+                        }
+                    }
+                    ji = ji + 1
+                }
+            }
+            bi = bi + 1
+        }
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_loop_mem2reg_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    n_blok: b64 = 0
+    riskan { n_blok = (*f).jumlah_blok }
+    jika n_blok < 2 { kembalikan salah }
+
+    riskan {
+        bi: b64 = 0
+        selagi bi < n_blok {
+            sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+            jika blok != (nihil sebagai <hinisir::HinisBlok>) {
+                ji: b64 = 0
+                selagi ji < (*blok).jumlah {
+                    si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                    inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                    jika inst != (nihil sebagai <hinisir::HinisInst>) && (*inst).op == hinisir::HIR_OP_ALLOCA {
+                        ptr_id: b64 = (*inst).hasil_id
+
+
+                        store_cnt: b64 = 0
+                        st1_val: b64 = 0
+                        st1_blk: <hinisir::HinisBlok> = nihil sebagai <hinisir::HinisBlok>
+                        st2_val: b64 = 0
+                        st2_blk: <hinisir::HinisBlok> = nihil sebagai <hinisir::HinisBlok>
+
+                        loop_asm_tulis: bensal = salah
+
+                        sbi: b64 = 0
+                        selagi sbi < n_blok {
+                            s_sb: <b64> = util::slot_pada((*f).blok, sbi) sebagai <b64>
+                            b_s: <hinisir::HinisBlok> = (*s_sb) sebagai <hinisir::HinisBlok>
+                            jika b_s != (nihil sebagai <hinisir::HinisBlok>) {
+                                sji: b64 = 0
+                                selagi sji < (*b_s).jumlah {
+                                    s_si: <b64> = util::slot_pada((*b_s).inst, sji) sebagai <b64>
+                                    s_inst: <hinisir::HinisInst> = (*s_si) sebagai <hinisir::HinisInst>
+                                    jika s_inst != (nihil sebagai <hinisir::HinisInst>) && (*s_inst).op == hinisir::HIR_OP_STORE && (*s_inst).arg1 == ptr_id {
+                                        store_cnt = store_cnt + 1
+                                        jika store_cnt == 1 {
+                                            st1_val = (*s_inst).arg0
+                                            st1_blk = b_s
+                                        } lain jika store_cnt == 2 {
+                                            st2_val = (*s_inst).arg0
+                                            st2_blk = b_s
+                                        }
+                                    }
+                                    jika s_inst != (nihil sebagai <hinisir::HinisInst>) && (*s_inst).op == hinisir::HIR_OP_ASM_LINCAH && (*s_inst).asm_operan != (nihil sebagai <b8>) && loop_asm_tulis == salah {
+                                        n_asm3: b64 = (*s_inst).jumlah_operan
+                                        k_asm3: b64 = 0
+                                        selagi k_asm3 < n_asm3 {
+                                            asm_op3: <hinisir::HinisAsmOperan> = (((*s_inst).asm_operan sebagai b64) + k_asm3 * ukurandari(hinisir::HinisAsmOperan)) sebagai <hinisir::HinisAsmOperan>
+                                            jika asm_op3 != (nihil sebagai <hinisir::HinisAsmOperan>) {
+                                                jika (*asm_op3).peran == hinisir::HINIS_ASM_KELUARAN && (*asm_op3).vreg == ptr_id {
+                                                    loop_asm_tulis = benar
+                                                    k_asm3 = n_asm3
+                                                }
+                                            }
+                                            k_asm3 = k_asm3 + 1
+                                        }
+                                    }
+                                    sji = sji + 1
+                                }
+                            }
+                            sbi = sbi + 1
+                        }
+
+                        jika loop_asm_tulis == salah && store_cnt == 2 && st1_blk != (nihil sebagai <hinisir::HinisBlok>) && st2_blk != (nihil sebagai <hinisir::HinisBlok>) && st1_blk != st2_blk && hinisir_opt_alloca_aman_promosi(f, ptr_id) {
+                            b_head: <hinisir::HinisBlok> = nihil sebagai <hinisir::HinisBlok>
+                            b_latch: <hinisir::HinisBlok> = st2_blk
+                            jika (*st2_blk).jumlah > 0 {
+                                last_s2: <b64> = util::slot_pada((*st2_blk).inst, (*st2_blk).jumlah - 1) sebagai <b64>
+                                last_inst2: <hinisir::HinisInst> = (*last_s2) sebagai <hinisir::HinisInst>
+                                jika last_inst2 != (nihil sebagai <hinisir::HinisInst>) && (*last_inst2).op == hinisir::HIR_OP_BR {
+                                    b_head = hinisir::hinisir_cari_blok(f, (*last_inst2).nama_kal)
+                                } lain jika last_inst2 != (nihil sebagai <hinisir::HinisInst>) && (*last_inst2).op == hinisir::HIR_OP_CBR {
+                                    t_arm: b64 = 0
+                                    selagi t_arm < 2 {
+                                        t_lab: rangkaian = ""
+                                        riskan {
+                                            jika t_arm == 0 {
+                                                t_lab = (*last_inst2).target0
+                                            } lainnya {
+                                                t_lab = (*last_inst2).target1
+                                            }
+                                        }
+                                        jika t_lab.panjang() > 0 {
+                                            jika stdrangkaian::erangkaian(t_lab, (*st2_blk).etiket) {
+                                                b_head = st2_blk
+                                                b_latch = st2_blk
+                                                t_arm = 2
+                                            } lainnya {
+                                                b_calon: <hinisir::HinisBlok> = hinisir::hinisir_cari_blok(f, t_lab)
+                                                jika b_calon != (nihil sebagai <hinisir::HinisBlok>) && (*b_calon).jumlah > 0 {
+                                                    lc_si: <b64> = util::slot_pada((*b_calon).inst, (*b_calon).jumlah - 1) sebagai <b64>
+                                                    lc_inst: <hinisir::HinisInst> = (*lc_si) sebagai <hinisir::HinisInst>
+                                                    jika lc_inst != (nihil sebagai <hinisir::HinisInst>) && (*lc_inst).op == hinisir::HIR_OP_BR && stdrangkaian::erangkaian((*lc_inst).nama_kal, (*st2_blk).etiket) {
+                                                        b_head = st2_blk
+                                                        b_latch = b_calon
+                                                        t_arm = 2
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        t_arm = t_arm + 1
+                                    }
+                                }
+                            }
+
+                            b_preheader: <hinisir::HinisBlok> = st1_blk
+                            pre_ketemu: bensal = salah
+                            jika b_head != (nihil sebagai <hinisir::HinisBlok>) {
+                                pbi: b64 = 0
+                                selagi pbi < n_blok {
+                                    s_pb: <b64> = util::slot_pada((*f).blok, pbi) sebagai <b64>
+                                    b_p: <hinisir::HinisBlok> = (*s_pb) sebagai <b64>
+                                    jika b_p != (nihil sebagai <hinisir::HinisBlok>) && b_p != st2_blk && b_p != b_latch && pre_ketemu == salah && (*b_p).jumlah > 0 {
+                                        l_si: <b64> = util::slot_pada((*b_p).inst, (*b_p).jumlah - 1) sebagai <b64>
+                                        l_inst: <hinisir::HinisInst> = (*l_si) sebagai <hinisir::HinisInst>
+                                        jika l_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                            jika (*l_inst).op == hinisir::HIR_OP_BR && stdrangkaian::erangkaian((*l_inst).nama_kal, (*b_head).etiket) {
+                                                b_preheader = b_p
+                                                pre_ketemu = benar
+                                            } lain jika (*l_inst).op == hinisir::HIR_OP_CBR {
+                                                jika stdrangkaian::erangkaian((*l_inst).target0, (*b_head).etiket) || stdrangkaian::erangkaian((*l_inst).target1, (*b_head).etiket) {
+                                                    b_preheader = b_p
+                                                    pre_ketemu = benar
+                                                }
+                                            }
+                                        }
+                                    }
+                                    pbi = pbi + 1
+                                }
+                            }
+
+                            jika b_head != (nihil sebagai <hinisir::HinisBlok>) && b_preheader == st1_blk && st1_val > 0 && st2_val > 0 {
+                                phi_inst: <hinisir::HinisInst> = hinisir::hinisir_inst_baru()
+                                (*phi_inst).op = hinisir::HIR_OP_PHI
+                                (*phi_inst).tipe = hinisir::HINIS_TIPE_I64
+                                (*phi_inst).jumlah_arg = 2
+                                (*phi_inst).arg_ids = stdmemori::alokasi_nol(16)
+                                (*phi_inst).phi_labels = stdmemori::alokasi_nol(16)
+
+                                s_a0: <b64> = util::slot_pada((*phi_inst).arg_ids, 0) sebagai <b64>
+                                (*s_a0) = st1_val
+                                s_a1: <b64> = util::slot_pada((*phi_inst).arg_ids, 1) sebagai <b64>
+                                (*s_a1) = st2_val
+
+                                s_l0: <b64> = util::slot_pada((*phi_inst).phi_labels, 0) sebagai <b64>
+                                (*s_l0) = stdrangkaian::salin_rangkaian((*b_preheader).etiket) sebagai b64
+                                s_l1: <b64> = util::slot_pada((*phi_inst).phi_labels, 1) sebagai <b64>
+                                (*s_l1) = stdrangkaian::salin_rangkaian((*b_latch).etiket) sebagai b64
+
+                                phi_vreg: b64 = (*f).id_berikut
+                                (*f).id_berikut = (*f).id_berikut + 1
+                                (*phi_inst).hasil_id = phi_vreg
+
+                                n_old_hb: b64 = (*b_head).jumlah
+                                arr_hb: <b8> = stdmemori::alokasi_nol((n_old_hb + 4) * 8)
+                                s_phi_slot: <b64> = util::slot_pada(arr_hb, 0) sebagai <b64>
+                                (*s_phi_slot) = phi_inst sebagai b64
+                                jika (*b_head).inst != (nihil sebagai <b8>) && n_old_hb > 0 {
+                                    stdmemori::salin_memori(util::slot_pada(arr_hb, 1), (*b_head).inst, n_old_hb * 8)
+                                }
+                                stdmemori::bebaskan((*b_head).inst)
+                                (*b_head).inst = arr_hb
+                                (*b_head).jumlah = n_old_hb + 1
+                                (*b_head).kapasitas = n_old_hb + 4
+
+                                rbi: b64 = 0
+                                selagi rbi < n_blok {
+                                    s_rb: <b64> = util::slot_pada((*f).blok, rbi) sebagai <b64>
+                                    r_blk: <hinisir::HinisBlok> = (*s_rb) sebagai <hinisir::HinisBlok>
+                                    jika r_blk == b_head || r_blk == st2_blk {
+                                        rji: b64 = 0
+                                        selagi rji < (*r_blk).jumlah {
+                                            s_ri: <b64> = util::slot_pada((*r_blk).inst, rji) sebagai <b64>
+                                            r_inst: <hinisir::HinisInst> = (*s_ri) sebagai <hinisir::HinisInst>
+                                            jika r_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                                jika (*r_inst).op == hinisir::HIR_OP_LOAD && (*r_inst).arg0 == ptr_id {
+                                                    load_dst: b64 = (*r_inst).hasil_id
+                                                    ubi: b64 = 0
+                                                    selagi ubi < n_blok {
+                                                        s_ub: <b64> = util::slot_pada((*f).blok, ubi) sebagai <b64>
+                                                        u_blk: <hinisir::HinisBlok> = (*s_ub) sebagai <hinisir::HinisBlok>
+                                                        jika u_blk == b_head || u_blk == st2_blk {
+                                                            uji: b64 = 0
+                                                            selagi uji < (*u_blk).jumlah {
+                                                                s_ui: <b64> = util::slot_pada((*u_blk).inst, uji) sebagai <b64>
+                                                                u_inst: <hinisir::HinisInst> = (*s_ui) sebagai <hinisir::HinisInst>
+                                                                jika u_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                                                    jika (*u_inst).arg0 == load_dst {
+                                                                        (*u_inst).arg0 = phi_vreg
+                                                                    }
+                                                                    jika (*u_inst).arg1 == load_dst {
+                                                                        (*u_inst).arg1 = phi_vreg
+                                                                    }
+                                                                }
+                                                                uji = uji + 1
+                                                            }
+                                                        }
+                                                        ubi = ubi + 1
+                                                    }
+                                                }
+                                            }
+                                            rji = rji + 1
+                                        }
+                                    }
+                                    rbi = rbi + 1
+                                }
+                                ada_perubahan = benar
+                            }
+                        }
+                    }
+                    ji = ji + 1
+                }
+            }
+            bi = bi + 1
+        }
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_copyprop_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    MAKS_VAL: b64 = 0
+    riskan { MAKS_VAL = (*f).id_berikut + 64 }
+    jika MAKS_VAL < 64 { MAKS_VAL = 64 }
+
+    copy_map: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(MAKS_VAL)
+
+    riskan {
+        vi: b64 = 0
+        selagi vi < MAKS_VAL {
+            stdlarik::larik_set<b64>(copy_map, vi, vi)
+            vi = vi + 1
+        }
+
+        bi: b64 = 0
+        selagi bi < (*f).jumlah_blok {
+            sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+            jika blok != (nihil sebagai <hinisir::HinisBlok>) {
+                ji: b64 = 0
+                selagi ji < (*blok).jumlah {
+                    si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                    inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                    jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                        op: b64 = (*inst).op
+                        hid: b64 = (*inst).hasil_id
+                        jika op == hinisir::HIR_OP_PHI && (*inst).jumlah_arg == 1 {
+                            arg_s: <b64> = util::slot_pada((*inst).arg_ids, 0) sebagai <b64>
+                            src_id: b64 = (*arg_s)
+                            jika hid < MAKS_VAL && src_id < MAKS_VAL && src_id != 0 {
+                                root: b64 = src_id
+                                loop_cari: bensal = benar
+                                selagi root < MAKS_VAL && loop_cari == benar {
+                                    jika stdlarik::larik_ambil<b64>(copy_map, root) == root {
+                                        loop_cari = salah
+                                    } lainnya {
+                                        root = stdlarik::larik_ambil<b64>(copy_map, root)
+                                    }
+                                }
+                                stdlarik::larik_set<b64>(copy_map, hid, root)
+                            }
+                        }
+                    }
+                    ji = ji + 1
+                }
+            }
+            bi = bi + 1
+        }
+
+        bi = 0
+        selagi bi < (*f).jumlah_blok {
+            sb2: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok2: <hinisir::HinisBlok> = (*sb2) sebagai <hinisir::HinisBlok>
+            jika blok2 != (nihil sebagai <hinisir::HinisBlok>) {
+                ji2: b64 = 0
+                selagi ji2 < (*blok2).jumlah {
+                    si2: <b64> = util::slot_pada((*blok2).inst, ji2) sebagai <b64>
+                    inst2: <hinisir::HinisInst> = (*si2) sebagai <hinisir::HinisInst>
+                    jika inst2 != (nihil sebagai <hinisir::HinisInst>) {
+                        a0: b64 = (*inst2).arg0
+                        jika a0 > 0 && a0 < MAKS_VAL {
+                            jika stdlarik::larik_ambil<b64>(copy_map, a0) != a0 {
+                                (*inst2).arg0 = stdlarik::larik_ambil<b64>(copy_map, a0)
+                                ada_perubahan = benar
+                            }
+                        }
+                        a1: b64 = (*inst2).arg1
+                        jika a1 > 0 && a1 < MAKS_VAL {
+                            jika stdlarik::larik_ambil<b64>(copy_map, a1) != a1 {
+                                (*inst2).arg1 = stdlarik::larik_ambil<b64>(copy_map, a1)
+                                ada_perubahan = benar
+                            }
+                        }
+                        jika (*inst2).jumlah_arg > 0 && (*inst2).arg_ids != (nihil sebagai <b8>) {
+                            ai: b64 = 0
+                            selagi ai < (*inst2).jumlah_arg {
+                                sa: <b64> = util::slot_pada((*inst2).arg_ids, ai) sebagai <b64>
+                                aid: b64 = (*sa)
+                                jika aid > 0 && aid < MAKS_VAL {
+                                    jika stdlarik::larik_ambil<b64>(copy_map, aid) != aid {
+                                        (*sa) = stdlarik::larik_ambil<b64>(copy_map, aid)
+                                        ada_perubahan = benar
+                                    }
+                                }
+                                ai = ai + 1
+                            }
+                        }
+                    }
+                    ji2 = ji2 + 1
+                }
+            }
+            bi = bi + 1
+        }
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_local_cse_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    MAKS_VAL: b64 = 0
+    riskan { MAKS_VAL = (*f).id_berikut + 64 }
+    jika MAKS_VAL < 64 { MAKS_VAL = 64 }
+
+    alias_map: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(MAKS_VAL)
+
+    riskan {
+        bi: b64 = 0
+        selagi bi < (*f).jumlah_blok {
+            sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+            jika blok != (nihil sebagai <hinisir::HinisBlok>) {
+                n_inst: b64 = (*blok).jumlah
+                ji: b64 = 0
+                selagi ji < n_inst {
+                    si: <b64> = util::slot_pada((*blok).inst, ji) sebagai <b64>
+                    inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                    jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                        op: b64 = (*inst).op
+                        apakah_murni: bensal = salah
+                        jika op == hinisir::HIR_OP_ADD || op == hinisir::HIR_OP_SUB ||
+                                op == hinisir::HIR_OP_MUL || op == hinisir::HIR_OP_DIV ||
+                                op == hinisir::HIR_OP_MOD || op == hinisir::HIR_OP_AND ||
+                                op == hinisir::HIR_OP_OR  || op == hinisir::HIR_OP_XOR ||
+                                op == hinisir::HIR_OP_SHL || op == hinisir::HIR_OP_SHR ||
+                                op == hinisir::HIR_OP_SAR || op == hinisir::HIR_OP_CMP ||
+                                op == hinisir::HIR_OP_ADDR_OF {
+                            apakah_murni = benar
+                        }
+
+                        jika apakah_murni {
+                            a0: b64 = (*inst).arg0
+                            a1: b64 = (*inst).arg1
+                            pred: b64 = (*inst).pred
+                            hid: b64 = (*inst).hasil_id
+
+                            ki: b64 = 0
+                            cocok_ditemukan: bensal = salah
+                            selagi ki < ji && cocok_ditemukan == salah {
+                                ski: <b64> = util::slot_pada((*blok).inst, ki) sebagai <b64>
+                                prev_inst: <hinisir::HinisInst> = (*ski) sebagai <hinisir::HinisInst>
+                                jika prev_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                    jika (*prev_inst).op == op {
+                                        pa0: b64 = (*prev_inst).arg0
+                                        pa1: b64 = (*prev_inst).arg1
+                                        ppred: b64 = (*prev_inst).pred
+                                        cocok: bensal = salah
+                                        jika a0 == pa0 && a1 == pa1 && pred == ppred {
+                                            cocok = benar
+                                        }
+                                        jika cocok == salah {
+                                            jika op == hinisir::HIR_OP_ADD || op == hinisir::HIR_OP_MUL ||
+                                                 op == hinisir::HIR_OP_AND || op == hinisir::HIR_OP_OR ||
+                                                 op == hinisir::HIR_OP_XOR ||
+                                                 op == hinisir::HIR_OP_CMP {
+                                                jika a0 == pa1 && a1 == pa0 {
+                                                    jika op != hinisir::HIR_OP_CMP || pred == hinisir::HINIS_PRED_EQ || pred == hinisir::HINIS_PRED_NE {
+                                                        cocok = benar
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        jika cocok == benar {
+                                            prev_hid: b64 = (*prev_inst).hasil_id
+                                            jika hid > 0 && hid < MAKS_VAL && prev_hid > 0 {
+                                                stdlarik::larik_set<b64>(alias_map, hid, prev_hid)
+                                                ada_perubahan = benar
+                                                cocok_ditemukan = benar
+                                            }
+                                        }
+                                    }
+                                }
+                                ki = ki + 1
+                            }
+
+                            jika cocok_ditemukan == salah && bi > 0 {
+                                pbi: b64 = 0
+                                selagi pbi < bi && cocok_ditemukan == salah {
+                                    spb: <b64> = util::slot_pada((*f).blok, pbi) sebagai <b64>
+                                    pblk: <hinisir::HinisBlok> = (*spb) sebagai <hinisir::HinisBlok>
+                                    jika pblk != (nihil sebagai <hinisir::HinisBlok>) {
+                                        pj_last: b64 = (*pblk).jumlah
+                                        jika pj_last > 0 {
+                                            slast: <b64> = util::slot_pada((*pblk).inst, pj_last - 1) sebagai <b64>
+                                            ilast: <hinisir::HinisInst> = (*slast) sebagai <hinisir::HinisInst>
+                                            jika ilast != (nihil sebagai <hinisir::HinisInst>) && (*ilast).op == hinisir::HIR_OP_BR {
+                                                jika stdrangkaian::erangkaian((*ilast).nama_kal, (*blok).etiket) == benar {
+                                                    g_ki: b64 = 0
+                                                    selagi g_ki < (*pblk).jumlah && cocok_ditemukan == salah {
+                                                        sgki: <b64> = util::slot_pada((*pblk).inst, g_ki) sebagai <b64>
+                                                        g_prev: <hinisir::HinisInst> = (*sgki) sebagai <hinisir::HinisInst>
+                                                        jika g_prev != (nihil sebagai <hinisir::HinisInst>) && (*g_prev).op == op {
+                                                            g_pa0: b64 = (*g_prev).arg0
+                                                            g_pa1: b64 = (*g_prev).arg1
+                                                            g_ppred: b64 = (*g_prev).pred
+                                                            g_cocok: bensal = salah
+                                                            jika a0 == g_pa0 && a1 == g_pa1 && pred == g_ppred {
+                                                                g_cocok = benar
+                                                            }
+                                                            jika g_cocok == salah {
+                                                                jika op == hinisir::HIR_OP_ADD || op == hinisir::HIR_OP_MUL ||
+                                                                     op == hinisir::HIR_OP_AND || op == hinisir::HIR_OP_OR ||
+                                                                     op == hinisir::HIR_OP_XOR ||
+                                                                     op == hinisir::HIR_OP_CMP {
+                                                                    jika a0 == g_pa1 && a1 == g_pa0 {
+                                                                        jika op != hinisir::HIR_OP_CMP || pred == hinisir::HINIS_PRED_EQ || pred == hinisir::HINIS_PRED_NE {
+                                                                            g_cocok = benar
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            jika g_cocok == benar {
+                                                                g_prev_hid: b64 = (*g_prev).hasil_id
+                                                                jika hid > 0 && hid < MAKS_VAL && g_prev_hid > 0 {
+                                                                    stdlarik::larik_set<b64>(alias_map, hid, g_prev_hid)
+                                                                    ada_perubahan = benar
+                                                                    cocok_ditemukan = benar
+                                                                }
+                                                            }
+                                                        }
+                                                        g_ki = g_ki + 1
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    pbi = pbi + 1
+                                }
+                            }
+                        }
+                    }
+                    ji = ji + 1
+                }
+            }
+            bi = bi + 1
+        }
+
+        jika ada_perubahan {
+            bi = 0
+            selagi bi < (*f).jumlah_blok {
+                sb3: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+                blok3: <hinisir::HinisBlok> = (*sb3) sebagai <hinisir::HinisBlok>
+                jika blok3 != (nihil sebagai <hinisir::HinisBlok>) {
+                    ji3: b64 = 0
+                    selagi ji3 < (*blok3).jumlah {
+                        si3: <b64> = util::slot_pada((*blok3).inst, ji3) sebagai <b64>
+                        inst3: <hinisir::HinisInst> = (*si3) sebagai <hinisir::HinisInst>
+                        jika inst3 != (nihil sebagai <hinisir::HinisInst>) {
+                            a0: b64 = (*inst3).arg0
+                            jika a0 > 0 && a0 < MAKS_VAL {
+                                jika stdlarik::larik_ambil<b64>(alias_map, a0) != 0 {
+                                    (*inst3).arg0 = stdlarik::larik_ambil<b64>(alias_map, a0)
+                                }
+                            }
+                            a1: b64 = (*inst3).arg1
+                            jika a1 > 0 && a1 < MAKS_VAL {
+                                jika stdlarik::larik_ambil<b64>(alias_map, a1) != 0 {
+                                    (*inst3).arg1 = stdlarik::larik_ambil<b64>(alias_map, a1)
+                                }
+                            }
+                            jika (*inst3).jumlah_arg > 0 && (*inst3).arg_ids != (nihil sebagai <b8>) {
+                                ai: b64 = 0
+                                selagi ai < (*inst3).jumlah_arg {
+                                    sa: <b64> = util::slot_pada((*inst3).arg_ids, ai) sebagai <b64>
+                                    aid: b64 = (*sa)
+                                    jika aid > 0 && aid < MAKS_VAL {
+                                        jika stdlarik::larik_ambil<b64>(alias_map, aid) != 0 {
+                                            (*sa) = stdlarik::larik_ambil<b64>(alias_map, aid)
+                                        }
+                                    }
+                                    ai = ai + 1
+                                }
+                            }
+                        }
+                        ji3 = ji3 + 1
+                    }
+                }
+                bi = bi + 1
+            }
+        }
+
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_block_fusion_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    riskan {
+        n_b: b64 = (*f).jumlah_blok
+        jika n_b <= 1 { kembalikan salah }
+
+        pred_cnt: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(n_b)
+        bi: b64 = 0
+        selagi bi < n_b {
+            sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+            blok: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+            jika blok != (nihil sebagai <hinisir::HinisBlok>) && (*blok).jumlah > 0 {
+                last_idx: b64 = (*blok).jumlah - 1
+                si: <b64> = util::slot_pada((*blok).inst, last_idx) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                    op: b64 = (*inst).op
+                    jika op == hinisir::HIR_OP_BR {
+                        b_t: <hinisir::HinisBlok> = hinisir::hinisir_cari_blok(f, (*inst).nama_kal)
+                        jika b_t != (nihil sebagai <hinisir::HinisBlok>) {
+                            k: b64 = 0
+                            selagi k < n_b {
+                                sbk: <b64> = util::slot_pada((*f).blok, k) sebagai <b64>
+                                jika (*sbk) == (b_t sebagai b64) {
+                                    stdlarik::larik_set<b64>(pred_cnt, k, stdlarik::larik_ambil<b64>(pred_cnt, k) + 1)
+                                }
+                                k = k + 1
+                            }
+                        }
+                    } lain jika op == hinisir::HIR_OP_CBR {
+                        b_t0: <hinisir::HinisBlok> = hinisir::hinisir_cari_blok(f, (*inst).target0)
+                        b_t1: <hinisir::HinisBlok> = hinisir::hinisir_cari_blok(f, (*inst).target1)
+                        k2: b64 = 0
+                        selagi k2 < n_b {
+                            sbk2: <b64> = util::slot_pada((*f).blok, k2) sebagai <b64>
+                            jika (*sbk2) == (b_t0 sebagai b64) || (*sbk2) == (b_t1 sebagai b64) {
+                                stdlarik::larik_set<b64>(pred_cnt, k2, stdlarik::larik_ambil<b64>(pred_cnt, k2) + 1)
+                            }
+                            k2 = k2 + 1
+                        }
+                    }
+                }
+            }
+            bi = bi + 1
+        }
+
+        ai: b64 = 0
+        selagi ai < n_b {
+            sba: <b64> = util::slot_pada((*f).blok, ai) sebagai <b64>
+            blok_a: <hinisir::HinisBlok> = (*sba) sebagai <hinisir::HinisBlok>
+            jika blok_a != (nihil sebagai <hinisir::HinisBlok>) && (*blok_a).jumlah > 0 {
+                last_a: b64 = (*blok_a).jumlah - 1
+                si_a: <b64> = util::slot_pada((*blok_a).inst, last_a) sebagai <b64>
+                inst_a: <hinisir::HinisInst> = (*si_a) sebagai <hinisir::HinisInst>
+                jika inst_a != (nihil sebagai <hinisir::HinisInst>) && (*inst_a).op == hinisir::HIR_OP_BR {
+                    target_nm: rangkaian = (*inst_a).nama_kal
+                    idx_b: b64 = 0
+                    b_ditemukan: bensal = salah
+                    selagi idx_b < n_b && b_ditemukan == salah {
+                        sbb: <b64> = util::slot_pada((*f).blok, idx_b) sebagai <b64>
+                        blok_b: <hinisir::HinisBlok> = (*sbb) sebagai <hinisir::HinisBlok>
+                        jika blok_b != (nihil sebagai <hinisir::HinisBlok>) {
+                            jika stdrangkaian::erangkaian((*blok_b).etiket, target_nm) == benar {
+                                b_ditemukan = benar
+                            }
+                        }
+                        jika b_ditemukan == salah {
+                            idx_b = idx_b + 1
+                        }
+                    }
+
+                    jika b_ditemukan == benar && idx_b > 0 && idx_b != ai {
+                        jika stdlarik::larik_ambil<b64>(pred_cnt, idx_b) == 1 {
+                            sbb2: <b64> = util::slot_pada((*f).blok, idx_b) sebagai <b64>
+                            blok_b2: <hinisir::HinisBlok> = (*sbb2) sebagai <hinisir::HinisBlok>
+                            jika blok_b2 != (nihil sebagai <hinisir::HinisBlok>) {
+                                b_etiket: rangkaian = (*blok_b2).etiket
+                                a_etiket: rangkaian = (*blok_a).etiket
+
+                                si_blk: b64 = 0
+                                selagi si_blk < n_b {
+                                    s_other: <b64> = util::slot_pada((*f).blok, si_blk) sebagai <b64>
+                                    blk_o: <hinisir::HinisBlok> = (*s_other) sebagai <hinisir::HinisBlok>
+                                    jika blk_o != (nihil sebagai <hinisir::HinisBlok>) {
+                                        ji_o: b64 = 0
+                                        selagi ji_o < (*blk_o).jumlah {
+                                            si_o: <b64> = util::slot_pada((*blk_o).inst, ji_o) sebagai <b64>
+                                            inst_o: <hinisir::HinisInst> = (*si_o) sebagai <hinisir::HinisInst>
+                                            jika inst_o != (nihil sebagai <hinisir::HinisInst>) && (*inst_o).op == hinisir::HIR_OP_PHI {
+                                                jika (*inst_o).phi_labels != (nihil sebagai <b8>) {
+                                                    pi: b64 = 0
+                                                    selagi pi < (*inst_o).jumlah_arg {
+                                                        spl: <b64> = util::slot_pada((*inst_o).phi_labels, pi) sebagai <b64>
+                                                        lbl_str: rangkaian = (*spl) sebagai rangkaian
+                                                        jika stdrangkaian::erangkaian(lbl_str, b_etiket) == benar {
+                                                            (*spl) = stdrangkaian::salin_rangkaian(a_etiket) sebagai b64
+                                                        }
+                                                        pi = pi + 1
+                                                    }
+                                                }
+                                            }
+                                            ji_o = ji_o + 1
+                                        }
+                                    }
+                                    si_blk = si_blk + 1
+                                }
+
+                                (*blok_a).jumlah = (*blok_a).jumlah - 1
+
+                                n_a_inst: b64 = (*blok_a).jumlah
+                                n_b_inst: b64 = (*blok_b2).jumlah
+                                tot: b64 = n_a_inst + n_b_inst
+                                kap_baru: b64 = tot + 16
+                                arr_g: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+
+                                jika (*blok_a).inst != (nihil sebagai <b8>) && n_a_inst > 0 {
+                                    stdmemori::salin_memori(arr_g, (*blok_a).inst, n_a_inst * 8)
+                                }
+                                jika (*blok_b2).inst != (nihil sebagai <b8>) && n_b_inst > 0 {
+                                    stdmemori::salin_memori(util::slot_pada(arr_g, n_a_inst), (*blok_b2).inst, n_b_inst * 8)
+                                }
+
+                                stdmemori::bebaskan((*blok_a).inst)
+                                (*blok_a).inst = arr_g
+                                (*blok_a).jumlah = tot
+                                (*blok_a).kapasitas = kap_baru
+
+                                (*blok_b2).jumlah = 0
+                                ada_perubahan = benar
+                            }
+                        }
+                    }
+                }
+            }
+            ai = ai + 1
+        }
+    }
+
+    jika ada_perubahan == benar {
+        hinisir_opt_simplifycfg_fungsi(f)
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_inlining_modul(m: <hinisir::HinisModul>) := bensal {
+    jika m == (nihil sebagai <hinisir::HinisModul>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    n_fn: b64 = (*m).jumlah_fungsi
+    jika n_fn <= 1 { kembalikan salah }
+
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada((*m).fungsi, fi) sebagai <b64>
+        caller: <hinisir::HinisFungsi> = (*slot_f) sebagai <hinisir::HinisFungsi>
+        jika caller != (nihil sebagai <hinisir::HinisFungsi>) {
+            bi: b64 = 0
+            selagi bi < (*caller).jumlah_blok {
+                slot_b: <b64> = util::slot_pada((*caller).blok, bi) sebagai <b64>
+                blk: <hinisir::HinisBlok> = (*slot_b) sebagai <hinisir::HinisBlok>
+                jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+                    ji: b64 = 0
+                    selagi ji < (*blk).jumlah {
+                        slot_i: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                        inst: <hinisir::HinisInst> = (*slot_i) sebagai <hinisir::HinisInst>
+                        jika inst != (nihil sebagai <hinisir::HinisInst>) && (*inst).op == hinisir::HIR_OP_CALL {
+                            callee_name: rangkaian = (*inst).nama_kal
+                            callee: <hinisir::HinisFungsi> = hinisir::hinisir_cari_fungsi(m, callee_name)
+
+                            boleh_inline: bensal = salah
+                            jika callee != (nihil sebagai <hinisir::HinisFungsi>) && callee != caller {
+                                jika (*callee).jumlah_blok == 1 {
+                                    sb0: <b64> = util::slot_pada((*callee).blok, 0) sebagai <b64>
+                                    cb0: <hinisir::HinisBlok> = (*sb0) sebagai <hinisir::HinisBlok>
+                                    jika cb0 != (nihil sebagai <hinisir::HinisBlok>) {
+                                        n_cinst: b64 = (*cb0).jumlah
+                                        jika n_cinst >= 1 && n_cinst <= 8 {
+                                            last_c: <b64> = util::slot_pada((*cb0).inst, n_cinst - 1) sebagai <b64>
+                                            l_inst: <hinisir::HinisInst> = (*last_c) sebagai <hinisir::HinisInst>
+                                            jika l_inst != (nihil sebagai <hinisir::HinisInst>) && (*l_inst).op == hinisir::HIR_OP_RET {
+                                                aman: bensal = benar
+                                                ci: b64 = 0
+                                                selagi ci < n_cinst - 1 && aman == benar {
+                                                    sci: <b64> = util::slot_pada((*cb0).inst, ci) sebagai <b64>
+                                                    c_inst: <hinisir::HinisInst> = (*sci) sebagai <hinisir::HinisInst>
+                                                    jika c_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                                        cop: b64 = (*c_inst).op
+                                                        jika cop == hinisir::HIR_OP_ALLOCA || cop == hinisir::HIR_OP_CALL ||
+                                                             cop == hinisir::HIR_OP_GLOBAL_ADDR || cop == hinisir::HIR_OP_BR ||
+                                                             cop == hinisir::HIR_OP_CBR || cop == hinisir::HIR_OP_PHI {
+                                                            aman = salah
+                                                        }
+                                                    }
+                                                    ci = ci + 1
+                                                }
+                                                jika aman == benar && (*inst).jumlah_arg == (*callee).jumlah_param {
+                                                    boleh_inline = benar
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            jika boleh_inline == benar {
+                                sb0_c: <b64> = util::slot_pada((*callee).blok, 0) sebagai <b64>
+                                cb0_c: <hinisir::HinisBlok> = (*sb0_c) sebagai <hinisir::HinisBlok>
+                                n_cinst_c: b64 = (*cb0_c).jumlah
+                                MAKS_C_VAL: b64 = (*callee).id_berikut + 64
+                                jika MAKS_C_VAL < 4096 { MAKS_C_VAL = 4096 }
+                                vreg_map: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(MAKS_C_VAL)
+
+                                pi: b64 = 0
+                                selagi pi < (*callee).jumlah_param {
+                                    sp_id: <b64> = util::slot_pada((*callee).param_id, pi) sebagai <b64>
+                                    s_arg: <b64> = util::slot_pada((*inst).arg_ids, pi) sebagai <b64>
+                                    pid: b64 = (*sp_id)
+                                    aid: b64 = (*s_arg)
+                                    jika pid < MAKS_C_VAL {
+                                        stdlarik::larik_set<b64>(vreg_map, pid, aid)
+                                    }
+                                    pi = pi + 1
+                                }
+
+                                n_inline_inst: b64 = n_cinst_c - 1
+                                kap_baru: b64 = (*blk).jumlah + n_inline_inst + 16
+                                arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+                                pos: b64 = 0
+
+                                jika (*blk).inst != (nihil sebagai <b8>) && ji > 0 {
+                                    stdmemori::salin_memori(arr_baru, (*blk).inst, ji * 8)
+                                    pos = ji
+                                }
+
+                                k_in: b64 = 0
+                                selagi k_in < n_inline_inst {
+                                    src_ci: <b64> = util::slot_pada((*cb0_c).inst, k_in) sebagai <b64>
+                                    orig_inst: <hinisir::HinisInst> = (*src_ci) sebagai <hinisir::HinisInst>
+                                    jika orig_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                        cloned: <hinisir::HinisInst> = hinisir::hinisir_inst_baru()
+                                        (*cloned).op = (*orig_inst).op
+                                        (*cloned).tipe = (*orig_inst).tipe
+                                        (*cloned).imm = (*orig_inst).imm
+                                        (*cloned).pred = (*orig_inst).pred
+                                        (*cloned).nama_kal = (*orig_inst).nama_kal
+                                        (*cloned).baris = (*inst).baris
+
+                                        orig_hid: b64 = (*orig_inst).hasil_id
+                                        new_hid: b64 = (*caller).id_berikut
+                                        (*caller).id_berikut = (*caller).id_berikut + 1
+                                        (*cloned).hasil_id = new_hid
+                                        jika orig_hid < MAKS_C_VAL {
+                                            stdlarik::larik_set<b64>(vreg_map, orig_hid, new_hid)
+                                        }
+
+                                        a0_orig: b64 = (*orig_inst).arg0
+                                        jika a0_orig < MAKS_C_VAL {
+                                            jika stdlarik::larik_ambil<b64>(vreg_map, a0_orig) != 0 {
+                                                (*cloned).arg0 = stdlarik::larik_ambil<b64>(vreg_map, a0_orig)
+                                            } lainnya {
+                                                (*cloned).arg0 = a0_orig
+                                            }
+                                        } lainnya {
+                                            (*cloned).arg0 = a0_orig
+                                        }
+
+                                        a1_orig: b64 = (*orig_inst).arg1
+                                        jika a1_orig < MAKS_C_VAL {
+                                            jika stdlarik::larik_ambil<b64>(vreg_map, a1_orig) != 0 {
+                                                (*cloned).arg1 = stdlarik::larik_ambil<b64>(vreg_map, a1_orig)
+                                            } lainnya {
+                                                (*cloned).arg1 = a1_orig
+                                            }
+                                        } lainnya {
+                                            (*cloned).arg1 = a1_orig
+                                        }
+
+                                        dst_ci: <b64> = util::slot_pada(arr_baru, pos) sebagai <b64>
+                                        (*dst_ci) = cloned sebagai b64
+                                        pos = pos + 1
+                                    }
+                                    k_in = k_in + 1
+                                }
+
+                                ret_slot: <b64> = util::slot_pada((*cb0_c).inst, n_cinst_c - 1) sebagai <b64>
+                                ret_inst: <hinisir::HinisInst> = (*ret_slot) sebagai <hinisir::HinisInst>
+                                ret_orig_vreg: b64 = (*ret_inst).arg0
+                                ret_mapped_vreg: b64 = ret_orig_vreg
+                                jika ret_orig_vreg < MAKS_C_VAL {
+                                    jika stdlarik::larik_ambil<b64>(vreg_map, ret_orig_vreg) != 0 {
+                                        ret_mapped_vreg = stdlarik::larik_ambil<b64>(vreg_map, ret_orig_vreg)
+                                    }
+                                }
+
+                                call_hid: b64 = (*inst).hasil_id
+                                jika call_hid != 0 && ret_mapped_vreg != 0 {
+                                    copy_inst: <hinisir::HinisInst> = hinisir::hinisir_inst_baru()
+                                    (*copy_inst).op = hinisir::HIR_OP_PHI
+                                    (*copy_inst).tipe = (*inst).tipe
+                                    (*copy_inst).hasil_id = call_hid
+                                    (*copy_inst).jumlah_arg = 1
+                                    (*copy_inst).arg_ids = stdmemori::alokasi_nol(8)
+                                    s_arr: <b64> = (*copy_inst).arg_ids sebagai <b64>
+                                    (*s_arr) = ret_mapped_vreg
+                                    (*copy_inst).phi_labels = stdmemori::alokasi_nol(8)
+                                    s_lbl: <b64> = (*copy_inst).phi_labels sebagai <b64>
+                                    (*s_lbl) = stdrangkaian::salin_rangkaian((*blk).etiket) sebagai b64
+
+                                    dst_rep: <b64> = util::slot_pada(arr_baru, pos) sebagai <b64>
+                                    (*dst_rep) = copy_inst sebagai b64
+                                    pos = pos + 1
+                                }
+
+                                n_post_inst: b64 = (*blk).jumlah - (ji + 1)
+                                jika (*blk).inst != (nihil sebagai <b8>) && n_post_inst > 0 {
+                                    stdmemori::salin_memori(util::slot_pada(arr_baru, pos), util::slot_pada((*blk).inst, ji + 1), n_post_inst * 8)
+                                    pos = pos + n_post_inst
+                                }
+
+                                stdmemori::bebaskan((*blk).inst)
+                                (*blk).inst = arr_baru
+                                (*blk).jumlah = pos
+                                (*blk).kapasitas = kap_baru
+
+                                ada_perubahan = benar
+                                ji = ji + n_inline_inst
+                            }
+                        }
+                        ji = ji + 1
+                    }
+                }
+                bi = bi + 1
+            }
+        }
+        fi = fi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_ipcp_modul(m: <hinisir::HinisModul>) := bensal {
+    jika m == (nihil sebagai <hinisir::HinisModul>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    n_fn: b64 = (*m).jumlah_fungsi
+    jika n_fn <= 1 { kembalikan salah }
+
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada((*m).fungsi, fi) sebagai <b64>
+        callee: <hinisir::HinisFungsi> = (*slot_f) sebagai <hinisir::HinisFungsi>
+        jika callee != (nihil sebagai <hinisir::HinisFungsi>) && (*callee).jumlah_param > 0 {
+            n_param: b64 = (*callee).jumlah_param
+            p_is_const: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(n_param)
+            p_const_val: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(n_param)
+            p_call_cnt: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(n_param)
+
+            pi: b64 = 0
+            selagi pi < n_param {
+                stdlarik::larik_set<b64>(p_is_const, pi, 1)
+                pi = pi + 1
+            }
+
+            total_calls: b64 = 0
+            c_name: rangkaian = (*callee).nama
+
+            cfi: b64 = 0
+            selagi cfi < n_fn {
+                slot_caller: <b64> = util::slot_pada((*m).fungsi, cfi) sebagai <b64>
+                caller: <hinisir::HinisFungsi> = (*slot_caller) sebagai <hinisir::HinisFungsi>
+                jika caller != (nihil sebagai <hinisir::HinisFungsi>) {
+                    bi: b64 = 0
+                    selagi bi < (*caller).jumlah_blok {
+                        slot_b: <b64> = util::slot_pada((*caller).blok, bi) sebagai <b64>
+                        blk: <hinisir::HinisBlok> = (*slot_b) sebagai <hinisir::HinisBlok>
+                        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+                            ji: b64 = 0
+                            selagi ji < (*blk).jumlah {
+                                slot_i: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                                inst: <hinisir::HinisInst> = (*slot_i) sebagai <hinisir::HinisInst>
+                                jika inst != (nihil sebagai <hinisir::HinisInst>) && (*inst).op == hinisir::HIR_OP_CALL {
+                                    jika stdrangkaian::erangkaian((*inst).nama_kal, c_name) == benar {
+                                        total_calls = total_calls + 1
+                                        k_arg: b64 = 0
+                                        selagi k_arg < n_param && k_arg < (*inst).jumlah_arg {
+                                            sa: <b64> = util::slot_pada((*inst).arg_ids, k_arg) sebagai <b64>
+                                            arg_id: b64 = (*sa)
+
+                                            arg_is_c: bensal = salah
+                                            arg_c_val: b64 = 0
+                                            sbi: b64 = 0
+                                            selagi sbi < (*caller).jumlah_blok && arg_is_c == salah {
+                                                slot_sb: <b64> = util::slot_pada((*caller).blok, sbi) sebagai <b64>
+                                                s_blk: <hinisir::HinisBlok> = (*slot_sb) sebagai <hinisir::HinisBlok>
+                                                jika s_blk != (nihil sebagai <hinisir::HinisBlok>) {
+                                                    sji: b64 = 0
+                                                    selagi sji < (*s_blk).jumlah && arg_is_c == salah {
+                                                        ssi: <b64> = util::slot_pada((*s_blk).inst, sji) sebagai <b64>
+                                                        sinst: <hinisir::HinisInst> = (*ssi) sebagai <hinisir::HinisInst>
+                                                        jika sinst != (nihil sebagai <hinisir::HinisInst>) {
+                                                            jika (*sinst).hasil_id == arg_id && (*sinst).op == hinisir::HIR_OP_CONST_I64 {
+                                                                arg_is_c = benar
+                                                                arg_c_val = (*sinst).imm
+                                                            }
+                                                        }
+                                                        sji = sji + 1
+                                                    }
+                                                }
+                                                sbi = sbi + 1
+                                            }
+
+
+                                            jika arg_is_c == benar {
+                                                jika stdlarik::larik_ambil<b64>(p_call_cnt, k_arg) == 0 {
+                                                    stdlarik::larik_set<b64>(p_const_val, k_arg, arg_c_val)
+                                                } lainnya {
+                                                    jika stdlarik::larik_ambil<b64>(p_const_val, k_arg) != arg_c_val {
+                                                        stdlarik::larik_set<b64>(p_is_const, k_arg, 0)
+                                                    }
+                                                }
+                                                stdlarik::larik_set<b64>(p_call_cnt, k_arg, stdlarik::larik_ambil<b64>(p_call_cnt, k_arg) + 1)
+                                            } lainnya {
+                                                stdlarik::larik_set<b64>(p_is_const, k_arg, 0)
+                                            }
+
+                                            k_arg = k_arg + 1
+                                        }
+                                    }
+                                }
+                                ji = ji + 1
+                            }
+                        }
+                        bi = bi + 1
+                    }
+                }
+                cfi = cfi + 1
+            }
+
+            jika total_calls > 0 {
+                p_idx: b64 = 0
+                selagi p_idx < n_param {
+
+                    jika stdlarik::larik_ambil<b64>(p_is_const, p_idx) == 1 && stdlarik::larik_ambil<b64>(p_call_cnt, p_idx) == total_calls {
+                        c_param_val: b64 = stdlarik::larik_ambil<b64>(p_const_val, p_idx)
+                        sp_id2: <b64> = util::slot_pada((*callee).param_id, p_idx) sebagai <b64>
+                        target_vreg: b64 = (*sp_id2)
+
+                        jika (*callee).jumlah_blok > 0 && target_vreg != 0 {
+                            sb_entry: <b64> = util::slot_pada((*callee).blok, 0) sebagai <b64>
+                            b_entry: <hinisir::HinisBlok> = (*sb_entry) sebagai <hinisir::HinisBlok>
+                            jika b_entry != (nihil sebagai <hinisir::HinisBlok>) {
+                                c_inst_new: <hinisir::HinisInst> = hinisir::hinisir_inst_baru()
+                                (*c_inst_new).op = hinisir::HIR_OP_CONST_I64
+                                (*c_inst_new).tipe = hinisir::HINIS_TIPE_I64
+                                (*c_inst_new).imm = c_param_val
+                                (*c_inst_new).hasil_id = target_vreg
+
+                                n_old: b64 = (*b_entry).jumlah
+                                arr_new_e: <b8> = stdmemori::alokasi_nol((n_old + 8) * 8)
+                                first_slot: <b64> = util::slot_pada(arr_new_e, 0) sebagai <b64>
+                                (*first_slot) = c_inst_new sebagai b64
+
+                                jika (*b_entry).inst != (nihil sebagai <b8>) && n_old > 0 {
+                                    stdmemori::salin_memori(util::slot_pada(arr_new_e, 1), (*b_entry).inst, n_old * 8)
+                                }
+
+                                stdmemori::bebaskan((*b_entry).inst)
+                                (*b_entry).inst = arr_new_e
+                                (*b_entry).jumlah = n_old + 1
+                                (*b_entry).kapasitas = n_old + 8
+                                ada_perubahan = benar
+                            }
+                        }
+                    }
+                    p_idx = p_idx + 1
+                }
+            }
+
+        }
+        fi = fi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_strfold_modul(m: <hinisir::HinisModul>) := bensal {
+    jika m == (nihil sebagai <hinisir::HinisModul>) { kembalikan salah }
+    ada_perubahan: bensal = salah
+    n_fn: b64 = (*m).jumlah_fungsi
+    jika n_fn < 1 { kembalikan salah }
+
+    fi: b64 = 0
+    selagi fi < n_fn {
+        slot_f: <b64> = util::slot_pada((*m).fungsi, fi) sebagai <b64>
+        f: <hinisir::HinisFungsi> = (*slot_f) sebagai <hinisir::HinisFungsi>
+        jika f != (nihil sebagai <hinisir::HinisFungsi>) {
+            bi: b64 = 0
+            selagi bi < (*f).jumlah_blok {
+                slot_b: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+                blk: <hinisir::HinisBlok> = (*slot_b) sebagai <hinisir::HinisBlok>
+                jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+                    ji: b64 = 0
+                    selagi ji < (*blk).jumlah {
+                        slot_i: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                        inst: <hinisir::HinisInst> = (*slot_i) sebagai <hinisir::HinisInst>
+                        jika inst != (nihil sebagai <hinisir::HinisInst>) && (*inst).op == hinisir::HIR_OP_CALL {
+                            callee_name: rangkaian = (*inst).nama_kal
+                            hid: b64 = (*inst).hasil_id
+
+                            jika stdrangkaian::erangkaian(callee_name, "stdrangkaian::prangkaian") == benar ||
+                                 stdrangkaian::erangkaian(callee_name, "@stdrangkaian__prangkaian") == benar {
+                                jika (*inst).jumlah_arg >= 1 {
+                                    s_arg0: <b64> = util::slot_pada((*inst).arg_ids, 0) sebagai <b64>
+                                    a0_id: b64 = (*s_arg0)
+
+                                    def_ro_name: rangkaian = ""
+                                    found_ro: bensal = salah
+                                    sbi: b64 = 0
+                                    selagi sbi < (*f).jumlah_blok && found_ro == salah {
+                                        sb_s: <b64> = util::slot_pada((*f).blok, sbi) sebagai <b64>
+                                        b_s: <hinisir::HinisBlok> = (*sb_s) sebagai <hinisir::HinisBlok>
+                                        jika b_s != (nihil sebagai <hinisir::HinisBlok>) {
+                                            sji: b64 = 0
+                                            selagi sji < (*b_s).jumlah && found_ro == salah {
+                                                si_s: <b64> = util::slot_pada((*b_s).inst, sji) sebagai <b64>
+                                                inst_s: <hinisir::HinisInst> = (*si_s) sebagai <hinisir::HinisInst>
+                                                jika inst_s != (nihil sebagai <hinisir::HinisInst>) {
+                                                    jika (*inst_s).hasil_id == a0_id && (*inst_s).op == hinisir::HIR_OP_GLOBAL_ADDR {
+                                                        def_ro_name = (*inst_s).nama_kal
+                                                        found_ro = benar
+                                                    }
+                                                }
+                                                sji = sji + 1
+                                            }
+                                        }
+                                        sbi = sbi + 1
+                                    }
+
+                                    jika found_ro == benar {
+                                        ri: b64 = 0
+                                        ro_len: b64 = -1
+                                        selagi ri < (*m).jumlah_rodata && ro_len < 0 {
+                                            slot_rn: <b64> = util::slot_pada((*m).rodata_nama, ri) sebagai <b64>
+                                            rn: rangkaian = (*slot_rn) sebagai rangkaian
+                                            jika stdrangkaian::erangkaian(rn, def_ro_name) == benar {
+                                                slot_ru: <b64> = util::slot_pada((*m).rodata_ukuran, ri) sebagai <b64>
+                                                u: b64 = (*slot_ru)
+                                                jika u > 0 {
+                                                    ro_len = u - 1
+                                                } lainnya {
+                                                    ro_len = 0
+                                                }
+                                            }
+                                            ri = ri + 1
+                                        }
+
+                                        jika ro_len >= 0 {
+                                            (*inst).op = hinisir::HIR_OP_CONST_I64
+                                            (*inst).tipe = hinisir::HINIS_TIPE_I64
+                                            (*inst).imm = ro_len
+                                            (*inst).hasil_id = hid
+                                            (*inst).jumlah_arg = 0
+                                            ada_perubahan = benar
+                                        }
+                                    }
+                                }
+                            }
+
+                            lain jika stdrangkaian::erangkaian(callee_name, "stdrangkaian::erangkaian") == benar ||
+                                      stdrangkaian::erangkaian(callee_name, "@stdrangkaian__erangkaian") == benar {
+                                jika (*inst).jumlah_arg >= 2 {
+                                    s_e_arg0: <b64> = util::slot_pada((*inst).arg_ids, 0) sebagai <b64>
+                                    s_e_arg1: <b64> = util::slot_pada((*inst).arg_ids, 1) sebagai <b64>
+                                    ea0_id: b64 = (*s_e_arg0)
+                                    ea1_id: b64 = (*s_e_arg1)
+
+                                    e_ro1: rangkaian = ""
+                                    e_ro2: rangkaian = ""
+                                    e_found1: bensal = salah
+                                    e_found2: bensal = salah
+
+                                    sbi2: b64 = 0
+                                    selagi sbi2 < (*f).jumlah_blok && (e_found1 == salah || e_found2 == salah) {
+                                        sb_s2: <b64> = util::slot_pada((*f).blok, sbi2) sebagai <b64>
+                                        b_s2: <hinisir::HinisBlok> = (*sb_s2) sebagai <hinisir::HinisBlok>
+                                        jika b_s2 != (nihil sebagai <hinisir::HinisBlok>) {
+                                            sji2: b64 = 0
+                                            selagi sji2 < (*b_s2).jumlah && (e_found1 == salah || e_found2 == salah) {
+                                                si_s2: <b64> = util::slot_pada((*b_s2).inst, sji2) sebagai <b64>
+                                                inst_s2: <hinisir::HinisInst> = (*si_s2) sebagai <hinisir::HinisInst>
+                                                jika inst_s2 != (nihil sebagai <hinisir::HinisInst>) {
+                                                    jika (*inst_s2).hasil_id == ea0_id && (*inst_s2).op == hinisir::HIR_OP_GLOBAL_ADDR {
+                                                        e_ro1 = (*inst_s2).nama_kal
+                                                        e_found1 = benar
+                                                    }
+                                                    jika (*inst_s2).hasil_id == ea1_id && (*inst_s2).op == hinisir::HIR_OP_GLOBAL_ADDR {
+                                                        e_ro2 = (*inst_s2).nama_kal
+                                                        e_found2 = benar
+                                                    }
+                                                }
+                                                sji2 = sji2 + 1
+                                            }
+                                        }
+                                        sbi2 = sbi2 + 1
+                                    }
+
+                                    jika e_found1 == benar && e_found2 == benar {
+                                        cmp_res: b64 = 0
+                                        jika stdrangkaian::erangkaian(e_ro1, e_ro2) == benar {
+                                            cmp_res = 1
+                                        } lainnya {
+                                            data1: <b8> = nihil sebagai <b8>
+                                            data2: <b8> = nihil sebagai <b8>
+                                            u1: b64 = 0
+                                            u2: b64 = 0
+                                            rki: b64 = 0
+                                            selagi rki < (*m).jumlah_rodata {
+                                                s_rnk: <b64> = util::slot_pada((*m).rodata_nama, rki) sebagai <b64>
+                                                rnk: rangkaian = (*s_rnk) sebagai rangkaian
+                                                jika stdrangkaian::erangkaian(rnk, e_ro1) == benar {
+                                                    s_rdk: <b64> = util::slot_pada((*m).rodata_data, rki) sebagai <b64>
+                                                    s_ruk: <b64> = util::slot_pada((*m).rodata_ukuran, rki) sebagai <b64>
+                                                    data1 = (*s_rdk) sebagai <b8>
+                                                    u1 = (*s_ruk)
+                                                }
+                                                jika stdrangkaian::erangkaian(rnk, e_ro2) == benar {
+                                                    s_rdk2: <b64> = util::slot_pada((*m).rodata_data, rki) sebagai <b64>
+                                                    s_ruk2: <b64> = util::slot_pada((*m).rodata_ukuran, rki) sebagai <b64>
+                                                    data2 = (*s_rdk2) sebagai <b8>
+                                                    u2 = (*s_ruk2)
+                                                }
+                                                rki = rki + 1
+                                            }
+
+                                            jika data1 != (nihil sebagai <b8>) && data2 != (nihil sebagai <b8>) {
+                                                jika u1 == u2 {
+                                                    sama: bensal = benar
+                                                    ui: b64 = 0
+                                                    selagi ui < u1 && sama == benar {
+                                                        b1: b8 = *(data1 + ui)
+                                                        b2: b8 = *(data2 + ui)
+                                                        jika b1 != b2 { sama = salah }
+                                                        ui = ui + 1
+                                                    }
+                                                    jika sama == benar { cmp_res = 1 }
+                                                }
+                                            }
+                                        }
+
+                                        (*inst).op = hinisir::HIR_OP_CONST_I64
+                                        (*inst).tipe = hinisir::HINIS_TIPE_I64
+                                        (*inst).imm = cmp_res
+                                        (*inst).hasil_id = hid
+                                        (*inst).jumlah_arg = 0
+                                        ada_perubahan = benar
+                                    }
+                                }
+                            }
+                        }
+                        ji = ji + 1
+                    }
+                }
+                bi = bi + 1
+            }
+        }
+        fi = fi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_tailcall_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    n_blok: b64 = (*f).jumlah_blok
+    jika n_blok < 1 { kembalikan salah }
+
+    f_name: rangkaian = (*f).nama
+    n_param: b64 = (*f).jumlah_param
+
+    num_tail_calls: b64 = 0
+    bi: b64 = 0
+    selagi bi < n_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+            n_i: b64 = (*blk).jumlah
+            jika n_i >= 2 {
+                s_call: <b64> = util::slot_pada((*blk).inst, n_i - 2) sebagai <b64>
+                s_ret: <b64> = util::slot_pada((*blk).inst, n_i - 1) sebagai <b64>
+                inst_call: <hinisir::HinisInst> = (*s_call) sebagai <hinisir::HinisInst>
+                inst_ret: <hinisir::HinisInst> = (*s_ret) sebagai <hinisir::HinisInst>
+                jika inst_call != (nihil sebagai <hinisir::HinisInst>) && inst_ret != (nihil sebagai <hinisir::HinisInst>) {
+                    jika (*inst_call).op == hinisir::HIR_OP_CALL && (*inst_ret).op == hinisir::HIR_OP_RET {
+                        jika stdrangkaian::erangkaian((*inst_call).nama_kal, f_name) == benar &&
+                             (*inst_call).jumlah_arg == n_param {
+                            jika (*inst_ret).arg0 == (*inst_call).hasil_id || (*inst_call).hasil_id == 0 {
+                                num_tail_calls = num_tail_calls + 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        bi = bi + 1
+    }
+
+    jika num_tail_calls == 0 { kembalikan salah }
+
+    sb0: <b64> = util::slot_pada((*f).blok, 0) sebagai <b64>
+    b0: <hinisir::HinisBlok> = (*sb0) sebagai <hinisir::HinisBlok>
+    jika b0 == (nihil sebagai <hinisir::HinisBlok>) { kembalikan salah }
+    loop_target_lbl: rangkaian = stdrangkaian::salin_rangkaian((*b0).etiket)
+
+    bi2: b64 = 0
+    selagi bi2 < n_blok {
+        sb2: <b64> = util::slot_pada((*f).blok, bi2) sebagai <b64>
+        blk2: <hinisir::HinisBlok> = (*sb2) sebagai <hinisir::HinisBlok>
+        jika blk2 != (nihil sebagai <hinisir::HinisBlok>) {
+            n_i2: b64 = (*blk2).jumlah
+            jika n_i2 >= 2 {
+                s_call2: <b64> = util::slot_pada((*blk2).inst, n_i2 - 2) sebagai <b64>
+                s_ret2: <b64> = util::slot_pada((*blk2).inst, n_i2 - 1) sebagai <b64>
+                inst_call2: <hinisir::HinisInst> = (*s_call2) sebagai <hinisir::HinisInst>
+                inst_ret2: <hinisir::HinisInst> = (*s_ret2) sebagai <hinisir::HinisInst>
+                jika inst_call2 != (nihil sebagai <hinisir::HinisInst>) && inst_ret2 != (nihil sebagai <hinisir::HinisInst>) {
+                    jika (*inst_call2).op == hinisir::HIR_OP_CALL && (*inst_ret2).op == hinisir::HIR_OP_RET {
+                        jika stdrangkaian::erangkaian((*inst_call2).nama_kal, f_name) == benar &&
+                             (*inst_call2).jumlah_arg == n_param {
+                            jika (*inst_ret2).arg0 == (*inst_call2).hasil_id || (*inst_call2).hasil_id == 0 {
+                                (*inst_call2).op = hinisir::HIR_OP_BR
+                                (*inst_call2).arg0 = 0
+                                (*inst_call2).nama_kal = stdrangkaian::salin_rangkaian(loop_target_lbl)
+                                (*blk2).jumlah = n_i2 - 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        bi2 = bi2 + 1
+    }
+
+    hinisir_opt_dce_fungsi(f)
+
+    kembalikan benar
+}
+
+
+fs hinisir_opt_licm_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    n_blok: b64 = (*f).jumlah_blok
+    jika n_blok < 2 { kembalikan salah }
+
+    ada_perubahan: bensal = salah
+    MAKS_VAL: b64 = (*f).id_berikut + 64
+    jika MAKS_VAL < 64 { MAKS_VAL = 64 }
+
+    def_block: stdlarik::Larik<b64> = hinisir_opt_tabel_nol(MAKS_VAL)
+    bi: b64 = 0
+    selagi bi < n_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blk).jumlah {
+                si: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                    hid: b64 = (*inst).hasil_id
+                    jika hid > 0 && hid < MAKS_VAL {
+                        stdlarik::larik_set<b64>(def_block, hid, bi + 1)
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    hbi: b64 = 0
+    selagi hbi < n_blok {
+        sb_h: <b64> = util::slot_pada((*f).blok, hbi) sebagai <b64>
+        b_head: <hinisir::HinisBlok> = (*sb_h) sebagai <hinisir::HinisBlok>
+        jika b_head != (nihil sebagai <hinisir::HinisBlok>) {
+            h_label: rangkaian = (*b_head).etiket
+
+            jika hbi > 0 {
+                pbi: b64 = hbi - 1
+                sb_p: <b64> = util::slot_pada((*f).blok, pbi) sebagai <b64>
+                b_pre: <hinisir::HinisBlok> = (*sb_p) sebagai <hinisir::HinisBlok>
+
+                lbi: b64 = hbi
+                ada_loop: bensal = salah
+                selagi lbi < n_blok && ada_loop == salah {
+                    sb_l: <b64> = util::slot_pada((*f).blok, lbi) sebagai <b64>
+                    b_latch: <hinisir::HinisBlok> = (*sb_l) sebagai <hinisir::HinisBlok>
+                    jika b_latch != (nihil sebagai <hinisir::HinisBlok>) && (*b_latch).jumlah > 0 {
+                        sl: <b64> = util::slot_pada((*b_latch).inst, (*b_latch).jumlah - 1) sebagai <b64>
+                        il: <hinisir::HinisInst> = (*sl) sebagai <hinisir::HinisInst>
+                        jika il != (nihil sebagai <hinisir::HinisInst>) {
+                            jika (*il).op == hinisir::HIR_OP_BR && stdrangkaian::erangkaian((*il).nama_kal, h_label) == benar {
+                                ada_loop = benar
+                            }
+                            jika (*il).op == hinisir::HIR_OP_CBR {
+                                jika stdrangkaian::erangkaian((*il).target0, h_label) == benar ||
+                                     stdrangkaian::erangkaian((*il).target1, h_label) == benar {
+                                    ada_loop = benar
+                                }
+                            }
+                        }
+                    }
+                    lbi = lbi + 1
+                }
+
+                jika ada_loop == benar && b_pre != (nihil sebagai <hinisir::HinisBlok>) {
+                    loop_end: b64 = lbi
+                    curr_bi: b64 = hbi
+                    selagi curr_bi < loop_end {
+                        s_curr: <b64> = util::slot_pada((*f).blok, curr_bi) sebagai <b64>
+                        b_curr: <hinisir::HinisBlok> = (*s_curr) sebagai <hinisir::HinisBlok>
+                        jika b_curr != (nihil sebagai <hinisir::HinisBlok>) {
+                            inst_i: b64 = 0
+                            selagi inst_i < (*b_curr).jumlah {
+                                s_ci: <b64> = util::slot_pada((*b_curr).inst, inst_i) sebagai <b64>
+                                c_inst: <hinisir::HinisInst> = (*s_ci) sebagai <hinisir::HinisInst>
+                                jika c_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                    op: b64 = (*c_inst).op
+                                    hid: b64 = (*c_inst).hasil_id
+                                    murni: bensal = salah
+
+                                    jika op == hinisir::HIR_OP_ADD || op == hinisir::HIR_OP_SUB ||
+                                         op == hinisir::HIR_OP_MUL || op == hinisir::HIR_OP_DIV || op == hinisir::HIR_OP_MOD ||
+                                         op == hinisir::HIR_OP_AND || op == hinisir::HIR_OP_OR || op == hinisir::HIR_OP_XOR ||
+                                         op == hinisir::HIR_OP_SHL || op == hinisir::HIR_OP_SHR || op == hinisir::HIR_OP_SAR ||
+                                         op == hinisir::HIR_OP_CMP || op == hinisir::HIR_OP_CONST_I64 {
+                                        murni = benar
+                                    }
+
+                                    jika murni == benar && hid > 0 {
+                                        a0: b64 = (*c_inst).arg0
+                                        a1: b64 = (*c_inst).arg1
+                                        a0_inv: bensal = benar
+                                        a1_inv: bensal = benar
+
+                                        jika a0 > 0 && a0 < MAKS_VAL {
+                                            db0: b64 = stdlarik::larik_ambil<b64>(def_block, a0)
+                                            jika db0 >= (hbi + 1) && db0 <= loop_end {
+                                                a0_inv = salah
+                                            }
+                                        }
+
+                                        jika a1 > 0 && a1 < MAKS_VAL {
+                                            db1: b64 = stdlarik::larik_ambil<b64>(def_block, a1)
+                                            jika db1 >= (hbi + 1) && db1 <= loop_end {
+                                                a1_inv = salah
+                                            }
+                                        }
+
+                                        jika a0_inv == benar && a1_inv == benar {
+                                            n_pre: b64 = (*b_pre).jumlah
+                                            jika n_pre > 0 {
+                                                kap_p: b64 = n_pre + 8
+                                                arr_p: <b8> = stdmemori::alokasi_nol(kap_p * 8)
+                                                ins_pos: b64 = n_pre - 1
+
+                                                jika (*b_pre).inst != (nihil sebagai <b8>) && ins_pos > 0 {
+                                                    stdmemori::salin_memori(arr_p, (*b_pre).inst, ins_pos * 8)
+                                                }
+
+                                                dp_hoist: <b64> = util::slot_pada(arr_p, ins_pos) sebagai <b64>
+                                                (*dp_hoist) = c_inst sebagai b64
+
+                                                sp_term: <b64> = util::slot_pada((*b_pre).inst, ins_pos) sebagai <b64>
+                                                dp_term: <b64> = util::slot_pada(arr_p, ins_pos + 1) sebagai <b64>
+                                                (*dp_term) = (*sp_term)
+
+                                                stdmemori::bebaskan((*b_pre).inst)
+                                                (*b_pre).inst = arr_p
+                                                (*b_pre).jumlah = n_pre + 1
+                                                (*b_pre).kapasitas = kap_p
+
+                                                jika hid < MAKS_VAL {
+                                                    stdlarik::larik_set<b64>(def_block, hid, pbi + 1)
+                                                }
+
+                                                rem_i: b64 = inst_i
+                                                selagi rem_i < (*b_curr).jumlah - 1 {
+                                                    s_next: <b64> = util::slot_pada((*b_curr).inst, rem_i + 1) sebagai <b64>
+                                                    s_cur: <b64> = util::slot_pada((*b_curr).inst, rem_i) sebagai <b64>
+                                                    (*s_cur) = (*s_next)
+                                                    rem_i = rem_i + 1
+                                                }
+                                                (*b_curr).jumlah = (*b_curr).jumlah - 1
+                                                ada_perubahan = benar
+                                                inst_i = inst_i - 1
+                                            }
+                                        }
+                                    }
+                                }
+                                inst_i = inst_i + 1
+                            }
+                        }
+                        curr_bi = curr_bi + 1
+                    }
+                }
+            }
+        }
+        hbi = hbi + 1
+    }
+
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_store_merging_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    n_blok: b64 = (*f).jumlah_blok
+    jika n_blok < 1 { kembalikan salah }
+
+    ada_perubahan: bensal = salah
+    bi: b64 = 0
+    selagi bi < n_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+            n_i: b64 = (*blk).jumlah
+            ji: b64 = 0
+            selagi ji < n_i {
+                si: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                    op: b64 = (*inst).op
+                    jika op == hinisir::HIR_OP_STORE || op == hinisir::HIR_OP_STORE_MEM || op == hinisir::HIR_OP_STORE_MEM_B8 || op == hinisir::HIR_OP_STORE_MEM_B16 || op == hinisir::HIR_OP_STORE_MEM_B32 {
+                        addr_vreg: b64 = (*inst).arg0
+
+                        ki: b64 = ji + 1
+                        aman_dieliminasi: bensal = salah
+                        henti_scan: bensal = salah
+                        selagi ki < n_i && henti_scan == salah {
+                            ski: <b64> = util::slot_pada((*blk).inst, ki) sebagai <b64>
+                            next_inst: <hinisir::HinisInst> = (*ski) sebagai <hinisir::HinisInst>
+                            jika next_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                nop: b64 = (*next_inst).op
+
+                                jika (nop == op) && (*next_inst).arg0 == addr_vreg {
+                                    aman_dieliminasi = benar
+                                    henti_scan = benar
+                                }
+                                lain jika nop == hinisir::HIR_OP_LOAD || nop == hinisir::HIR_OP_LOAD_MEM || nop == hinisir::HIR_OP_LOAD_MEM_B8 || nop == hinisir::HIR_OP_LOAD_MEM_B16 || nop == hinisir::HIR_OP_LOAD_MEM_B32 {
+                                    jika (*next_inst).arg0 == addr_vreg {
+                                        henti_scan = benar
+                                    }
+                                }
+                                lain jika nop == hinisir::HIR_OP_CALL || nop == hinisir::HIR_OP_CALL_IND ||
+                                          nop == hinisir::HIR_OP_ASM_LINCAH || nop == hinisir::HIR_OP_BR ||
+                                          nop == hinisir::HIR_OP_CBR || nop == hinisir::HIR_OP_RET {
+                                    henti_scan = benar
+                                }
+                            }
+                            ki = ki + 1
+                        }
+
+                        jika aman_dieliminasi == benar {
+                            rem_i: b64 = ji
+                            selagi rem_i < (*blk).jumlah - 1 {
+                                s_next: <b64> = util::slot_pada((*blk).inst, rem_i + 1) sebagai <b64>
+                                s_cur: <b64> = util::slot_pada((*blk).inst, rem_i) sebagai <b64>
+                                (*s_cur) = (*s_next)
+                                rem_i = rem_i + 1
+                            }
+                            (*blk).jumlah = (*blk).jumlah - 1
+                            n_i = (*blk).jumlah
+                            ada_perubahan = benar
+                            ji = ji - 1
+                        }
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_ivopts_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    n_blok: b64 = (*f).jumlah_blok
+    jika n_blok < 2 { kembalikan salah }
+
+    ada_perubahan: bensal = salah
+
+    hbi: b64 = 0
+    selagi hbi < n_blok {
+        sb_h: <b64> = util::slot_pada((*f).blok, hbi) sebagai <b64>
+        b_head: <hinisir::HinisBlok> = (*sb_h) sebagai <hinisir::HinisBlok>
+        jika b_head != (nihil sebagai <hinisir::HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*b_head).jumlah {
+                si: <b64> = util::slot_pada((*b_head).inst, ji) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) && (*inst).op == hinisir::HIR_OP_PHI {
+                    iv_vreg: b64 = (*inst).hasil_id
+
+                    sbi: b64 = hbi
+                    selagi sbi < n_blok {
+                        s_blk: <b64> = util::slot_pada((*f).blok, sbi) sebagai <b64>
+                        blk: <hinisir::HinisBlok> = (*s_blk) sebagai <hinisir::HinisBlok>
+                        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+                            dji: b64 = 0
+                            selagi dji < (*blk).jumlah {
+                                s_di: <b64> = util::slot_pada((*blk).inst, dji) sebagai <b64>
+                                d_inst: <hinisir::HinisInst> = (*s_di) sebagai <hinisir::HinisInst>
+                                jika d_inst != (nihil sebagai <hinisir::HinisInst>) && (*d_inst).op == hinisir::HIR_OP_MUL {
+                                    a0: b64 = (*d_inst).arg0
+                                    a1: b64 = (*d_inst).arg1
+                                    scale_val: b64 = -1
+                                    shift_amt: b64 = -1
+
+                                    sci: b64 = 0
+                                    selagi sci < (*blk).jumlah && shift_amt < 0 {
+                                        s_sci: <b64> = util::slot_pada((*blk).inst, sci) sebagai <b64>
+                                        c_inst: <hinisir::HinisInst> = (*s_sci) sebagai <hinisir::HinisInst>
+                                        jika c_inst != (nihil sebagai <hinisir::HinisInst>) && (*c_inst).op == hinisir::HIR_OP_CONST_I64 {
+                                            jika (*c_inst).hasil_id == a1 && a0 == iv_vreg {
+                                                scale_val = (*c_inst).imm
+                                            } lain jika (*c_inst).hasil_id == a0 && a1 == iv_vreg {
+                                                scale_val = (*c_inst).imm
+                                                (*d_inst).arg0 = iv_vreg
+                                                (*d_inst).arg1 = (*c_inst).hasil_id
+                                            }
+                                        }
+                                        sci = sci + 1
+                                    }
+
+                                    jika scale_val == 1 { shift_amt = 0 }
+                                    jika scale_val == 2 { shift_amt = 1 }
+                                    jika scale_val == 4 { shift_amt = 2 }
+                                    jika scale_val == 8 { shift_amt = 3 }
+                                    jika scale_val == 16 { shift_amt = 4 }
+
+                                    jika shift_amt == 0 {
+                                        (*d_inst).op = hinisir::HIR_OP_PHI
+                                        (*d_inst).jumlah_arg = 1
+                                        (*d_inst).arg_ids = stdmemori::alokasi_nol(8)
+                                        s_arr: <b64> = (*d_inst).arg_ids sebagai <b64>
+                                        (*s_arr) = iv_vreg
+                                        (*d_inst).phi_labels = stdmemori::alokasi_nol(8)
+                                        s_lbl: <b64> = (*d_inst).phi_labels sebagai <b64>
+                                        (*s_lbl) = stdrangkaian::salin_rangkaian((*blk).etiket) sebagai b64
+                                        ada_perubahan = benar
+                                    } lain jika shift_amt > 0 {
+                                        const_shift: <hinisir::HinisInst> = hinisir::hinisir_inst_baru()
+                                        (*const_shift).op = hinisir::HIR_OP_CONST_I64
+                                        (*const_shift).tipe = hinisir::HINIS_TIPE_I64
+                                        (*const_shift).imm = shift_amt
+                                        shift_vreg: b64 = (*f).id_berikut
+                                        (*f).id_berikut = (*f).id_berikut + 1
+                                        (*const_shift).hasil_id = shift_vreg
+
+                                        n_old: b64 = (*blk).jumlah
+                                        arr_n: <b8> = stdmemori::alokasi_nol((n_old + 8) * 8)
+                                        jika (*blk).inst != (nihil sebagai <b8>) && dji > 0 {
+                                            stdmemori::salin_memori(arr_n, (*blk).inst, dji * 8)
+                                        }
+
+                                        s_ins: <b64> = util::slot_pada(arr_n, dji) sebagai <b64>
+                                        (*s_ins) = const_shift sebagai b64
+
+                                        (*d_inst).op = hinisir::HIR_OP_SHL
+                                        (*d_inst).arg0 = iv_vreg
+                                        (*d_inst).arg1 = shift_vreg
+
+                                        s_dinst_slot: <b64> = util::slot_pada(arr_n, dji + 1) sebagai <b64>
+                                        (*s_dinst_slot) = d_inst sebagai b64
+
+                                        n_post_dji: b64 = n_old - (dji + 1)
+                                        jika (*blk).inst != (nihil sebagai <b8>) && n_post_dji > 0 {
+                                            stdmemori::salin_memori(util::slot_pada(arr_n, dji + 2), util::slot_pada((*blk).inst, dji + 1), n_post_dji * 8)
+                                        }
+
+                                        stdmemori::bebaskan((*blk).inst)
+                                        (*blk).inst = arr_n
+                                        (*blk).jumlah = n_old + 1
+                                        (*blk).kapasitas = n_old + 8
+                                        ada_perubahan = benar
+                                        dji = dji + 1
+                                    }
+                                }
+                                dji = dji + 1
+                            }
+                        }
+                        sbi = sbi + 1
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        hbi = hbi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_stack_promote_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    n_blok: b64 = (*f).jumlah_blok
+    jika n_blok < 1 { kembalikan salah }
+
+    ada_perubahan: bensal = salah
+    bi: b64 = 0
+    selagi bi < n_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blk).jumlah {
+                si: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) && (*inst).op == hinisir::HIR_OP_CALL {
+                    callee: rangkaian = (*inst).nama_kal
+                    is_alloc: bensal = salah
+                    jika stdrangkaian::erangkaian(callee, "stdmemori::alokasi") == benar ||
+                         stdrangkaian::erangkaian(callee, "@stdmemori__alokasi") == benar {
+                        is_alloc = benar
+                    }
+
+                    jika is_alloc == benar && (*inst).jumlah_arg >= 1 {
+                        s_a0: <b64> = util::slot_pada((*inst).arg_ids, 0) sebagai <b64>
+                        sz_vreg: b64 = (*s_a0)
+                        hid: b64 = (*inst).hasil_id
+
+                        alloc_size: b64 = -1
+                        cbi: b64 = 0
+                        selagi cbi < n_blok && alloc_size < 0 {
+                            sb_c: <b64> = util::slot_pada((*f).blok, cbi) sebagai <b64>
+                            b_c: <hinisir::HinisBlok> = (*sb_c) sebagai <hinisir::HinisBlok>
+                            jika b_c != (nihil sebagai <hinisir::HinisBlok>) {
+                                cji: b64 = 0
+                                selagi cji < (*b_c).jumlah && alloc_size < 0 {
+                                    si_c: <b64> = util::slot_pada((*b_c).inst, cji) sebagai <b64>
+                                    ic: <hinisir::HinisInst> = (*si_c) sebagai <hinisir::HinisInst>
+                                    jika ic != (nihil sebagai <hinisir::HinisInst>) && (*ic).op == hinisir::HIR_OP_CONST_I64 {
+                                        jika (*ic).hasil_id == sz_vreg {
+                                            alloc_size = (*ic).imm
+                                        }
+                                    }
+                                    cji = cji + 1
+                                }
+                            }
+                            cbi = cbi + 1
+                        }
+
+                        jika alloc_size > 0 && alloc_size <= MAKS_ALLOC_OPT && hid > 0 {
+                            escapes: bensal = salah
+                            ebi: b64 = 0
+                            selagi ebi < n_blok && escapes == salah {
+                                sb_e: <b64> = util::slot_pada((*f).blok, ebi) sebagai <b64>
+                                b_e: <hinisir::HinisBlok> = (*sb_e) sebagai <hinisir::HinisBlok>
+                                jika b_e != (nihil sebagai <hinisir::HinisBlok>) {
+                                    eji: b64 = 0
+                                    selagi eji < (*b_e).jumlah && escapes == salah {
+                                        si_e: <b64> = util::slot_pada((*b_e).inst, eji) sebagai <b64>
+                                        ie: <hinisir::HinisInst> = (*si_e) sebagai <hinisir::HinisInst>
+                                        jika ie != (nihil sebagai <hinisir::HinisInst>) {
+                                            eop: b64 = (*ie).op
+
+                                            jika eop == hinisir::HIR_OP_RET && (*ie).arg0 == hid {
+                                                escapes = benar
+                                            }
+                                            lain jika (eop == hinisir::HIR_OP_STORE || eop == hinisir::HIR_OP_STORE_MEM) && (*ie).arg1 == hid {
+                                                escapes = benar
+                                            }
+                                            lain jika eop == hinisir::HIR_OP_CALL {
+                                                c_name_e: rangkaian = (*ie).nama_kal
+                                                is_free_call: bensal = salah
+                                                jika stdrangkaian::erangkaian(c_name_e, "stdmemori::bebaskan") == benar ||
+                                                     stdrangkaian::erangkaian(c_name_e, "@stdmemori__bebaskan") == benar {
+                                                    is_free_call = benar
+                                                }
+
+                                                jika is_free_call == salah {
+                                                    ai: b64 = 0
+                                                    selagi ai < (*ie).jumlah_arg {
+                                                        s_arg: <b64> = util::slot_pada((*ie).arg_ids, ai) sebagai <b64>
+                                                        jika (*s_arg) == hid {
+                                                            escapes = benar
+                                                        }
+                                                        ai = ai + 1
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        eji = eji + 1
+                                    }
+                                }
+                                ebi = ebi + 1
+                            }
+
+                            jika escapes == salah {
+                                aligned_sz: b64 = (alloc_size + 7) & -8
+                                (*inst).op = hinisir::HIR_OP_ALLOCA
+                                (*inst).tipe = hinisir::HINIS_TIPE_PTR
+                                (*inst).imm = aligned_sz
+                                (*inst).jumlah_arg = 0
+
+                                fbi: b64 = 0
+                                selagi fbi < n_blok {
+                                    sb_f: <b64> = util::slot_pada((*f).blok, fbi) sebagai <b64>
+                                    b_f: <hinisir::HinisBlok> = (*sb_f) sebagai <hinisir::HinisBlok>
+                                    jika b_f != (nihil sebagai <hinisir::HinisBlok>) {
+                                        fji: b64 = 0
+                                        selagi fji < (*b_f).jumlah {
+                                            si_f: <b64> = util::slot_pada((*b_f).inst, fji) sebagai <b64>
+                                            i_f: <hinisir::HinisInst> = (*si_f) sebagai <hinisir::HinisInst>
+                                            jika i_f != (nihil sebagai <hinisir::HinisInst>) && (*i_f).op == hinisir::HIR_OP_CALL {
+                                                fn_del: rangkaian = (*i_f).nama_kal
+                                                jika (stdrangkaian::erangkaian(fn_del, "stdmemori::bebaskan") == benar ||
+                                                      stdrangkaian::erangkaian(fn_del, "@stdmemori__bebaskan") == benar) &&
+                                                     (*i_f).jumlah_arg >= 1 {
+                                                    s_fa0: <b64> = util::slot_pada((*i_f).arg_ids, 0) sebagai <b64>
+                                                    jika (*s_fa0) == hid {
+                                                        rem_k: b64 = fji
+                                                        selagi rem_k < (*b_f).jumlah - 1 {
+                                                            s_n: <b64> = util::slot_pada((*b_f).inst, rem_k + 1) sebagai <b64>
+                                                            s_c: <b64> = util::slot_pada((*b_f).inst, rem_k) sebagai <b64>
+                                                            (*s_c) = (*s_n)
+                                                            rem_k = rem_k + 1
+                                                        }
+                                                        (*b_f).jumlah = (*b_f).jumlah - 1
+                                                        fji = fji - 1
+                                                    }
+                                                }
+                                            }
+                                            fji = fji + 1
+                                        }
+                                    }
+                                    fbi = fbi + 1
+                                }
+
+                                ada_perubahan = benar
+                            }
+                        }
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_affine_range_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    n_blok: b64 = (*f).jumlah_blok
+    jika n_blok < 2 { kembalikan salah }
+
+    ada_perubahan: bensal = salah
+    bi: b64 = 0
+    selagi bi < n_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) && (*blk).jumlah > 0 {
+            slast: <b64> = util::slot_pada((*blk).inst, (*blk).jumlah - 1) sebagai <b64>
+            ilast: <hinisir::HinisInst> = (*slast) sebagai <hinisir::HinisInst>
+            jika ilast != (nihil sebagai <hinisir::HinisInst>) && (*ilast).op == hinisir::HIR_OP_CBR {
+                cond_vreg: b64 = (*ilast).arg0
+                true_target: rangkaian = (*ilast).target0
+
+                cmp_op: b64 = 0
+                cmp_lhs: b64 = 0
+                cmp_rhs: b64 = 0
+                found_cmp: bensal = salah
+
+                ji: b64 = 0
+                selagi ji < (*blk).jumlah - 1 && found_cmp == salah {
+                    si: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                    ic: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                    jika ic != (nihil sebagai <hinisir::HinisInst>) && (*ic).hasil_id == cond_vreg {
+                        cmp_op = (*ic).op
+                        cmp_lhs = (*ic).arg0
+                        cmp_rhs = (*ic).arg1
+                        found_cmp = benar
+                    }
+                    ji = ji + 1
+                }
+
+                jika found_cmp == benar && (cmp_op == hinisir::HIR_OP_CMP) {
+                    tbi: b64 = 0
+                    selagi tbi < n_blok {
+                        sbt: <b64> = util::slot_pada((*f).blok, tbi) sebagai <b64>
+                        bt: <hinisir::HinisBlok> = (*sbt) sebagai <hinisir::HinisBlok>
+                        jika bt != (nihil sebagai <hinisir::HinisBlok>) && stdrangkaian::erangkaian((*bt).etiket, true_target) == benar {
+                            tji: b64 = 0
+                            selagi tji < (*bt).jumlah {
+                                sti: <b64> = util::slot_pada((*bt).inst, tji) sebagai <b64>
+                                it: <hinisir::HinisInst> = (*sti) sebagai <hinisir::HinisInst>
+                                jika it != (nihil sebagai <hinisir::HinisInst>) && (*it).op == hinisir::HIR_OP_CMP {
+                                    jika (*it).arg0 == cmp_lhs && (*it).arg1 == cmp_rhs {
+                                        (*it).op = hinisir::HIR_OP_CONST_I64
+                                        (*it).tipe = hinisir::HINIS_TIPE_I64
+                                        (*it).imm = 1
+                                        (*it).jumlah_arg = 0
+                                        ada_perubahan = benar
+                                    }
+                                }
+                                tji = tji + 1
+                            }
+                        }
+                        tbi = tbi + 1
+                    }
+                }
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_vectorisasi_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    n_blok: b64 = (*f).jumlah_blok
+    jika n_blok < 1 { kembalikan salah }
+
+    ada_perubahan: bensal = salah
+    bi: b64 = 0
+    selagi bi < n_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blk).jumlah {
+                si: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                    op: b64 = (*inst).op
+                    jika (op == hinisir::HIR_OP_STORE || op == hinisir::HIR_OP_STORE_MEM) && (ji + 1 < (*blk).jumlah) {
+                        s_next: <b64> = util::slot_pada((*blk).inst, ji + 1) sebagai <b64>
+                        next_i: <hinisir::HinisInst> = (*s_next) sebagai <hinisir::HinisInst>
+                        jika next_i != (nihil sebagai <hinisir::HinisInst>) && ((*next_i).op == op) {
+                            v1: b64 = (*inst).arg1
+                            v2: b64 = (*next_i).arg1
+                            jika v1 == v2 && v1 > 0 {
+                                is_zero: bensal = salah
+                                cbi: b64 = 0
+                                selagi cbi < (*blk).jumlah && is_zero == salah {
+                                    sci: <b64> = util::slot_pada((*blk).inst, cbi) sebagai <b64>
+                                    ci: <hinisir::HinisInst> = (*sci) sebagai <hinisir::HinisInst>
+                                    jika ci != (nihil sebagai <hinisir::HinisInst>) && (*ci).op == hinisir::HIR_OP_CONST_I64 {
+                                        jika (*ci).hasil_id == v1 && (*ci).imm == 0 {
+                                            is_zero = benar
+                                        }
+                                    }
+                                    cbi = cbi + 1
+                                }
+
+                                jika is_zero == benar {
+                                    (*inst).tipe = hinisir::HINIS_TIPE_I64
+                                    ada_perubahan = benar
+                                }
+                            }
+                        }
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_cari_const_f(f: <hinisir::HinisFungsi>, vreg: b64, out_val: <b64>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) || vreg <= 0 { kembalikan salah }
+    bi: b64 = 0
+    selagi bi < (*f).jumlah_blok {
+        sb: <b64> = util::slot_pada((*f).blok, bi) sebagai <b64>
+        blk: <hinisir::HinisBlok> = (*sb) sebagai <hinisir::HinisBlok>
+        jika blk != (nihil sebagai <hinisir::HinisBlok>) {
+            ji: b64 = 0
+            selagi ji < (*blk).jumlah {
+                si: <b64> = util::slot_pada((*blk).inst, ji) sebagai <b64>
+                inst: <hinisir::HinisInst> = (*si) sebagai <hinisir::HinisInst>
+                jika inst != (nihil sebagai <hinisir::HinisInst>) {
+                    jika (*inst).hasil_id == vreg {
+                        jika (*inst).op == hinisir::HIR_OP_CONST_I64 {
+                            (*out_val) = (*inst).imm
+
+                            kembalikan benar
+                        }
+                        jika (*inst).op == hinisir::HIR_OP_LOAD {
+                            ptr_id: b64 = (*inst).arg0
+                            sbi: b64 = 0
+                            selagi sbi < (*f).jumlah_blok {
+                                s_sb: <b64> = util::slot_pada((*f).blok, sbi) sebagai <b64>
+                                s_blk: <hinisir::HinisBlok> = (*s_sb) sebagai <hinisir::HinisBlok>
+                                jika s_blk != (nihil sebagai <hinisir::HinisBlok>) {
+                                    sji: b64 = 0
+                                    selagi sji < (*s_blk).jumlah {
+                                        s_si: <b64> = util::slot_pada((*s_blk).inst, sji) sebagai <b64>
+                                        s_inst: <hinisir::HinisInst> = (*s_si) sebagai <hinisir::HinisInst>
+                                        jika s_inst != (nihil sebagai <hinisir::HinisInst>) && (*s_inst).op == hinisir::HIR_OP_STORE && (*s_inst).arg1 == ptr_id {
+                                            s_val_id: b64 = (*s_inst).arg0
+
+                                            kembalikan hinisir_opt_cari_const_f(f, s_val_id, out_val)
+                                        }
+                                        sji = sji + 1
+                                    }
+                                }
+                                sbi = sbi + 1
+                            }
+                        }
+                    }
+                }
+                ji = ji + 1
+            }
+        }
+        bi = bi + 1
+    }
+
+    kembalikan salah
+}
+
+
+fs hinisir_opt_scev_loop_folding_fungsi(f: <hinisir::HinisFungsi>) := bensal {
+    jika f == (nihil sebagai <hinisir::HinisFungsi>) { kembalikan salah }
+    n_blok: b64 = (*f).jumlah_blok
+    jika n_blok < 3 { kembalikan salah }
+
+    ada_perubahan: bensal = salah
+
+    hbi: b64 = 0
+    selagi hbi < n_blok {
+        sb_h: <b64> = util::slot_pada((*f).blok, hbi) sebagai <b64>
+        b_head: <hinisir::HinisBlok> = (*sb_h) sebagai <hinisir::HinisBlok>
+        jika b_head != (nihil sebagai <hinisir::HinisBlok>) && (*b_head).jumlah >= 2 {
+            last_idx: b64 = (*b_head).jumlah - 1
+            s_last: <b64> = util::slot_pada((*b_head).inst, last_idx) sebagai <b64>
+            inst_cbr: <hinisir::HinisInst> = (*s_last) sebagai <hinisir::HinisInst>
+
+            jika inst_cbr != (nihil sebagai <hinisir::HinisInst>) && (*inst_cbr).op == hinisir::HIR_OP_CBR {
+                cond_id: b64 = (*inst_cbr).arg0
+                target_body: rangkaian = (*inst_cbr).target0
+                target_exit: rangkaian = (*inst_cbr).target1
+
+
+                s_cmp: <b64> = util::slot_pada((*b_head).inst, last_idx - 1) sebagai <b64>
+                inst_cmp: <hinisir::HinisInst> = (*s_cmp) sebagai <hinisir::HinisInst>
+
+                jika inst_cmp != (nihil sebagai <hinisir::HinisInst>) && (*inst_cmp).op == hinisir::HIR_OP_CMP && (*inst_cmp).hasil_id == cond_id {
+                    iv_vreg: b64 = (*inst_cmp).arg0
+                    limit_vreg: b64 = (*inst_cmp).arg1
+
+                    limit_val: b64 = 0
+                    has_limit: bensal = hinisir_opt_cari_const_f(f, limit_vreg, &limit_val)
+
+                    b_body: <hinisir::HinisBlok> = hinisir::hinisir_cari_blok(f, target_body)
+
+                    jika has_limit && b_body != (nihil sebagai <hinisir::HinisBlok>) && limit_val > 0 {
+
+                        term_vreg: b64 = 0
+                        sum_loaded_vreg: b64 = 0
+                        sum_next_vreg: b64 = 0
+                        sum_ptr: b64 = 0
+                        is_periodic_mod: bensal = salah
+
+                        bji: b64 = 0
+                        selagi bji < (*b_body).jumlah {
+                            s_bi: <b64> = util::slot_pada((*b_body).inst, bji) sebagai <b64>
+                            bi_inst: <hinisir::HinisInst> = (*s_bi) sebagai <hinisir::HinisInst>
+                            jika bi_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                b_op: b64 = (*bi_inst).op
+                                jika b_op == hinisir::HIR_OP_AND || b_op == hinisir::HIR_OP_MOD || b_op == hinisir::HIR_OP_UMOD {
+                                    a0_m: b64 = (*bi_inst).arg0
+                                    a1_m: b64 = (*bi_inst).arg1
+                                    m_val: b64 = 0
+                                    has_m: bensal = hinisir_opt_cari_const_f(f, a1_m, &m_val)
+                                    jika has_m && ((b_op == hinisir::HIR_OP_AND && m_val == 1) || ((b_op == hinisir::HIR_OP_MOD || b_op == hinisir::HIR_OP_UMOD) && m_val == 2)) {
+                                        is_periodic_mod = benar
+                                        term_vreg = (*bi_inst).hasil_id
+                                    }
+                                }
+                            }
+                            bji = bji + 1
+                        }
+
+                        jika is_periodic_mod && term_vreg > 0 {
+                            bji = 0
+                            selagi bji < (*b_body).jumlah {
+                                s_bi2: <b64> = util::slot_pada((*b_body).inst, bji) sebagai <b64>
+                                bi_inst2: <hinisir::HinisInst> = (*s_bi2) sebagai <hinisir::HinisInst>
+                                jika bi_inst2 != (nihil sebagai <hinisir::HinisInst>) && (*bi_inst2).op == hinisir::HIR_OP_ADD {
+                                    jika (*bi_inst2).arg0 == term_vreg {
+                                        sum_loaded_vreg = (*bi_inst2).arg1
+                                        sum_next_vreg = (*bi_inst2).hasil_id
+                                    } lain jika (*bi_inst2).arg1 == term_vreg {
+                                        sum_loaded_vreg = (*bi_inst2).arg0
+                                        sum_next_vreg = (*bi_inst2).hasil_id
+                                    }
+                                }
+                                bji = bji + 1
+                            }
+                        }
+
+                        jika sum_next_vreg > 0 {
+                            bji = 0
+                            selagi bji < (*b_body).jumlah {
+                                s_bi3: <b64> = util::slot_pada((*b_body).inst, bji) sebagai <b64>
+                                bi_inst3: <hinisir::HinisInst> = (*s_bi3) sebagai <hinisir::HinisInst>
+                                jika bi_inst3 != (nihil sebagai <hinisir::HinisInst>) {
+                                    jika (*bi_inst3).op == hinisir::HIR_OP_STORE && (*bi_inst3).arg0 == sum_next_vreg {
+                                        sum_ptr = (*bi_inst3).arg1
+                                    }
+                                    jika (*bi_inst3).op == hinisir::HIR_OP_LOAD && (*bi_inst3).hasil_id == sum_loaded_vreg && sum_ptr == 0 {
+                                        sum_ptr = (*bi_inst3).arg0
+                                    }
+                                }
+                                bji = bji + 1
+                            }
+                        }
+
+                        jika is_periodic_mod == benar && limit_val > 0 {
+                            closed_sum: b64 = limit_val / 2
+
+                            res_inst: <hinisir::HinisInst> = hinisir::hinisir_inst_baru()
+                            (*res_inst).op = hinisir::HIR_OP_CONST_I64
+                            (*res_inst).tipe = hinisir::HINIS_TIPE_I64
+                            (*res_inst).imm = closed_sum
+                            res_vreg: b64 = (*f).id_berikut
+                            (*f).id_berikut = (*f).id_berikut + 1
+                            (*res_inst).hasil_id = res_vreg
+
+                            st_inst: <hinisir::HinisInst> = nihil sebagai <hinisir::HinisInst>
+                            jika sum_ptr > 0 {
+                                st_inst = hinisir::hinisir_inst_baru()
+                                (*st_inst).op = hinisir::HIR_OP_STORE
+                                (*st_inst).arg0 = res_vreg
+                                (*st_inst).arg1 = sum_ptr
+                            }
+
+
+                            n_old_h: b64 = (*b_head).jumlah
+                            kap_h: b64 = n_old_h + 8
+                            arr_h: <b8> = stdmemori::alokasi_nol(kap_h * 8)
+                            jika (*b_head).inst != (nihil sebagai <b8>) && last_idx > 0 {
+                                stdmemori::salin_memori(arr_h, (*b_head).inst, last_idx * 8)
+                            }
+                            s_new: <b64> = util::slot_pada(arr_h, last_idx) sebagai <b64>
+                            (*s_new) = res_inst sebagai b64
+                            cur_ins_pos: b64 = last_idx + 1
+                            jika st_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                s_st: <b64> = util::slot_pada(arr_h, cur_ins_pos) sebagai <b64>
+                                (*s_st) = st_inst sebagai b64
+                                cur_ins_pos = cur_ins_pos + 1
+                            }
+                            s_cbr_new: <b64> = util::slot_pada(arr_h, cur_ins_pos) sebagai <b64>
+                            (*s_cbr_new) = inst_cbr sebagai b64
+
+                            stdmemori::bebaskan((*b_head).inst)
+                            (*b_head).inst = arr_h
+                            (*b_head).jumlah = cur_ins_pos + 1
+                            (*b_head).kapasitas = kap_h
+
+                            (*inst_cbr).op = hinisir::HIR_OP_BR
+                            (*inst_cbr).nama_kal = stdrangkaian::salin_rangkaian(target_exit)
+
+                            abi: b64 = 0
+                            selagi abi < n_blok {
+                                s_ab: <b64> = util::slot_pada((*f).blok, abi) sebagai <b64>
+                                a_blk: <hinisir::HinisBlok> = (*s_ab) sebagai <hinisir::HinisBlok>
+                                jika a_blk != (nihil sebagai <hinisir::HinisBlok>) && a_blk != b_body {
+                                    aji: b64 = 0
+                                    selagi aji < (*a_blk).jumlah {
+                                        s_ai: <b64> = util::slot_pada((*a_blk).inst, aji) sebagai <b64>
+                                        a_inst: <hinisir::HinisInst> = (*s_ai) sebagai <hinisir::HinisInst>
+                                        jika a_inst != (nihil sebagai <hinisir::HinisInst>) {
+                                            jika (*a_inst).op == hinisir::HIR_OP_LOAD && (*a_inst).arg0 == sum_ptr && sum_ptr > 0 && abi >= hbi {
+                                                (*a_inst).op = hinisir::HIR_OP_CONST_I64
+                                                (*a_inst).imm = closed_sum
+                                            }
+                                            jika (*a_inst).arg0 == sum_loaded_vreg || (*a_inst).arg0 == sum_next_vreg {
+                                                (*a_inst).arg0 = res_vreg
+                                            }
+                                            jika (*a_inst).arg1 == sum_loaded_vreg || (*a_inst).arg1 == sum_next_vreg {
+                                                (*a_inst).arg1 = res_vreg
+                                            }
+                                        }
+                                        aji = aji + 1
+                                    }
+                                }
+                                abi = abi + 1
+                            }
+                            ada_perubahan = benar
+                        }
+                    }
+                }
+            }
+        }
+        hbi = hbi + 1
+    }
+
+    kembalikan ada_perubahan
+}
+
+
+fs hinisir_opt_jalankan(m: <hinisir::HinisModul>, tingkat_opt: b64) := bensal {
+    jika m == (nihil sebagai <hinisir::HinisModul>) { kembalikan salah }
+    jika (*m).ada_galat != 0 { kembalikan salah }
+    jika optimasi::optimasi_adalah_debug(tingkat_opt) {
+
+        kembalikan hinisir::hinisir_verifikasi(m)
+    }
+
+    total_inst_modul: b64 = 0
+    maks_id_modul: b64 = 0
+    hitung_f: b64 = 0
+    selagi hitung_f < (*m).jumlah_fungsi {
+        hitung_sf: <b64> = util::slot_pada((*m).fungsi, hitung_f) sebagai <b64>
+        hitung_fn: <hinisir::HinisFungsi> = (*hitung_sf) sebagai <hinisir::HinisFungsi>
+        jika hitung_fn != (nihil sebagai <hinisir::HinisFungsi>) {
+            jika (*hitung_fn).id_berikut > maks_id_modul {
+                maks_id_modul = (*hitung_fn).id_berikut
+            }
+            hitung_b: b64 = 0
+            selagi hitung_b < (*hitung_fn).jumlah_blok {
+                hitung_sb: <b64> = util::slot_pada((*hitung_fn).blok, hitung_b) sebagai <b64>
+                hitung_blk: <hinisir::HinisBlok> = (*hitung_sb) sebagai <hinisir::HinisBlok>
+                jika hitung_blk != (nihil sebagai <hinisir::HinisBlok>) {
+                    total_inst_modul = total_inst_modul + (*hitung_blk).jumlah
+                }
+                hitung_b = hitung_b + 1
+            }
+        }
+        hitung_f = hitung_f + 1
+    }
+    jika (*m).jumlah_fungsi > 4 || total_inst_modul > 256 || maks_id_modul > 256 {
+        gate_i: b64 = 0
+        selagi gate_i < (*m).jumlah_fungsi {
+            gate_s: <b64> = util::slot_pada((*m).fungsi, gate_i) sebagai <b64>
+            gate_f: <hinisir::HinisFungsi> = (*gate_s) sebagai <hinisir::HinisFungsi>
+            jika gate_f != (nihil sebagai <hinisir::HinisFungsi>) && (*gate_f).jumlah_blok <= 8 && (*gate_f).id_berikut <= 256 {
+                hinisir_opt_mem2reg_fungsi(gate_f)
+                hinisir_opt_loop_mem2reg_fungsi(gate_f)
+                hinisir_opt_constfold_fungsi(gate_f)
+                hinisir_opt_dce_fungsi(gate_f)
+            }
+            gate_i = gate_i + 1
+        }
+
+        kembalikan hinisir::hinisir_verifikasi(m)
+    }
+
+    pakai_o2: bensal = optimasi::optimasi_adalah_rilis(tingkat_opt)
+
+    jika pakai_o2 {
+        hinisir_opt_inlining_modul(m)
+        hinisir_opt_strfold_modul(m)
+        hinisir_opt_ipcp_modul(m)
+    }
+
+    i: b64 = 0
+    jumlah_iter: b64 = 1
+    jika pakai_o2 { jumlah_iter = 2 }
+    selagi i < (*m).jumlah_fungsi {
+        slot: <b64> = util::slot_pada((*m).fungsi, i) sebagai <b64>
+        f: <hinisir::HinisFungsi> = (*slot) sebagai <hinisir::HinisFungsi>
+        jika f != (nihil sebagai <hinisir::HinisFungsi>) {
+            iter: b64 = 0
+            selagi iter < jumlah_iter {
+                c1: bensal = hinisir_opt_mem2reg_fungsi(f)
+                c2: bensal = hinisir_opt_constfold_fungsi(f)
+                c3: bensal = hinisir_opt_copyprop_fungsi(f)
+                c4: bensal = hinisir_opt_local_cse_fungsi(f)
+                c5: bensal = hinisir_opt_block_fusion_fungsi(f)
+                c6: bensal = hinisir_opt_simplifycfg_fungsi(f)
+                c7: bensal = hinisir_opt_dce_fungsi(f)
+                c8: bensal = salah
+                c9: bensal = salah
+                c10: bensal = salah
+                c11: bensal = salah
+                c12: bensal = salah
+                c13: bensal = salah
+                c14: bensal = salah
+                c15: bensal = salah
+                c16: bensal = salah
+                jika pakai_o2 {
+                    c8 = hinisir_opt_tailcall_fungsi(f)
+                    c9 = hinisir_opt_licm_fungsi(f)
+                    c10 = hinisir_opt_ivopts_fungsi(f)
+                    c11 = hinisir_opt_store_merging_fungsi(f)
+                    c12 = hinisir_opt_stack_promote_fungsi(f)
+                    c13 = hinisir_opt_affine_range_fungsi(f)
+                    c14 = hinisir_opt_vectorisasi_fungsi(f)
+                    c15 = hinisir_opt_scev_loop_folding_fungsi(f)
+                    c16 = hinisir_opt_loop_mem2reg_fungsi(f)
+                }
+                jika c1 == salah && c2 == salah && c3 == salah && c4 == salah && c5 == salah && c6 == salah && c7 == salah && c8 == salah && c9 == salah && c10 == salah && c11 == salah && c12 == salah && c13 == salah && c14 == salah && c15 == salah && c16 == salah {
+                    hentikan
+                }
+                iter = iter + 1
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan hinisir::hinisir_verifikasi(m)
+}

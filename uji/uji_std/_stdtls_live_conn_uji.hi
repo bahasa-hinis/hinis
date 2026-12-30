@@ -1,0 +1,85 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdacak"
+butuh "std/stdberkas"
+butuh "std/stdial"
+butuh "std/stdkode"
+butuh "std/stdlingkungan"
+butuh "std/stdmemori"
+butuh "std/stdnet"
+butuh "std/stdpem"
+butuh "std/stdrangkaian"
+butuh "std/stdtls_conn"
+butuh "std/stdwaktu"
+
+fs utama() := b64 {
+     port: b64 = 18447
+     port_teks: rangkaian = stdlingkungan::ambil("HINIS_LIVE_PORT")
+    jika stdrangkaian::prangkaian(port_teks) > 0 {
+         pv: b64 = 0
+        jika stdrangkaian::ke_b64_ketat(port_teks, 10, &pv) == benar && pv > 0 && pv < 65536 {
+            port = pv
+        }
+    }
+     n: b64 = 0
+     ca: <b8> = nihil sebagai <b8>
+     jalur_ca: rangkaian = stdlingkungan::ambil("HINIS_LIVE_CA")
+    jika stdrangkaian::prangkaian(jalur_ca) > 0 {
+         teks_ca: rangkaian = stdberkas::bacaberkas(jalur_ca)
+        ca = stdpem::pem_ke_der(teks_ca, &n)
+    }
+    jika ca == (nihil sebagai <b8>) {
+        stdio::cetak("live-conn: tanpa CA, lewati\n")
+        kembalikan 0
+    }
+     acak: <b8> = nihil sebagai <b8>
+     priv: <b8> = nihil sebagai <b8>
+     jawab: <b8> = nihil sebagai <b8>
+    riskan {
+        acak = stdmemori::alokasi_nol(32)
+        priv = stdmemori::alokasi_nol(32)
+        jawab = stdmemori::alokasi_nol(4096)
+    }
+    stdacak::acak_isi(acak, 32)
+    stdacak::acak_isi(priv, 32)
+
+     fd: b64 = stdial::dial("127.0.0.1", port sebagai tb16, 5000)
+    jika fd < 0 {
+        stdio::cetak("live-conn: tanpa server, lewati\n")
+        kembalikan 0
+    }
+     k: <stdtls_conn::TlsKlien> = stdtls_conn::tls_klien_baru()
+    jika k == (nihil sebagai <stdtls_conn::TlsKlien>) { kembalikan 1 }
+     kini: b64 = stdwaktu::waktuepoch()
+     rc: b64 = stdtls_conn::tls_klien_hubung(k, fd, "localhost", acak, priv, ca, n, "localhost", kini)
+    jika rc != 0 {
+        stdio::cetak("live-conn: hubung gagal %{rc}\n")
+        kembalikan 2
+    }
+     req: rangkaian = "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    jika stdtls_conn::tls_klien_kirim(k, req sebagai <b8>, stdrangkaian::prangkaian(req)) < 0 {
+        kembalikan 3
+    }
+     rn: b64 = stdtls_conn::tls_klien_terima(k, jawab, 4096)
+    jika rn <= 0 {
+        kembalikan 4
+    }
+    stdtls_conn::tls_klien_tutup(k)
+    stdio::cetak("live-conn: ok %{rn} byte\n")
+    kembalikan 0
+}

@@ -1,0 +1,476 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Penyimpanan cache modul yang telah dimuat selama satu sesi kompilasi. */
+
+butuh "../cache/ast_bin_buf"
+butuh "../util/util"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+
+kekal MODUL_CACHE_AJAIB: b64 = 5207038673738091848
+kekal MODUL_CACHE_VERSI: b64 = 1
+kekal MODUL_CACHE_KAP_MEM: b64 = 512
+
+struktur ModulInfoCache {
+    jalur:           rangkaian,
+    nama:            rangkaian,
+    mtime:           b64,
+    ukuran:          b64,
+    jumlah_impor:    b64,
+    kapasitas_impor: b64,
+    impor_jalur:     <b8>,
+    impor_alias:     <b8>,
+    jumlah_ekspor:   b64,
+    ekspor_nama:     <b8>
+}
+
+
+g_mcache_arr: <b8> = nihil sebagai <b8>
+g_mcache_n: b64 = 0
+g_mcache_dir_khusus: rangkaian = ""
+
+fs modul_cache_atur_dir(dir: rangkaian) := kosong {
+    g_mcache_dir_khusus = dir
+}
+
+fs modul_cache_aktif() := bensal {
+    jika g_mcache_dir_khusus.panjang() > 0 {
+        kembalikan benar
+    }
+    jika ast_bin_buf::ast_bin_dir_aktif().panjang() > 0 {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+
+fs modul_cache_jalur(jalur_sumber: rangkaian, isi: rangkaian) := rangkaian {
+    dir: rangkaian = g_mcache_dir_khusus
+    jika dir.panjang() == 0 {
+        dir = ast_bin_buf::ast_bin_dir_aktif()
+    }
+    jika dir.panjang() == 0 {
+        kembalikan ""
+    }
+    kunci: rangkaian = ast_bin_buf::ast_bin_kunci_cepat(jalur_sumber, isi)
+    sub: rangkaian = stdberkas::gabung_jalur(dir, "modul")
+    kembalikan stdberkas::gabung_jalur(sub, stdrangkaian::gabung(kunci, ".bin"))
+}
+
+fs modul_info_baru() := <ModulInfoCache> {
+    slot: <b8> = nihil sebagai <b8>
+    riskan {
+        slot = stdmemori::alokasi_nol(ukurandari(ModulInfoCache))
+    }
+    jika slot == (nihil sebagai <b8>) {
+        kembalikan nihil sebagai <ModulInfoCache>
+    }
+    kembalikan slot sebagai <ModulInfoCache>
+}
+
+
+fs modul_info_bebaskan(info: <ModulInfoCache>) := kosong {
+    jika info == (nihil sebagai <ModulInfoCache>) {
+        kembalikan
+    }
+    riskan {
+        jika (*info).impor_jalur != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*info).impor_jalur)
+            (*info).impor_jalur = nihil sebagai <b8>
+        }
+        jika (*info).impor_alias != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*info).impor_alias)
+            (*info).impor_alias = nihil sebagai <b8>
+        }
+        jika (*info).ekspor_nama != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*info).ekspor_nama)
+            (*info).ekspor_nama = nihil sebagai <b8>
+        }
+        stdmemori::bebaskan(info sebagai <b8>)
+    }
+}
+
+fs modul_info_tambah_impor(info: <ModulInfoCache>, imp: rangkaian, alias: rangkaian) := kosong {
+    jika info == (nihil sebagai <ModulInfoCache>) {
+        kembalikan
+    }
+    riskan {
+        n: b64 = (*info).jumlah_impor
+        kap: b64 = (*info).kapasitas_impor
+        jika n >= kap {
+            kap_baru: b64 = kap * 2
+            jika kap_baru < 8 {
+                kap_baru = 8
+            }
+            j_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            a_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika j_baru == (nihil sebagai <b8>) || a_baru == (nihil sebagai <b8>) {
+                jika j_baru != (nihil sebagai <b8>) { stdmemori::bebaskan(j_baru) }
+                jika a_baru != (nihil sebagai <b8>) { stdmemori::bebaskan(a_baru) }
+                kembalikan
+            }
+            jika n > 0 {
+                jika (*info).impor_jalur != (nihil sebagai <b8>) {
+                    stdmemori::salin_memori(j_baru, (*info).impor_jalur, n * 8)
+                }
+                jika (*info).impor_alias != (nihil sebagai <b8>) {
+                    stdmemori::salin_memori(a_baru, (*info).impor_alias, n * 8)
+                }
+            }
+            jika (*info).impor_jalur != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*info).impor_jalur)
+            }
+            jika (*info).impor_alias != (nihil sebagai <b8>) {
+                stdmemori::bebaskan((*info).impor_alias)
+            }
+            (*info).impor_jalur = j_baru
+            (*info).impor_alias = a_baru
+            (*info).kapasitas_impor = kap_baru
+        }
+        sl_j: <b64> = util::slot_pada((*info).impor_jalur, n) sebagai <b64>
+        sl_a: <b64> = util::slot_pada((*info).impor_alias, n) sebagai <b64>
+        (*sl_j) = stdrangkaian::salin_rangkaian(imp) sebagai b64
+        (*sl_a) = stdrangkaian::salin_rangkaian(alias) sebagai b64
+        (*info).jumlah_impor = n + 1
+    }
+}
+
+
+fs modul_info_isi_ekspor(info: <ModulInfoCache>, ekspor_src: <b8>, n_ekspor: b64) := kosong {
+    jika info == (nihil sebagai <ModulInfoCache>) {
+        kembalikan
+    }
+    riskan {
+        jika (*info).ekspor_nama != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*info).ekspor_nama)
+            (*info).ekspor_nama = nihil sebagai <b8>
+        }
+        (*info).jumlah_ekspor = 0
+        jika n_ekspor <= 0 || ekspor_src == (nihil sebagai <b8>) {
+            kembalikan
+        }
+        buf: <b8> = stdmemori::alokasi_nol(n_ekspor * 8)
+        jika buf == (nihil sebagai <b8>) {
+            kembalikan
+        }
+        stdmemori::salin_memori(buf, ekspor_src, n_ekspor * 8)
+        (*info).ekspor_nama = buf
+        (*info).jumlah_ekspor = n_ekspor
+    }
+}
+
+fs modul_info_impor_jalur_pada(info: <ModulInfoCache>, idx: b64) := rangkaian {
+    jika info == (nihil sebagai <ModulInfoCache>) || idx < 0 {
+        kembalikan ""
+    }
+    hasil: rangkaian = ""
+    riskan {
+        jika idx < (*info).jumlah_impor && (*info).impor_jalur != (nihil sebagai <b8>) {
+            sl: <b64> = util::slot_pada((*info).impor_jalur, idx) sebagai <b64>
+            hasil = (*sl) sebagai rangkaian
+        }
+    }
+    kembalikan hasil
+}
+
+fs modul_info_impor_alias_pada(info: <ModulInfoCache>, idx: b64) := rangkaian {
+    jika info == (nihil sebagai <ModulInfoCache>) || idx < 0 {
+        kembalikan ""
+    }
+    hasil: rangkaian = ""
+    riskan {
+        jika idx < (*info).jumlah_impor && (*info).impor_alias != (nihil sebagai <b8>) {
+            sl: <b64> = util::slot_pada((*info).impor_alias, idx) sebagai <b64>
+            hasil = (*sl) sebagai rangkaian
+        }
+    }
+    kembalikan hasil
+}
+
+fs modul_info_ekspor_pada(info: <ModulInfoCache>, idx: b64) := rangkaian {
+    jika info == (nihil sebagai <ModulInfoCache>) || idx < 0 {
+        kembalikan ""
+    }
+    hasil: rangkaian = ""
+    riskan {
+        jika idx < (*info).jumlah_ekspor && (*info).ekspor_nama != (nihil sebagai <b8>) {
+            sl: <b64> = util::slot_pada((*info).ekspor_nama, idx) sebagai <b64>
+            hasil = (*sl) sebagai rangkaian
+        }
+    }
+    kembalikan hasil
+}
+
+fs modul_cache_cari_memori(jalur: rangkaian, ukuran: b64) := <ModulInfoCache> {
+    jika g_mcache_arr == (nihil sebagai <b8>) || jalur.panjang() == 0 {
+        kembalikan nihil sebagai <ModulInfoCache>
+    }
+    i: b64 = 0
+    selagi i < g_mcache_n {
+        ent: <ModulInfoCache> = nihil sebagai <ModulInfoCache>
+        riskan {
+            sl: <b64> = util::slot_pada(g_mcache_arr, i) sebagai <b64>
+            ent = (*sl) sebagai <ModulInfoCache>
+        }
+        jika ent != (nihil sebagai <ModulInfoCache>) {
+            cocok: bensal = salah
+            riskan {
+                jika (*ent).ukuran == ukuran && stdrangkaian::erangkaian((*ent).jalur, jalur) {
+                    cocok = benar
+                }
+            }
+            jika cocok {
+                kembalikan ent
+            }
+        }
+        i = i + 1
+    }
+    kembalikan nihil sebagai <ModulInfoCache>
+}
+
+fs modul_cache_simpan_memori(info: <ModulInfoCache>) := kosong {
+    jika info == (nihil sebagai <ModulInfoCache>) {
+        kembalikan
+    }
+    jika g_mcache_arr == (nihil sebagai <b8>) {
+        riskan {
+            g_mcache_arr = stdmemori::alokasi_nol(MODUL_CACHE_KAP_MEM * 8)
+        }
+        g_mcache_n = 0
+    }
+    jika g_mcache_arr == (nihil sebagai <b8>) || g_mcache_n >= MODUL_CACHE_KAP_MEM {
+        kembalikan
+    }
+    riskan {
+        sl: <b64> = util::slot_pada(g_mcache_arr, g_mcache_n) sebagai <b64>
+        (*sl) = info sebagai b64
+        g_mcache_n = g_mcache_n + 1
+    }
+}
+
+fs modul_cache_tulis_bin(b: <ast_bin_buf::PembinaBin>, info: <ModulInfoCache>) := bensal {
+    jika b == (nihil sebagai <ast_bin_buf::PembinaBin>) || info == (nihil sebagai <ModulInfoCache>) {
+        kembalikan salah
+    }
+    jalur_s: rangkaian = ""
+    nama_s: rangkaian = ""
+    mtime_v: b64 = 0
+    ukuran_v: b64 = 0
+    n_imp: b64 = 0
+    n_exp: b64 = 0
+    riskan {
+        jalur_s = (*info).jalur
+        nama_s = (*info).nama
+        mtime_v = (*info).mtime
+        ukuran_v = (*info).ukuran
+        n_imp = (*info).jumlah_impor
+        n_exp = (*info).jumlah_ekspor
+    }
+    jika ast_bin_buf::bin_tulis_b64(b, MODUL_CACHE_AJAIB) == salah { kembalikan salah }
+    jika ast_bin_buf::bin_tulis_b64(b, MODUL_CACHE_VERSI) == salah { kembalikan salah }
+    jika ast_bin_buf::bin_tulis_rangkaian(b, jalur_s) == salah { kembalikan salah }
+    jika ast_bin_buf::bin_tulis_rangkaian(b, nama_s) == salah { kembalikan salah }
+    jika ast_bin_buf::bin_tulis_b64(b, mtime_v) == salah { kembalikan salah }
+    jika ast_bin_buf::bin_tulis_b64(b, ukuran_v) == salah { kembalikan salah }
+
+
+    jika ast_bin_buf::bin_tulis_b64(b, n_imp) == salah { kembalikan salah }
+    i: b64 = 0
+    selagi i < n_imp {
+        j_str: rangkaian = modul_info_impor_jalur_pada(info, i)
+        a_str: rangkaian = modul_info_impor_alias_pada(info, i)
+        jika ast_bin_buf::bin_tulis_rangkaian(b, j_str) == salah { kembalikan salah }
+        jika ast_bin_buf::bin_tulis_rangkaian(b, a_str) == salah { kembalikan salah }
+        i = i + 1
+    }
+
+
+    jika ast_bin_buf::bin_tulis_b64(b, n_exp) == salah { kembalikan salah }
+    j: b64 = 0
+    selagi j < n_exp {
+        e_str: rangkaian = modul_info_ekspor_pada(info, j)
+        jika ast_bin_buf::bin_tulis_rangkaian(b, e_str) == salah { kembalikan salah }
+        j = j + 1
+    }
+
+    kembalikan benar
+}
+
+fs modul_cache_baca_bin(r: <ast_bin_buf::PembacaBin>, info: <ModulInfoCache>) := bensal {
+    jika r == (nihil sebagai <ast_bin_buf::PembacaBin>) || info == (nihil sebagai <ModulInfoCache>) {
+        kembalikan salah
+    }
+    magic: b64 = ast_bin_buf::bin_baca_b64(r)
+    jika magic != MODUL_CACHE_AJAIB {
+        kembalikan salah
+    }
+    versi: b64 = ast_bin_buf::bin_baca_b64(r)
+    jika versi != MODUL_CACHE_VERSI {
+        kembalikan salah
+    }
+
+    riskan {
+        (*info).jalur = ast_bin_buf::bin_baca_rangkaian(r)
+        (*info).nama = ast_bin_buf::bin_baca_rangkaian(r)
+        (*info).mtime = ast_bin_buf::bin_baca_b64(r)
+        (*info).ukuran = ast_bin_buf::bin_baca_b64(r)
+    }
+    jika ast_bin_buf::bin_baca_gagal(r) {
+        kembalikan salah
+    }
+
+
+    n_imp: b64 = ast_bin_buf::bin_baca_b64(r)
+    jika ast_bin_buf::bin_baca_gagal(r) || n_imp < 0 || n_imp > 65536 {
+        kembalikan salah
+    }
+    riskan {
+        (*info).jumlah_impor = n_imp
+        (*info).kapasitas_impor = n_imp
+        jika n_imp > 0 {
+            (*info).impor_jalur = stdmemori::alokasi_nol(n_imp * 8)
+            (*info).impor_alias = stdmemori::alokasi_nol(n_imp * 8)
+        }
+    }
+    i: b64 = 0
+    selagi i < n_imp {
+        sj: rangkaian = ast_bin_buf::bin_baca_rangkaian(r)
+        sa: rangkaian = ast_bin_buf::bin_baca_rangkaian(r)
+        riskan {
+            jika (*info).impor_jalur != (nihil sebagai <b8>) {
+                sl_j: <b64> = util::slot_pada((*info).impor_jalur, i) sebagai <b64>
+                (*sl_j) = sj sebagai b64
+            }
+            jika (*info).impor_alias != (nihil sebagai <b8>) {
+                sl_a: <b64> = util::slot_pada((*info).impor_alias, i) sebagai <b64>
+                (*sl_a) = sa sebagai b64
+            }
+        }
+        i = i + 1
+    }
+
+
+    n_exp: b64 = ast_bin_buf::bin_baca_b64(r)
+    jika ast_bin_buf::bin_baca_gagal(r) || n_exp < 0 || n_exp > 65536 {
+        kembalikan salah
+    }
+    riskan {
+        (*info).jumlah_ekspor = n_exp
+        jika n_exp > 0 {
+            (*info).ekspor_nama = stdmemori::alokasi_nol(n_exp * 8)
+        }
+    }
+    j: b64 = 0
+    selagi j < n_exp {
+        se: rangkaian = ast_bin_buf::bin_baca_rangkaian(r)
+        riskan {
+            jika (*info).ekspor_nama != (nihil sebagai <b8>) {
+                sl_e: <b64> = util::slot_pada((*info).ekspor_nama, j) sebagai <b64>
+                (*sl_e) = se sebagai b64
+            }
+        }
+        j = j + 1
+    }
+
+    kembalikan !ast_bin_buf::bin_baca_gagal(r)
+}
+
+fs modul_cache_simpan(jalur_bin: rangkaian, info: <ModulInfoCache>) := bensal {
+    jika jalur_bin.panjang() == 0 || info == (nihil sebagai <ModulInfoCache>) {
+        kembalikan salah
+    }
+    b: <ast_bin_buf::PembinaBin> = ast_bin_buf::bin_baru()
+    jika b == (nihil sebagai <ast_bin_buf::PembinaBin>) {
+        kembalikan salah
+    }
+    ok: bensal = modul_cache_tulis_bin(b, info)
+    jika ok {
+        ptr: <b8> = ast_bin_buf::bin_bahan_ptr(b)
+        len: b64 = ast_bin_buf::bin_bahan_len(b)
+        jika ptr != (nihil sebagai <b8>) && len > 0 {
+            ast_bin_buf::ast_pastikan_induk(jalur_bin)
+            fd: b64 = stdberkas::buka_tulis(jalur_bin)
+            jika fd < 0 {
+                ok = salah
+            } lainnya {
+                riskan {
+                    nw: b64 = stdberkas::tulis_penuh(fd, ptr, len)
+                    jika nw != len {
+                        ok = salah
+                    }
+                    stdberkas::tutup(fd)
+                }
+            }
+        } lainnya {
+            ok = salah
+        }
+    }
+    ast_bin_buf::bin_bebaskan(b)
+    kembalikan ok
+}
+
+fs modul_cache_muat(jalur_bin: rangkaian, info: <ModulInfoCache>) := bensal {
+    jika jalur_bin.panjang() == 0 || info == (nihil sebagai <ModulInfoCache>) {
+        kembalikan salah
+    }
+    n: b64 = stdberkas::ukuran_berkas(jalur_bin)
+    jika n < 16 || n > 134217728 {
+        kembalikan salah
+    }
+    fd: b64 = stdberkas::buka_baca(jalur_bin)
+    jika fd < 0 {
+        kembalikan salah
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(n)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        stdberkas::tutup(fd)
+        kembalikan salah
+    }
+    terbaca: b64 = 0
+    ok_baca: bensal = benar
+    riskan {
+        selagi terbaca < n {
+            nr: b64 = stdberkas::baca(fd, buf + terbaca, n - terbaca)
+            jika nr < 0 {
+                ok_baca = salah
+                hentikan
+            }
+            jika nr == 0 {
+                hentikan
+            }
+            terbaca = terbaca + nr
+        }
+        stdberkas::tutup(fd)
+    }
+    jika ok_baca == salah || terbaca != n {
+        riskan { stdmemori::bebaskan(buf) }
+        kembalikan salah
+    }
+    r: <ast_bin_buf::PembacaBin> = ast_bin_buf::bin_baca_buka(buf, n)
+    jika r == (nihil sebagai <ast_bin_buf::PembacaBin>) {
+        riskan { stdmemori::bebaskan(buf) }
+        kembalikan salah
+    }
+    ok: bensal = modul_cache_baca_bin(r, info)
+    ast_bin_buf::bin_baca_bebaskan(r)
+    riskan { stdmemori::bebaskan(buf) }
+    kembalikan ok
+}

@@ -1,0 +1,226 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Buffer lingkar (ring buffer) byte berkinerja tinggi untuk streaming data. */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+
+
+kekal LINGKAR_UKURAN_BADAN: b64 = 40
+
+struktur Lingkar {
+    buf:       <b8>,
+    kapasitas: b64,
+    depan:     b64,
+    belakang:  b64,
+    jumlah:    b64
+}
+
+
+fs baru(kapasitas: b64) := <Lingkar> {
+    jika kapasitas <= 0 {
+        kembalikan nihil sebagai <Lingkar>
+    }
+    l: <Lingkar> = stdmemori::alokasi_nol(LINGKAR_UKURAN_BADAN) sebagai <Lingkar>
+    jika l == nihil sebagai <Lingkar> {
+        kembalikan nihil sebagai <Lingkar>
+    }
+    gagal: bensal = salah
+    riskan {
+        (*l).buf = stdmemori::alokasi_nol(kapasitas)
+        jika (*l).buf == nihil sebagai <b8> {
+            gagal = benar
+        } lainnya {
+            (*l).kapasitas = kapasitas
+        }
+    }
+    jika gagal {
+        stdmemori::bebaskan(l sebagai <b8>)
+        kembalikan nihil sebagai <Lingkar>
+    }
+    kembalikan l
+}
+
+
+fs bebaskan(l: <Lingkar>) := kosong {
+    jika l == nihil sebagai <Lingkar> {
+        kembalikan
+    }
+    riskan {
+        jika (*l).buf != nihil sebagai <b8> {
+            stdmemori::bebaskan((*l).buf)
+            (*l).buf = nihil sebagai <b8>
+        }
+    }
+    stdmemori::bebaskan(l sebagai <b8>)
+}
+
+fs isi(l: <Lingkar>) := b64 {
+    jika l == nihil sebagai <Lingkar> {
+        kembalikan 0
+    }
+    kembalikan (*l).jumlah
+}
+
+fs ruang(l: <Lingkar>) := b64 {
+    jika l == nihil sebagai <Lingkar> {
+        kembalikan 0
+    }
+    kembalikan (*l).kapasitas - (*l).jumlah
+}
+
+fs penuh(l: <Lingkar>) := bensal {
+    jika l == nihil sebagai <Lingkar> {
+        kembalikan benar
+    }
+    kembalikan (*l).jumlah >= (*l).kapasitas
+}
+
+fs hampa(l: <Lingkar>) := bensal {
+    jika l == nihil sebagai <Lingkar> {
+        kembalikan benar
+    }
+    kembalikan (*l).jumlah == 0
+}
+
+
+fs hampakan(l: <Lingkar>) := kosong {
+    jika l == nihil sebagai <Lingkar> {
+        kembalikan
+    }
+    riskan {
+        (*l).depan = 0
+        (*l).belakang = 0
+        (*l).jumlah = 0
+    }
+}
+
+
+fs tulis(l: <Lingkar>, sumber: <b8>, n: b64) := b64 {
+    jika l == nihil sebagai <Lingkar> || sumber == nihil sebagai <b8> || n <= 0 {
+        kembalikan 0
+    }
+    r: b64 = ruang(l)
+    jika n > r {
+        n = r
+    }
+    jika n == 0 {
+        kembalikan 0
+    }
+    b: <b8> = (*l).buf
+    k: b64 = (*l).kapasitas
+    w: b64 = (*l).belakang
+    seg: b64 = k - w
+    jika seg > n {
+        seg = n
+    }
+    riskan {
+        stdmemori::salin_memori(b + w, sumber, seg)
+        jika n > seg {
+            stdmemori::salin_memori(b, sumber + seg, n - seg)
+        }
+        (*l).belakang = (w + n) % k
+        (*l).jumlah = (*l).jumlah + n
+    }
+    kembalikan n
+}
+
+
+fs tulis_teks(l: <Lingkar>, s: rangkaian) := b64 {
+    jika l == nihil sebagai <Lingkar> || s.panjang() == 0 {
+        kembalikan 0
+    }
+    kembalikan tulis(l, s sebagai <b8>, s.panjang())
+}
+
+
+fs baca_ke(l: <Lingkar>, tuju: <b8>, n: b64) := b64 {
+    jika l == nihil sebagai <Lingkar> || tuju == nihil sebagai <b8> || n <= 0 {
+        kembalikan 0
+    }
+    j: b64 = isi(l)
+    jika n > j {
+        n = j
+    }
+    jika n == 0 {
+        kembalikan 0
+    }
+    b: <b8> = (*l).buf
+    k: b64 = (*l).kapasitas
+    d: b64 = (*l).depan
+    seg: b64 = k - d
+    jika seg > n {
+        seg = n
+    }
+    riskan {
+        stdmemori::salin_memori(tuju, b + d, seg)
+        jika n > seg {
+            stdmemori::salin_memori(tuju + seg, b, n - seg)
+        }
+        (*l).depan = (d + n) % k
+        (*l).jumlah = (*l).jumlah - n
+    }
+    kembalikan n
+}
+
+
+fs intip(l: <Lingkar>, tuju: <b8>, n: b64) := b64 {
+    jika l == nihil sebagai <Lingkar> || tuju == nihil sebagai <b8> || n <= 0 {
+        kembalikan 0
+    }
+    j: b64 = isi(l)
+    jika n > j {
+        n = j
+    }
+    jika n == 0 {
+        kembalikan 0
+    }
+    b: <b8> = (*l).buf
+    k: b64 = (*l).kapasitas
+    d: b64 = (*l).depan
+    seg: b64 = k - d
+    jika seg > n {
+        seg = n
+    }
+    riskan {
+        stdmemori::salin_memori(tuju, b + d, seg)
+        jika n > seg {
+            stdmemori::salin_memori(tuju + seg, b, n - seg)
+        }
+    }
+    kembalikan n
+}
+
+
+fs buang(l: <Lingkar>, n: b64) := b64 {
+    jika l == nihil sebagai <Lingkar> || n <= 0 {
+        kembalikan 0
+    }
+    j: b64 = isi(l)
+    jika n > j {
+        n = j
+    }
+    jika n == 0 {
+        kembalikan 0
+    }
+    riskan {
+        (*l).depan = ((*l).depan + n) % (*l).kapasitas
+        (*l).jumlah = (*l).jumlah - n
+    }
+    kembalikan n
+}

@@ -1,0 +1,94 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * test_instruksi_jika_rantai.hi — bukti nyata INSTRUKSI_JIKA + LAIN_JIKA + LAINNYA.
+ * Rantai 2/3/4 cabang, bersarang, tanpa lainnya, ekspresi kondisi.
+ * Gate: exit 0 + cetak OK_JIKA_RANTAI.
+ */
+butuh "std/stdio"
+
+fs pilih(x: b64) := b64 {
+     r: b64 = 0
+    jika x < 10 {
+        r = 1
+    } lain jika x < 20 {
+        r = 2
+    } lain jika x < 30 {
+        r = 3
+    } lainnya {
+        r = 4
+    }
+    kembalikan r
+}
+
+fs utama() := b64 {
+    /* Rantai 4 cabang. */
+    jika pilih(5) != 1 { kembalikan 1 }
+    jika pilih(15) != 2 { kembalikan 2 }
+    jika pilih(25) != 3 { kembalikan 3 }
+    jika pilih(99) != 4 { kembalikan 4 }
+
+    /* Jika tanpa lainnya: tidak ada yang jalan. */
+     a: b64 = 0
+    jika a == 1 {
+        a = 100
+    }
+    jika a != 0 { kembalikan 5 }
+
+    /* Jika dengan lainnya: kondisi salah. */
+     b: b64 = 0
+    jika b == 1 {
+        b = 10
+    } lainnya {
+        b = 20
+    }
+    jika b != 20 { kembalikan 6 }
+
+    /* Bersarang: jika dalam jika. */
+     c: b64 = 0
+    jika 1 == 1 {
+        jika 2 == 2 {
+            c = 7
+        } lainnya {
+            c = 8
+        }
+    } lainnya {
+        c = 9
+    }
+    jika c != 7 { kembalikan 7 }
+
+    /* Kondisi ekspresi (bukan literal). */
+     x: b64 = 5
+     y: b64 = 3
+    jika x * y == 15 {
+        x = x + 1
+    }
+    jika x != 6 { kembalikan 8 }
+
+    /* Rantai hanya dua cabang (lain jika tanpa lainnya). */
+     d: b64 = 50
+     r: b64 = 0
+    jika d > 100 {
+        r = 1
+    } lain jika d > 40 {
+        r = 2
+    }
+    jika r != 2 { kembalikan 9 }
+
+    stdio::cetak("OK_JIKA_RANTAI\n")
+    kembalikan 0
+}

@@ -1,0 +1,66 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+// butuh header C jika binding FFI
+butuh "std/stdio"
+butuh "std/stdmemori"
+
+// 1. Flat C standard library
+luar fs "C" sin(x: a64) := a64
+luar fs "C" sqrt(x: a64) := a64
+luar fs "C" abs(x: b32) := b32
+luar fs "C" getpid() := b32
+luar fs "C" usleep(usec: tb32) := b32
+
+// 2. Nested system/standard library
+luar fs "C" chmod(path: <b8>, mode: b32) := b32
+luar fs "C" inet_addr(cp: <b8>) := tb32
+
+fs utama() := b64 {
+    stdio::cetak("--- Memulai Pengujian FFI C Nested ---")
+
+    riskan {
+        // Test 1: Math & stdlib FFI
+         val_sin: a64 = sin(0.0)
+         val_sqrt: a64 = sqrt(16.0)
+         val_abs: b32 = abs((-100) sebagai b32)
+        
+         msg_sin: rangkaian = "sin(0.0) = %{val_sin}"
+         msg_sqrt: rangkaian = "sqrt(16.0) = %{val_sqrt}"
+         msg_abs: rangkaian = "abs(-100) = %{val_abs}"
+        
+        stdio::cetak(msg_sin)
+        stdio::cetak(msg_sqrt)
+        stdio::cetak(msg_abs)
+
+        // Test 2: unistd FFI
+         pid: b32 = getpid()
+         msg_pid: rangkaian = "getpid() = %{pid}"
+        stdio::cetak(msg_pid)
+        
+        stdio::cetak("Melakukan usleep selama 1000 microsecond...")
+        usleep(1000 sebagai tb32)
+        stdio::cetak("usleep selesai.")
+
+        // Test 3: Nested system library (sys/stat.h, arpa/inet.h)
+         ip_addr: tb32 = inet_addr("127.0.0.1" sebagai <b8>)
+         msg_ip: rangkaian = "inet_addr('127.0.0.1') = %{ip_addr}"
+        stdio::cetak(msg_ip)
+    }
+
+    stdio::cetak("--- Semua Pengujian FFI C Nested Sukses ---")
+    kembalikan 0
+}

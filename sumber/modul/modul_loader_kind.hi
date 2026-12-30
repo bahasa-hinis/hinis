@@ -1,0 +1,400 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konstanta dan struktur penanda status pemuatan modul. */
+
+butuh "std/stdrangkaian"
+butuh "std/stdberkas"
+
+
+kekal JALUR_LAIN: b64     = 0
+kekal JALUR_RELATIF: b64  = 1
+kekal JALUR_AKAR: b64     = 2
+kekal JALUR_STDLIB: b64   = 3
+kekal JALUR_HEADER_C: b64 = 4
+kekal JALUR_BARE: b64     = 5
+
+
+kekal BUILD_EKSPOR: b64       = 0
+kekal BUILD_SKIP_UTAMA: b64   = 1
+kekal BUILD_SKIP_RAHASIA: b64 = 2
+
+
+kekal CHEADER_UMUM: b64  = 0
+kekal CHEADER_LLVM: b64  = 1
+kekal CHEADER_BUKAN: b64 = 2
+
+
+fs module_loader_adalah_relatif(imp: rangkaian) := bensal {
+    jika imp.panjang() < 2 {
+
+        kembalikan salah
+    }
+    jika imp[0] == '.' {
+        jika imp[1] == '/' {
+
+            kembalikan benar
+        }
+        jika imp[1] == '.' {
+            jika imp.panjang() >= 3 {
+                jika imp[2] == '/' {
+
+                    kembalikan benar
+                }
+            }
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs module_loader_adalah_akar(imp: rangkaian) := bensal {
+    jika imp.panjang() < 4 {
+
+        kembalikan salah
+    }
+    jika imp[0] == '.' {
+        jika imp[1] == '.' {
+            jika imp[2] == '.' {
+                jika imp[3] == '/' {
+
+                    kembalikan benar
+                }
+            }
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs module_loader_adalah_stdlib(imp: rangkaian) := bensal {
+    n: b64 = imp.panjang()
+    jika n == 3 {
+        jika imp[0] == 's' {
+            jika imp[1] == 't' {
+                jika imp[2] == 'd' {
+
+                    kembalikan benar
+                }
+            }
+        }
+
+        kembalikan salah
+    }
+    jika n < 4 {
+
+        kembalikan salah
+    }
+    jika imp[0] == 's' {
+        jika imp[1] == 't' {
+            jika imp[2] == 'd' {
+                jika imp[3] == '/' {
+
+                    kembalikan benar
+                }
+            }
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs module_loader_adalah_header_c(imp: rangkaian) := bensal {
+    n: b64 = imp.panjang()
+    jika n < 2 {
+
+        kembalikan salah
+    }
+    jika imp[n - 2] == '.' {
+        jika imp[n - 1] == 'h' {
+
+            kembalikan benar
+        }
+    }
+
+    kembalikan salah
+}
+
+
+fs module_loader_mulai_dengan(s: rangkaian, prefix: rangkaian) := bensal {
+    ns: b64 = s.panjang()
+    np: b64 = prefix.panjang()
+    jika ns < np {
+
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < np {
+        jika s[i] != prefix[i] {
+
+            kembalikan salah
+        }
+        i = i + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs module_loader_adalah_header_libc_posix(path: rangkaian) := bensal {
+    jika module_loader_mulai_dengan(path, "sys/") { kembalikan benar }
+    jika module_loader_mulai_dengan(path, "linux/") { kembalikan benar }
+    jika module_loader_mulai_dengan(path, "netinet/") { kembalikan benar }
+    jika module_loader_mulai_dengan(path, "arpa/") { kembalikan benar }
+    jika module_loader_mulai_dengan(path, "bits/") { kembalikan benar }
+    jika module_loader_mulai_dengan(path, "asm/") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "stdio.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "stdlib.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "string.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "strings.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "unistd.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "fcntl.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "errno.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "signal.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "time.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "ctype.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "assert.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "stdint.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "inttypes.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "limits.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "stdarg.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "stddef.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "stdbool.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "termios.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "dirent.h") { kembalikan benar }
+    jika stdrangkaian::erangkaian(path, "poll.h") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs module_loader_c_header_pkg_candidate(path: rangkaian) := rangkaian {
+    jika path.panjang() == 0 {
+
+        kembalikan ""
+    }
+    jika module_loader_adalah_header_libc_posix(path) {
+
+        kembalikan ""
+    }
+
+    kand_arr: [rangkaian :> 16]
+    n_kand: b64 = 0
+
+    jika stdrangkaian::erangkaian(path, "math.h") {
+        kand_arr[n_kand] = "m"
+        n_kand = n_kand + 1
+    } lain jika stdrangkaian::erangkaian(path, "pthread.h") {
+        kand_arr[n_kand] = "pthread"
+        n_kand = n_kand + 1
+    } lain jika stdrangkaian::erangkaian(path, "dlfcn.h") {
+        kand_arr[n_kand] = "dl"
+        n_kand = n_kand + 1
+    } lain jika stdrangkaian::erangkaian(path, "zlib.h") {
+        kand_arr[n_kand] = "z"
+        kand_arr[n_kand + 1] = "zlib"
+        n_kand = n_kand + 2
+    }
+
+    nh: b64 = path.panjang()
+    first_slash: b64 = -1
+    last_slash: b64 = -1
+    i: b64 = 0
+    selagi i < nh {
+        jika path[i] == '/' {
+            jika first_slash < 0 {
+                first_slash = i
+            }
+            last_slash = i
+        }
+        i = i + 1
+    }
+
+    jika first_slash > 0 {
+        dir_seg: rangkaian = stdrangkaian::salin_subrangkaian(path, 0, first_slash)
+        kand_arr[n_kand] = dir_seg
+        n_kand = n_kand + 1
+
+        ndir: b64 = dir_seg.panjang()
+        dot_count: b64 = 0
+        last_dot: b64 = -1
+        d: b64 = 0
+        selagi d < ndir {
+            jika dir_seg[d] == '.' {
+                dot_count = dot_count + 1
+                last_dot = d
+            }
+            d = d + 1
+        }
+        jika dot_count >= 2 {
+            jika last_dot > 0 {
+                ver_major_minor: rangkaian = stdrangkaian::salin_subrangkaian(dir_seg, 0, last_dot)
+                kand_arr[n_kand] = ver_major_minor
+                n_kand = n_kand + 1
+            }
+        }
+    }
+
+    start_stem: b64 = 0
+    jika last_slash >= 0 {
+        start_stem = last_slash + 1
+    }
+    end_stem: b64 = nh
+    jika module_loader_adalah_header_c(path) {
+        end_stem = nh - 2
+    }
+    jika end_stem > start_stem {
+        stem: rangkaian = stdrangkaian::salin_subrangkaian(path, start_stem, end_stem - start_stem)
+        kand_arr[n_kand] = stem
+        n_kand = n_kand + 1
+    }
+
+    lib_dirs: [rangkaian :> 16]
+    lib_dirs[0] = "/usr/lib/x86_64-linux-gnu"
+    lib_dirs[1] = "/usr/lib/aarch64-linux-gnu"
+    lib_dirs[2] = "/usr/lib/riscv64-linux-gnu"
+    lib_dirs[3] = "/usr/lib64"
+    lib_dirs[4] = "/usr/lib"
+    lib_dirs[5] = "/usr/local/lib"
+    lib_dirs[6] = "/lib/x86_64-linux-gnu"
+    lib_dirs[7] = "/lib64"
+    lib_dirs[8] = "/lib"
+    lib_dirs[9] = "/opt/homebrew/lib"
+    lib_dirs[10] = "/usr/local/opt"
+    lib_dirs[11] = "lib"
+    lib_dirs[12] = "."
+    n_dirs: b64 = 13
+
+
+    k: b64 = 0
+    selagi k < n_kand {
+        cand_nama: rangkaian = ""
+        cand_nama = kand_arr[k]
+        jika cand_nama.panjang() > 0 {
+            ld: b64 = 0
+            selagi ld < n_dirs {
+                base_dir: rangkaian = ""
+                base_dir = lib_dirs[ld]
+                file_so: rangkaian = stdrangkaian::gabung(
+                    stdrangkaian::gabung(base_dir, "/lib"),
+                    stdrangkaian::gabung(cand_nama, ".so")
+                )
+                jika stdberkas::adaberkas(file_so) != 0 {
+
+                    kembalikan cand_nama
+                }
+                file_a: rangkaian = stdrangkaian::gabung(
+                    stdrangkaian::gabung(base_dir, "/lib"),
+                    stdrangkaian::gabung(cand_nama, ".a")
+                )
+                jika stdberkas::adaberkas(file_a) != 0 {
+
+                    kembalikan cand_nama
+                }
+                file_dylib: rangkaian = stdrangkaian::gabung(
+                    stdrangkaian::gabung(base_dir, "/lib"),
+                    stdrangkaian::gabung(cand_nama, ".dylib")
+                )
+                jika stdberkas::adaberkas(file_dylib) != 0 {
+
+                    kembalikan cand_nama
+                }
+                ld = ld + 1
+            }
+        }
+        k = k + 1
+    }
+
+
+    kembalikan ""
+}
+
+
+fs module_loader_adalah_absolut(imp: rangkaian) := bensal {
+    jika imp.panjang() == 0 {
+
+        kembalikan salah
+    }
+    jika imp[0] == '/' {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs module_loader_klasifikasi_jalur(imp: rangkaian) := b64 {
+    jika module_loader_adalah_header_c(imp) {
+
+        kembalikan JALUR_HEADER_C
+    }
+    jika module_loader_adalah_absolut(imp) {
+
+        kembalikan JALUR_RELATIF
+    }
+    jika module_loader_adalah_akar(imp) {
+
+        kembalikan JALUR_AKAR
+    }
+    jika module_loader_adalah_relatif(imp) {
+
+        kembalikan JALUR_RELATIF
+    }
+    jika module_loader_adalah_stdlib(imp) {
+
+        kembalikan JALUR_STDLIB
+    }
+    jika imp.panjang() == 0 {
+
+        kembalikan JALUR_LAIN
+    }
+
+    kembalikan JALUR_BARE
+}
+
+
+fs module_loader_adalah_nama_utama(nama: rangkaian) := bensal {
+
+    kembalikan stdrangkaian::erangkaian(nama, "utama")
+}
+
+
+fs module_loader_klasifikasi_build(nama: rangkaian, privat: bensal) := b64 {
+    jika privat {
+
+        kembalikan BUILD_SKIP_RAHASIA
+    }
+    jika module_loader_adalah_nama_utama(nama) {
+
+        kembalikan BUILD_SKIP_UTAMA
+    }
+
+    kembalikan BUILD_EKSPOR
+}
+
+
+fs module_loader_klasifikasi_cheader(imp: rangkaian) := b64 {
+    jika module_loader_adalah_header_c(imp) {
+
+        kembalikan CHEADER_UMUM
+    }
+
+    kembalikan CHEADER_BUKAN
+}

@@ -1,0 +1,153 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/instruksi/test_instruksi_struktur.hi — cakupan `EKSPRESI_STRUKTUR`
+ * (struct by-value) di backend native Gen3 (block heap + offset).
+ *
+ * Meliputi:
+ *   - literal + akses field `t.x` (offset 0) / `t.y` (offset 8)
+ *   - salinan var `t2 = t` TIDAK aliasing: mutasi t2.x tak mengubah t.x
+ *   - parameter by-value `jumlah_nilai(p: Titik)` → p.x + p.y
+ *   - parameter by-pointer `jumlah_penunjuk(&t)` → (*p).x + (*p).y
+ *   - kembalikan struct by-value `buat_titik().x` dan `fana d = buat_titik()`
+ *   - struct bersarang (field struct by-value) `l.d.v` dan `l.w`
+ *   - literal struct bersarang `Luar { d: Dalam { v: 3 }, w: 4 }`
+ *   - penugasan field `t.x = 9` lalu baca ulang
+ *   - `&t.x` (alamat field) ditulis lewat penunjuk
+ *
+ * Definisikan tipe SEBELUM pemakaian (batas parser literal struct).
+ */
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+struktur Dalam {
+    v: b64
+}
+
+struktur Luar {
+    d: Dalam,
+    w: b64
+}
+
+fs jumlah_nilai(p: Titik) := b64 {
+    kembalikan p.x + p.y
+}
+
+fs jumlah_penunjuk(p: <Titik>) := b64 {
+    riskan {
+        kembalikan (*p).x + (*p).y
+    }
+}
+
+fs buat_titik() := Titik {
+    kembalikan Titik { x: 5, y: 7 }
+}
+
+fs ganti_x(d: Titik, v: b64) := Titik {
+    d.x = v
+    kembalikan d
+}
+
+fs jumlah_dalam(l: Luar) := b64 {
+    kembalikan l.d.v + l.w
+}
+
+fs utama() := b64 {
+    /* --- 1. literal + akses field --- */
+     t: Titik = Titik { x: 1, y: 2 }
+    jika t.x != 1 || t.y != 2 {
+        stdio::cetak("FAIL literal t.x=%{t.x} t.y=%{t.y}\n")
+        kembalikan 1
+    }
+
+    /* --- 2. salinan var tak aliasing --- */
+     t2: Titik = Titik { x: 0, y: 0 }
+    t2 = t
+    t2.x = 9
+    jika t.x != 1 || t2.x != 9 {
+        stdio::cetak("FAIL copy t.x=%{t.x} t2.x=%{t2.x}\n")
+        kembalikan 2
+    }
+
+    /* --- 3. parameter by-value --- */
+    jika jumlah_nilai(t) != 3 {
+        stdio::cetak("FAIL param nilai=%{jumlah_nilai(t)}\n")
+        kembalikan 3
+    }
+
+    /* --- 4. parameter by-pointer --- */
+    jika jumlah_penunjuk(&t) != 3 {
+        stdio::cetak("FAIL param ptr=%{jumlah_penunjuk(&t)}\n")
+        kembalikan 4
+    }
+
+    /* --- 5. kembalikan struct by-value --- */
+    jika buat_titik().x != 5 || buat_titik().y != 7 {
+        stdio::cetak("FAIL return-expr\n")
+        kembalikan 5
+    }
+     d: Titik = buat_titik()
+    jika d.x != 5 || d.y != 7 {
+        stdio::cetak("FAIL return d.x=%{d.x} d.y=%{d.y}\n")
+        kembalikan 6
+    }
+
+    /* --- 6. struct bersarang (field struct by-value) --- */
+     l: Luar = Luar { d: Dalam { v: 3 }, w: 4 }
+    jika l.d.v != 3 || l.w != 4 {
+        stdio::cetak("FAIL nested l.d.v=%{l.d.v} l.w=%{l.w}\n")
+        kembalikan 7
+    }
+
+    /* --- 7. struct bersarang by-value ke fungsi --- */
+    jika jumlah_dalam(l) != 7 {
+        stdio::cetak("FAIL nested fn=%{jumlah_dalam(l)}\n")
+        kembalikan 8
+    }
+
+    /* --- 8. ubah field via fungsi (param by-value, kembalikan) --- */
+     g: Titik = ganti_x(t, 42)
+    jika g.x != 42 || g.y != 2 || t.x != 1 {
+        stdio::cetak("FAIL ganti_x g.x=%{g.x} t.x=%{t.x}\n")
+        kembalikan 9
+    }
+
+    /* --- 9. tulis field langsung + baca ulang --- */
+    t.x = 11
+    jika t.x != 11 {
+        stdio::cetak("FAIL tulis t.x=%{t.x}\n")
+        kembalikan 10
+    }
+
+    /* --- 10. alamat field &t.x → tulis lewat penunjuk --- */
+     ptx: <b64> = &t.x
+    riskan {
+        *ptx = 12
+    }
+    jika t.x != 12 {
+        stdio::cetak("FAIL &t.x t.x=%{t.x}\n")
+        kembalikan 11
+    }
+
+    stdio::cetak("OK_STRUKTUR\n")
+    kembalikan 0
+}

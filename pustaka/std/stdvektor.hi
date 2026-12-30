@@ -1,0 +1,1304 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Operasi vektor dan aljabar linier kecil (vec2/vec3/vec4 dan matriks). */
+
+butuh "std/stdmemori"
+
+
+fs alokasi() := <vektor[4 <: b32]> {
+    p: <vektor[4 <: b32]> = nihil sebagai <vektor[4 <: b32]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[4 <: b32]>
+    }
+    kembalikan p
+}
+
+
+fs bebaskan(p: <vektor[4 <: b32]>) := kosong {
+    jika p == (nihil sebagai <vektor[4 <: b32]>) {
+        kembalikan
+    }
+    riskan {
+        stdmemori::bebaskan(p sebagai <b8>)
+    }
+}
+
+
+rahasia fs _alamat(v: <vektor[4 <: b32]>, i: b64) := <b8> {
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        p = (v sebagai <b8>) + i * 4
+    }
+    kembalikan p
+}
+
+
+fs ambil(v: <vektor[4 <: b32]>, i: b64) := b32 {
+    hasil: b32 = 0 sebagai b32
+    riskan {
+        p: <b8> = _alamat(v, i)
+        q0: b64 = (((*p) sebagai b64) & 255)
+        q1: b64 = (((*(p + 1)) sebagai b64) & 255)
+        q2: b64 = (((*(p + 2)) sebagai b64) & 255)
+        q3: b64 = (((*(p + 3)) sebagai b64) & 255)
+        hasil = (q0 + (q1 << 8) + (q2 << 16) + (q3 << 24)) sebagai b32
+    }
+    kembalikan hasil
+}
+
+
+fs tetapkan(v: <vektor[4 <: b32]>, i: b64, x: b32) := kosong {
+    riskan {
+        p: <b8> = _alamat(v, i)
+        xb: b64 = x sebagai b64
+        *p = ((xb) & 255) sebagai b8
+        *(p + 1) = (((xb) >> 8) & 255) sebagai b8
+        *(p + 2) = (((xb) >> 16) & 255) sebagai b8
+        *(p + 3) = (((xb) >> 24) & 255) sebagai b8
+    }
+}
+
+
+rahasia fs _salin16(dari: <b8>, ke: <b8>) := kosong {
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movdqu (%[a]), %xmm2 ; movdqu %xmm2, (%[d])" {
+                masukan: [a] "r" (dari)
+                masukan: [d] "r" (ke)
+                rusak: "xmm2", "memory", "cc"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "ld1 {v2.16b}, [%[a]] ; st1 {v2.16b}, [%[d]]" {
+                masukan: [a] "r" (dari)
+                masukan: [d] "r" (ke)
+                rusak: "v2", "memory", "cc"
+            }
+        } @@lainnya {
+            i: b64 = 0
+            selagi i < 16 {
+                *(ke + i) = *(dari + i)
+                i = i + 1
+            }
+        }
+    }
+}
+
+
+fs muat(s: <b32>, dst: <vektor[4 <: b32]>) := kosong {
+    _salin16(s sebagai <b8>, dst sebagai <b8>)
+}
+
+
+fs simpan(v: <vektor[4 <: b32]>, d: <b32>) := kosong {
+    _salin16(v sebagai <b8>, d sebagai <b8>)
+}
+
+
+fs muat_b8(s: <b8>, dst: <vektor[4 <: b32]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+
+fs simpan_b8(v: <vektor[4 <: b32]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+
+fs siaran(x: b32, dst: <vektor[4 <: b32]>) := kosong {
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movq %[x], %xmm2 ; pshufd $0, %xmm2, %xmm2 ; movdqu %xmm2, (%[d])" {
+                masukan: [x] "r" (x)
+                masukan: [d] "r" (dst)
+                rusak: "xmm2", "memory", "cc"
+            }
+        } @@lainnya {
+
+            tetapkan(dst, 0, x)
+            tetapkan(dst, 1, x)
+            tetapkan(dst, 2, x)
+            tetapkan(dst, 3, x)
+        }
+    }
+}
+
+
+fs tambah(a: <vektor[4 <: b32]>, b: <vektor[4 <: b32]>, dst: <vektor[4 <: b32]>) := kosong {
+
+    riskan {
+        a0: b32 = ambil(a, 0)
+        a1: b32 = ambil(a, 1)
+        a2: b32 = ambil(a, 2)
+        a3: b32 = ambil(a, 3)
+        b0: b32 = ambil(b, 0)
+        b1: b32 = ambil(b, 1)
+        b2: b32 = ambil(b, 2)
+        b3: b32 = ambil(b, 3)
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movdqu (%[a]), %xmm2 ; movdqu (%[b]), %xmm3 ; paddd %xmm3, %xmm2 ; movdqu %xmm2, (%[d])" {
+                masukan: [a] "r" (a)
+                masukan: [b] "r" (b)
+                masukan: [d] "r" (dst)
+                rusak: "xmm2", "xmm3", "memory", "cc"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "ld1 {v2.4s}, [%[a]] ; ld1 {v3.4s}, [%[b]] ; add v2.4s, v2.4s, v3.4s ; st1 {v2.4s}, [%[d]]" {
+                masukan: [a] "r" (a)
+                masukan: [b] "r" (b)
+                masukan: [d] "r" (dst)
+                rusak: "v2", "v3", "memory", "cc"
+            }
+        } @@lainnya {
+            tetapkan(dst, 0, a0 + b0)
+            tetapkan(dst, 1, a1 + b1)
+            tetapkan(dst, 2, a2 + b2)
+            tetapkan(dst, 3, a3 + b3)
+        }
+    }
+}
+
+
+fs kurang(a: <vektor[4 <: b32]>, b: <vektor[4 <: b32]>, dst: <vektor[4 <: b32]>) := kosong {
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "movdqu (%[a]), %xmm2 ; movdqu (%[b]), %xmm3 ; psubd %xmm3, %xmm2 ; movdqu %xmm2, (%[d])" {
+                masukan: [a] "r" (a)
+                masukan: [b] "r" (b)
+                masukan: [d] "r" (dst)
+                rusak: "xmm2", "xmm3", "memory", "cc"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "ld1 {v2.4s}, [%[a]] ; ld1 {v3.4s}, [%[b]] ; sub v2.4s, v2.4s, v3.4s ; st1 {v2.4s}, [%[d]]" {
+                masukan: [a] "r" (a)
+                masukan: [b] "r" (b)
+                masukan: [d] "r" (dst)
+                rusak: "v2", "v3", "memory", "cc"
+            }
+        } @@lainnya {
+            tetapkan(dst, 0, ambil(a, 0) - ambil(b, 0))
+            tetapkan(dst, 1, ambil(a, 1) - ambil(b, 1))
+            tetapkan(dst, 2, ambil(a, 2) - ambil(b, 2))
+            tetapkan(dst, 3, ambil(a, 3) - ambil(b, 3))
+        }
+    }
+}
+
+
+fs kali(a: <vektor[4 <: b32]>, b: <vektor[4 <: b32]>, dst: <vektor[4 <: b32]>) := kosong {
+
+    riskan {
+        a0: b32 = ambil(a, 0)
+        a1: b32 = ambil(a, 1)
+        a2: b32 = ambil(a, 2)
+        a3: b32 = ambil(a, 3)
+        b0: b32 = ambil(b, 0)
+        b1: b32 = ambil(b, 1)
+        b2: b32 = ambil(b, 2)
+        b3: b32 = ambil(b, 3)
+        tetapkan(dst, 0, a0 * b0)
+        tetapkan(dst, 1, a1 * b1)
+        tetapkan(dst, 2, a2 * b2)
+        tetapkan(dst, 3, a3 * b3)
+    }
+}
+
+
+fs alokasi_b8() := <vektor[16 <: b8]> {
+    p: <vektor[16 <: b8]> = nihil sebagai <vektor[16 <: b8]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[16 <: b8]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_b8(p: <vektor[16 <: b8]>) := kosong {
+    jika p == nihil sebagai <vektor[16 <: b8]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_b8(v: <vektor[16 <: b8]>, i: b64) := b8 {
+    hasil: b8 = 0 sebagai b8
+    riskan {
+        el: <b8> = v sebagai <b8>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_b8(v: <vektor[16 <: b8]>, i: b64, x: b8) := kosong {
+    riskan {
+        el: <b8> = v sebagai <b8>
+        *(el + i) = x
+    }
+}
+
+fs muat_b8(s: <b8>, dst: <vektor[16 <: b8]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_b8(v: <vektor[16 <: b8]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_b16() := <vektor[8 <: b16]> {
+    p: <vektor[8 <: b16]> = nihil sebagai <vektor[8 <: b16]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[8 <: b16]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_b16(p: <vektor[8 <: b16]>) := kosong {
+    jika p == nihil sebagai <vektor[8 <: b16]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_b16(v: <vektor[8 <: b16]>, i: b64) := b16 {
+    hasil: b16 = 0 sebagai b16
+    riskan {
+        el: <b16> = v sebagai <b16>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_b16(v: <vektor[8 <: b16]>, i: b64, x: b16) := kosong {
+    riskan {
+        el: <b16> = v sebagai <b16>
+        *(el + i) = x
+    }
+}
+
+fs muat_b16(s: <b8>, dst: <vektor[8 <: b16]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_b16(v: <vektor[8 <: b16]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_b32() := <vektor[4 <: b32]> {
+    p: <vektor[4 <: b32]> = nihil sebagai <vektor[4 <: b32]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[4 <: b32]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_b32(p: <vektor[4 <: b32]>) := kosong {
+    jika p == nihil sebagai <vektor[4 <: b32]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_b32(v: <vektor[4 <: b32]>, i: b64) := b32 {
+    hasil: b32 = 0 sebagai b32
+    riskan {
+        el: <b32> = v sebagai <b32>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_b32(v: <vektor[4 <: b32]>, i: b64, x: b32) := kosong {
+    riskan {
+        el: <b32> = v sebagai <b32>
+        *(el + i) = x
+    }
+}
+
+fs muat_b32(s: <b8>, dst: <vektor[4 <: b32]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_b32(v: <vektor[4 <: b32]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_b64() := <vektor[2 <: b64]> {
+    p: <vektor[2 <: b64]> = nihil sebagai <vektor[2 <: b64]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[2 <: b64]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_b64(p: <vektor[2 <: b64]>) := kosong {
+    jika p == nihil sebagai <vektor[2 <: b64]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_b64(v: <vektor[2 <: b64]>, i: b64) := b64 {
+    hasil: b64 = 0 sebagai b64
+    riskan {
+        el: <b64> = v sebagai <b64>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_b64(v: <vektor[2 <: b64]>, i: b64, x: b64) := kosong {
+    riskan {
+        el: <b64> = v sebagai <b64>
+        *(el + i) = x
+    }
+}
+
+fs muat_b64(s: <b8>, dst: <vektor[2 <: b64]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_b64(v: <vektor[2 <: b64]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_b128() := <vektor[1 <: b128]> {
+    p: <vektor[1 <: b128]> = nihil sebagai <vektor[1 <: b128]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[1 <: b128]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_b128(p: <vektor[1 <: b128]>) := kosong {
+    jika p == nihil sebagai <vektor[1 <: b128]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_b128(v: <vektor[1 <: b128]>, i: b64) := b128 {
+    hasil: b128 = 0 sebagai b128
+    riskan {
+        el: <b128> = v sebagai <b128>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_b128(v: <vektor[1 <: b128]>, i: b64, x: b128) := kosong {
+    riskan {
+        el: <b128> = v sebagai <b128>
+        *(el + i) = x
+    }
+}
+
+fs muat_b128(s: <b8>, dst: <vektor[1 <: b128]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_b128(v: <vektor[1 <: b128]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_tb8() := <vektor[16 <: tb8]> {
+    p: <vektor[16 <: tb8]> = nihil sebagai <vektor[16 <: tb8]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[16 <: tb8]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_tb8(p: <vektor[16 <: tb8]>) := kosong {
+    jika p == nihil sebagai <vektor[16 <: tb8]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_tb8(v: <vektor[16 <: tb8]>, i: b64) := tb8 {
+    hasil: tb8 = 0 sebagai tb8
+    riskan {
+        el: <tb8> = v sebagai <tb8>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_tb8(v: <vektor[16 <: tb8]>, i: b64, x: tb8) := kosong {
+    riskan {
+        el: <tb8> = v sebagai <tb8>
+        *(el + i) = x
+    }
+}
+
+fs muat_tb8(s: <b8>, dst: <vektor[16 <: tb8]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_tb8(v: <vektor[16 <: tb8]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_tb16() := <vektor[8 <: tb16]> {
+    p: <vektor[8 <: tb16]> = nihil sebagai <vektor[8 <: tb16]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[8 <: tb16]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_tb16(p: <vektor[8 <: tb16]>) := kosong {
+    jika p == nihil sebagai <vektor[8 <: tb16]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_tb16(v: <vektor[8 <: tb16]>, i: b64) := tb16 {
+    hasil: tb16 = 0 sebagai tb16
+    riskan {
+        el: <tb16> = v sebagai <tb16>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_tb16(v: <vektor[8 <: tb16]>, i: b64, x: tb16) := kosong {
+    riskan {
+        el: <tb16> = v sebagai <tb16>
+        *(el + i) = x
+    }
+}
+
+fs muat_tb16(s: <b8>, dst: <vektor[8 <: tb16]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_tb16(v: <vektor[8 <: tb16]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_tb32() := <vektor[4 <: tb32]> {
+    p: <vektor[4 <: tb32]> = nihil sebagai <vektor[4 <: tb32]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[4 <: tb32]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_tb32(p: <vektor[4 <: tb32]>) := kosong {
+    jika p == nihil sebagai <vektor[4 <: tb32]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_tb32(v: <vektor[4 <: tb32]>, i: b64) := tb32 {
+    hasil: tb32 = 0 sebagai tb32
+    riskan {
+        el: <tb32> = v sebagai <tb32>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_tb32(v: <vektor[4 <: tb32]>, i: b64, x: tb32) := kosong {
+    riskan {
+        el: <tb32> = v sebagai <tb32>
+        *(el + i) = x
+    }
+}
+
+fs muat_tb32(s: <b8>, dst: <vektor[4 <: tb32]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_tb32(v: <vektor[4 <: tb32]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_tb64() := <vektor[2 <: tb64]> {
+    p: <vektor[2 <: tb64]> = nihil sebagai <vektor[2 <: tb64]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[2 <: tb64]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_tb64(p: <vektor[2 <: tb64]>) := kosong {
+    jika p == nihil sebagai <vektor[2 <: tb64]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_tb64(v: <vektor[2 <: tb64]>, i: b64) := tb64 {
+    hasil: tb64 = 0 sebagai tb64
+    riskan {
+        el: <tb64> = v sebagai <tb64>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_tb64(v: <vektor[2 <: tb64]>, i: b64, x: tb64) := kosong {
+    riskan {
+        el: <tb64> = v sebagai <tb64>
+        *(el + i) = x
+    }
+}
+
+fs muat_tb64(s: <b8>, dst: <vektor[2 <: tb64]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_tb64(v: <vektor[2 <: tb64]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_tb128() := <vektor[1 <: tb128]> {
+    p: <vektor[1 <: tb128]> = nihil sebagai <vektor[1 <: tb128]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[1 <: tb128]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_tb128(p: <vektor[1 <: tb128]>) := kosong {
+    jika p == nihil sebagai <vektor[1 <: tb128]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_tb128(v: <vektor[1 <: tb128]>, i: b64) := tb128 {
+    hasil: tb128 = 0 sebagai tb128
+    riskan {
+        el: <tb128> = v sebagai <tb128>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_tb128(v: <vektor[1 <: tb128]>, i: b64, x: tb128) := kosong {
+    riskan {
+        el: <tb128> = v sebagai <tb128>
+        *(el + i) = x
+    }
+}
+
+fs muat_tb128(s: <b8>, dst: <vektor[1 <: tb128]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_tb128(v: <vektor[1 <: tb128]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_a16() := <vektor[8 <: a16]> {
+    p: <vektor[8 <: a16]> = nihil sebagai <vektor[8 <: a16]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[8 <: a16]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_a16(p: <vektor[8 <: a16]>) := kosong {
+    jika p == nihil sebagai <vektor[8 <: a16]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_a16(v: <vektor[8 <: a16]>, i: b64) := a16 {
+    hasil: a16 = 0 sebagai a16
+    riskan {
+        el: <a16> = v sebagai <a16>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_a16(v: <vektor[8 <: a16]>, i: b64, x: a16) := kosong {
+    riskan {
+        el: <a16> = v sebagai <a16>
+        *(el + i) = x
+    }
+}
+
+fs muat_a16(s: <b8>, dst: <vektor[8 <: a16]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_a16(v: <vektor[8 <: a16]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_a32() := <vektor[4 <: a32]> {
+    p: <vektor[4 <: a32]> = nihil sebagai <vektor[4 <: a32]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[4 <: a32]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_a32(p: <vektor[4 <: a32]>) := kosong {
+    jika p == nihil sebagai <vektor[4 <: a32]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_a32(v: <vektor[4 <: a32]>, i: b64) := a32 {
+    hasil: a32 = 0 sebagai a32
+    riskan {
+        el: <a32> = v sebagai <a32>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_a32(v: <vektor[4 <: a32]>, i: b64, x: a32) := kosong {
+    riskan {
+        el: <a32> = v sebagai <a32>
+        *(el + i) = x
+    }
+}
+
+fs muat_a32(s: <b8>, dst: <vektor[4 <: a32]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_a32(v: <vektor[4 <: a32]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_a64() := <vektor[2 <: a64]> {
+    p: <vektor[2 <: a64]> = nihil sebagai <vektor[2 <: a64]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[2 <: a64]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_a64(p: <vektor[2 <: a64]>) := kosong {
+    jika p == nihil sebagai <vektor[2 <: a64]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_a64(v: <vektor[2 <: a64]>, i: b64) := a64 {
+    hasil: a64 = 0 sebagai a64
+    riskan {
+        el: <a64> = v sebagai <a64>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_a64(v: <vektor[2 <: a64]>, i: b64, x: a64) := kosong {
+    riskan {
+        el: <a64> = v sebagai <a64>
+        *(el + i) = x
+    }
+}
+
+fs muat_a64(s: <b8>, dst: <vektor[2 <: a64]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_a64(v: <vektor[2 <: a64]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_a128() := <vektor[1 <: a128]> {
+    p: <vektor[1 <: a128]> = nihil sebagai <vektor[1 <: a128]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[1 <: a128]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_a128(p: <vektor[1 <: a128]>) := kosong {
+    jika p == nihil sebagai <vektor[1 <: a128]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_a128(v: <vektor[1 <: a128]>, i: b64) := a128 {
+    hasil: a128 = 0 sebagai a128
+    riskan {
+        el: <a128> = v sebagai <a128>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_a128(v: <vektor[1 <: a128]>, i: b64, x: a128) := kosong {
+    riskan {
+        el: <a128> = v sebagai <a128>
+        *(el + i) = x
+    }
+}
+
+fs muat_a128(s: <b8>, dst: <vektor[1 <: a128]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_a128(v: <vektor[1 <: a128]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_bmatra() := <vektor[2 <: bmatra]> {
+    p: <vektor[2 <: bmatra]> = nihil sebagai <vektor[2 <: bmatra]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[2 <: bmatra]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_bmatra(p: <vektor[2 <: bmatra]>) := kosong {
+    jika p == nihil sebagai <vektor[2 <: bmatra]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_bmatra(v: <vektor[2 <: bmatra]>, i: b64) := bmatra {
+    hasil: bmatra = 0 sebagai bmatra
+    riskan {
+        el: <bmatra> = v sebagai <bmatra>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_bmatra(v: <vektor[2 <: bmatra]>, i: b64, x: bmatra) := kosong {
+    riskan {
+        el: <bmatra> = v sebagai <bmatra>
+        *(el + i) = x
+    }
+}
+
+fs muat_bmatra(s: <b8>, dst: <vektor[2 <: bmatra]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_bmatra(v: <vektor[2 <: bmatra]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs alokasi_tbmatra() := <vektor[2 <: tbmatra]> {
+    p: <vektor[2 <: tbmatra]> = nihil sebagai <vektor[2 <: tbmatra]>
+    riskan {
+        p = (stdmemori::alokasi_nol(16)) sebagai <vektor[2 <: tbmatra]>
+    }
+    kembalikan p
+}
+
+fs bebaskan_tbmatra(p: <vektor[2 <: tbmatra]>) := kosong {
+    jika p == nihil sebagai <vektor[2 <: tbmatra]> { kembalikan }
+    riskan { stdmemori::bebaskan(p sebagai <b8>) }
+}
+
+fs ambil_tbmatra(v: <vektor[2 <: tbmatra]>, i: b64) := tbmatra {
+    hasil: tbmatra = 0 sebagai tbmatra
+    riskan {
+        el: <tbmatra> = v sebagai <tbmatra>
+        hasil = *(el + i)
+    }
+    kembalikan hasil
+}
+
+fs tetapkan_tbmatra(v: <vektor[2 <: tbmatra]>, i: b64, x: tbmatra) := kosong {
+    riskan {
+        el: <tbmatra> = v sebagai <tbmatra>
+        *(el + i) = x
+    }
+}
+
+fs muat_tbmatra(s: <b8>, dst: <vektor[2 <: tbmatra]>) := kosong {
+    _salin16(s, dst sebagai <b8>)
+}
+
+fs simpan_tbmatra(v: <vektor[2 <: tbmatra]>, d: <b8>) := kosong {
+    _salin16(v sebagai <b8>, d)
+}
+
+fs siaran_b8(x: b8, dst: <vektor[16 <: b8]>) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        tetapkan_b8(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_b8(a: <vektor[16 <: b8]>, b: <vektor[16 <: b8]>, dst: <vektor[16 <: b8]>) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        av: b8 = ambil_b8(a, i)
+        bv: b8 = ambil_b8(b, i)
+        tetapkan_b8(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_b8(a: <vektor[16 <: b8]>, b: <vektor[16 <: b8]>, dst: <vektor[16 <: b8]>) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        av: b8 = ambil_b8(a, i)
+        bv: b8 = ambil_b8(b, i)
+        tetapkan_b8(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_b8(a: <vektor[16 <: b8]>, b: <vektor[16 <: b8]>, dst: <vektor[16 <: b8]>) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        av: b8 = ambil_b8(a, i)
+        bv: b8 = ambil_b8(b, i)
+        tetapkan_b8(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_b16(x: b16, dst: <vektor[8 <: b16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        tetapkan_b16(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_b16(a: <vektor[8 <: b16]>, b: <vektor[8 <: b16]>, dst: <vektor[8 <: b16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: b16 = ambil_b16(a, i)
+        bv: b16 = ambil_b16(b, i)
+        tetapkan_b16(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_b16(a: <vektor[8 <: b16]>, b: <vektor[8 <: b16]>, dst: <vektor[8 <: b16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: b16 = ambil_b16(a, i)
+        bv: b16 = ambil_b16(b, i)
+        tetapkan_b16(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_b16(a: <vektor[8 <: b16]>, b: <vektor[8 <: b16]>, dst: <vektor[8 <: b16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: b16 = ambil_b16(a, i)
+        bv: b16 = ambil_b16(b, i)
+        tetapkan_b16(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_b32(x: b32, dst: <vektor[4 <: b32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        tetapkan_b32(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_b32(a: <vektor[4 <: b32]>, b: <vektor[4 <: b32]>, dst: <vektor[4 <: b32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: b32 = ambil_b32(a, i)
+        bv: b32 = ambil_b32(b, i)
+        tetapkan_b32(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_b32(a: <vektor[4 <: b32]>, b: <vektor[4 <: b32]>, dst: <vektor[4 <: b32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: b32 = ambil_b32(a, i)
+        bv: b32 = ambil_b32(b, i)
+        tetapkan_b32(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_b32(a: <vektor[4 <: b32]>, b: <vektor[4 <: b32]>, dst: <vektor[4 <: b32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: b32 = ambil_b32(a, i)
+        bv: b32 = ambil_b32(b, i)
+        tetapkan_b32(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_b64(x: b64, dst: <vektor[2 <: b64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        tetapkan_b64(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_b64(a: <vektor[2 <: b64]>, b: <vektor[2 <: b64]>, dst: <vektor[2 <: b64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: b64 = ambil_b64(a, i)
+        bv: b64 = ambil_b64(b, i)
+        tetapkan_b64(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_b64(a: <vektor[2 <: b64]>, b: <vektor[2 <: b64]>, dst: <vektor[2 <: b64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: b64 = ambil_b64(a, i)
+        bv: b64 = ambil_b64(b, i)
+        tetapkan_b64(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_b64(a: <vektor[2 <: b64]>, b: <vektor[2 <: b64]>, dst: <vektor[2 <: b64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: b64 = ambil_b64(a, i)
+        bv: b64 = ambil_b64(b, i)
+        tetapkan_b64(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_tb8(x: tb8, dst: <vektor[16 <: tb8]>) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        tetapkan_tb8(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_tb8(a: <vektor[16 <: tb8]>, b: <vektor[16 <: tb8]>, dst: <vektor[16 <: tb8]>) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        av: tb8 = ambil_tb8(a, i)
+        bv: tb8 = ambil_tb8(b, i)
+        tetapkan_tb8(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_tb8(a: <vektor[16 <: tb8]>, b: <vektor[16 <: tb8]>, dst: <vektor[16 <: tb8]>) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        av: tb8 = ambil_tb8(a, i)
+        bv: tb8 = ambil_tb8(b, i)
+        tetapkan_tb8(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_tb8(a: <vektor[16 <: tb8]>, b: <vektor[16 <: tb8]>, dst: <vektor[16 <: tb8]>) := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        av: tb8 = ambil_tb8(a, i)
+        bv: tb8 = ambil_tb8(b, i)
+        tetapkan_tb8(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_tb16(x: tb16, dst: <vektor[8 <: tb16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        tetapkan_tb16(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_tb16(a: <vektor[8 <: tb16]>, b: <vektor[8 <: tb16]>, dst: <vektor[8 <: tb16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: tb16 = ambil_tb16(a, i)
+        bv: tb16 = ambil_tb16(b, i)
+        tetapkan_tb16(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_tb16(a: <vektor[8 <: tb16]>, b: <vektor[8 <: tb16]>, dst: <vektor[8 <: tb16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: tb16 = ambil_tb16(a, i)
+        bv: tb16 = ambil_tb16(b, i)
+        tetapkan_tb16(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_tb16(a: <vektor[8 <: tb16]>, b: <vektor[8 <: tb16]>, dst: <vektor[8 <: tb16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: tb16 = ambil_tb16(a, i)
+        bv: tb16 = ambil_tb16(b, i)
+        tetapkan_tb16(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_tb32(x: tb32, dst: <vektor[4 <: tb32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        tetapkan_tb32(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_tb32(a: <vektor[4 <: tb32]>, b: <vektor[4 <: tb32]>, dst: <vektor[4 <: tb32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: tb32 = ambil_tb32(a, i)
+        bv: tb32 = ambil_tb32(b, i)
+        tetapkan_tb32(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_tb32(a: <vektor[4 <: tb32]>, b: <vektor[4 <: tb32]>, dst: <vektor[4 <: tb32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: tb32 = ambil_tb32(a, i)
+        bv: tb32 = ambil_tb32(b, i)
+        tetapkan_tb32(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_tb32(a: <vektor[4 <: tb32]>, b: <vektor[4 <: tb32]>, dst: <vektor[4 <: tb32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: tb32 = ambil_tb32(a, i)
+        bv: tb32 = ambil_tb32(b, i)
+        tetapkan_tb32(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_tb64(x: tb64, dst: <vektor[2 <: tb64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        tetapkan_tb64(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_tb64(a: <vektor[2 <: tb64]>, b: <vektor[2 <: tb64]>, dst: <vektor[2 <: tb64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: tb64 = ambil_tb64(a, i)
+        bv: tb64 = ambil_tb64(b, i)
+        tetapkan_tb64(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_tb64(a: <vektor[2 <: tb64]>, b: <vektor[2 <: tb64]>, dst: <vektor[2 <: tb64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: tb64 = ambil_tb64(a, i)
+        bv: tb64 = ambil_tb64(b, i)
+        tetapkan_tb64(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_tb64(a: <vektor[2 <: tb64]>, b: <vektor[2 <: tb64]>, dst: <vektor[2 <: tb64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: tb64 = ambil_tb64(a, i)
+        bv: tb64 = ambil_tb64(b, i)
+        tetapkan_tb64(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_a16(x: a16, dst: <vektor[8 <: a16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        tetapkan_a16(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_a16(a: <vektor[8 <: a16]>, b: <vektor[8 <: a16]>, dst: <vektor[8 <: a16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: a16 = ambil_a16(a, i)
+        bv: a16 = ambil_a16(b, i)
+        tetapkan_a16(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_a16(a: <vektor[8 <: a16]>, b: <vektor[8 <: a16]>, dst: <vektor[8 <: a16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: a16 = ambil_a16(a, i)
+        bv: a16 = ambil_a16(b, i)
+        tetapkan_a16(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_a16(a: <vektor[8 <: a16]>, b: <vektor[8 <: a16]>, dst: <vektor[8 <: a16]>) := kosong {
+    i: b64 = 0
+    selagi i < 8 {
+        av: a16 = ambil_a16(a, i)
+        bv: a16 = ambil_a16(b, i)
+        tetapkan_a16(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_a32(x: a32, dst: <vektor[4 <: a32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        tetapkan_a32(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_a32(a: <vektor[4 <: a32]>, b: <vektor[4 <: a32]>, dst: <vektor[4 <: a32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: a32 = ambil_a32(a, i)
+        bv: a32 = ambil_a32(b, i)
+        tetapkan_a32(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_a32(a: <vektor[4 <: a32]>, b: <vektor[4 <: a32]>, dst: <vektor[4 <: a32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: a32 = ambil_a32(a, i)
+        bv: a32 = ambil_a32(b, i)
+        tetapkan_a32(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_a32(a: <vektor[4 <: a32]>, b: <vektor[4 <: a32]>, dst: <vektor[4 <: a32]>) := kosong {
+    i: b64 = 0
+    selagi i < 4 {
+        av: a32 = ambil_a32(a, i)
+        bv: a32 = ambil_a32(b, i)
+        tetapkan_a32(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_a64(x: a64, dst: <vektor[2 <: a64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        tetapkan_a64(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_a64(a: <vektor[2 <: a64]>, b: <vektor[2 <: a64]>, dst: <vektor[2 <: a64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: a64 = ambil_a64(a, i)
+        bv: a64 = ambil_a64(b, i)
+        tetapkan_a64(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_a64(a: <vektor[2 <: a64]>, b: <vektor[2 <: a64]>, dst: <vektor[2 <: a64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: a64 = ambil_a64(a, i)
+        bv: a64 = ambil_a64(b, i)
+        tetapkan_a64(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_a64(a: <vektor[2 <: a64]>, b: <vektor[2 <: a64]>, dst: <vektor[2 <: a64]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: a64 = ambil_a64(a, i)
+        bv: a64 = ambil_a64(b, i)
+        tetapkan_a64(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_bmatra(x: bmatra, dst: <vektor[2 <: bmatra]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        tetapkan_bmatra(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_bmatra(a: <vektor[2 <: bmatra]>, b: <vektor[2 <: bmatra]>, dst: <vektor[2 <: bmatra]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: bmatra = ambil_bmatra(a, i)
+        bv: bmatra = ambil_bmatra(b, i)
+        tetapkan_bmatra(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_bmatra(a: <vektor[2 <: bmatra]>, b: <vektor[2 <: bmatra]>, dst: <vektor[2 <: bmatra]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: bmatra = ambil_bmatra(a, i)
+        bv: bmatra = ambil_bmatra(b, i)
+        tetapkan_bmatra(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_bmatra(a: <vektor[2 <: bmatra]>, b: <vektor[2 <: bmatra]>, dst: <vektor[2 <: bmatra]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: bmatra = ambil_bmatra(a, i)
+        bv: bmatra = ambil_bmatra(b, i)
+        tetapkan_bmatra(dst, i, av * bv)
+        i = i + 1
+    }
+}
+
+fs siaran_tbmatra(x: tbmatra, dst: <vektor[2 <: tbmatra]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        tetapkan_tbmatra(dst, i, x)
+        i = i + 1
+    }
+}
+
+fs tambah_tbmatra(a: <vektor[2 <: tbmatra]>, b: <vektor[2 <: tbmatra]>, dst: <vektor[2 <: tbmatra]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: tbmatra = ambil_tbmatra(a, i)
+        bv: tbmatra = ambil_tbmatra(b, i)
+        tetapkan_tbmatra(dst, i, av + bv)
+        i = i + 1
+    }
+}
+
+fs kurang_tbmatra(a: <vektor[2 <: tbmatra]>, b: <vektor[2 <: tbmatra]>, dst: <vektor[2 <: tbmatra]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: tbmatra = ambil_tbmatra(a, i)
+        bv: tbmatra = ambil_tbmatra(b, i)
+        tetapkan_tbmatra(dst, i, av - bv)
+        i = i + 1
+    }
+}
+
+fs kali_tbmatra(a: <vektor[2 <: tbmatra]>, b: <vektor[2 <: tbmatra]>, dst: <vektor[2 <: tbmatra]>) := kosong {
+    i: b64 = 0
+    selagi i < 2 {
+        av: tbmatra = ambil_tbmatra(a, i)
+        bv: tbmatra = ambil_tbmatra(b, i)
+        tetapkan_tbmatra(dst, i, av * bv)
+        i = i + 1
+    }
+}

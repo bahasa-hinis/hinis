@@ -1,0 +1,251 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji alokator v2 + pembebasan kontainer pustaka (internal; dijalankan manual):
+ *   hinis --root=<root> source/pustaka/internal/low/linux/x86_64/mem_uji.hi -ke /tmp/mu.bin && /tmp/mu.bin
+ * R46/R47: uji memori internal dipindah dari uji/uji_std (gate: program
+ * user larang std/stdmemori; pohon uji-alat di sini lolos sbg bagian pustaka).
+ */
+butuh "std/stdmemori"
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdkode"
+butuh "std/stdhashkripto"
+butuh "std/stdjson"
+butuh "std/stdpeta"
+butuh "std/stddaftar"
+butuh "std/stdopsi"
+butuh "std/stdhttp"
+
+fs uji_alokasi_dasar() := b64 {
+    p: <b8> = stdmemori::alokasi_nol(64)
+    jika p == (nihil sebagai <b8>) { kembalikan 1 }
+    riskan {
+        i: b64 = 0
+        selagi i < 64 {
+            *(p + i) = (i % 251) sebagai b8
+            i = i + 1
+        }
+    }
+    stdmemori::isi_memori(p + 8, 7 sebagai b8, 16)
+    riskan {
+        j: b64 = 8
+        selagi j < 24 {
+            jika *(p + j) != (7 sebagai b8) { kembalikan 2 }
+            j = j + 1
+        }
+    }
+    stdmemori::bebaskan(p)
+    kembalikan 0
+}
+
+fs uji_kodek_bebaskan() := b64 {
+    /* stdkode kini ARC (R45-e): hasil bebaskan via arc_bebaskan. */
+    asli: rangkaian = "Halo ARC"
+    en: rangkaian = stdkode::basis64_enkod(asli sebagai <b8>, 8)
+    dn: b64 = 0
+    de: <b8> = stdkode::basis64_dekod(en, &dn)
+    jika de == (nihil sebagai <b8>) { kembalikan 11 }
+    jika !stdrangkaian::erangkaian(de sebagai rangkaian, asli) { kembalikan 12 }
+    stdmemori::arc_bebaskan(de)
+    kembalikan 0
+}
+
+fs uji_hash_state() := b64 {
+    st: <b8> = stdmemori::alokasi_nol(144)
+    jika st == (nihil sebagai <b8>) { kembalikan 20 }
+    stdmemori::bebaskan(st)
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    r1: b64 = uji_alokasi_dasar()
+    jika r1 != 0 { kembalikan r1 }
+    r2: b64 = uji_kodek_bebaskan()
+    jika r2 != 0 { kembalikan r2 }
+    r3: b64 = uji_hash_state()
+    jika r3 != 0 { kembalikan r3 }
+    r4: b64 = stdarc_uji_utama()
+    jika r4 != 0 { kembalikan r4 }
+    m1: b64 = stdmemori::profil_mmap()
+    r5: b64 = stddaftar_uji_bocor()
+    jika r5 != 0 { kembalikan r5 }
+    r6: b64 = stdopsi_uji_bocor()
+    jika r6 != 0 { kembalikan r6 }
+    stdio::cetak("opsi-ok\n")
+    r7: b64 = stdhttp_uji_bocor()
+    jika r7 != 0 { kembalikan r7 }
+    r8: b64 = generik_uji_bocor()
+    jika r8 != 0 { kembalikan r8 }
+    stdio::cetak("generik-ok\n")
+    m2: b64 = stdmemori::profil_mmap()
+    jika m2 != m1 {
+        stdio::cetak("GAGAL: bocor kontainer (mmap naik)\n")
+        kembalikan 6
+    }
+    stdio::cetak("mem: ok\n")
+    kembalikan 0
+}
+
+
+/* ==== R48-c: uji bocor MONOMORPH-EC (struct generik ter-instantiasi) ====
+ * Monomorph kini abadi penuh (blok EC ber-counter, field rangkaian ARC,
+ * reassignment = drop-lama) — bukan lagi blok raw tanpa drop. */
+struktur KotakS<T> {
+    teks: rangkaian,
+    nilai: T
+}
+
+fs generik_uji_bocor() := b64 {
+    i: b64 = 0
+    selagi i < 200 {
+        k: KotakS<b64> = KotakS { teks: stdrangkaian::gabung("halo-", "x"), nilai: i }
+        k = KotakS { teks: stdrangkaian::gabung("ganti-", "y"), nilai: i + 1 }
+        w: KotakS<rangkaian> = KotakS { teks: "dalam", nilai: stdrangkaian::salin_rangkaian(k.teks) }
+        jika w.nilai.panjang() != 7 {
+            kembalikan 8
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+
+/* ==== Uji ARC & bocor (pindahan stdarc_uji, R47) ==== */
+
+fs stdarc_putar_string(n: b64) := kosong {
+    i: b64 = 0
+    selagi i < n {
+        a: rangkaian = stdrangkaian::gabung("abc-", "def")
+        b: rangkaian = stdrangkaian::salin_rangkaian(a)
+        c: rangkaian = stdrangkaian::ganti_semua(b, "def", "xyz")
+        d: rangkaian = stdrangkaian::potong(c, 2, 4)
+        e: rangkaian = stdrangkaian::hapus_spasi_ujung(d)
+        jika stdrangkaian::erangkaian(e, "c-xy") == salah {
+            stdio::cetak("GAGAL: rantai string salah\n")
+            stdio::keluar_kode(1)
+        }
+        i = i + 1
+    }
+}
+
+fs stdarc_putar_json_peta(n: b64) := kosong {
+    i: b64 = 0
+    selagi i < n {
+        j: <stdjson::Json> = stdjson::json_parse("{\"nm\":\"budi\",\"um\":17,\"arr\":[1,2,3]}")
+        jika j == (nihil sebagai <stdjson::Json>) {
+            stdio::cetak("GAGAL: parse\n")
+            stdio::keluar_kode(2)
+        }
+        t: rangkaian = stdjson::json_ke_rangkaian(j)
+        jika t.panjang() != 35 {
+            stdio::cetak("GAGAL: serialisasi panjang\n")
+            stdio::keluar_kode(3)
+        }
+        jika stdrangkaian::berisi(t, "\"nm\":\"budi\"") == salah || stdrangkaian::berisi(t, "\"um\":17") == salah || stdrangkaian::berisi(t, "\"arr\":[1,2,3]") == salah {
+            stdio::cetak("GAGAL: serialisasi isi\n")
+            stdio::keluar_kode(3)
+        }
+        stdjson::json_lepas(j)
+        stdmemori::arc_bebaskan(t sebagai <b8>)
+
+        p: <stdpeta::Peta> = stdpeta::peta_baru(8)
+        k: rangkaian = stdrangkaian::gabung("kunci-", "x")
+        stdpeta::peta_sisip(p, k, 7)
+        v: [b64 :> 1] = [0]
+        jika stdpeta::peta_ambil(p, "kunci-x", v) != (1 sebagai b8) || v[0] != 7 {
+            stdio::cetak("GAGAL: peta\n")
+            stdio::keluar_kode(4)
+        }
+        stdpeta::peta_bebaskan(p)
+        i = i + 1
+    }
+}
+
+fs stddaftar_uji_bocor() := b64 {
+    /* stddaftar: daftar ARC-string — daftar di-bebaskan; elemen ARC-string
+     * di-bebaskan eksplisit (pemanggil yang melepas — paritas daftar b64). */
+    putaran: b64 = 0
+    selagi putaran < 200 {
+        d: <stddaftar::Daftar> = stddaftar::daftar_baru(8)
+        i: b64 = 0
+        selagi i < 10 {
+            s: rangkaian = stdrangkaian::gabung("elemen-", "x")
+            stddaftar::daftar_tambah(d, s sebagai b64)
+            stdmemori::arc_bebaskan(s sebagai <b8>)
+            i = i + 1
+        }
+        stddaftar::daftar_lepas(d)
+        putaran = putaran + 1
+    }
+    kembalikan 0
+}
+
+fs stdopsi_uji_bocor() := b64 {
+    /* stdopsi: konteks opsi global (buffer array via alokasi_ulang) —
+     * berulang dgn isi berbeda; alokasi internal modul harus netral. */
+    putaran: b64 = 0
+    selagi putaran < 50 {
+        /* paritas stdopsi_uji: susunan[rangkaian] + literal */
+        argv: [rangkaian] = ["prog", "--nama", "nilai"]
+        stdopsi::opsi_bersih_def()
+        stdopsi::opsi_tambah("nama", 'n', benar, "nama opsi")
+        stdopsi::opsi_urai(argv, 3)
+        v: rangkaian = stdopsi::opsi_nilai("nama")
+        jika stdrangkaian::erangkaian(v, "nilai") == salah {
+            kembalikan 30
+        }
+        putaran = putaran + 1
+    }
+    kembalikan 0
+}
+
+fs stdhttp_uji_bocor() := b64 {
+    /* stdhttp: parse_request + bangun_respons + url_enkod — murni memori,
+     * tanpa jaringan. Respons = ARC; tukar & bebas berulang. */
+    putaran: b64 = 0
+    selagi putaran < 100 {
+        req: stdhttp::Request = stdhttp::parse_request("GET /x?q=1 HTTP/1.1\r\nHost: a\r\n\r\n")
+        resp: rangkaian = stdhttp::bangun_respons("halo")
+        enc: rangkaian = stdhttp::url_enkod("a b&c")
+        stdmemori::arc_bebaskan(resp sebagai <b8>)
+        stdmemori::arc_bebaskan(enc sebagai <b8>)
+        stdmemori::arc_bebaskan(req.jalur sebagai <b8>)
+        putaran = putaran + 1
+    }
+    kembalikan 0
+}
+
+fs stdarc_uji_utama() := b64 {
+    stdarc_putar_string(100)
+    stdarc_putar_json_peta(100)
+
+    m1: b64 = stdmemori::profil_mmap()
+    stdarc_putar_string(1000)
+    stdarc_putar_json_peta(1000)
+    m2: b64 = stdmemori::profil_mmap()
+
+    stdarc_putar_string(1000)
+    stdarc_putar_json_peta(1000)
+    m3: b64 = stdmemori::profil_mmap()
+
+    jika m3 != m2 {
+        stdio::cetak("GAGAL: bocor ARC (mmap naik antar putaran)\n")
+        kembalikan 5
+    }
+    stdio::cetak("ARC-LEPAS-OK\n")
+    kembalikan 0
+}

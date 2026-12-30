@@ -1,0 +1,124 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+struktur ResponseCode {
+    code: b64,
+    msg: rangkaian
+}
+
+enum Hari {
+    Senin,
+    Selasa,
+    Rabu,
+    Kamis,
+    Jumat,
+    Sabtu,
+    Minggu
+}
+
+gabungan Hasil {
+    Ok | b64
+    Gagal | rangkaian
+    Kosong
+}
+
+fs uji_singkap_angka(o: b64) := {
+    singkap o {
+        // ketika dengan range
+        ketika 1..5 { stdio::cetak("Angka %{o}: antara 1 sampai 5") }
+        // ketika dengan || (atau)
+        ketika 401 || 403 || 500 { stdio::cetak("Angka %{o}: status error 401/403/500") }
+        ketika 15 { stdio::cetak("Angka %{o}: adalah 15") }
+        lainnya { stdio::cetak("Angka %{o}: tidak ada yang cocok") }
+    }
+}
+
+fs uji_singkap_enum(h: Hari) := {
+    singkap h {
+        ketika Senin || Selasa || Rabu || Kamis {
+            stdio::cetak("Hari %{h}: Hari kerja (awal-tengah)")
+        }
+        ketika Jumat {
+            stdio::cetak("Hari %{h}: Hari kerja (akhir pekan)")
+        }
+        ketika Sabtu || Minggu {
+            stdio::cetak("Hari %{h}: Akhir pekan (libur!)")
+        }
+    }
+}
+
+fs uji_singkap_union(res: Hasil) := {
+    singkap res {
+        ketika Ok {
+             val : b64 = res.Ok
+            stdio::cetak("Hasil: Sukses dengan payload %{val}")
+        }
+        ketika Gagal {
+             pesan : rangkaian = res.Gagal
+            stdio::cetak("Hasil: Gagal dengan pesan '%{pesan}'")
+        }
+        ketika Kosong {
+            stdio::cetak("Hasil: Kosong")
+        }
+    }
+}
+
+fs utama() := b64 {
+     status: ResponseCode
+    
+     code : b64 = 200
+
+    singkap code {
+        ketika 200 {
+            status.code = 200
+            status.msg = "Ok"
+        }
+        ketika 404 {
+            status.code = 404
+            status.msg = "Not found"
+        }
+        lainnya {
+            status.msg = "Status tidak diketahui"
+            stdio::cetak("Status tidak diketahui")
+        }
+    }
+    
+    stdio::cetak("ResponseCode: %{status.code} - %{status.msg}")
+
+    stdio::cetak("--- Uji Singkap Angka & Range & OR ---")
+    uji_singkap_angka(3)
+    uji_singkap_angka(403)
+    uji_singkap_angka(15)
+    uji_singkap_angka(99)
+
+    stdio::cetak("--- Uji Singkap Enum ---")
+    uji_singkap_enum(Senin)
+    uji_singkap_enum(Jumat)
+    uji_singkap_enum(Minggu)
+
+    stdio::cetak("--- Uji Singkap Gabungan (Union) ---")
+     h1: Hasil = Hasil { Ok: 100 }
+     h2: Hasil = Hasil { Gagal: "Gagal menghubungkan ke database" }
+     h3: Hasil = Hasil { Kosong: nihil }
+
+    uji_singkap_union(h1)
+    uji_singkap_union(h2)
+    uji_singkap_union(h3)
+
+    kembalikan 0
+}

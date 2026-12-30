@@ -1,0 +1,66 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+fs utama() := b64 {
+     v_angka: b64 = 41
+     v_hasil: b64 = 0
+
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah """
+                movq %[angka], %%rax
+                addq $$1, %%rax
+                movq %%rax, %[hasil]
+            """ {
+                keluaran: [hasil] "=r" (v_hasil),
+                masukan:  [angka] "r" (v_angka),
+                rusak:    "rax"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah """
+                mov x0, %[angka]
+                add x0, x0, #1
+                mov %[hasil], x0
+            """ {
+                keluaran: [hasil] "=r" (v_hasil),
+                masukan:  [angka] "r" (v_angka),
+                rusak:    "x0"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah """
+                mv t0, %[angka]
+                addi t0, t0, 1
+                mv %[hasil], t0
+            """ {
+                keluaran: [hasil] "=r" (v_hasil),
+                masukan:  [angka] "r" (v_angka),
+                rusak:    "t0"
+            }
+        }
+    }
+
+    stdio::cetak("Hasil assembly: %{v_hasil}")
+    
+    jika v_hasil == 42 {
+        stdio::cetak("SUKSES: 41 + 1 = 42")
+    } lainnya {
+        stdio::cetakmasalah("GAGAL: Hasil tidak sesuai")
+    }
+
+    kembalikan 0
+}

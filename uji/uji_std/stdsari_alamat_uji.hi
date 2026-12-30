@@ -1,0 +1,146 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdsari (CSV RFC 4180) + stdalamat (URI urai/bangun). */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdsari"
+butuh "std/stdalamat"
+
+rahasia fs sama(a: rangkaian, b: rangkaian, nama: rangkaian) := b64 {
+    jika !stdrangkaian::erangkaian(a, b) {
+        stdio::cetak("GAGAL %{nama}: [%{a}] != [%{b}]\n")
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs uji_csv() := b64 {
+     g: b64 = 0
+     sel: [rangkaian :> 64]
+     jm: b64 = 0
+     r: b64 = stdsari::urai_baris("nama,umur,kota", sel, 64, (&jm))
+    g = g + r
+    jika jm != 3 {
+        stdio::cetak("GAGAL csv jumlah %{jm}\n")
+        g = g + 1
+    }
+    g = g + sama(sel[0 sebagai tbmatra], "nama", "f0")
+    g = g + sama(sel[2 sebagai tbmatra], "kota", "f2")
+    /* kutipan dengan koma + petik ganda */
+    r = stdsari::urai_baris("\"b=x,y\",\"z\"\"w\"", sel, 64, (&jm))
+    g = g + r
+    jika jm != 2 { g = g + 1 }
+    g = g + sama(sel[0 sebagai tbmatra], "b=x,y", "q0")
+    g = g + sama(sel[1 sebagai tbmatra], "z\"w", "q1")
+    /* kutip bocor */
+    r = stdsari::urai_baris("\"abc", sel, 64, (&jm))
+    jika r != -1 {
+        stdio::cetak("GAGAL bocor r=%{r}\n")
+        g = g + 1
+    }
+    /* koma ekor → medan kosong */
+    r = stdsari::urai_baris("a,", sel, 64, (&jm))
+    g = g + r
+    jika jm != 2 { g = g + 100 }
+    g = g + sama(sel[1 sebagai tbmatra], "", "trailing")
+    /* baris logis multi-baris */
+     teks: rangkaian = "x,\"li\nni\"\ny,2"
+     baris: rangkaian = ""
+     habis: b64 = 0
+     pos: b64 = stdsari::baris_berikutnya(teks, 0, (&baris), (&habis))
+    jika stdrangkaian::prangkaian(baris) != 9 {
+        stdio::cetak("GAGAL logis len\n")
+        g = g + 1
+    }
+    jika habis != 0 { g = g + 1 }
+     baris2: rangkaian = ""
+    pos = stdsari::baris_berikutnya(teks, pos, (&baris2), (&habis))
+    g = g + sama(baris2, "y,2", "logis2")
+    jika habis != 1 { g = g + 1 }
+    /* tulis: kutip_needed */
+    g = g + sama(stdsari::kutip_medan("halo"), "halo", "kutip-tanpa")
+    g = g + sama(stdsari::kutip_medan("a,b"), "\"a,b\"", "kutip-koma")
+    g = g + sama(stdsari::kutip_medan("x\"y"), "\"x\"\"y\"", "kutip-petik")
+    /* roundtrip */
+    sel[0 sebagai tbmatra] = "p;1"
+    sel[1 sebagai tbmatra] = "q\n2"
+     br: rangkaian = stdsari::bangun_baris(sel, 2)
+    g = g + sama(br, "p;1,\"q\n2\"\r\n", "bangun")
+    r = stdsari::urai_baris(stdrangkaian::potong(br, 0, stdrangkaian::prangkaian(br) - 2), sel, 64, (&jm))
+    g = g + r
+    g = g + sama(sel[1 sebagai tbmatra], "q\n2", "rt")
+    /* indeks kolom ber-header */
+    r = stdsari::urai_baris("nama,umur,kota", sel, 64, (&jm))
+    g = g + r
+    jika stdsari::indeks_kolom(sel, jm, "umur") != 1 { g = g + 1 }
+    jika stdsari::indeks_kolom(sel, jm, "takada") != (0 - 1) { g = g + 1 }
+    kembalikan g
+}
+
+fs uji_url() := b64 {
+     g: b64 = 0
+     u: stdalamat::Alamat = stdalamat::urai("https://pengguna:rahasia@Contoh.COM:8445/p/a/b?q=1&r=2#bag-2")
+    jika u.sahih == salah {
+        stdio::cetak("GAGAL url sahih\n")
+        kembalikan g + 1
+    }
+    g = g + sama(u.skema, "https", "skema")
+    g = g + sama(u.userinfo, "pengguna:rahasia", "userinfo")
+    g = g + sama(u.host, "contoh.com", "host-kecil")
+    jika u.port != 8445 {
+        stdio::cetak("GAGAL port %{u.port}\n")
+        g = g + 1
+    }
+    g = g + sama(u.jalur, "/p/a/b", "jalur")
+    g = g + sama(u.kueri, "q=1&r=2", "kueri")
+    g = g + sama(u.fragmen, "bag-2", "fragmen")
+    /* bangun bulat */
+     t: rangkaian = stdalamat::bangun(u)
+    g = g + sama(t, "https://pengguna:rahasia@contoh.com:8445/p/a/b?q=1&r=2#bag-2", "bangun")
+    /* IPv6 literal */
+     v6: stdalamat::Alamat = stdalamat::urai("http://[::1]:8080/x")
+    jika v6.sahih == salah { g = g + 1 }
+    g = g + sama(v6.host, "::1", "v6host")
+    jika v6.port != 8080 { g = g + 1 }
+    /* tanpa port, tanpa jalur */
+     s: stdalamat::Alamat = stdalamat::urai("ftp://files.example")
+    g = g + sama(s.skema, "ftp", "ftp")
+    g = g + sama(s.host, "files.example", "nohost")
+    jika s.port != 0 { g = g + 1 }
+    /* opaque */
+     fma: stdalamat::Alamat = stdalamat::urai("mailto:siapa@contoh.id")
+    g = g + sama(fma.jalur, "siapa@contoh.id", "opaque")
+    /* path-only */
+     p: stdalamat::Alamat = stdalamat::urai("/hanya/jalur?a=b")
+    jika p.sahih && p.jalur == "/hanya/jalur" && p.kueri == "a=b" { g = g } lainnya { g = g + 1 }
+    /* bukan url */
+     buruk: stdalamat::Alamat = stdalamat::urai("http://[::1")
+    jika buruk.sahih { g = g + 1 }
+    /* ambil parameter query */
+    g = g + sama(stdalamat::kueri_ambil("q=1&r=2", "r"), "2", "kueri-r")
+    g = g + sama(stdalamat::kueri_ambil("q=1&r=2", "takada"), "", "kueri-takada")
+    g = g + sama(stdalamat::kueri_ambil("", "q"), "", "kueri-kosong")
+    kembalikan g
+}
+
+fs utama() := b64 {
+     g: b64 = 0
+    g = g + uji_csv()
+    g = g + uji_url()
+    stdio::cetak("sari+alamat: %{g} gagal\n")
+    kembalikan g
+}

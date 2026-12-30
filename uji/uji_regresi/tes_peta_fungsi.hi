@@ -1,0 +1,31 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdmemori"
+fs utama() := b64 {
+     k: <rangkaian> = nihil sebagai <rangkaian>
+     v: <b64> = nihil sebagai <b64>
+    riskan {
+        k = stdmemori::alokasi_nol(100) sebagai <rangkaian>
+        v = stdmemori::alokasi_nol(100) sebagai <b64>
+    }
+    riskan {
+        k[0] = "test"
+        v[0] = 42
+        jika v[0] != 42 { kembalikan 1 }
+    }
+    kembalikan 0
+}

@@ -1,0 +1,109 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji soket Unix + connect-timeout + batas baca/tulis. */
+butuh "std/stdio"
+butuh "std/stdnet"
+butuh "std/stdberkas"
+
+fs utama() := b64 {
+     jalur: rangkaian = "/tmp/hinis_ux_uji.sock"
+    stdberkas::hapusberkas(jalur)
+
+    /* jalur terlalu panjang ditolak */
+     pjg: rangkaian = "/tmp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    jika stdnet::uxjalin(0 - 1, pjg) != (0 - 36) { kembalikan 1 }
+
+    /* sambung ke yang tak ada → galat */
+     c0: b64 = stdnet::uxstopkontak()
+    jika c0 < 0 { kembalikan 2 }
+    jika stdnet::uxsambung(c0, "/tmp/tak-ada-hinis-ux.sock") >= 0 { kembalikan 3 }
+    stdnet::tcptutup(c0)
+
+    /* gema unix: dengar → sambung → terima → ping/pong */
+     srv: b64 = stdnet::uxstopkontak()
+    jika srv < 0 { kembalikan 4 }
+    jika stdnet::uxjalin(srv, jalur) != 0 { kembalikan 5 }
+    jika stdnet::tcpdengar(srv, 5) != 0 { kembalikan 6 }
+     cli: b64 = stdnet::uxstopkontak()
+    jika cli < 0 { kembalikan 7 }
+    jika stdnet::uxsambung(cli, jalur) != 0 { kembalikan 8 }
+     cfd: b64 = stdnet::tcpterima(srv)
+    jika cfd < 0 { kembalikan 9 }
+    jika stdnet::tcpkirim(cli, "ping") != 4 { kembalikan 10 }
+     buf: [karakter :> 8]
+     n: b64 = stdnet::tcpbaca(cfd, buf, 8)
+    jika n != 4 { kembalikan 11 }
+    jika stdnet::tcpkirim(cfd, "pong") != 4 { kembalikan 12 }
+     n2: b64 = stdnet::tcpbaca(cli, buf, 8)
+    jika n2 != 4 { kembalikan 13 }
+    stdnet::tcptutup(cfd)
+    stdnet::tcptutup(cli)
+    stdnet::tcptutup(srv)
+    stdberkas::hapusberkas(jalur)
+
+    /* TCP batas konek: pendengar 127.0.0.1 port tetap + fallback */
+     ip: tb32 = 0 sebagai tb32
+    stdnet::ip_dari_teks("127.0.0.1", &ip)
+     lfd: b64 = stdnet::tcpstopkontak(1)
+    jika lfd < 0 { kembalikan 20 }
+     port: b64 = 0
+     coba_p: b64 = 18923
+    selagi coba_p < 18928 && port == 0 {
+        jika stdnet::tcpjalin(lfd, coba_p sebagai tb16) == 0 {
+            port = coba_p
+        }
+        coba_p = coba_p + 1
+    }
+    jika port == 0 { kembalikan 21 }
+    jika stdnet::tcpdengar(lfd, 5) != 0 { kembalikan 22 }
+     kfd: b64 = stdnet::tcpstopkontak(1)
+    jika kfd < 0 { kembalikan 23 }
+    jika stdnet::tcpsambung_batas(kfd, ip, port sebagai tb16, 2000) != 0 { kembalikan 24 }
+     afd: b64 = stdnet::tcpterima(lfd)
+    jika afd < 0 { kembalikan 25 }
+    stdnet::tcptutup(afd)
+    stdnet::tcptutup(kfd)
+
+    /* refused pada port yang pasti tertutup (bind lalu tutup). */
+     tutup_fd: b64 = stdnet::tcpstopkontak(1)
+     port_tutup: b64 = 0
+     cp2: b64 = 19923
+    selagi cp2 < 19928 && port_tutup == 0 {
+        jika stdnet::tcpjalin(tutup_fd, cp2 sebagai tb16) == 0 {
+            port_tutup = cp2
+        }
+        cp2 = cp2 + 1
+    }
+    stdnet::tcptutup(tutup_fd)
+    stdnet::tcptutup(lfd)
+    jika port_tutup != 0 {
+         rfd: b64 = stdnet::tcpstopkontak(1)
+        jika rfd < 0 { kembalikan 26 }
+         rr: b64 = stdnet::tcpsambung_batas(rfd, ip, port_tutup sebagai tb16, 2000)
+        stdnet::tcptutup(rfd)
+        jika rr != (0 - 111) { kembalikan 27 }
+    }
+
+    /* batas baca/tulis menempel tanpa galat */
+     sfd: b64 = stdnet::tcpstopkontak(1)
+    jika sfd < 0 { kembalikan 28 }
+    jika stdnet::tcpbatas_waktu(sfd, 500, 500) != 0 { kembalikan 29 }
+    stdnet::tcptutup(sfd)
+
+    stdio::cetak("net-ux: ok\n")
+    kembalikan 0
+}

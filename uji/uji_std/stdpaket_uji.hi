@@ -1,0 +1,57 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdpaket: tulis/baca lockfile + pilih-terbaik. */
+butuh "std/stdio"
+butuh "std/stdberkas"
+butuh "std/stdrangkaian"
+butuh "std/stdpaket"
+
+fs utama() := b64 {
+     jalur: rangkaian = "/tmp/paket_uji.kunci"
+    stdberkas::hapusberkas(jalur)
+     nama: [rangkaian :> 3] = ["alpha", "beta", "gamma"]
+     versi: [rangkaian :> 3] = ["1.2.3", "0.9.0-alpha", "2.0.0+build"]
+     w: b64 = stdpaket::paket_kunci_tulis(jalur, (&nama) sebagai <rangkaian>, (&versi) sebagai <rangkaian>, 3)
+    jika w <= 0 { kembalikan 1 }
+     rn: [rangkaian :> 8]
+     rv: [rangkaian :> 8]
+     jum: b64 = 0
+     r: b64 = stdpaket::paket_kunci_baca(jalur, (&rn) sebagai <rangkaian>, (&rv) sebagai <rangkaian>, 8, &jum)
+    jika r != 3 || jum != 3 { kembalikan 2 }
+    jika !stdrangkaian::erangkaian(rn[0], "alpha") { kembalikan 3 }
+    jika !stdrangkaian::erangkaian(rv[1], "0.9.0-alpha") { kembalikan 4 }
+    jika !stdrangkaian::erangkaian(rv[2], "2.0.0+build") { kembalikan 5 }
+    /* roundtrip komentar + baris rusak */
+    jika stdberkas::tulisberkas(jalur, "# komentar\n\nok==1.0.0\nrusak-tanpa-sama-dengan\n") < 0 { kembalikan 6 }
+     r2: b64 = stdpaket::paket_kunci_baca(jalur, (&rn) sebagai <rangkaian>, (&rv) sebagai <rangkaian>, 8, &jum)
+    jika r2 != (0 - 22) { kembalikan 7 }
+    jika stdberkas::tulisberkas(jalur, "buruk==bukan-versi\n") < 0 { kembalikan 8 }
+    jika stdpaket::paket_kunci_baca(jalur, (&rn) sebagai <rangkaian>, (&rv) sebagai <rangkaian>, 8, &jum) != (0 - 22) { kembalikan 9 }
+    jika stdpaket::paket_kunci_baca("/tak-ada-hinis/x.kunci", (&rn) sebagai <rangkaian>, (&rv) sebagai <rangkaian>, 8, &jum) != (0 - 2) { kembalikan 10 }
+    /* tulis tolak versi buruk */
+     nb: [rangkaian :> 1] = ["x"]
+     vb: [rangkaian :> 1] = ["1.2"]
+    jika stdpaket::paket_kunci_tulis(jalur, (&nb) sebagai <rangkaian>, (&vb) sebagai <rangkaian>, 1) != (0 - 22) { kembalikan 11 }
+    /* pilih-terbaik */
+    jika !stdrangkaian::erangkaian(stdpaket::paket_pilih_terbaik("1.2.3, 1.10.0, 2.0.0, 1.9.9", "^1.2.0"), "1.10.0") { kembalikan 12 }
+    jika !stdrangkaian::erangkaian(stdpaket::paket_pilih_terbaik("0.1.0, 2.0.0", "^1.0.0"), "") { kembalikan 13 }
+    jika !stdrangkaian::erangkaian(stdpaket::paket_pilih_terbaik("1.2.3, rusak, 1.2.5", ">=1.0.0"), "1.2.5") { kembalikan 14 }
+    jika !stdrangkaian::erangkaian(stdpaket::paket_pilih_terbaik("1.2.3", "*"), "1.2.3") { kembalikan 15 }
+    stdberkas::hapusberkas(jalur)
+    stdio::cetak("paket: ok\n")
+    kembalikan 0
+}

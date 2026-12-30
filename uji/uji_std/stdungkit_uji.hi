@@ -1,0 +1,172 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdungkit (R42): roundtrip kembang/kuncup dua-amplop, blok stored
+   buatan tangan, vektor dynamic kanonik zlib (embedded), guard kapasitas. */
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+butuh "std/stdmemori"
+butuh "std/stdungkit"
+
+rahasia fs nilai_h(c: karakter) := b64 {
+    jika c >= '0' && c <= '9' {
+        kembalikan (c sebagai b64) - ('0' sebagai b64)
+    }
+    jika c >= 'A' && c <= 'F' {
+        kembalikan (c sebagai b64) - ('A' sebagai b64) + 10
+    }
+    kembalikan (c sebagai b64) - ('a' sebagai b64) + 10
+}
+
+rahasia fs hex_ke_buf(hexs: rangkaian, keluar: <b8>) := b64 {
+     n: b64 = stdrangkaian::prangkaian(hexs)
+     i: b64 = 0
+     o: b64 = 0
+    selagi i + 1 < n {
+         hi: b64 = nilai_h(hexs[i])
+         lo: b64 = nilai_h(hexs[i + 1])
+        riskan { *(keluar + o) = (hi * 16 + lo) sebagai b8 }
+        o = o + 1
+        i = i + 2
+    }
+    kembalikan o
+}
+
+rahasia fs samakah(p: <b8>, teks: rangkaian, n: b64) := bensal {
+    jika stdrangkaian::prangkaian(teks) != n {
+        kembalikan salah
+    }
+     i: b64 = 0
+    selagi i < n {
+         a: b64 = 0
+        riskan { a = (*(p + i)) sebagai b64 }
+         e: karakter = teks[i]
+        jika a != (e sebagai b64) {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    kembalikan benar
+}
+
+fs utama() := b64 {
+     src: <b8> = nihil sebagai <b8>
+    riskan {
+        src = stdmemori::arc_alokasi(65536)
+    }
+     tmp: <b8> = nihil sebagai <b8>
+    riskan {
+        tmp = stdmemori::arc_alokasi(65536)
+    }
+     back: <b8> = nihil sebagai <b8>
+    riskan {
+        back = stdmemori::arc_alokasi(65536)
+    }
+    jika src == nihil sebagai <b8> || tmp == nihil sebagai <b8> || back == nihil sebagai <b8> {
+        kembalikan 90
+    }
+
+    /* (1) roundtrip mentah dgn teks repetitif ~4 KB */
+     pola: rangkaian = ""
+     k: b64 = 0
+    selagi k < 220 {
+        pola = stdrangkaian::gabung(pola, "hinis pustaka ungsi pemanggil ")
+        k = k + 1
+    }
+     pn: b64 = stdrangkaian::prangkaian(pola)
+     d: b64 = stdungkit::kembang(pola sebagai <b8>, pn, tmp, 65536)
+    jika d <= 0 || d >= pn {
+        kembalikan 1
+    }
+     bn: b64 = stdungkit::kuncup(tmp, d, back, 65536)
+    jika bn != pn || samakah(back, pola, pn) == salah {
+        kembalikan 2
+    }
+
+    /* (2) gzip roundtrip */
+    d = stdungkit::gzip_kembang(pola sebagai <b8>, pn, tmp, 65536)
+    jika d <= 18 {
+        kembalikan 3
+    }
+    bn = stdungkit::gzip_kuncup(tmp, d, back, 65536)
+    jika bn != pn || samakah(back, pola, pn) == salah {
+        kembalikan 4
+    }
+
+    /* (3) zlib roundtrip */
+    d = stdungkit::zlib_kembang(pola sebagai <b8>, pn, tmp, 65536)
+    jika d <= 6 {
+        kembalikan 5
+    }
+    bn = stdungkit::zlib_kuncup(tmp, d, back, 65536)
+    jika bn != pn || samakah(back, pola, pn) == salah {
+        kembalikan 6
+    }
+
+    /* (4) blok stored rekayasa: 01 LENlo LENhi NMLo NMHi data, BFINAL=1 */
+     hb: <b8> = src
+     isi_st: rangkaian = "TOK!TOK!"
+    riskan {
+        *(hb + 0) = 1 sebagai b8
+        *(hb + 1) = 8 sebagai b8
+        *(hb + 2) = 0 sebagai b8
+        *(hb + 3) = 247 sebagai b8
+        *(hb + 4) = 255 sebagai b8
+    }
+     i: b64 = 0
+    selagi i < 8 {
+         c: karakter = isi_st[i]
+        riskan { *(hb + 5 + i) = c sebagai b8 }
+        i = i + 1
+    }
+    bn = stdungkit::kuncup(hb, 13, back, 65536)
+    jika bn != 8 || samakah(back, isi_st, 8) == salah {
+        kembalikan 7
+    }
+
+    /* (5) vektor dynamic kanonik (zlib level 9, btype=2 — dibuat 13-09-2026,
+       didekode & dicocokkan dgn sumber; mengunci jalur dynamic+hc-RLE) */
+     hexs: rangkaian = "0DD049B244300000D0ABB0A34A2B43CC0BA5451B73086393A01104A7FFFF1DE1A1D56232F02D35AEFCD059D44620FD05BDE54EBED9529A33B78DA2E7DCC496DA01A1F730945E393B33F1083DA6E4A52BF30826E1DEAB8B23786DCF9D2FF2B2D08DB3DD19BF43708C101A63B35616739F2A95B9EBCEFDF25D1B239A7A7BE143F66142BC3AE137B71CE9F2681D74F3F9419788CF0D24DDAE1FFB28750A36C10E89D97445F2D48B55307E0D550E37A2524BD1E9CF83990D8A20735F125CB871398A43E492388C8079C08DC247C0FDCD27A31279E7D845DB474EBDCFD5CAB2C340AED5F67EA586B6F9D1EA00839EEA98BB254C9DF5D0B690F21F559718DB5466F91CF347CF03EFEB8C714C26FF7221059DA9991C414E1E6BDC8E52C75336B39A48FE46EAF8B3F551316AF8238D30F4FF1D535A7321BB35D4E6F3620857C99ECDE5BC1EF8E955A768FFD2E473E694F103C7F1999A5C2126C59DC169283AC60B5A797F8F4C44093E949790DD41F08B2834EEDB154951ACD61EAD5C75EC11C5B0EA35F45E682D0FFC53C224DD1628D74BB4B9D8A4342A60AC7AC5CB12FACA1E769A1827A2665C85ECD22D3E1FEA724D435DFCBEF4642A03470A8A0C188A0A5DD1BFE1A3BBE624D0D0B7DBDD2F8113E45475A0B8630241FA8ACE0407792235ADF9DBF84E6EB5EA3483F60151D3FBFD0FA97C6F080335C4371ED1C849A445739D7EB5DB6AB726CB7AEB79A1A10CBA432FA288A997D80C80E24CD13F544C53F45BDB74597D9BFE01"
+     sum: rangkaian = "Mq7w.4?71Gb?C9p1d(khxD;pyHgJpa6n rl);9yk8,eiMMBiia;an9nk;ksumH-30nl4m(ytbx kjqevt!LKaL35vetw!tD4ulDD5ldqb7w:zbI. xyK?aBc5lMmh8p!CwFw(Gq9CgK79,x;scAfnvFMx)jvr4Hft3utl,f0j64tDk6dfLHzcp7Lw!qC1 jd)0c,Ev?ni6Ji0(. gkAxjd: sjCM:kGCE46uDrsDz(jhy!Hl0E;vlfErF.I;Fxe..9w4K2c8txI52r?Eq945sv1lK:aDI9qu2rCs!F13,wwr1w7? w?l;;4BxvGjGkm?x:Ds4f626 kM9KG2 tMI9;0r6bmkKBM1lo83l05cDokd(ihulDmIc Cwy2MeKnp5(xawzr: ;h4?IxcIMtgsHFvKsw!i  !J1HxCjkLyJDmiLfw!(2ayguJ)MHju0-(JyAAoEsD5yy:)kLLq7tEq butEsjDbh2MBpsc.i!zaDHIrpD.cpEr:j6ssELDG1;L-7(hb8itsH5vMs6GbCwx37!KicaqIC3)g-3HmaA9,ALJ4501D:)?yDz3:6m(sC?8et?a49AKs19D)tjkD4I-EvHjAKH,de6or!f.e2bv6Aez4Edh?hoM1!h5(is5)BjlMl ,keMncIg2y7erdJJh7z-MiaAfu3LEEw1x)di4sjJ03Fs)IIMoqeIpq?8s"
+     hn: b64 = hex_ke_buf(hexs, src)
+    bn = stdungkit::kuncup(src, hn, back, 65536)
+     sn: b64 = stdrangkaian::prangkaian(sum)
+    jika bn != sn || samakah(back, sum, sn) == salah {
+        kembalikan 8
+    }
+
+    /* (6) guard: kapasitas kembang kecil → lempar; rusak → lempar */
+     kena_kap: bensal = salah
+    coba {
+        d = stdungkit::kembang(pola sebagai <b8>, pn, tmp, 16)
+    } tangkap e {
+        kena_kap = benar
+    }
+    jika !kena_kap {
+        kembalikan 9
+    }
+    riskan { *(hb + 0) = 255 sebagai b8 }
+     kena_rusak: bensal = salah
+    coba {
+        d = stdungkit::kuncup(hb, 1, tmp, 65536)
+    } tangkap e {
+        kena_rusak = benar
+    }
+    jika !kena_rusak {
+        kembalikan 10
+    }
+    kembalikan 0
+}

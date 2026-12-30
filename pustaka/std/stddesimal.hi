@@ -1,0 +1,295 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Aritmetika desimal titik-tetap (fixed-point) untuk perhitungan tanpa galat biner. */
+
+butuh "std/stdrangkaian"
+butuh "std/stdhasil"
+
+
+kekal DESIMAL_DIGIT: b64 = 7
+kekal DESIMAL_SKALA: b128 = 10000000
+
+struktur Desimal {
+    satuan: b128
+}
+
+
+fs desimal_b128_ke_teks(v: b128) := rangkaian {
+    jika v == 0 {
+        kembalikan "0"
+    }
+    neg: b64 = 0
+    x: b128 = v
+    jika x < 0 {
+        neg = 1
+        x = -x
+    }
+    buf: rangkaian = ""
+    selagi x > 0 {
+        d: b64 = (x % 10) sebagai b64
+        buf = stdrangkaian::gabung(stdrangkaian::b64_ke_rangkaian(d, 10), buf)
+        x = x / 10
+    }
+    jika neg != 0 {
+        buf = stdrangkaian::gabung("-", buf)
+    }
+    kembalikan buf
+}
+
+
+fs desimal_dari_satuan(s: b128) := Desimal {
+    d: Desimal = Desimal { satuan: s }
+    kembalikan d
+}
+
+
+fs desimal_dari_bul(n: b64) := Desimal {
+    d: Desimal = Desimal { satuan: (n sebagai b128) * DESIMAL_SKALA }
+    kembalikan d
+}
+
+
+fs desimal_satuan(d: Desimal) := b128 {
+    kembalikan d.satuan
+}
+
+
+fs desimal_bulat(d: Desimal) := b64 {
+    n: b64 = (d.satuan / DESIMAL_SKALA) sebagai b64
+    kembalikan n
+}
+
+fs desimal_nol() := Desimal {
+    d: Desimal = Desimal { satuan: 0 }
+    kembalikan d
+}
+
+fs desimal_satu() := Desimal {
+    d: Desimal = Desimal { satuan: DESIMAL_SKALA }
+    kembalikan d
+}
+
+
+fs desimal_tambah(a: Desimal, b: Desimal) := Desimal {
+    d: Desimal = Desimal { satuan: a.satuan + b.satuan }
+    kembalikan d
+}
+
+fs desimal_kurang(a: Desimal, b: Desimal) := Desimal {
+    d: Desimal = Desimal { satuan: a.satuan - b.satuan }
+    kembalikan d
+}
+
+fs desimal_negasi(a: Desimal) := Desimal {
+    d: Desimal = Desimal { satuan: -a.satuan }
+    kembalikan d
+}
+
+
+fs desimal_kali(a: Desimal, b: Desimal) := Desimal {
+    d: Desimal = Desimal { satuan: (a.satuan * b.satuan) / DESIMAL_SKALA }
+    kembalikan d
+}
+
+
+fs desimal_kali_bulat(a: Desimal, n: b64) := Desimal {
+    d: Desimal = Desimal { satuan: a.satuan * (n sebagai b128) }
+    kembalikan d
+}
+
+
+fs desimal_kali_persen(a: Desimal, p: b64) := Desimal {
+    d: Desimal = Desimal { satuan: a.satuan * (p sebagai b128) / 100 }
+    kembalikan d
+}
+
+
+fs desimal_boleh_bagi(b: Desimal) := bensal {
+    kembalikan b.satuan != 0
+}
+
+
+fs desimal_bagi(a: Desimal, b: Desimal) := Desimal {
+    d: Desimal = Desimal { satuan: (a.satuan * DESIMAL_SKALA) / b.satuan }
+    kembalikan d
+}
+
+
+fs desimal_bagi_bulat(a: Desimal, b: Desimal) := Desimal {
+    up: b128 = (a.satuan * DESIMAL_SKALA) * 2 + b.satuan
+    d: Desimal = Desimal { satuan: up / (b.satuan * 2) }
+    kembalikan d
+}
+
+
+fs desimal_banding(a: Desimal, b: Desimal) := b64 {
+    jika a.satuan < b.satuan {
+        kembalikan -1
+    }
+    jika a.satuan > b.satuan {
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs desimal_sama(a: Desimal, b: Desimal) := bensal {
+    kembalikan desimal_banding(a, b) == 0
+}
+
+fs desimal_kecil_dari(a: Desimal, b: Desimal) := bensal {
+    kembalikan a.satuan < b.satuan
+}
+
+fs desimal_besar_dari(a: Desimal, b: Desimal) := bensal {
+    kembalikan a.satuan > b.satuan
+}
+
+
+fs desimal_ke_teks(d: Desimal) := rangkaian {
+    neg: b64 = 0
+    abs_s: b128 = d.satuan
+    jika abs_s < 0 {
+        neg = 1
+        abs_s = -abs_s
+    }
+    bulat: b128 = abs_s / DESIMAL_SKALA
+    pecahan: b128 = abs_s - bulat * DESIMAL_SKALA
+    pec_teks: rangkaian = desimal_b128_ke_teks(pecahan)
+     pec_teks = stdrangkaian::rata_kanan(pec_teks, DESIMAL_DIGIT, '0' sebagai karakter)
+    hasil: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(desimal_b128_ke_teks(bulat), "."), pec_teks)
+    jika neg != 0 {
+        kembalikan stdrangkaian::gabung("-", hasil)
+    }
+    kembalikan hasil
+}
+
+
+fs desimal_ke_teks_ringkas(d: Desimal) := rangkaian {
+    penuh: rangkaian = desimal_ke_teks(d)
+    posisi: b64 = stdrangkaian::indeks_dari(penuh, ".")
+    jika posisi < 0 {
+        kembalikan penuh
+    }
+    sisa: rangkaian = stdrangkaian::potong(penuh, posisi + 1, penuh.panjang() - posisi - 1)
+    geser: b64 = sisa.panjang()
+    selagi geser > 0 && stdrangkaian::berakhiran(sisa, "0") {
+        sisa = stdrangkaian::potong(sisa, 0, geser - 1)
+        geser = geser - 1
+    }
+    jika geser == 0 {
+        kembalikan stdrangkaian::potong(penuh, 0, posisi)
+    }
+    kembalikan stdrangkaian::gabung(stdrangkaian::potong(penuh, 0, posisi + 1), sisa)
+}
+
+
+fs desimal_teks_valid(t: rangkaian) := bensal {
+    s: rangkaian = stdrangkaian::hapus_spasi_ujung(t)
+    jika s.panjang() == 0 {
+        kembalikan salah
+    }
+    badan: rangkaian = s
+    jika s[0] == '-' {
+        badan = stdrangkaian::potong(s, 1, s.panjang() - 1)
+    } lain jika s[0] == '+' {
+        badan = stdrangkaian::potong(s, 1, s.panjang() - 1)
+    }
+    jika badan.panjang() == 0 {
+        kembalikan salah
+    }
+    n_titik: b64 = 0
+    i: b64 = 0
+    n: b64 = badan.panjang()
+    selagi i < n {
+        c: b64 = badan[i] sebagai b64
+        jika c == ('.' sebagai b64) {
+            n_titik = n_titik + 1
+        } lain jika c < ('0' sebagai b64) || c > ('9' sebagai b64) {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    kembalikan n_titik <= 1
+}
+
+
+fs desimal_dari_teks_ketat(t: rangkaian, keluar: <Desimal>) := b64 {
+    s: rangkaian = stdrangkaian::hapus_spasi_ujung(t)
+    jika s.panjang() == 0 {
+        kembalikan 1
+    }
+    neg: b64 = 0
+    badan: rangkaian = s
+    jika s[0] == '-' {
+        neg = 1
+        badan = stdrangkaian::potong(s, 1, s.panjang() - 1)
+    } lain jika s[0] == '+' {
+        badan = stdrangkaian::potong(s, 1, s.panjang() - 1)
+    }
+    jika badan.panjang() == 0 {
+        kembalikan 2
+    }
+    titik: b64 = -1
+    n_titik: b64 = 0
+    i: b64 = 0
+    n: b64 = badan.panjang()
+    selagi i < n {
+        c: b64 = badan[i] sebagai b64
+        jika c == ('.' sebagai b64) {
+            n_titik = n_titik + 1
+            titik = i
+        } lain jika c < ('0' sebagai b64) || c > ('9' sebagai b64) {
+            kembalikan 2
+        }
+        i = i + 1
+    }
+    jika n_titik > 1 {
+        kembalikan 2
+    }
+    bulat_teks: rangkaian = badan
+    pecahan: b128 = 0
+    jika titik >= 0 {
+        bulat_teks = stdrangkaian::potong(badan, 0, titik)
+        pec_teks: rangkaian = stdrangkaian::potong(badan, titik + 1, n - titik - 1)
+        jika pec_teks.panjang() > DESIMAL_DIGIT {
+            pec_teks = stdrangkaian::potong(pec_teks, 0, DESIMAL_DIGIT)
+        }
+        jika pec_teks.panjang() > 0 {
+            pec_teks = stdrangkaian::rata_kiri(pec_teks, DESIMAL_DIGIT, '0' sebagai karakter)
+            pecahan = stdrangkaian::ke_b64(pec_teks) sebagai b128
+        }
+    }
+    bulat: b128 = 0
+    jika bulat_teks.panjang() > 0 {
+        bulat = stdrangkaian::ke_b64(bulat_teks) sebagai b128
+    }
+    total: b128 = bulat * DESIMAL_SKALA + pecahan
+    jika neg != 0 {
+        total = -total
+    }
+    riskan {
+         (*keluar) = Desimal { satuan: total }
+    }
+    kembalikan 0
+}
+
+
+fs desimal_dari_teks(t: rangkaian) := Desimal {
+    d: Desimal = desimal_nol()
+    desimal_dari_teks_ketat(t, &d)
+    kembalikan d
+}

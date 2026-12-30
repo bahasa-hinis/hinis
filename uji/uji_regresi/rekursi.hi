@@ -1,0 +1,111 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji rekursi (fungsi yang memanggil dirinya sendiri)
+ * Mencakup: rekursi langsung, rekursi saling-silang,
+ *           rekursi dengan akumulasi, dan rekursi ekor.
+ */
+butuh "std/stdio"
+
+
+// --- 1. Rekursi langsung: Faktorial ---
+fs faktorial(n: b64) := b64 {
+    jika n <= 1 {
+        kembalikan 1
+    }
+    kembalikan n * faktorial(n - 1)
+}
+
+
+// --- 2. Rekursi langsung: Fibonacci ---
+fs fibonacci(n: b64) := b64 {
+    jika n <= 0 {
+        kembalikan 0
+    }
+    jika n == 1 {
+        kembalikan 1
+    }
+    kembalikan fibonacci(n - 1) + fibonacci(n - 2)
+}
+
+
+// --- 3. Rekursi ekor (tail recursion): penjumlahan 1..n ---
+fs jumlah_ekor(n: b64, akum: b64) := b64 {
+    jika n == 0 {
+        kembalikan akum
+    }
+    kembalikan jumlah_ekor(n - 1, akum + n)
+}
+
+
+// --- 4. Rekursi saling-silang: genap / ganjil ---
+fs adalah_genap(n: b64) := b64 {
+    jika n == 0 {
+        kembalikan 1  // benar (genap)
+    }
+    kembalikan adalah_ganjil(n - 1)
+}
+
+fs adalah_ganjil(n: b64) := b64 {
+    jika n == 0 {
+        kembalikan 0  // salah (bukan ganjil)
+    }
+    kembalikan adalah_genap(n - 1)
+}
+
+
+// --- 5. Rekursi dengan b64: pangkat (base^exp) ---
+fs pangkat(basis: b64, eksponen: b64) := b64 {
+    jika eksponen == 0 {
+        kembalikan 1
+    }
+    kembalikan basis * pangkat(basis, eksponen - 1)
+}
+
+
+fs utama() := b64 {
+    stdio::cetak("=== Uji Rekursi ===")
+
+    // Faktorial
+    stdio::cetak("faktorial(0) = %{faktorial(0)}")   // 1
+    stdio::cetak("faktorial(1) = %{faktorial(1)}")   // 1
+    stdio::cetak("faktorial(5) = %{faktorial(5)}")   // 120
+    stdio::cetak("faktorial(10) = %{faktorial(10)}") // 3628800
+
+    // Fibonacci
+    stdio::cetak("fibonacci(0) = %{fibonacci(0)}")   // 0
+    stdio::cetak("fibonacci(1) = %{fibonacci(1)}")   // 1
+    stdio::cetak("fibonacci(7) = %{fibonacci(7)}")   // 13
+    stdio::cetak("fibonacci(10) = %{fibonacci(10)}") // 55
+
+    // Penjumlahan rekursi ekor: 1+2+...+10 = 55
+    stdio::cetak("jumlah 1..10 = %{jumlah_ekor(10, 0)}")   // 55
+    stdio::cetak("jumlah 1..100 = %{jumlah_ekor(100, 0)}") // 5050
+
+    // Saling-silang: genap/ganjil
+    stdio::cetak("adalah_genap(4) = %{adalah_genap(4)}") // 1
+    stdio::cetak("adalah_genap(7) = %{adalah_genap(7)}") // 0
+    stdio::cetak("adalah_ganjil(3) = %{adalah_ganjil(3)}") // 1
+    stdio::cetak("adalah_ganjil(8) = %{adalah_ganjil(8)}") // 0
+
+    // Pangkat
+    stdio::cetak("pangkat(2, 0)  = %{pangkat(2, 0)}")  // 1
+    stdio::cetak("pangkat(2, 10) = %{pangkat(2, 10)}") // 1024
+    stdio::cetak("pangkat(3, 4)  = %{pangkat(3, 4)}")  // 81
+
+    stdio::cetak("=== Uji Rekursi Selesai ===")
+    kembalikan 0
+}

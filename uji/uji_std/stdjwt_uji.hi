@@ -1,0 +1,60 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdjwt: vektor RFC 7515 A.1 (HS256) + HS512 + tolak. */
+butuh "std/stdio"
+butuh "std/stdjwt"
+
+fs utama() := b64 {
+    /* Kepala/muatan ala RFC 7515 A.1; kunci = ASCII "your-256-bit-secret"
+     * (RFC memakai kunci JWK-oktet, jadi sig di bawah DICEK SILANG via
+     * Python hmac, bukan salinan vektor RFC). */
+     kunci: rangkaian = "your-256-bit-secret"
+     kepala: rangkaian = "{\"typ\":\"JWT\",\"alg\":\"HS256\"}"
+     muatan: rangkaian = "{\"iss\":\"joe\",\"exp\":1300819380,\"http://example.com/is_root\":true}"
+     tok: rangkaian = stdjwt::jwt_buat("HS256", kunci, kepala, muatan)
+     harap: rangkaian = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2UiLCJleHAiOjEzMDA4MTkzODAsImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.6xWqaqNdCsyhIjc32MJKfikpOhAaBG9mz93He-E3Hvs"
+    jika tok != harap { kembalikan 1 }
+
+    /* verifikasi terima + muatan kembali */
+     keluar: rangkaian = ""
+    jika stdjwt::jwt_verifikasi("HS256", tok, kunci, &keluar) != 0 { kembalikan 2 }
+    jika keluar != muatan { kembalikan 3 }
+
+    /* kunci salah → -3 */
+     buang: rangkaian = ""
+    jika stdjwt::jwt_verifikasi("HS256", tok, "salah", &buang) != (0 - 3) { kembalikan 4 }
+
+    /* token rusak → -1 */
+    jika stdjwt::jwt_verifikasi("HS256", "a.b", kunci, &buang) != (0 - 1) { kembalikan 5 }
+    jika stdjwt::jwt_verifikasi("HS256", tok + "x", kunci, &buang) == 0 { kembalikan 6 }
+
+    /* alg tak didukung → -2 / "" */
+    jika stdjwt::jwt_verifikasi("HS384", tok, kunci, &buang) != (0 - 2) { kembalikan 7 }
+    jika stdjwt::jwt_buat("tidak-ada", kunci, kepala, muatan) != "" { kembalikan 8 }
+
+    /* HS512 pulang-pergi */
+     t5: rangkaian = stdjwt::jwt_buat("HS512", kunci, kepala, muatan)
+    jika t5 == "" { kembalikan 9 }
+     k5: rangkaian = ""
+    jika stdjwt::jwt_verifikasi("HS512", t5, kunci, &k5) != 0 { kembalikan 10 }
+    jika k5 != muatan { kembalikan 11 }
+    /* alg campur → -3 */
+    jika stdjwt::jwt_verifikasi("HS512", tok, kunci, &buang) == 0 { kembalikan 12 }
+
+    stdio::cetak("jwt: ok\n")
+    kembalikan 0
+}

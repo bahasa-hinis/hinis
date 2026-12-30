@@ -1,0 +1,1417 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Serialisasi AST dan tabel string ke format cache biner. */
+
+
+butuh "./ast_bin_buf"
+butuh "../ast/ast"
+butuh "../ast/ast_codegen_access"
+butuh "../parser/parser"
+butuh "../simbol/simbol"
+butuh "../util/util"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+
+
+rahasia fs abit_cek_hitung(n: b64) := bensal {
+    jika n < 0 || n > ast_bin_buf::AST_BIN_BATAS_HITUNG {
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+g_abit_anotasi: bensal = salah
+g_abit_symtab: <b8> = nihil sebagai <b8>
+g_abit_symtab_n: b64 = 0
+g_abit_symtab_cap: b64 = 0
+
+
+fs abit_mode_anotasi(aktif: bensal) := kosong {
+    g_abit_anotasi = aktif
+}
+
+
+fs abit_symtab_mulai() := bensal {
+    abit_symtab_bebaskan()
+    cap: b64 = 1024
+    riskan {
+        g_abit_symtab = stdmemori::alokasi_nol(cap * 8)
+    }
+    jika g_abit_symtab == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    g_abit_symtab_n = 0
+    g_abit_symtab_cap = cap
+
+    kembalikan benar
+}
+
+
+fs abit_symtab_bebaskan() := kosong {
+    jika g_abit_symtab == (nihil sebagai <b8>) {
+        g_abit_symtab_n = 0
+        g_abit_symtab_cap = 0
+
+        kembalikan
+    }
+    riskan {
+        stdmemori::bebaskan(g_abit_symtab)
+        g_abit_symtab = nihil sebagai <b8>
+        g_abit_symtab_n = 0
+        g_abit_symtab_cap = 0
+    }
+}
+
+
+fs abit_symtab_jumlah() := b64 {
+    kembalikan g_abit_symtab_n
+}
+
+
+fs abit_symtab_ambil(i: b64) := <b8> {
+    p: <b8> = nihil sebagai <b8>
+    riskan {
+        jika i >= 0 && i < g_abit_symtab_n {
+            sl: <b64> = util::slot_pada(g_abit_symtab, i) sebagai <b64>
+            p = (*sl) sebagai <b8>
+        }
+    }
+
+    kembalikan p
+}
+
+
+rahasia fs abit_symtab_indeks(sym: <b8>) := b64 {
+    i: b64 = 0
+    selagi i < g_abit_symtab_n {
+        ada: <b8> = nihil sebagai <b8>
+        riskan {
+            sl: <b64> = util::slot_pada(g_abit_symtab, i) sebagai <b64>
+            ada = (*sl) sebagai <b8>
+        }
+        jika ada == sym {
+            kembalikan i
+        }
+        i = i + 1
+    }
+    jika g_abit_symtab_n >= g_abit_symtab_cap {
+        cap_baru: b64 = g_abit_symtab_cap * 2
+        jika cap_baru < 8 {
+            cap_baru = 8
+        }
+        nb: <b8> = nihil sebagai <b8>
+        riskan {
+            nb = stdmemori::alokasi_ulang(g_abit_symtab, cap_baru * 8)
+        }
+        jika nb == (nihil sebagai <b8>) {
+            kembalikan -1
+        }
+        g_abit_symtab = nb
+        g_abit_symtab_cap = cap_baru
+    }
+    riskan {
+        sl_d: <b64> = util::slot_pada(g_abit_symtab, g_abit_symtab_n) sebagai <b64>
+        (*sl_d) = sym sebagai b64
+    }
+    idx: b64 = g_abit_symtab_n
+    g_abit_symtab_n = g_abit_symtab_n + 1
+
+    kembalikan idx
+}
+
+
+rahasia fs abit_tulis_simbol(b: <ast_bin_buf::PembinaBin>, sym: <b8>) := bensal {
+    jika g_abit_anotasi == salah {
+        jika sym != (nihil sebagai <b8>) {
+            kembalikan salah
+        }
+
+        kembalikan benar
+    }
+    jika sym == (nihil sebagai <b8>) {
+        kembalikan ast_bin_buf::bin_tulis_b64(b, 0)
+    }
+    glob: bensal = salah
+    nama_ref: rangkaian = ""
+    riskan {
+        sx: <simbol::Simbol> = sym sebagai <simbol::Simbol>
+        jika (*sx).apakah_global {
+            glob = benar
+            nama_ref = (*sx).nama_berkualifikasi
+            jika nama_ref.panjang() == 0 {
+                nama_ref = (*sx).nama
+            }
+        }
+    }
+    jika glob {
+        jika ast_bin_buf::bin_tulis_b64(b, 2) == salah {
+            kembalikan salah
+        }
+
+        kembalikan tab_tulis_sref(b, nama_ref)
+    }
+    idx: b64 = abit_symtab_indeks(sym)
+    jika idx < 0 {
+        kembalikan salah
+    }
+    jika ast_bin_buf::bin_tulis_b64(b, 1) == salah {
+        kembalikan salah
+    }
+
+    kembalikan ast_bin_buf::bin_tulis_b64(b, idx)
+}
+
+
+struktur TabStr {
+    slot_str: <b8>,
+    slot_hash: <b8>,
+    n: b64,
+    cap: b64,
+    peta: <b8>,
+    cap_peta: b64
+}
+
+
+g_tab: <b8> = nihil sebagai <b8>
+
+
+rahasia fs abit_cek_hitung(n: b64) := bensal {
+    jika n < 0 || n > ast_bin_buf::AST_BIN_BATAS_HITUNG {
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+rahasia fs tab_hash_teks(s: rangkaian) := b64 {
+    h: b64 = ast_bin_buf::ast_bin_fnv_mulai()
+    h = ast_bin_buf::ast_bin_fnv_rangkaian(h, s)
+
+    kembalikan h
+}
+
+
+fs tab_mulai() := bensal {
+    tab_bebaskan()
+    t: <TabStr> = nihil sebagai <TabStr>
+    riskan {
+        t = stdmemori::alokasi_nol(ukurandari(TabStr)) sebagai <TabStr>
+    }
+    jika t == (nihil sebagai <TabStr>) {
+        kembalikan salah
+    }
+    ok: bensal = benar
+    riskan {
+        (*t).slot_str = stdmemori::alokasi_nol(1024 * 8)
+        (*t).slot_hash = stdmemori::alokasi_nol(1024 * 8)
+        (*t).n = 0
+        (*t).cap = 1024
+        (*t).peta = stdmemori::alokasi_nol(2048 * 8)
+        (*t).cap_peta = 2048
+        jika (*t).slot_str == (nihil sebagai <b8>) { ok = salah }
+        jika (*t).slot_hash == (nihil sebagai <b8>) { ok = salah }
+        jika (*t).peta == (nihil sebagai <b8>) { ok = salah }
+    }
+    jika ok == salah {
+        tab_bebaskan()
+
+        kembalikan salah
+    }
+    g_tab = t sebagai <b8>
+
+    kembalikan benar
+}
+
+
+fs tab_aktif() := bensal {
+    jika g_tab == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs tab_bebaskan() := kosong {
+    jika g_tab == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    riskan {
+        t: <TabStr> = g_tab sebagai <TabStr>
+        g_tab = nihil sebagai <b8>
+        jika (*t).slot_str != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*t).slot_str)
+        }
+        jika (*t).slot_hash != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*t).slot_hash)
+        }
+        jika (*t).peta != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*t).peta)
+        }
+        stdmemori::bebaskan(t sebagai <b8>)
+    }
+}
+
+
+rahasia fs tab_tumbuh() := bensal {
+    t: <TabStr> = g_tab sebagai <TabStr>
+    jika t == (nihil sebagai <TabStr>) {
+        kembalikan salah
+    }
+    riskan {
+        cap_baru: b64 = (*t).cap * 2
+        ss: <b8> = stdmemori::alokasi_nol(cap_baru * 8)
+        sh: <b8> = stdmemori::alokasi_nol(cap_baru * 8)
+        jika ss == (nihil sebagai <b8>) || sh == (nihil sebagai <b8>) {
+            jika ss != (nihil sebagai <b8>) { stdmemori::bebaskan(ss) }
+            jika sh != (nihil sebagai <b8>) { stdmemori::bebaskan(sh) }
+            kembalikan salah
+        }
+        jika (*t).n > 0 {
+            stdmemori::salin_memori(ss, (*t).slot_str, (*t).n * 8)
+            stdmemori::salin_memori(sh, (*t).slot_hash, (*t).n * 8)
+        }
+        stdmemori::bebaskan((*t).slot_str)
+        stdmemori::bebaskan((*t).slot_hash)
+        (*t).slot_str = ss
+        (*t).slot_hash = sh
+        (*t).cap = cap_baru
+    }
+
+    kembalikan benar
+}
+
+
+rahasia fs tab_peta_tumbuh() := bensal {
+    t: <TabStr> = g_tab sebagai <TabStr>
+    jika t == (nihil sebagai <TabStr>) {
+        kembalikan salah
+    }
+    cap_baru: b64 = 0
+    riskan {
+        cap_baru = (*t).cap_peta * 2
+    }
+    peta_baru: <b8> = nihil sebagai <b8>
+    riskan {
+        peta_baru = stdmemori::alokasi_nol(cap_baru * 8)
+    }
+    jika peta_baru == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    riskan {
+        i: b64 = 0
+        selagi i < (*t).n {
+            sl_h: <b64> = util::slot_pada((*t).slot_hash, i) sebagai <b64>
+            hh: b64 = (*sl_h)
+            m: b64 = (hh & (cap_baru - 1))
+            selagi benar {
+                sl_p: <b64> = util::slot_pada(peta_baru, m) sebagai <b64>
+                jika (*sl_p) == 0 {
+                    (*sl_p) = i + 1
+                    hentikan
+                }
+                m = (m + 1) & (cap_baru - 1)
+            }
+            i = i + 1
+        }
+        stdmemori::bebaskan((*t).peta)
+        (*t).peta = peta_baru
+        (*t).cap_peta = cap_baru
+    }
+
+    kembalikan benar
+}
+
+
+fs tab_intern(s: rangkaian) := b64 {
+    t: <TabStr> = g_tab sebagai <TabStr>
+    jika t == (nihil sebagai <TabStr>) {
+        jika ast_bin_buf::ast_bin_profil() {
+            stdio::cetak("SEMK2-DBG intern nihil-tab\n")
+        }
+
+        kembalikan -1
+    }
+    hh: b64 = tab_hash_teks(s)
+    idx: b64 = -1
+    riskan {
+        mask: b64 = (*t).cap_peta - 1
+        m: b64 = (hh & mask)
+        selagi benar {
+            sl_p: <b64> = util::slot_pada((*t).peta, m) sebagai <b64>
+            v: b64 = (*sl_p)
+            jika v == 0 {
+                hentikan
+            }
+            sl_s: <b64> = util::slot_pada((*t).slot_str, v - 1) sebagai <b64>
+            ada: rangkaian = (*sl_s) sebagai rangkaian
+            jika stdrangkaian::erangkaian(ada, s) {
+                idx = v - 1
+                hentikan
+            }
+            m = (m + 1) & mask
+        }
+    }
+    jika idx >= 0 {
+        kembalikan idx
+    }
+
+    perlu_tumbuh: bensal = salah
+    riskan {
+        jika (*t).n >= (*t).cap {
+            perlu_tumbuh = benar
+        }
+    }
+    jika perlu_tumbuh {
+        jika tab_tumbuh() == salah {
+            jika ast_bin_buf::ast_bin_profil() {
+                stdio::cetak("SEMK2-DBG intern gagal-tumbuh\n")
+            }
+
+            kembalikan -1
+        }
+        t = g_tab sebagai <TabStr>
+    }
+    riskan {
+        jika (*t).n * 2 >= (*t).cap_peta {
+            perlu_tumbuh = benar
+        } lainnya {
+            perlu_tumbuh = salah
+        }
+    }
+    jika perlu_tumbuh {
+        jika tab_peta_tumbuh() == salah {
+            jika ast_bin_buf::ast_bin_profil() {
+                stdio::cetak("SEMK2-DBG intern gagal-peta\n")
+            }
+
+            kembalikan -1
+        }
+        t = g_tab sebagai <TabStr>
+    }
+    baru: b64 = -1
+    riskan {
+        ni: b64 = (*t).n
+        sl_s2: <b64> = util::slot_pada((*t).slot_str, ni) sebagai <b64>
+        (*sl_s2) = stdrangkaian::salin_rangkaian(s) sebagai b64
+        sl_h2: <b64> = util::slot_pada((*t).slot_hash, ni) sebagai <b64>
+        (*sl_h2) = hh
+        (*t).n = ni + 1
+        mask2: b64 = (*t).cap_peta - 1
+        m2: b64 = (hh & mask2)
+        selagi benar {
+            sl_q: <b64> = util::slot_pada((*t).peta, m2) sebagai <b64>
+            jika (*sl_q) == 0 {
+                (*sl_q) = ni + 1
+                hentikan
+            }
+            m2 = (m2 + 1) & mask2
+        }
+        baru = ni
+    }
+
+    kembalikan baru
+}
+
+
+fs tab_tulis_sref(b: <ast_bin_buf::PembinaBin>, s: rangkaian) := bensal {
+    p_str: b64 = s sebagai b64
+    jika p_str != 0 && p_str < 4096 {
+        kembalikan tab_tulis_sref(b, "")
+    }
+    idx: b64 = tab_intern(s)
+    jika idx < 0 {
+        kembalikan salah
+    }
+
+    kembalikan ast_bin_buf::bin_tulis_b64(b, idx)
+}
+
+
+fs tab_emit(b: <ast_bin_buf::PembinaBin>) := b64 {
+    t: <TabStr> = g_tab sebagai <TabStr>
+    jika t == (nihil sebagai <TabStr>) {
+        kembalikan -1
+    }
+    off: b64 = ast_bin_buf::bin_pos_tulis(b)
+    n: b64 = 0
+    riskan {
+        n = (*t).n
+    }
+    jika ast_bin_buf::bin_tulis_b64(b, n) == salah {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < n {
+        s: rangkaian = ""
+        riskan {
+            sl: <b64> = util::slot_pada((*t).slot_str, i) sebagai <b64>
+            s = (*sl) sebagai rangkaian
+        }
+        jika ast_bin_buf::bin_tulis_rangkaian(b, s) == salah {
+            kembalikan -1
+        }
+        i = i + 1
+    }
+
+    kembalikan off
+}
+
+
+rahasia fs abit_tulis_ekspresi_opt(b: <ast_bin_buf::PembinaBin>, e: <b8>) := bensal {
+    jika e == (nihil sebagai <b8>) {
+        kembalikan ast_bin_buf::bin_tulis_b64(b, 0)
+    }
+    jika ast_bin_buf::bin_tulis_b64(b, 1) == salah {
+        kembalikan salah
+    }
+
+    kembalikan abit_tulis_ekspresi(b, e)
+}
+
+
+rahasia fs abit_alias_arg_idx(argumen: <b8>, na: b64, p: <b8>) := b64 {
+    jika p == (nihil sebagai <b8>) || argumen == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < na {
+        a_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_a: <b64> = util::slot_pada(argumen, i) sebagai <b64>
+            a_src = (*sl_a) sebagai <b8>
+        }
+        jika a_src == p {
+            kembalikan i
+        }
+        i = i + 1
+    }
+
+    kembalikan -1
+}
+
+
+rahasia fs abit_tulis_ekspresi_ref(
+    b: <ast_bin_buf::PembinaBin>,
+    e: <b8>,
+    argumen: <b8>,
+    na: b64
+) := bensal {
+    jika e == (nihil sebagai <b8>) {
+        kembalikan ast_bin_buf::bin_tulis_b64(b, 0)
+    }
+    idx: b64 = abit_alias_arg_idx(argumen, na, e)
+    jika idx >= 0 {
+        kembalikan ast_bin_buf::bin_tulis_b64(b, 2 + idx)
+    }
+    jika ast_bin_buf::bin_tulis_b64(b, 1) == salah {
+        kembalikan salah
+    }
+
+    kembalikan abit_tulis_ekspresi(b, e)
+}
+
+
+rahasia fs abit_tulis_blok_opt(b: <ast_bin_buf::PembinaBin>, bl: <b8>) := bensal {
+    jika bl == (nihil sebagai <b8>) {
+        kembalikan ast_bin_buf::bin_tulis_b64(b, 0)
+    }
+    jika ast_bin_buf::bin_tulis_b64(b, 1) == salah {
+        kembalikan salah
+    }
+
+    kembalikan abit_tulis_blok(b, bl)
+}
+
+
+fs abit_tulis_ekspresi(b: <ast_bin_buf::PembinaBin>, e: <b8>) := bensal {
+    x: <ast::Ekspresi> = e sebagai <ast::Ekspresi>
+    j: b64 = 0
+    kiri: <b8> = nihil sebagai <b8>
+    kanan: <b8> = nihil sebagai <b8>
+    anak_dalam: <b8> = nihil sebagai <b8>
+    na: b64 = 0
+    argumen: <b8> = nihil sebagai <b8>
+    nama_argumen: <b8> = nihil sebagai <b8>
+    simb: <b8> = nihil sebagai <b8>
+    riskan {
+        j = (*x).jenis sebagai b64
+        kiri = (*x).kiri
+        kanan = (*x).kanan
+        anak_dalam = (*x).operan
+        na = (*x).jumlah_argumen
+        argumen = (*x).argumen
+        nama_argumen = (*x).nama_argumen
+        simb = (*x).simbol_ekspresi
+    }
+    jika g_abit_anotasi == salah {
+        jika simb != (nihil sebagai <b8>) {
+            kembalikan salah
+        }
+    }
+    jika abit_cek_hitung(na) == salah {
+        kembalikan salah
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    jika ast_bin_buf::bin_tulis_b64(bb, j) == salah {
+        kembalikan salah
+    }
+    ok: bensal = benar
+    riskan {
+        ok = tab_tulis_sref(bb, (*x).nama)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_data sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).baris) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).kolom) }
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    jika abit_tulis_ekspresi_ref(bb, kiri, argumen, na) == salah {
+        kembalikan salah
+    }
+    jika j == (ast::EKSPRESI_CLOSURE sebagai b64) {
+        jika abit_tulis_blok_opt(bb, kanan) == salah {
+            kembalikan salah
+        }
+    } lainnya {
+        jika abit_tulis_ekspresi_ref(bb, kanan, argumen, na) == salah {
+            kembalikan salah
+        }
+    }
+    jika abit_tulis_ekspresi_ref(bb, anak_dalam, argumen, na) == salah {
+        kembalikan salah
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, na) == salah {
+        kembalikan salah
+    }
+    jika na > 0 && argumen == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    ai: b64 = 0
+    selagi ai < na {
+        a_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_a: <b64> = util::slot_pada(argumen, ai) sebagai <b64>
+            a_src = (*sl_a) sebagai <b8>
+        }
+        jika abit_tulis_ekspresi_opt(bb, a_src) == salah {
+            kembalikan salah
+        }
+        ai = ai + 1
+    }
+    ada_nama_arg: b64 = 0
+    riskan {
+        jika nama_argumen != (nihil sebagai <b8>) {
+            ada_nama_arg = 1
+        }
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, ada_nama_arg) == salah {
+        kembalikan salah
+    }
+    jika ada_nama_arg != 0 {
+        aj: b64 = 0
+        selagi aj < na {
+            n_src: rangkaian = ""
+            riskan {
+                sl_n: <b64> = util::slot_pada(nama_argumen, aj) sebagai <b64>
+                n_src = (*sl_n) sebagai rangkaian
+            }
+            jika tab_tulis_sref(bb, n_src) == salah {
+                kembalikan salah
+            }
+            aj = aj + 1
+        }
+    }
+    riskan {
+        ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_negatif)
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama_tipe_resolve) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama_tipe_elemen) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_elemen sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).ukuran_susunan) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).kedalaman_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_dasar_penunjuk sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_mutable) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_lvalue) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_global) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_infer) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_arc) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).jenis_riskan sebagai b64) }
+        jika ok { ok = abit_tulis_simbol(bb, simb) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_elemen_dalam sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).ukuran_susunan_dalam) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).field_offset) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).nilai_bilangan) }
+        jika ok {
+            p_pec: <b64> = (&((*x).nilai_pecahan)) sebagai <b64>
+            ok = ast_bin_buf::bin_tulis_b64(bb, (*p_pec))
+        }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, ((*x).nilai_karakter sebagai b64) & 255) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, ((*x).nilai_bita sebagai b64) & 255) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama_sistem) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).templat_asm) }
+    }
+    kembalikan ok
+}
+
+
+fs abit_tulis_blok(b: <ast_bin_buf::PembinaBin>, bl: <b8>) := bensal {
+    blk: <ast::Blok> = bl sebagai <ast::Blok>
+    n: b64 = 0
+    item: <b8> = nihil sebagai <b8>
+    kap: b64 = 0
+    riskan {
+        n = (*blk).jumlah
+        item = (*blk).item
+        kap = (*blk).kapasitas
+    }
+    jika abit_cek_hitung(n) == salah {
+        kembalikan salah
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    jika ast_bin_buf::bin_tulis_b64(bb, n) == salah {
+        kembalikan salah
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, kap) == salah {
+        kembalikan salah
+    }
+    jika n > 0 && item == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < n {
+        it: <b8> = nihil sebagai <b8>
+        riskan {
+            sl: <b64> = util::slot_pada(item, i) sebagai <b64>
+            it = (*sl) sebagai <b8>
+        }
+        jika abit_tulis_instruksi(bb, it) == salah {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs abit_tulis_instruksi(b: <ast_bin_buf::PembinaBin>, st: <b8>) := bensal {
+    jika st == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    x: <ast::Instruksi> = st sebagai <ast::Instruksi>
+    j: b64 = 0
+    riskan {
+        j = (*x).jenis sebagai b64
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    jika ast_bin_buf::bin_tulis_b64(bb, j) == salah {
+        kembalikan salah
+    }
+    ok: bensal = benar
+    riskan {
+        ok = ast_bin_buf::bin_tulis_b64(bb, (*x).baris)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).kolom) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama_tipe) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).jalur) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).abi_ffi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_rahasia) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama_modul) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).dipakai) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).boleh_dce) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).peringati_tak_dipakai) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).abaikan_warning) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).melempar_tanda) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).generik_csv) }
+    }
+    jika ok == salah {
+        jika ast_bin_buf::ast_bin_profil() {
+            stdio::cetak("SEMK2-DBG header-gagal kind=%{j}\n")
+        }
+
+        kembalikan salah
+    }
+
+    jika j == (ast::INSTRUKSI_LUAR sebagai b64) {
+        kembalikan ast_bin_buf::bin_tulis_b64(bb, ast_codegen_access::instr_nparam(st))
+    }
+    perlu_ekspresi: bensal = salah
+    perlu_kondisi: bensal = salah
+    perlu_tubuh: bensal = salah
+    perlu_alternatif: bensal = salah
+    jika j == (ast::INSTRUKSI_KEMBALIKAN sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_PASTIKAN sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_LEMPAR sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_EKSPRESI sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_FANA sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_KEKAL sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_DESTRUKTUR_TUPEL sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_DESTRUKTUR_STRUKTUR sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_TUNDA sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_KEPADA sebagai b64) { perlu_ekspresi = benar }
+    jika j == (ast::INSTRUKSI_JIKA sebagai b64) { perlu_kondisi = benar }
+    jika j == (ast::INSTRUKSI_SELAGI sebagai b64) { perlu_kondisi = benar }
+    jika j == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) { perlu_kondisi = benar }
+    jika j == (ast::INSTRUKSI_EKSPRESI sebagai b64) { perlu_kondisi = benar }
+    jika j == (ast::INSTRUKSI_KEPADA sebagai b64) { perlu_kondisi = benar }
+    jika j == (ast::INSTRUKSI_JIKA sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_SELAGI sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_LAKUKAN_SELAGI sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_ULANGI sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_COBA sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_RISKAN sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_LABEL sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_BLOK sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_ASM_LINCAH sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_TERIMA sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_TUNDA sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_KEPADA sebagai b64) { perlu_tubuh = benar }
+    jika j == (ast::INSTRUKSI_JIKA sebagai b64) { perlu_alternatif = benar }
+    jika j == (ast::INSTRUKSI_COBA sebagai b64) { perlu_alternatif = benar }
+    jika j == (ast::INSTRUKSI_KEPADA sebagai b64) { perlu_alternatif = benar }
+    jika perlu_ekspresi {
+        jika abit_tulis_ekspresi_opt(bb, ast_codegen_access::instr_ekspresi(st)) == salah {
+            kembalikan salah
+        }
+    }
+    jika perlu_kondisi {
+        jika abit_tulis_ekspresi_opt(bb, ast_codegen_access::instr_kondisi(st)) == salah {
+            kembalikan salah
+        }
+    }
+    jika perlu_tubuh {
+        jika abit_tulis_blok_opt(bb, ast_codegen_access::instr_tubuh(st)) == salah {
+            kembalikan salah
+        }
+    }
+    jika perlu_alternatif {
+        jika abit_tulis_blok_opt(bb, ast_codegen_access::instr_alternatif(st)) == salah {
+            kembalikan salah
+        }
+    }
+    jika perlu_ekspresi == salah && perlu_kondisi == salah && perlu_tubuh == salah && perlu_alternatif == salah {
+        ada_isi: bensal = salah
+        riskan {
+            jika (*x).isi != (nihil sebagai <b8>) {
+                ada_isi = benar
+            }
+        }
+        jika ada_isi {
+            kembalikan salah
+        }
+    }
+
+    kembalikan benar
+}
+
+
+fs abit_tulis_parameter(b: <ast_bin_buf::PembinaBin>, par: <b8>) := bensal {
+    p: <ast::Parameter> = par sebagai <ast::Parameter>
+    bb: <ast_bin_buf::PembinaBin> = b
+    ok: bensal = benar
+    riskan {
+        ok = tab_tulis_sref(bb, (*p).nama)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).tipe_data sebagai b64) }
+        jika ok { ok = tab_tulis_sref(bb, (*p).nama_tipe) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).baris) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*p).apakah_fana) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*p).apakah_kekal) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*p).apakah_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).kedalaman_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).tipe_dalam_penunjuk sebagai b64) }
+        jika ok { ok = tab_tulis_sref(bb, (*p).nama_tipe_dalam_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).tipe_dasar_penunjuk sebagai b64) }
+        jika ok { ok = tab_tulis_sref(bb, (*p).nama_tipe_dasar_penunjuk) }
+    }
+    kembalikan ok
+}
+
+
+fs abit_tulis_fungsi(b: <ast_bin_buf::PembinaBin>, fn: <b8>) := bensal {
+    t: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+    np: b64 = 0
+    parameter: <b8> = nihil sebagai <b8>
+    tubuh: <b8> = nihil sebagai <b8>
+    ng: b64 = 0
+    nama_generik: <b8> = nihil sebagai <b8>
+    riskan {
+        np = (*t).jumlah_parameter
+        parameter = (*t).parameter
+        tubuh = (*t).tubuh
+        ng = (*t).jumlah_param_generik
+        nama_generik = (*t).nama_param_generik
+    }
+    jika abit_cek_hitung(np) == salah {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(ng) == salah {
+        kembalikan salah
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    ok: bensal = benar
+    riskan {
+        ok = tab_tulis_sref(bb, (*t).nama)
+        jika ok { ok = tab_tulis_sref(bb, (*t).mangled) }
+        jika ok { ok = tab_tulis_sref(bb, (*t).nama_berkualifikasi) }
+        jika ok { ok = tab_tulis_sref(bb, (*t).nama_link) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).baris) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).kolom) }
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, np) == salah {
+        kembalikan salah
+    }
+    jika np > 0 && parameter == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < np {
+        psrc: <b8> = nihil sebagai <b8>
+        riskan {
+            sl: <b64> = util::slot_pada(parameter, i) sebagai <b64>
+            psrc = (*sl) sebagai <b8>
+        }
+        jika abit_tulis_parameter(bb, psrc) == salah {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    jika abit_tulis_blok_opt(bb, tubuh) == salah {
+        kembalikan salah
+    }
+    riskan {
+        ok = ast_bin_buf::bin_tulis_b64(bb, (*t).jumlah_instruksi)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).tipe_kembalian sebagai b64) }
+        jika ok { ok = tab_tulis_sref(bb, (*t).nama_tipe_kembalian) }
+        jika ok { ok = tab_tulis_sref(bb, (*t).nama_tipe_channel) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*t).apakah_utama) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*t).apakah_luar) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*t).apakah_c) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*t).apakah_impor) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*t).apakah_rahasia) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).apakah_internal_runtime) }
+        jika ok { ok = tab_tulis_sref(bb, (*t).nama_berkas) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).dipakai) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).boleh_dce) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).peringati_tak_dipakai) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).abaikan_warning) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*t).melempar_tanda) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, ng) }
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    jika ng > 0 && nama_generik == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    k: b64 = 0
+    selagi k < ng {
+        g_src: rangkaian = ""
+        riskan {
+            sl_g: <b64> = util::slot_pada(nama_generik, k) sebagai <b64>
+            g_src = (*sl_g) sebagai rangkaian
+        }
+        jika tab_tulis_sref(bb, g_src) == salah {
+            kembalikan salah
+        }
+        k = k + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs abit_tulis_infofield(b: <ast_bin_buf::PembinaBin>, f: <b8>) := bensal {
+    x: <ast::InfoField> = f sebagai <ast::InfoField>
+    bb: <ast_bin_buf::PembinaBin> = b
+    ok: bensal = benar
+    riskan {
+        ok = tab_tulis_sref(bb, (*x).nama)
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama_tipe) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).jenis) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).offset) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_susunan) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_susunan_dinamis) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).ukuran_susunan) }
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama_tipe_elemen_susunan) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_elemen_susunan) }
+    }
+    kembalikan ok
+}
+
+
+fs abit_tulis_defstruktur(b: <ast_bin_buf::PembinaBin>, d: <b8>) := bensal {
+    x: <ast::DefinisiStruktur> = d sebagai <ast::DefinisiStruktur>
+    nb: b64 = 0
+    bidang: <b8> = nihil sebagai <b8>
+    nm: b64 = 0
+    metode: <b8> = nihil sebagai <b8>
+    np: b64 = 0
+    plaku: <b8> = nihil sebagai <b8>
+    ng: b64 = 0
+    genrk: <b8> = nihil sebagai <b8>
+    riskan {
+        nb = (*x).jumlah_bidang
+        bidang = (*x).bidang
+        nm = (*x).jumlah_metode
+        metode = (*x).metode
+        np = (*x).jumlah_perilaku
+        plaku = (*x).perilaku_diadopsi
+        ng = (*x).jumlah_generik
+        genrk = (*x).param_generik
+    }
+    jika abit_cek_hitung(nb) == salah {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(nm) == salah {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(np) == salah {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(ng) == salah {
+        kembalikan salah
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    riskan {
+        nm_x: <ast::DefinisiStruktur> = d sebagai <ast::DefinisiStruktur>
+        jika tab_tulis_sref(bb, (*nm_x).nama) == salah {
+            kembalikan salah
+        }
+    }
+    riskan {
+        kp: <ast::DefinisiStruktur> = d sebagai <ast::DefinisiStruktur>
+        jika ast_bin_buf::bin_tulis_b64(bb, (*kp).kapasitas_bidang) == salah {
+            kembalikan salah
+        }
+        jika ast_bin_buf::bin_tulis_b64(bb, (*kp).kapasitas_metode) == salah {
+            kembalikan salah
+        }
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, nb) == salah {
+        kembalikan salah
+    }
+    jika nb > 0 && bidang == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < nb {
+        f_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl: <b64> = util::slot_pada(bidang, i) sebagai <b64>
+            f_src = (*sl) sebagai <b8>
+        }
+        jika abit_tulis_infofield(bb, f_src) == salah {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, nm) == salah {
+        kembalikan salah
+    }
+    jika nm > 0 && metode == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    m: b64 = 0
+    selagi m < nm {
+        m_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_m: <b64> = util::slot_pada(metode, m) sebagai <b64>
+            m_src = (*sl_m) sebagai <b8>
+        }
+        jika abit_tulis_fungsi(bb, m_src) == salah {
+            kembalikan salah
+        }
+        m = m + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, np) == salah {
+        kembalikan salah
+    }
+    jika np > 0 && plaku == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    p: b64 = 0
+    selagi p < np {
+        p_src: rangkaian = ""
+        riskan {
+            sl_p: <b64> = util::slot_pada(plaku, p) sebagai <b64>
+            p_src = (*sl_p) sebagai rangkaian
+        }
+        jika tab_tulis_sref(bb, p_src) == salah {
+            kembalikan salah
+        }
+        p = p + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, ng) == salah {
+        kembalikan salah
+    }
+    jika ng > 0 && genrk == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    g: b64 = 0
+    selagi g < ng {
+        g_src: rangkaian = ""
+        riskan {
+            sl_g: <b64> = util::slot_pada(genrk, g) sebagai <b64>
+            g_src = (*sl_g) sebagai rangkaian
+        }
+        jika tab_tulis_sref(bb, g_src) == salah {
+            kembalikan salah
+        }
+        g = g + 1
+    }
+    ok: bensal = benar
+    riskan {
+        z: <ast::DefinisiStruktur> = d sebagai <ast::DefinisiStruktur>
+        ok = ast_bin_buf::bin_tulis_bensal(bb, (*z).apakah_rahasia)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*z).baris) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*z).kolom) }
+    }
+    kembalikan ok
+}
+
+
+fs abit_tulis_defenum(b: <ast_bin_buf::PembinaBin>, d: <b8>) := bensal {
+    x: <ast::DefinisiEnum> = d sebagai <ast::DefinisiEnum>
+    nv: b64 = 0
+    varian: <b8> = nihil sebagai <b8>
+    riskan {
+        nv = (*x).jumlah_varian
+        varian = (*x).varian
+    }
+    jika abit_cek_hitung(nv) == salah {
+        kembalikan salah
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    ok: bensal = benar
+    riskan {
+        ok = tab_tulis_sref(bb, (*x).nama)
+        jika ok { ok = tab_tulis_sref(bb, (*x).nama_modul) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).kapasitas_varian) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, nv) }
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    jika nv > 0 && varian == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < nv {
+        v_src: <ast::VarianEnum> = nihil sebagai <ast::VarianEnum>
+        riskan {
+            sl: <b64> = util::slot_pada(varian, i) sebagai <b64>
+            v_src = (*sl) sebagai <ast::VarianEnum>
+        }
+        riskan {
+            ok = tab_tulis_sref(bb, (*v_src).nama)
+            jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*v_src).nilai) }
+            jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*v_src).apakah_eksplisit) }
+        }
+        jika ok == salah {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    riskan {
+        ok = ast_bin_buf::bin_tulis_b64(bb, (*x).nilai_selanjutnya)
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_rahasia) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).baris) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).kolom) }
+    }
+    kembalikan ok
+}
+
+
+fs abit_tulis_defgabungan(b: <ast_bin_buf::PembinaBin>, d: <b8>) := bensal {
+    x: <ast::DefinisiGabungan> = d sebagai <ast::DefinisiGabungan>
+    nv: b64 = 0
+    varian: <b8> = nihil sebagai <b8>
+    riskan {
+        nv = (*x).jumlah_varian
+        varian = (*x).varian
+    }
+    jika abit_cek_hitung(nv) == salah {
+        kembalikan salah
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    ok: bensal = benar
+    riskan {
+        ok = tab_tulis_sref(bb, (*x).nama)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).kapasitas_varian) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, nv) }
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    jika nv > 0 && varian == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < nv {
+        v_src: <ast::VarianGabungan> = nihil sebagai <ast::VarianGabungan>
+        riskan {
+            sl: <b64> = util::slot_pada(varian, i) sebagai <b64>
+            v_src = (*sl) sebagai <ast::VarianGabungan>
+        }
+        riskan {
+            ok = tab_tulis_sref(bb, (*v_src).nama)
+            jika ok { ok = tab_tulis_sref(bb, (*v_src).nama_tipe) }
+            jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*v_src).tipe sebagai b64) }
+        }
+        jika ok == salah {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    riskan {
+        ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_rahasia)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).baris) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).kolom) }
+    }
+    kembalikan ok
+}
+
+
+fs abit_tulis_program(b: <ast_bin_buf::PembinaBin>, prog: <b8>) := bensal {
+    p: <ast::Program> = prog sebagai <ast::Program>
+    nf: b64 = 0
+    fungsi: <b8> = nihil sebagai <b8>
+    nd: b64 = 0
+    deklarasi: <b8> = nihil sebagai <b8>
+    ns: b64 = 0
+    defs: <b8> = nihil sebagai <b8>
+    ne: b64 = 0
+    defe: <b8> = nihil sebagai <b8>
+    ngb: b64 = 0
+    defg: <b8> = nihil sebagai <b8>
+    ttipe: <b8> = nihil sebagai <b8>
+    tsim: <b8> = nihil sebagai <b8>
+    riskan {
+        nf = (*p).jumlah_fungsi
+        fungsi = (*p).fungsi
+        nd = (*p).jumlah_deklarasi
+        deklarasi = (*p).deklarasi
+        ns = (*p).jumlah_struktur
+        defs = (*p).definisi_struktur
+        ne = (*p).jumlah_enum
+        defe = (*p).definisi_enum
+        ngb = (*p).jumlah_gabungan
+        defg = (*p).definisi_gabungan
+        ttipe = (*p).tabel_tipe
+        tsim = (*p).tabel_simbol
+    }
+    jika ttipe != (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    jika tsim != (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(nf) == salah {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(nd) == salah {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(ns) == salah {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(ne) == salah {
+        kembalikan salah
+    }
+    jika abit_cek_hitung(ngb) == salah {
+        kembalikan salah
+    }
+    bb: <ast_bin_buf::PembinaBin> = b
+    ok: bensal = benar
+    riskan {
+        ok = tab_tulis_sref(bb, (*p).nama_berkas)
+        jika ok { ok = tab_tulis_sref(bb, (*p).nama_sumber_berkas) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).kapasitas_fungsi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).kapasitas_deklarasi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).kapasitas_struktur) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).kapasitas_enum) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*p).kapasitas_gabungan) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*p).butuh_libc) }
+        jika ok { ok = tab_tulis_sref(bb, (*p).link_flags_c) }
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, nf) == salah {
+        kembalikan salah
+    }
+    jika nf > 0 && fungsi == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    i: b64 = 0
+    selagi i < nf {
+        f_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl: <b64> = util::slot_pada(fungsi, i) sebagai <b64>
+            f_src = (*sl) sebagai <b8>
+        }
+        jika abit_tulis_fungsi(bb, f_src) == salah {
+            kembalikan salah
+        }
+        i = i + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, nd) == salah {
+        kembalikan salah
+    }
+    jika nd > 0 && deklarasi == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    j: b64 = 0
+    selagi j < nd {
+        d_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_d: <b64> = util::slot_pada(deklarasi, j) sebagai <b64>
+            d_src = (*sl_d) sebagai <b8>
+        }
+        jika abit_tulis_instruksi(bb, d_src) == salah {
+            kembalikan salah
+        }
+        j = j + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, ns) == salah {
+        kembalikan salah
+    }
+    jika ns > 0 && defs == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    k: b64 = 0
+    selagi k < ns {
+        s_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_s: <b64> = util::slot_pada(defs, k) sebagai <b64>
+            s_src = (*sl_s) sebagai <b8>
+        }
+        jika abit_tulis_defstruktur(bb, s_src) == salah {
+            kembalikan salah
+        }
+        k = k + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, ne) == salah {
+        kembalikan salah
+    }
+    jika ne > 0 && defe == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    l: b64 = 0
+    selagi l < ne {
+        e_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_e: <b64> = util::slot_pada(defe, l) sebagai <b64>
+            e_src = (*sl_e) sebagai <b8>
+        }
+        jika abit_tulis_defenum(bb, e_src) == salah {
+            kembalikan salah
+        }
+        l = l + 1
+    }
+    jika ast_bin_buf::bin_tulis_b64(bb, ngb) == salah {
+        kembalikan salah
+    }
+    jika ngb > 0 && defg == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    m: b64 = 0
+    selagi m < ngb {
+        g_src: <b8> = nihil sebagai <b8>
+        riskan {
+            sl_g: <b64> = util::slot_pada(defg, m) sebagai <b64>
+            g_src = (*sl_g) sebagai <b8>
+        }
+        jika abit_tulis_defgabungan(bb, g_src) == salah {
+            kembalikan salah
+        }
+        m = m + 1
+    }
+
+    kembalikan benar
+}
+
+
+fs ast_bin_simpan_hasil(kunci: rangkaian, h: <parser::HasilParse>) := bensal {
+    jika h == (nihil sebagai <parser::HasilParse>) {
+        kembalikan salah
+    }
+    jika ast_bin_buf::ast_bin_aktif() == salah {
+        kembalikan salah
+    }
+    jika ast_bin_buf::ast_bin_dir_aktif().panjang() == 0 {
+        kembalikan salah
+    }
+    b: <ast_bin_buf::PembinaBin> = ast_bin_buf::bin_baru()
+    jika b == (nihil sebagai <ast_bin_buf::PembinaBin>) {
+        kembalikan salah
+    }
+    jika tab_mulai() == salah {
+        ast_bin_buf::bin_bebaskan(b)
+
+        kembalikan salah
+    }
+    pos_off: b64 = -1
+    ok: bensal = benar
+    riskan {
+        hh: <parser::HasilParse> = h
+        ok = ast_bin_buf::bin_tulis_b64(b, ast_bin_buf::AST_BIN_AJAIB)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, ast_bin_buf::AST_BIN_VERSI) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(b, ast_bin_buf::ast_bin_kompiler_hex()) }
+        jika ok {
+            pos_off = ast_bin_buf::bin_pos_tulis(b)
+            ok = ast_bin_buf::bin_tulis_b64(b, 0)
+        }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, (*hh).nf_fungsi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, (*hh).nf_luar) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, (*hh).nf_struktur) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, (*hh).nf_enum) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, (*hh).nf_perilaku) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, (*hh).nf_impor) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, (*hh).nf_sebutan) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(b, (*hh).nf_lain) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(b, (*hh).ada_galat) }
+        jika ok { ok = tab_tulis_sref(b, (*hh).nama_berkas) }
+        jika ok { ok = abit_tulis_program(b, (*hh).program) }
+    }
+    jika ok {
+        off_tab: b64 = tab_emit(b)
+        jika off_tab < 0 {
+            ok = salah
+        } lainnya {
+            ok = ast_bin_buf::bin_backpatch_b64(b, pos_off, off_tab)
+        }
+    }
+    jika ok {
+        riskan {
+            ok = ast_bin_buf::ast_bin_simpan_blob(kunci, (*b).buf, (*b).len)
+        }
+    }
+    tab_bebaskan()
+    ast_bin_buf::bin_bebaskan(b)
+
+    kembalikan ok
+}

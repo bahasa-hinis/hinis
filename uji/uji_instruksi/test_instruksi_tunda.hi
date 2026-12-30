@@ -1,0 +1,160 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/tunda.hi — cakupan `tunda` (defer) Gen2 (STABIL).
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Meliputi:
+ *   - LIFO saat keluar fungsi (3→2→1 → 321)
+ *   - bentuk ekspresi `tunda Expr`
+ *   - fall-through akhir fungsi (tanpa `kembalikan` eksplisit di tengah)
+ *   - `tunda` + `kembalikan` void / nilai
+ *   - cakupan kalang: `hentikan` / `lanjutkan` hanya jalankan tunda dalam loop
+ *   - tunda luar loop tetap jalan saat keluar fungsi
+ *
+ * Grammar negatif: uji/bootstrap/grammar_tunda_{kosong,bukan_eks}.hi
+ * Overflow: uji/bootstrap/grammar_tunda_overflow65.hi
+ *
+ * Non-goal: labeled break + tunda; defer per-blok `{}` generik di luar loop.
+ */
+
+ g_lifo: b64 = 0
+ g_eks: b64 = 0
+ g_hentikan: b64 = 0
+ g_lanjutkan: b64 = 0
+ g_luar: b64 = 0
+ g_void: b64 = 0
+
+fs catat_eks() := b64 {
+    g_eks = 7
+    kembalikan g_eks
+}
+
+fs isi_lifo() := kosong {
+    g_lifo = 0
+    tunda {
+        g_lifo = g_lifo * 10 + 1
+    }
+    tunda {
+        g_lifo = g_lifo * 10 + 2
+    }
+    tunda {
+        g_lifo = g_lifo * 10 + 3
+    }
+}
+
+fs isi_eks() := kosong {
+    g_eks = 0
+    tunda catat_eks()
+}
+
+fs isi_void() := kosong {
+    g_void = 0
+    tunda {
+        g_void = 11
+    }
+    kembalikan
+}
+
+fs uji_hentikan() := kosong {
+    g_hentikan = 0
+    g_luar = 0
+    tunda {
+        g_luar = g_luar + 100
+    }
+     i: b64 = 0
+    selagi i < 5 {
+        tunda {
+            g_hentikan = g_hentikan + 1
+        }
+        i = i + 1
+        hentikan
+    }
+}
+
+fs uji_lanjutkan() := kosong {
+    g_lanjutkan = 0
+     i: b64 = 0
+    selagi i < 3 {
+        tunda {
+            g_lanjutkan = g_lanjutkan + 1
+        }
+        i = i + 1
+        lanjutkan
+    }
+}
+
+fs utama() := b64 {
+    tunda stdio::cetak("Akan dieksekusi diakhir scope")
+    
+    /* --- 1. LIFO keluar fungsi --- */
+    isi_lifo()
+    jika g_lifo != 321 {
+        stdio::cetak("FAIL lifo=%{g_lifo}")
+        kembalikan 1
+    }
+
+    /* --- 2. bentuk ekspresi --- */
+    isi_eks()
+    jika g_eks != 7 {
+        stdio::cetak("FAIL eks=%{g_eks}")
+        kembalikan 2
+    }
+
+    /* --- 3. kembalikan void memicu tunda --- */
+    isi_void()
+    jika g_void != 11 {
+        stdio::cetak("FAIL void=%{g_void}")
+        kembalikan 3
+    }
+
+    /* --- 4. hentikan: tunda dalam loop sekali; luar tetap --- */
+    uji_hentikan()
+    jika g_hentikan != 1 {
+        stdio::cetak("FAIL hentikan_dalam=%{g_hentikan}")
+        kembalikan 4
+    }
+    jika g_luar != 100 {
+        stdio::cetak("FAIL hentikan_luar=%{g_luar}")
+        kembalikan 5
+    }
+
+    /* --- 5. lanjutkan: tunda per-iterasi (3×) --- */
+    uji_lanjutkan()
+    jika g_lanjutkan != 3 {
+        stdio::cetak("FAIL lanjutkan=%{g_lanjutkan}")
+        kembalikan 6
+    }
+
+    /* --- 6. beberapa tunda berurutan di utama --- */
+     lokal: b64 = 0
+    tunda {
+        lokal = lokal + 1
+    }
+    tunda {
+        lokal = lokal + 2
+    }
+    jika lokal != 0 {
+        stdio::cetak("FAIL lokal_sebelum=%{lokal}")
+        kembalikan 8
+    }
+
+    stdio::cetak("OK_TUNDA")
+    kembalikan 0
+}

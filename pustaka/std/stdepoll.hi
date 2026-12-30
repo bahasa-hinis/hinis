@@ -1,0 +1,221 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembungkus syscall Linux epoll untuk multiplexing I/O non-blocking. */
+
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+
+
+struktur epoll_event {
+    events:         tb32,
+    padding_arch:   tb32,
+    data_fd:        tb32,
+    data_pad:       tb32
+}
+
+
+rahasia  _pack_buf:   <b8> = nihil sebagai <b8>
+rahasia  _pack_lock:           b64 = 0
+rahasia  _raw_events: <b8> = nihil sebagai <b8>
+
+
+fs epollcreate1(flags: b64) := b64 {
+
+    kembalikan osport::__epollcreate1(flags)
+}
+
+
+fs epoll_ksz() := b64 {
+    @@jika (target.arch == __x86_64__) {
+        kembalikan 12
+    } @@lainnya {
+
+        kembalikan 16
+    }
+}
+
+
+fs epoll_data_ofs() := b64 {
+    @@jika (target.arch == __x86_64__) {
+        kembalikan 4
+    } @@lainnya {
+        kembalikan 8
+    }
+}
+
+
+fs epoll_pack_ke_kernel(src: <b8>, dst: <b8>) := kosong {
+    ev: tb32 = 0 sebagai tb32
+    dat: b64 = 0
+    z: tb32 = 0 sebagai tb32
+    stdmemori::salin_memori((&ev) sebagai <b8>, src, 4)
+    stdmemori::salin_memori((&dat) sebagai <b8>, (src sebagai b64 + 8) sebagai <b8>, 8)
+    stdmemori::salin_memori(dst, (&ev) sebagai <b8>, 4)
+    stdmemori::salin_memori((dst sebagai b64 + epoll_data_ofs()) sebagai <b8>, (&dat) sebagai <b8>, 8)
+
+    stdmemori::salin_memori((dst sebagai b64 + 4) sebagai <b8>, (&z) sebagai <b8>, epoll_data_ofs() - 4)
+}
+
+
+fs epoll_unpack_dari_kernel(src: <b8>, dst: <b8>) := kosong {
+    ev: tb32 = 0 sebagai tb32
+    dat: b64 = 0
+    z: tb32 = 0 sebagai tb32
+    stdmemori::salin_memori((&ev) sebagai <b8>, src, 4)
+    stdmemori::salin_memori((&dat) sebagai <b8>, (src sebagai b64 + epoll_data_ofs()) sebagai <b8>, 8)
+    stdmemori::salin_memori(dst, (&ev) sebagai <b8>, 4)
+    stdmemori::salin_memori((dst sebagai b64 + 4) sebagai <b8>, (&z) sebagai <b8>, 4)
+    stdmemori::salin_memori((dst sebagai b64 + 8) sebagai <b8>, (&dat) sebagai <b8>, 8)
+}
+
+
+fs epoll_kunci_pack() := kosong {
+    lakukan {
+        sibuk: b64 = 1
+        jika _pack_lock == 0 {
+            _pack_lock = 1
+            sibuk = 0
+        }
+        jika sibuk == 0 {
+            hentikan
+        }
+    } selagi (1) sebagai b64
+}
+
+
+fs epoll_buka_pack() := kosong {
+    _pack_lock = 0
+}
+
+
+fs epollctl(
+    epfd: b64,
+    op: b64,
+    fd: b64,
+    event: <b8>
+) := b64 {
+    jika event == (nihil sebagai <b8>) {
+        kembalikan osport::__epollctl(epfd, op, fd, nihil)
+    }
+    epoll_kunci_pack()
+    jika _pack_buf == (nihil sebagai <b8>) {
+        _pack_buf = stdmemori::alokasi_nol(64)
+        jika _pack_buf == (nihil sebagai <b8>) {
+            epoll_buka_pack()
+            kembalikan -12
+        }
+    }
+    epoll_pack_ke_kernel(event, _pack_buf)
+    rc: b64 = osport::__epollctl(epfd, op, fd, _pack_buf)
+    epoll_buka_pack()
+
+    kembalikan rc
+}
+
+
+fs epollpwait(
+    epfd: b64,
+    events: <b8>,
+    maxevents: b64,
+    timeout: b64,
+    sigmask: <tb64>,
+    sigsetsize: tb64
+) := b64 {
+    jika maxevents <= 0 {
+        kembalikan -1
+    }
+    jika maxevents > 512 {
+        maxevents = 512
+    }
+    ksz_ep: b64 = epoll_ksz()
+    jika _raw_events == (nihil sebagai <b8>) {
+        _raw_events = stdmemori::alokasi_nol(512 * ksz_ep)
+        jika _raw_events == (nihil sebagai <b8>) {
+            kembalikan -12
+        }
+    }
+    n: b64 = osport::__epollpwait(
+        epfd,
+        _raw_events,
+        maxevents,
+        timeout,
+        sigmask sebagai <b8>,
+        sigsetsize
+    )
+    jika n > maxevents {
+
+        n = maxevents
+    }
+    jika n > 0 {
+        i: b64 = 0
+        selagi i < n {
+            src: <b8> = ((_raw_events sebagai b64) + (i * ksz_ep)) sebagai <b8>
+
+            blk: <b8> = stdmemori::alokasi_nol(16)
+            jika blk == (nihil sebagai <b8>) {
+
+                j: b64 = 0
+                selagi j < i {
+                    sj: <b64> = ((events sebagai b64) + (j * 8)) sebagai <b64>
+                    bj: b64 = 0
+                    riskan {
+                        bj = (*sj)
+                    }
+                    jika bj != 0 {
+                        riskan {
+                            stdmemori::bebaskan(bj sebagai <b8>)
+                        }
+                    }
+                    riskan {
+                        (*sj) = 0
+                    }
+                    j = j + 1
+                }
+                kembalikan -12
+            }
+            epoll_unpack_dari_kernel(src, blk)
+            slot: <b64> = ((events sebagai b64) + (i * 8)) sebagai <b64>
+            (*slot) = blk sebagai b64
+            i = i + 1
+        }
+    }
+
+    kembalikan n
+}
+
+
+fs epoll_lepas(events: <b8>, jumlah_slot: b64) := kosong {
+    jika events == (nihil sebagai <b8>) {
+        kembalikan
+    }
+    jika jumlah_slot <= 0 {
+        kembalikan
+    }
+    riskan {
+        i: b64 = 0
+        selagi i < jumlah_slot {
+            slot: <b64> = ((events sebagai b64) + (i * 8)) sebagai <b64>
+            blk: b64 = *slot
+            jika blk != 0 {
+                stdmemori::bebaskan(blk sebagai <b8>)
+                *slot = 0
+            }
+            i = i + 1
+        }
+    }
+}

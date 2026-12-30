@@ -1,0 +1,103 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * Probe test untuk susunan dinamis susunan[T] — memverifikasi kematangan,
+ * keamanan dan stabilitas. Dijalankan manual (bukan di suite uji otomatis).
+ *
+ * Status saat ini (2026-08-27) — hasil investigasi:
+ *   Lokal:                      OK — literal, indeks, mutasi, .panjang()
+ *   Param (elemen):             OK — baca & tulis via pointer copy-in/out
+ *   Param (.panjang()):         LIMITASI — mengembalikan 0 (ukuran tidak
+ *                               dibawa lintas fungsi; blok tak punya header)
+ *   Return (elemen):            OK — heap block, tidak segfault (fix 2026-08-26)
+ *   Return (.panjang()):        LIMITASI — 0 (sama seperti param)
+ *   Struktur di literal array:  LIMITASI — parser error (Diharapkan ']')
+ *   Static (susunan[T :> N]):   OK — lokal, param, return
+ *   Static param .panjang():    KEMBALIKAN N dari tipe, bukan runtime
+ *
+ * Akar keterbatasan .panjang() lintas fungsi: representasi array tanpa
+ * header panjang runtime. Blok heap hanya berisi elemen (offset 0 = elemen 0),
+ * sehingga callee tak dapat mengetahui panjang param.
+ *
+ * Upaya solusi (2026-08-27): menambah header [panjang: i64][elemen] pada blok
+ * array. Berhasil untuk .panjang() param/return, TAPI memicu regresi pada
+ * indeksasi array yang dilewatkan sebagai argumen (basis slot-mangled lokal
+ * vs blok heap tidak konsisten) → di-revert. Perlu redesign representasi
+ * yang selaras (ekspresi array mengembalikan area elemen di kedua kasus)
+ * sebelum header dapat diterapkan aman.
+ */
+
+fs probe_local() := b64 {
+     a: [b64] = [1, 2, 3]
+    jika a.panjang() != 3 { kembalikan 10 }
+    jika a[0] != 1 { kembalikan 11 }
+    a[1] = 99
+    jika a[1] != 99 { kembalikan 12 }
+     k0: [b64] = []
+    jika k0.panjang() != 0 { kembalikan 13 }
+    stdio::cetak("probe_local: OK (panjang=%{a.panjang()})")
+    kembalikan 0
+}
+
+fs probe_param_elemen(arr: [b64]) := b64 {
+    jika arr[0] != 7 { kembalikan 20 }
+    arr[0] = 77
+    stdio::cetak("probe_param_elemen: OK (arr[0]=%{arr[0]})")
+    kembalikan 0
+}
+
+fs probe_param_panjang(arr: [b64]) := b64 {
+     n: b64 = arr.panjang()
+    stdio::cetak("probe_param_panjang: n=%{n} (limitasi: 0)")
+    kembalikan 0
+}
+
+fs buat() := [b64] {
+     r: [b64] = [100, 200]
+    kembalikan r
+}
+
+fs probe_return() := b64 {
+     a: [b64] = buat()
+     e0: b64 = a[0]
+     e1: b64 = a[1]
+    jika e0 != 100 || e1 != 200 { kembalikan 40 }
+    stdio::cetak("probe_return: elemen OK, tidak segfault (%{e0},%{e1})")
+    stdio::cetak("probe_return: a.panjang()=%{a.panjang()} (limitasi: 0)")
+    kembalikan 0
+}
+
+fs utama() := b64 {
+     r: b64 = probe_local()
+    jika r != 0 { kembalikan r }
+
+     arg1: [b64] = [7, 8, 9]
+    r = probe_param_elemen(arg1)
+    jika r != 0 { kembalikan r }
+
+     arg2: [b64] = [10, 20, 30]
+    r = probe_param_panjang(arg2)
+    jika r != 0 { kembalikan r }
+
+    r = probe_return()
+    jika r != 0 { kembalikan r }
+
+    stdio::cetak("Semua probe selesai")
+    kembalikan 0
+}

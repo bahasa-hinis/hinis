@@ -1,0 +1,173 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdvektor"
+
+/*
+ * uji/uji_campur/vektor_penempatan.hi — vektor di seluruh posisi bahasa:
+ * field struktur, varian gabungan, elemen susunan, elemen tupel, nilai
+ * pasangan, parameter fungsi, tipe kembalian, fana/kekal lokal, dan
+ * fana/kekal global. Vektor by-value dilarang semantik, jadi semua
+ * posisi memakai penunjuk<vektor[N <: T]> (blok heap 16B).
+ */
+
+struktur WadahVektor {
+    nama: rangkaian,
+    data: <vektor[4 <: b32]>,
+    hitung: b64
+}
+
+struktur WadahB16 {
+    nama: rangkaian,
+    data: <vektor[8 <: b16]>
+}
+
+gabungan HasilVektor {
+    Ada | <vektor[4 <: b32]>
+    Kosong
+}
+
+fs jumlah_lajur(v: <vektor[4 <: b32]>) := b64 {
+     s: b64 = 0
+     i: b64 = 0
+    selagi i < 4 {
+        s = s + (stdvektor::ambil(v, i) sebagai b64)
+        i = i + 1
+    }
+    kembalikan s
+}
+
+fs buat_vektor(a: b32, b: b32, c: b32, d: b32) := <vektor[4 <: b32]> {
+     v: <vektor[4 <: b32]> = stdvektor::alokasi()
+    stdvektor::tetapkan(v, 0, a)
+    stdvektor::tetapkan(v, 1, b)
+    stdvektor::tetapkan(v, 2, c)
+    stdvektor::tetapkan(v, 3, d)
+    kembalikan v
+}
+
+ G_VEK: <vektor[4 <: b32]> = nihil sebagai <vektor[4 <: b32]>
+kekal G_NILAI: b64 = 10
+
+fs utama() := b64 {
+     g: b64 = 0
+
+    /* 1. Parameter + kembalian fungsi. */
+     v: <vektor[4 <: b32]> = buat_vektor(1 sebagai b32, 2 sebagai b32, 3 sebagai b32, 4 sebagai b32)
+    jika jumlah_lajur(v) != 10 {
+        kembalikan 1
+    }
+
+    /* 2. Field struktur. */
+     w: WadahVektor = WadahVektor { nama: "wadah", data: v, hitung: 4 }
+    jika w.hitung != 4 {
+        kembalikan 2
+    }
+    jika w.nama != "wadah" {
+        kembalikan 3
+    }
+    jika (stdvektor::ambil(w.data, 2) sebagai b64) != 3 {
+        kembalikan 4
+    }
+    stdvektor::tetapkan(w.data, 0, 9 sebagai b32)
+    jika jumlah_lajur(v) != 18 {
+        kembalikan 5
+    }
+    stdvektor::tetapkan(w.data, 0, 1 sebagai b32)
+
+    /* 3. Field struktur tipe lajur lain (b16). */
+     w16: WadahB16 = WadahB16 { nama: "b16", data: stdvektor::alokasi_b16() }
+    stdvektor::siaran_b16(5 sebagai b16, w16.data)
+    jika (stdvektor::ambil_b16(w16.data, 7) sebagai b64) != 5 {
+        kembalikan 6
+    }
+
+    /* 4. Varian gabungan. */
+     h: HasilVektor = HasilVektor { Ada: v }
+     ex: <vektor[4 <: b32]> = h.Ada
+    jika jumlah_lajur(ex) != 10 {
+        kembalikan 7
+    }
+
+    /* 5. Elemen susunan. */
+     v2: <vektor[4 <: b32]> = buat_vektor(10 sebagai b32, 20 sebagai b32, 30 sebagai b32, 40 sebagai b32)
+     arr: [<vektor[4 <: b32]> :> 2] = [v, v2]
+    jika jumlah_lajur(arr[0]) != 10 {
+        kembalikan 8
+    }
+    jika jumlah_lajur(arr[1]) != 100 {
+        kembalikan 9
+    }
+
+    /* 6. Elemen tupel. */
+     t: (<vektor[4 <: b32]>, b64) = (v, 7)
+    jika t.1 != 7 {
+        kembalikan 10
+    }
+    jika jumlah_lajur(t.0) != 10 {
+        kembalikan 11
+    }
+
+    /* 7. Nilai pasangan. */
+     m: pasangan[rangkaian => <vektor[4 <: b32]>] = { "k": v }
+    jika jumlah_lajur(m["k"]) != 10 {
+        kembalikan 12
+    }
+
+    /* 8. fana lokal + kekal lokal. */
+     f: <vektor[4 <: b32]> = buat_vektor(5 sebagai b32, 6 sebagai b32, 7 sebagai b32, 8 sebagai b32)
+    kekal k: <vektor[4 <: b32]> = f
+    jika jumlah_lajur(k) != 26 {
+        kembalikan 13
+    }
+
+    /* 9. fana/kekal global. */
+    G_VEK = v
+    jika jumlah_lajur(G_VEK) != 10 {
+        kembalikan 14
+    }
+    jika G_NILAI != 10 {
+        kembalikan 15
+    }
+
+    /* 10. Sapuan tipe lajur lain tetap hidup. */
+     h8: <vektor[16 <: b8]> = stdvektor::alokasi_b8()
+    stdvektor::siaran_b8(2 sebagai b8, h8)
+    jika (stdvektor::ambil_b8(h8, 15) sebagai b64) != 2 {
+        kembalikan 16
+    }
+     h64: <vektor[2 <: b64]> = stdvektor::alokasi_b64()
+    stdvektor::siaran_b64(9, h64)
+    jika (stdvektor::ambil_b64(h64, 1) sebagai b64) != 9 {
+        kembalikan 17
+    }
+     ha32: <vektor[4 <: a32]> = stdvektor::alokasi_a32()
+    stdvektor::siaran_a32(2.5 sebagai a32, ha32)
+    jika (stdvektor::ambil_a32(ha32, 3) sebagai a32) != 2.5 {
+        kembalikan 18
+    }
+
+    stdvektor::bebaskan(v)
+    stdvektor::bebaskan(v2)
+    stdvektor::bebaskan(f)
+    stdvektor::bebaskan_b16(w16.data)
+    stdvektor::bebaskan_b8(h8)
+    stdvektor::bebaskan_b64(h64)
+    stdvektor::bebaskan_a32(ha32)
+    stdio::cetak("vektor penempatan: ok")
+    kembalikan g
+}

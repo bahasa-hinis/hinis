@@ -1,0 +1,383 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai dan pembanding versi semantik (Semantic Versioning). */
+
+
+butuh "std/stdrangkaian"
+
+
+struktur Semver {
+    ok:    bensal,
+    mayor: b64,
+    minor: b64,
+    patch: b64,
+    pra:   rangkaian,
+    bangun: rangkaian
+}
+
+
+rahasia fs _digit(c: b64) := bensal {
+    kembalikan c >= 48 && c <= 57
+}
+
+
+rahasia fs _byte(s: rangkaian, i: b64) := b64 {
+    v: b64 = 0
+    riskan {
+        jika i >= 0 && i < s.panjang() {
+            v = (s[i]) sebagai b64
+        }
+    }
+
+    kembalikan v & 255
+}
+
+
+rahasia fs _angka(s: rangkaian, awal: b64, akhir_keluar: <b64>) := b64 {
+    n: b64 = s.panjang()
+    jika awal >= n || !_digit(_byte(s, awal)) {
+        kembalikan -1
+    }
+    jika _byte(s, awal) == 48 && awal + 1 < n && _digit(_byte(s, awal + 1)) {
+        kembalikan -1
+    }
+    v: b64 = 0
+    i: b64 = awal
+    selagi i < n && _digit(_byte(s, i)) {
+        v = v * 10 + (_byte(s, i) - 48)
+        i = i + 1
+    }
+    jika akhir_keluar != (nihil sebagai <b64>) {
+        *akhir_keluar = i
+    }
+
+    kembalikan v
+}
+
+
+rahasia fs _pb_ok(c: b64) := bensal {
+    kembalikan _digit(c) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45
+}
+
+
+fs semver_urai(teks: rangkaian) := Semver {
+    gagal: Semver = Semver {
+        ok: salah, mayor: 0, minor: 0, patch: 0, pra: "", bangun: ""
+    }
+    n: b64 = teks.panjang()
+    jika n == 0 {
+        kembalikan gagal
+    }
+    p1: b64 = 0
+    mayor: b64 = _angka(teks, 0, &p1)
+    jika mayor < 0 {
+        kembalikan gagal
+    }
+    jika p1 >= n || _byte(teks, p1) != 46 {
+        kembalikan gagal
+    }
+    p2: b64 = 0
+    minor: b64 = _angka(teks, p1 + 1, &p2)
+    jika minor < 0 {
+        kembalikan gagal
+    }
+    jika p2 >= n || _byte(teks, p2) != 46 {
+        kembalikan gagal
+    }
+    p3: b64 = 0
+    patch: b64 = _angka(teks, p2 + 1, &p3)
+    jika patch < 0 {
+        kembalikan gagal
+    }
+    pra: rangkaian = ""
+    bangun: rangkaian = ""
+    pos: b64 = p3
+    jika pos < n && _byte(teks, pos) == 45 {
+        awal: b64 = pos + 1
+        akhir: b64 = awal
+        selagi akhir < n && _byte(teks, akhir) != 43 {
+            cp: b64 = _byte(teks, akhir)
+            jika !_pb_ok(cp) && cp != 46 {
+                kembalikan gagal
+            }
+            akhir = akhir + 1
+        }
+        jika akhir == awal {
+            kembalikan gagal
+        }
+        pra = stdrangkaian::salin_subrangkaian(teks, awal, akhir - awal)
+
+        q: b64 = awal
+        selagi q <= akhir {
+            r: b64 = q
+            selagi r < akhir && _byte(teks, r) != 46 {
+                r = r + 1
+            }
+            jika r == q {
+                kembalikan gagal
+            }
+            numerik: bensal = benar
+            k: b64 = q
+            selagi k < r {
+                jika !_digit(_byte(teks, k)) {
+                    numerik = salah
+                }
+                k = k + 1
+            }
+            jika numerik && r - q > 1 && _byte(teks, q) == 48 {
+                kembalikan gagal
+            }
+            q = r + 1
+        }
+        pos = akhir
+    }
+    jika pos < n && _byte(teks, pos) == 43 {
+        awal2: b64 = pos + 1
+        akhir2: b64 = awal2
+        selagi akhir2 < n {
+            jika !_pb_ok(_byte(teks, akhir2)) && _byte(teks, akhir2) != 46 {
+                kembalikan gagal
+            }
+            akhir2 = akhir2 + 1
+        }
+        jika akhir2 == awal2 {
+            kembalikan gagal
+        }
+        bangun = stdrangkaian::salin_subrangkaian(teks, awal2, akhir2 - awal2)
+        pos = akhir2
+    }
+    jika pos != n {
+        kembalikan gagal
+    }
+
+    kembalikan Semver {
+        ok: benar, mayor: mayor, minor: minor, patch: patch, pra: pra, bangun: bangun
+    }
+}
+
+
+rahasia fs _banding_pra1(a: rangkaian, b: rangkaian) := b64 {
+    na: bensal = benar
+    nb: bensal = benar
+    i: b64 = 0
+    selagi i < a.panjang() {
+        c: b64 = _byte(a, i)
+        jika !_digit(c) {
+            na = salah
+        }
+        i = i + 1
+    }
+    j: b64 = 0
+    selagi j < b.panjang() {
+        c2: b64 = _byte(b, j)
+        jika !_digit(c2) {
+            nb = salah
+        }
+        j = j + 1
+    }
+    jika na && !nb {
+        kembalikan -1
+    }
+    jika !na && nb {
+        kembalikan 1
+    }
+    jika na && nb {
+
+        la: b64 = a.panjang()
+        lb: b64 = b.panjang()
+        jika la != lb {
+            jika la < lb {
+                kembalikan -1
+            }
+            kembalikan 1
+        }
+    }
+    k: b64 = 0
+    la2: b64 = a.panjang()
+    lb2: b64 = b.panjang()
+    selagi k < la2 && k < lb2 {
+        ca: b64 = _byte(a, k)
+        cb: b64 = _byte(b, k)
+        jika ca != cb {
+            jika ca < cb {
+                kembalikan -1
+            }
+            kembalikan 1
+        }
+        k = k + 1
+    }
+    jika la2 == lb2 {
+        kembalikan 0
+    }
+    jika la2 < lb2 {
+        kembalikan -1
+    }
+
+    kembalikan 1
+}
+
+
+fs semver_banding(a: Semver, b: Semver) := b64 {
+    jika !a.ok && !b.ok {
+        kembalikan 0
+    }
+    jika !a.ok {
+        kembalikan -1
+    }
+    jika !b.ok {
+        kembalikan 1
+    }
+    jika a.mayor != b.mayor {
+        jika a.mayor < b.mayor {
+            kembalikan -1
+        }
+        kembalikan 1
+    }
+    jika a.minor != b.minor {
+        jika a.minor < b.minor {
+            kembalikan -1
+        }
+        kembalikan 1
+    }
+    jika a.patch != b.patch {
+        jika a.patch < b.patch {
+            kembalikan -1
+        }
+        kembalikan 1
+    }
+    pa: bensal = a.pra.panjang() > 0
+    pb: bensal = b.pra.panjang() > 0
+    jika !pa && !pb {
+        kembalikan 0
+    }
+    jika pa && !pb {
+        kembalikan -1
+    }
+    jika !pa && pb {
+        kembalikan 1
+    }
+
+    ia: b64 = 0
+    ib: b64 = 0
+    na: b64 = a.pra.panjang()
+    nb: b64 = b.pra.panjang()
+    selagi ia < na && ib < nb {
+        ea: b64 = ia
+        selagi ea < na && _byte(a.pra, ea) != 46 {
+            ea = ea + 1
+        }
+        eb: b64 = ib
+        selagi eb < nb && _byte(b.pra, eb) != 46 {
+            eb = eb + 1
+        }
+        sa: rangkaian = stdrangkaian::salin_subrangkaian(a.pra, ia, ea - ia)
+        sb: rangkaian = stdrangkaian::salin_subrangkaian(b.pra, ib, eb - ib)
+        r: b64 = _banding_pra1(sa, sb)
+        jika r != 0 {
+            kembalikan r
+        }
+        ia = ea + 1
+        ib = eb + 1
+    }
+    jika ia >= na && ib >= nb {
+        kembalikan 0
+    }
+    jika ia >= na {
+        kembalikan -1
+    }
+
+    kembalikan 1
+}
+
+
+fs semver_memenuhi(versi: rangkaian, syarat: rangkaian) := bensal {
+    v: Semver = semver_urai(versi)
+    jika !v.ok {
+        kembalikan salah
+    }
+    ns: b64 = syarat.panjang()
+    jika ns == 0 {
+        kembalikan salah
+    }
+    jika stdrangkaian::erangkaian(syarat, "*") {
+        kembalikan benar
+    }
+    op: rangkaian = "="
+    badan: rangkaian = syarat
+    c0: b64 = _byte(syarat, 0)
+    c1: b64 = _byte(syarat, 1)
+    jika c0 == 62 && c1 == 61 {
+        op = ">="
+        badan = stdrangkaian::salin_subrangkaian(syarat, 2, ns - 2)
+    } lain jika c0 == 60 && c1 == 61 {
+        op = "<="
+        badan = stdrangkaian::salin_subrangkaian(syarat, 2, ns - 2)
+    } lain jika c0 == 62 {
+        op = ">"
+        badan = stdrangkaian::salin_subrangkaian(syarat, 1, ns - 1)
+    } lain jika c0 == 60 {
+        op = "<"
+        badan = stdrangkaian::salin_subrangkaian(syarat, 1, ns - 1)
+    } lain jika c0 == 61 {
+        op = "="
+        badan = stdrangkaian::salin_subrangkaian(syarat, 1, ns - 1)
+    } lain jika c0 == 94 {
+        op = "^"
+        badan = stdrangkaian::salin_subrangkaian(syarat, 1, ns - 1)
+    } lain jika c0 == 126 {
+        op = "~"
+        badan = stdrangkaian::salin_subrangkaian(syarat, 1, ns - 1)
+    }
+    t: Semver = semver_urai(badan)
+    jika !t.ok {
+        kembalikan salah
+    }
+    cmp: b64 = semver_banding(v, t)
+    jika stdrangkaian::erangkaian(op, "=") {
+        kembalikan cmp == 0
+    }
+    jika stdrangkaian::erangkaian(op, ">=") {
+        kembalikan cmp >= 0
+    }
+    jika stdrangkaian::erangkaian(op, "<=") {
+        kembalikan cmp <= 0
+    }
+    jika stdrangkaian::erangkaian(op, ">") {
+        kembalikan cmp > 0
+    }
+    jika stdrangkaian::erangkaian(op, "<") {
+        kembalikan cmp < 0
+    }
+    jika stdrangkaian::erangkaian(op, "^") {
+        jika cmp < 0 {
+            kembalikan salah
+        }
+        jika t.mayor > 0 {
+            kembalikan v.mayor == t.mayor
+        }
+        jika t.minor > 0 {
+            kembalikan v.mayor == 0 && v.minor == t.minor
+        }
+        kembalikan v.mayor == 0 && v.minor == 0 && v.patch == t.patch
+    }
+
+    jika cmp < 0 {
+        kembalikan salah
+    }
+
+    kembalikan v.mayor == t.mayor && v.minor == t.minor
+}

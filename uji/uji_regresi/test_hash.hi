@@ -1,0 +1,37 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdhash"
+
+fs utama() := b64 {
+     r1 : rangkaian = "Hinis"
+     r2 : rangkaian = "Halo Dunia"
+
+    stdio::cetak("String: %{r1}")
+     h1_djb2 : b64 = stdhash::djb2(r1)
+     h1_sdbm : b64 = stdhash::sdbm(r1)
+    stdio::cetak("djb2: %{h1_djb2}")
+    stdio::cetak("sdbm: %{h1_sdbm}")
+
+    stdio::cetak("String: %{r2}")
+     h2_djb2 : b64 = stdhash::djb2(r2)
+     h2_sdbm : b64 = stdhash::sdbm(r2)
+    stdio::cetak("djb2: %{h2_djb2}")
+    stdio::cetak("sdbm: %{h2_sdbm}")
+
+    kembalikan 0
+}

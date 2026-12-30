@@ -1,0 +1,1753 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Mesin pencocokan ekspresi reguler (regex) dasar. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+rahasia enum JenisAtom {
+    Karakter,
+    Titik,
+    Kelas,
+    Digit,
+    Nondigit,
+    Kata,
+    Nonkata,
+    Spasi,
+    Nonspasi
+}
+
+
+rahasia  _g_pola: <b8> = nihil sebagai <b8>
+rahasia  _g_pola_n:        b64 = 0
+rahasia  _g_teks: <b8> = nihil sebagai <b8>
+rahasia  _g_teks_n:        b64 = 0
+rahasia  _g_kls_mulai:     b64 = 0
+rahasia  _g_kls_panjang:   b64 = 0
+rahasia  _g_kls_neg:       b64 = 0
+rahasia  _cap_awal: [b64 :> 16]
+rahasia  _cap_akhir: [b64 :> 16]
+
+
+rahasia fs _cap_reset() := kosong {
+    i: b64 = 0
+    selagi i < 16 {
+        riskan {
+            _cap_awal[i] = -1
+            _cap_akhir[i] = -1
+        }
+        i = i + 1
+    }
+}
+
+rahasia fs _grup_indeks(ba: b64) := b64 {
+    hitung: b64 = 0
+    j: b64 = 0
+    dalam_kelas: bensal = salah
+    selagi j < ba {
+        c: b64 = 0
+        riskan {
+            c = (*(_g_pola + j)) sebagai b64
+        }
+        jika c == 92 {
+            j = j + 2
+        } lainnya {
+            jika c == 91 {
+                dalam_kelas = benar
+            } lain jika c == 93 {
+                dalam_kelas = salah
+            } lain jika c == 40 && dalam_kelas == salah {
+                hitung = hitung + 1
+            }
+            j = j + 1
+        }
+    }
+    kembalikan hitung + 1
+}
+
+rahasia fs _cap_simpan(idx: b64, awal: b64, akhir: b64) := kosong {
+    jika idx < 0 || idx >= 16 {
+        kembalikan
+    }
+    riskan {
+        _cap_awal[idx] = awal
+        _cap_akhir[idx] = akhir
+    }
+}
+
+rahasia fs _cap_ambil(idx: b64, awal_keluar: <b64>, akhir_keluar: <b64>) := bensal {
+    jika idx < 0 || idx >= 16 {
+        kembalikan salah
+    }
+    a: b64 = 0
+    b: b64 = 0
+    riskan {
+        a = _cap_awal[idx]
+        b = _cap_akhir[idx]
+    }
+    jika a < 0 || b < 0 {
+        kembalikan salah
+    }
+    *awal_keluar = a
+    *akhir_keluar = b
+    kembalikan benar
+}
+
+
+rahasia fs _uraian_atom(pi: b64, jenis_keluar: <JenisAtom>, data_keluar: <b64>) := b64 {
+    riskan {
+        c0: b64 = (*(_g_pola + pi)) sebagai b64
+
+        jika c0 == 92 {
+            jika (pi + 1) >= _g_pola_n {
+                kembalikan -1
+            }
+            e: b64 = (*(_g_pola + pi + 1)) sebagai b64
+            singkap e {
+                ketika 100 {
+                    *jenis_keluar = Digit
+                }
+                ketika 68 {
+                    *jenis_keluar = Nondigit
+                }
+                ketika 119 {
+                    *jenis_keluar = Kata
+                }
+                ketika 87 {
+                    *jenis_keluar = Nonkata
+                }
+                ketika 115 {
+                    *jenis_keluar = Spasi
+                }
+                ketika 83 {
+                    *jenis_keluar = Nonspasi
+                }
+                lainnya {
+
+                    *jenis_keluar = Karakter
+                    *data_keluar = e
+                }
+            }
+            kembalikan 2
+        }
+
+        jika c0 == 46 {
+            *jenis_keluar = Titik
+            kembalikan 1
+        }
+
+        jika c0 == 91 {
+            j: b64 = pi + 1
+            dinegasi: b64 = 0
+            jika j < _g_pola_n && (*(_g_pola + j)) == (94 sebagai b8) {
+                dinegasi = 1
+                j = j + 1
+            }
+
+            jika j < _g_pola_n && (*(_g_pola + j)) == (93 sebagai b8) {
+                j = j + 1
+            }
+            selagi j < _g_pola_n && (*(_g_pola + j)) != (93 sebagai b8) {
+                j = j + 1
+            }
+            jika j >= _g_pola_n {
+                kembalikan -1
+            }
+            *jenis_keluar = Kelas
+
+            _g_kls_mulai = pi + 1 + dinegasi
+            _g_kls_panjang = j - _g_kls_mulai
+            _g_kls_neg = dinegasi
+            *data_keluar = 0
+            kembalikan (j - pi) + 1
+        }
+
+        jika c0 == 40 || c0 == 41 || c0 == 124 || c0 == 42 || c0 == 43 || c0 == 63 || c0 == 94 || c0 == 36 {
+            kembalikan -1
+        }
+
+        *jenis_keluar = Karakter
+        *data_keluar = c0
+        kembalikan 1
+    }
+}
+
+
+rahasia fs _satu_cocok(
+    jenis:      JenisAtom,
+    data_paket: b64,
+    ti:         b64
+) := bensal {
+    riskan {
+        jika ti >= _g_teks_n {
+            kembalikan salah
+        }
+        c: b64 = (*(_g_teks + ti)) sebagai b64
+        jika jenis == Karakter {
+            kembalikan c == data_paket
+        }
+        jika jenis == Titik {
+            kembalikan c != 10
+        }
+        jika jenis == Digit {
+            kembalikan c >= 48 && c <= 57
+        }
+        jika jenis == Nondigit {
+            kembalikan !(c >= 48 && c <= 57)
+        }
+        jika jenis == Kata {
+            kembalikan (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+        }
+        jika jenis == Nonkata {
+            kembalikan !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95)
+        }
+        jika jenis == Spasi {
+            kembalikan c == 32 || (c >= 9 && c <= 13)
+        }
+        jika jenis == Nonspasi {
+            kembalikan !(c == 32 || (c >= 9 && c <= 13))
+        }
+
+        jika jenis == Kelas {
+            mulai_badan: b64 = _g_kls_mulai
+            pjg_badan: b64 = _g_kls_panjang
+            dinegasi: bensal = _g_kls_neg == 1
+            ketemu: bensal = salah
+            i: b64 = 0
+            selagi i < pjg_badan {
+                ka: b64 = (*(_g_pola + mulai_badan + i)) sebagai b64
+
+                jika (i + 2) < pjg_badan && (*(_g_pola + mulai_badan + i + 1)) == (45 sebagai b8) {
+                    kb: b64 = (*(_g_pola + mulai_badan + i + 2)) sebagai b64
+                    jika c >= ka && c <= kb {
+                        ketemu = benar
+                        hentikan
+                    }
+                    i = i + 3
+                    lanjutkan
+                }
+                jika c == ka {
+                    ketemu = benar
+                    hentikan
+                }
+                i = i + 1
+            }
+            kembalikan (ketemu && !dinegasi) || (!ketemu && dinegasi)
+        }
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs _grup_tepat(
+    ba:         b64,
+    bb:         b64,
+    lan:        b64,
+    pe:         b64,
+    pos:        b64,
+    te:         b64,
+    mode_akhir: b64,
+    sisa:       b64,
+    awal_seluruh: b64
+) := bensal {
+    jika sisa == 0 {
+        jika _slis(lan, pe, pos, te, mode_akhir) {
+
+            _cap_simpan(_grup_indeks(ba - 1), awal_seluruh, pos)
+            kembalikan benar
+        }
+        kembalikan salah
+    }
+
+    e: b64 = pos
+    selagi e <= te {
+        jika e > pos && _slis(ba, bb, pos, e, 1) {
+            jika _grup_tepat(ba, bb, lan, pe, e, te, mode_akhir, sisa - 1, awal_seluruh) {
+                kembalikan benar
+            }
+        }
+        e = e + 1
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs _tutup_grup(pi: b64) := b64 {
+    kedalaman_reg: b64 = 0
+    j: b64 = pi
+    riskan {
+        selagi j < _g_pola_n {
+            c: b64 = (*(_g_pola + j)) sebagai b64
+            jika c == 92 {
+                j = j + 1
+            } lainnya {
+                jika c == 40 {
+                    kedalaman_reg = kedalaman_reg + 1
+                }
+                jika c == 41 {
+                    kedalaman_reg = kedalaman_reg - 1
+                    jika kedalaman_reg == 0 {
+                        kembalikan j
+                    }
+                }
+            }
+            j = j + 1
+        }
+    }
+
+    kembalikan -1
+}
+
+
+rahasia fs _pipa_level0(pi: b64, pe: b64) := b64 {
+    dalam_grup: b64 = 0
+    dalam_kelas: b64 = 0
+    j: b64 = pi
+    hasil: b64 = -1
+    selagi j < pe {
+        c: b64 = (*(_g_pola + j)) sebagai b64
+        jika c == 92 {
+            j = j + 1
+        } lain jika c == 91 {
+            dalam_kelas = 1
+            j = j + 1
+        } lain jika c == 93 {
+            dalam_kelas = 0
+            j = j + 1
+        } lain jika (c == 124) && (dalam_grup == 0) && (dalam_kelas == 0) {
+            hasil = j
+            hentikan
+        } lain jika c == 40 {
+            jika dalam_kelas == 0 {
+                dalam_grup = dalam_grup + 1
+            }
+            j = j + 1
+        } lain jika c == 41 {
+            jika dalam_kelas == 0 {
+                dalam_grup = dalam_grup - 1
+            }
+            j = j + 1
+        } lainnya {
+            j = j + 1
+        }
+    }
+
+    kembalikan hasil
+}
+
+
+rahasia fs _slis(
+    pi:         b64,
+    pe:         b64,
+    ti:         b64,
+    te:         b64,
+    mode_akhir: b64
+) := bensal {
+
+    pipa: b64 = _pipa_level0(pi, pe)
+    jika pipa >= 0 {
+        jika _slis(pi, pipa, ti, te, mode_akhir) {
+            kembalikan benar
+        }
+        kembalikan _slis(pipa + 1, pe, ti, te, mode_akhir)
+    }
+    jika pi >= pe {
+        jika mode_akhir == 1 {
+            kembalikan ti == te
+        }
+        kembalikan benar
+    }
+
+    c0: b64 = (*(_g_pola + pi)) sebagai b64
+
+    jika c0 == 40 {
+        gi: b64 = _tutup_grup(pi)
+        jika gi < 0 || gi >= pe {
+            kembalikan salah
+        }
+
+        jika (gi + 1) < pe {
+            cqg: b64 = (*(_g_pola + gi + 1)) sebagai b64
+            jika cqg == 42 || cqg == 43 || cqg == 63 {
+                gmin: b64 = jika cqg == 43 { 1 } lainnya { 0 }
+                pi_lanjut_g: b64 = gi + 2
+                k_maks: b64 = te - ti
+
+                kk: b64 = k_maks
+                selagi kk >= gmin {
+                    jika _grup_tepat(pi + 1, gi, pi_lanjut_g, pe, ti, te, mode_akhir, kk, ti) {
+                        kembalikan benar
+                    }
+                    kk = kk - 1
+                }
+
+                kembalikan salah
+            }
+        }
+
+        e: b64 = ti
+        selagi e <= te {
+            jika _slis(pi + 1, gi, ti, e, 1) && _slis(gi + 1, pe, e, te, mode_akhir) {
+                _cap_simpan(_grup_indeks(pi), ti, e)
+                kembalikan benar
+            }
+            e = e + 1
+        }
+        kembalikan salah
+    }
+
+    jenis: JenisAtom = Karakter
+    paket: b64 = 0
+    la: b64 = _uraian_atom(pi, &jenis, &paket)
+    jika la < 0 {
+        kembalikan salah
+    }
+    pi_at: b64 = pi + la
+    kuan: b64 = 0
+    jika pi_at < pe {
+        cq: b64 = (*(_g_pola + pi_at)) sebagai b64
+        jika cq == 42 || cq == 43 || cq == 63 {
+            kuan = cq
+        }
+    }
+    jika kuan == 0 {
+
+        jika !_satu_cocok(jenis, paket, ti) {
+            kembalikan salah
+        }
+
+        ti_baru: b64 = ti + 1
+        kembalikan _slis(pi_at, pe, ti_baru, te, mode_akhir)
+    }
+
+    batas_atas: b64 = te - ti
+    minimal: b64 = 0
+    jika kuan == 43 {
+        minimal = 1
+    }
+    jika kuan == 63 {
+        batas_atas = 1
+    }
+
+    cnt: b64 = batas_atas
+    selagi cnt >= minimal {
+
+        ok_semua: bensal = benar
+        k: b64 = 0
+        riskan {
+            selagi k < cnt {
+                jika !_satu_cocok(jenis, paket, ti + k) {
+                    ok_semua = salah
+                    hentikan
+                }
+                k = k + 1
+            }
+        }
+        jika ok_semua {
+            ti_cnt: b64 = ti + cnt
+            pa_lanjut: b64 = pi_at + 1
+            jika _slis(pa_lanjut, pe, ti_cnt, te, mode_akhir) {
+                kembalikan benar
+            }
+        }
+        cnt = cnt - 1
+    }
+
+    kembalikan salah
+}
+
+
+fs reg_cocok_penuh(pola: rangkaian, teks: rangkaian) := bensal {
+    _g_pola = pola sebagai <b8>
+    _g_pola_n = pola.panjang()
+    _g_teks = teks sebagai <b8>
+    _g_teks_n = teks.panjang()
+    _cap_reset()
+
+    kembalikan _slis(0, _g_pola_n, 0, _g_teks_n, 1)
+}
+
+
+rahasia fs _siap_cocok(pola: rangkaian, teks: rangkaian, jangkar_awal: <b64>, jangkar_akhir: <b64>) := kosong {
+    _g_pola = pola sebagai <b8>
+    _g_pola_n = pola.panjang()
+    _g_teks = teks sebagai <b8>
+    _g_teks_n = teks.panjang()
+    _cap_reset()
+    *jangkar_awal = 0
+    *jangkar_akhir = 0
+    riskan {
+        jika _g_pola_n > 0 && (*(_g_pola)) == (94 sebagai b8) {
+            *jangkar_awal = 1
+            _g_pola = _g_pola + 1
+            _g_pola_n = _g_pola_n - 1
+        }
+        jika _g_pola_n > 0 && (*(_g_pola + _g_pola_n - 1)) == (36 sebagai b8) {
+            *jangkar_akhir = 1
+            _g_pola_n = _g_pola_n - 1
+        }
+    }
+}
+
+
+fs reg_cari(pola: rangkaian, teks: rangkaian) := b64 {
+    kembalikan _cari_dari(pola, teks, 0)
+}
+
+
+rahasia fs _cari_dari(pola: rangkaian, teks: rangkaian, dari: b64) := b64 {
+    jangkar_awal: b64 = 0
+    jangkar_akhir: b64 = 0
+    _siap_cocok(pola, teks, &jangkar_awal, &jangkar_akhir)
+    mode: b64 = 0
+    jika jangkar_akhir != 0 {
+        mode = 1
+    }
+    s: b64 = dari
+    selagi s <= _g_teks_n {
+        jika _slis(0, _g_pola_n, s, _g_teks_n, mode) {
+            kembalikan s
+        }
+        jika jangkar_awal != 0 {
+            hentikan
+        }
+        s = s + 1
+    }
+
+    kembalikan -1
+}
+
+
+rahasia fs _panjang_cocok(pola: rangkaian, teks: rangkaian, s: b64) := b64 {
+    jangkar_awal: b64 = 0
+    jangkar_akhir: b64 = 0
+    _siap_cocok(pola, teks, &jangkar_awal, &jangkar_akhir)
+    jika jangkar_awal != 0 && s != 0 {
+        kembalikan -1
+    }
+    jika jangkar_akhir != 0 {
+        jika _slis(0, _g_pola_n, s, _g_teks_n, 1) {
+            kembalikan _g_teks_n - s
+        }
+        kembalikan -1
+    }
+
+    k: b64 = _g_teks_n - s
+    selagi k >= 0 {
+        jika _slis(0, _g_pola_n, s, s + k, 1) {
+            kembalikan k
+        }
+        k = k - 1
+    }
+    kembalikan -1
+}
+
+
+fs reg_ganti(pola: rangkaian, teks: rangkaian, ganti: rangkaian) := rangkaian {
+    s: b64 = reg_cari(pola, teks)
+    jika s < 0 {
+        kembalikan teks
+    }
+    k: b64 = _panjang_cocok(pola, teks, s)
+    jika k < 0 {
+        kembalikan teks
+    }
+    depan: rangkaian = stdrangkaian::salin_subrangkaian(teks, 0, s)
+    belakang: rangkaian = stdrangkaian::salin_subrangkaian(teks, s + k, teks.panjang() - s - k)
+    kembalikan stdrangkaian::gabung(depan, stdrangkaian::gabung(ganti, belakang))
+}
+
+
+fs reg_ganti_semua(pola: rangkaian, teks: rangkaian, ganti: rangkaian) := rangkaian {
+    hasil: rangkaian = ""
+    pos: b64 = 0
+    tn: b64 = teks.panjang()
+    selagi pos < tn {
+        s: b64 = _cari_dari(pola, teks, pos)
+        jika s < 0 {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(teks, pos, tn - pos))
+            pos = tn
+        } lainnya {
+            k: b64 = _panjang_cocok(pola, teks, s)
+            jika k < 0 {
+                k = 0
+            }
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(teks, pos, s - pos))
+            jika k == 0 {
+                hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(teks, s, 1))
+                pos = s + 1
+            } lainnya {
+                hasil = stdrangkaian::gabung(hasil, ganti)
+                pos = s + k
+            }
+        }
+    }
+    kembalikan hasil
+}
+
+
+fs reg_pisah(pola: rangkaian, teks: rangkaian, f: fs(rangkaian) -> kosong) := b64 {
+    n: b64 = 0
+    pos: b64 = 0
+    tn: b64 = teks.panjang()
+    selagi pos < tn {
+        s: b64 = _cari_dari(pola, teks, pos)
+        jika s < 0 {
+            f(salinsub(teks, pos, tn))
+            n = n + 1
+            pos = tn
+        } lainnya {
+            k: b64 = _panjang_cocok(pola, teks, s)
+            jika k < 0 {
+                k = 0
+            }
+            jika k == 0 {
+                pos = s + 1
+            } lainnya {
+                f(salinsub(teks, pos, s))
+                n = n + 1
+                pos = s + k
+                jika pos == tn {
+
+                    f("")
+                    n = n + 1
+                    pos = tn + 1
+                }
+            }
+        }
+    }
+    kembalikan n
+}
+
+
+rahasia fs salinsub(teks: rangkaian, mulai: b64, akhir: b64) := rangkaian {
+    jika akhir <= mulai {
+        kembalikan ""
+    }
+    kembalikan stdrangkaian::salin_subrangkaian(teks, mulai, akhir - mulai)
+}
+
+
+fs reg_cari_semua(pola: rangkaian, teks: rangkaian, keluar: <b64>, kapasitas: b64) := b64 {
+    tn: b64 = teks.panjang()
+    hitung: b64 = 0
+    pos: b64 = 0
+    selagi pos <= tn {
+        s: b64 = _cari_dari(pola, teks, pos)
+        jika s < 0 {
+            hentikan
+        }
+        k: b64 = _panjang_cocok(pola, teks, s)
+        jika k < 0 {
+            k = 0
+        }
+        jika hitung + 2 > kapasitas {
+            kembalikan -2
+        }
+        riskan {
+            *(keluar + hitung) = s
+            *(keluar + hitung + 1) = s + k
+        }
+        hitung = hitung + 2
+        jika k == 0 {
+            pos = s + 1
+        } lainnya {
+            pos = s + k
+        }
+    }
+    kembalikan hitung / 2
+}
+
+
+fs reg_tangkap(pola: rangkaian, teks: rangkaian, grup: b64, keluar: <rangkaian>) := b64 {
+    jika grup < 0 || grup > 15 {
+        kembalikan -2
+    }
+    s: b64 = _cari_dari(pola, teks, 0)
+    jika s < 0 {
+        kembalikan -1
+    }
+    k: b64 = _panjang_cocok(pola, teks, s)
+    jika k < 0 {
+        kembalikan -1
+    }
+    jika grup == 0 {
+        *keluar = salinsub(teks, s, s + k)
+        kembalikan k
+    }
+
+    _cap_reset()
+    jika _slis(0, _g_pola_n, s, s + k, 1) == salah {
+        kembalikan -1
+    }
+    a: b64 = 0
+    b: b64 = 0
+    jika _cap_ambil(grup, &a, &b) == salah {
+        kembalikan -1
+    }
+    *keluar = salinsub(teks, a, b)
+    kembalikan b - a
+}
+
+
+rahasia kekal ROP_LIT: b64 = 1
+rahasia kekal ROP_DOT: b64 = 2
+rahasia kekal ROP_CLS: b64 = 3
+rahasia kekal ROP_DIG: b64 = 4
+rahasia kekal ROP_NDIG: b64 = 5
+rahasia kekal ROP_WORD: b64 = 6
+rahasia kekal ROP_NWORD: b64 = 7
+rahasia kekal ROP_SP: b64 = 8
+rahasia kekal ROP_NSP: b64 = 9
+rahasia kekal ROP_SPLIT: b64 = 10
+rahasia kekal ROP_JMP: b64 = 11
+rahasia kekal ROP_SAVE: b64 = 12
+rahasia kekal ROP_MATCH: b64 = 13
+
+
+struktur RegHimpun {
+    ntok:         b64,
+    tok:          <b64>,
+    npool:        b64,
+    pool:         <b64>,
+    ngrup:        b64,
+    jangkar_awal: b64,
+    jangkar_akhir: b64
+}
+
+
+rahasia  _c_pola: <b8> = nihil sebagai <b8>
+rahasia  _c_n: b64 = 0
+rahasia  _c_pi: b64 = 0
+rahasia  _c_tok: <b64> = nihil sebagai <b64>
+rahasia  _c_ntok: b64 = 0
+rahasia  _c_kap: b64 = 0
+rahasia  _c_pool: <b64> = nihil sebagai <b64>
+rahasia  _c_npool: b64 = 0
+rahasia  _c_pkap: b64 = 0
+rahasia  _c_ngrup: b64 = 0
+rahasia  _c_gagal: bensal = salah
+
+
+rahasia fs _c_pastikan(kurang: b64) := bensal {
+    jika _c_ntok + kurang <= _c_kap {
+        kembalikan benar
+    }
+    kap_baru: b64 = 64
+    jika _c_kap > 0 {
+        kap_baru = _c_kap * 2
+    }
+    selagi _c_ntok + kurang > kap_baru {
+        kap_baru = kap_baru * 2
+    }
+    nb: <b8> = stdmemori::alokasi_ulang(_c_tok sebagai <b8>, kap_baru * 32)
+    jika nb == (nihil sebagai <b8>) {
+        _c_gagal = benar
+        kembalikan salah
+    }
+    _c_tok = nb sebagai <b64>
+    _c_kap = kap_baru
+
+    kembalikan benar
+}
+
+
+rahasia fs _c_emit(op: b64, a: b64, b: b64, c: b64) := b64 {
+    jika _c_gagal {
+        kembalikan -1
+    }
+    jika _c_pastikan(1) == salah {
+        kembalikan -1
+    }
+    px: b64 = _c_ntok
+    riskan {
+        _c_tok[px * 4] = op
+        _c_tok[px * 4 + 1] = a
+        _c_tok[px * 4 + 2] = b
+        _c_tok[px * 4 + 3] = c
+    }
+    _c_ntok = _c_ntok + 1
+
+    kembalikan px
+}
+
+
+rahasia fs _c_tulis(px: b64, op: b64, a: b64, b: b64, c: b64) := kosong {
+    jika _c_gagal || px < 0 {
+        kembalikan
+    }
+    riskan {
+        _c_tok[px * 4] = op
+        _c_tok[px * 4 + 1] = a
+        _c_tok[px * 4 + 2] = b
+        _c_tok[px * 4 + 3] = c
+    }
+}
+
+
+rahasia fs _c_sisip(px: b64) := kosong {
+    jika _c_gagal {
+        kembalikan
+    }
+    jika _c_pastikan(1) == salah {
+        kembalikan
+    }
+    i: b64 = _c_ntok - 1
+    selagi i >= px {
+        k: b64 = 0
+        selagi k < 4 {
+            v: b64 = 0
+            riskan {
+                v = _c_tok[i * 4 + k]
+                _c_tok[(i + 1) * 4 + k] = v
+            }
+            k = k + 1
+        }
+        i = i - 1
+    }
+    _c_ntok = _c_ntok + 1
+
+    j: b64 = 0
+    selagi j < _c_ntok {
+        op: b64 = 0
+        riskan {
+            op = _c_tok[j * 4]
+        }
+        jika op == ROP_SPLIT || op == ROP_JMP {
+            ta: b64 = 0
+            riskan {
+                ta = _c_tok[j * 4 + 1]
+            }
+            jika ta >= px {
+                riskan {
+                    _c_tok[j * 4 + 1] = ta + 1
+                }
+            }
+        }
+        jika op == ROP_SPLIT {
+            tb: b64 = 0
+            riskan {
+                tb = _c_tok[j * 4 + 2]
+            }
+            jika tb > px {
+                riskan {
+                    _c_tok[j * 4 + 2] = tb + 1
+                }
+            }
+        }
+        j = j + 1
+    }
+}
+
+
+rahasia fs _c_byte(pi: b64) := b64 {
+    jika pi < 0 || pi >= _c_n {
+        kembalikan -1
+    }
+    v: b64 = 0
+    riskan {
+        v = (*(_c_pola + pi)) sebagai b64
+    }
+
+    kembalikan v & 255
+}
+
+
+rahasia fs _c_peek() := b64 {
+    jika _c_pi >= _c_n {
+        kembalikan -1
+    }
+
+    kembalikan _c_byte(_c_pi)
+}
+
+
+rahasia fs _c_kelas() := b64 {
+
+    pidx: b64 = _c_npool
+    kap_baru: b64 = _c_pkap
+    jika _c_npool + 4 > _c_pkap {
+        kap_baru = _c_pkap * 2
+        jika kap_baru < 16 {
+            kap_baru = 16
+        }
+    }
+    jika kap_baru != _c_pkap {
+        nb: <b8> = stdmemori::alokasi_ulang(_c_pool sebagai <b8>, kap_baru * 8)
+        jika nb == (nihil sebagai <b8>) {
+            _c_gagal = benar
+            kembalikan -1
+        }
+        _c_pool = nb sebagai <b64>
+        _c_pkap = kap_baru
+    }
+    w: b64 = 0
+    selagi w < 4 {
+        riskan {
+            _c_pool[pidx + w] = 0
+        }
+        w = w + 1
+    }
+    _c_npool = _c_npool + 4
+
+    j: b64 = _c_pi + 1
+    dinegasi: b64 = 0
+    jika j < _c_n && _c_byte(j) == 94 {
+        dinegasi = 1
+        j = j + 1
+    }
+    jika j < _c_n && _c_byte(j) == 93 {
+        j = j + 1
+    }
+    awal_badan: b64 = j
+    selagi j < _c_n && _c_byte(j) != 93 {
+        j = j + 1
+    }
+    jika j >= _c_n {
+        _c_gagal = benar
+        kembalikan -1
+    }
+    akhir_badan: b64 = j
+    _c_pi = j + 1
+
+    v: b64 = 0
+    selagi v < 256 {
+        ketemu: bensal = salah
+        i: b64 = awal_badan
+        selagi i < akhir_badan {
+            ka: b64 = _c_byte(i)
+            jika (i + 2) < akhir_badan && _c_byte(i + 1) == 45 {
+                kb: b64 = _c_byte(i + 2)
+                jika v >= ka && v <= kb {
+                    ketemu = benar
+                    hentikan
+                }
+                i = i + 3
+                lanjutkan
+            }
+            jika v == ka {
+                ketemu = benar
+                hentikan
+            }
+            i = i + 1
+        }
+        pas: bensal = ketemu
+        jika dinegasi == 1 {
+            pas = !ketemu
+        }
+        jika pas {
+            riskan {
+                kata: b64 = _c_pool[pidx + v / 64]
+                _c_pool[pidx + v / 64] = kata | (1 << (v % 64))
+            }
+        }
+        v = v + 1
+    }
+
+    kembalikan pidx
+}
+
+
+rahasia fs _c_kuantor(bs: b64, grup: b64, kuan: b64) := kosong {
+    jika grup < 0 {
+        jika kuan == 63 {
+            _c_sisip(bs)
+            jika _c_gagal {
+                kembalikan
+            }
+            _c_tulis(bs, ROP_SPLIT, bs + 1, _c_ntok, 0)
+        } lain jika kuan == 42 {
+            _c_sisip(bs)
+            jika _c_gagal {
+                kembalikan
+            }
+            _c_tulis(bs, ROP_SPLIT, bs + 1, _c_ntok + 1, 0)
+            _c_emit(ROP_JMP, bs, 0, 0)
+        } lain jika kuan == 43 {
+            _c_emit(ROP_SPLIT, bs, _c_ntok + 1, 0)
+        }
+
+        kembalikan
+    }
+
+    jika kuan == 42 {
+        _c_sisip(bs)
+        jika _c_gagal {
+            kembalikan
+        }
+        _c_tulis(bs, ROP_SPLIT, bs + 1, _c_ntok + 1, 0)
+        _c_emit(ROP_JMP, bs, 0, 0)
+    } lain jika kuan == 43 {
+
+        _c_emit(ROP_SPLIT, bs, _c_ntok + 1, grup + 1)
+    }
+    _c_emit(ROP_SAVE, grup * 2 + 1, 0, 0)
+}
+
+
+rahasia fs _c_parse_unit() := kosong {
+    c: b64 = _c_peek()
+    jika c == 40 {
+        _c_pi = _c_pi + 1
+        _c_ngrup = _c_ngrup + 1
+        g: b64 = _c_ngrup
+        gsave: b64 = _c_emit(ROP_SAVE, g * 2, 0, 0)
+        _c_parse_alt()
+        jika _c_gagal {
+            kembalikan
+        }
+        jika _c_peek() != 41 {
+            _c_gagal = benar
+            kembalikan
+        }
+        _c_pi = _c_pi + 1
+        kuan: b64 = 0
+        q: b64 = _c_peek()
+        jika q == 42 || q == 43 || q == 63 {
+            kuan = q
+            _c_pi = _c_pi + 1
+        }
+
+        jika kuan == 63 {
+            kuan = 42
+        }
+        _c_kuantor(gsave + 1, g, kuan)
+
+        kembalikan
+    }
+    jika c == 91 {
+        bs: b64 = _c_ntok
+        pidx: b64 = _c_kelas()
+        jika _c_gagal {
+            kembalikan
+        }
+        _c_emit(ROP_CLS, 0, pidx, 0)
+        kuan: b64 = 0
+        q: b64 = _c_peek()
+        jika q == 42 || q == 43 || q == 63 {
+            kuan = q
+            _c_pi = _c_pi + 1
+        }
+        _c_kuantor(bs, -1, kuan)
+
+        kembalikan
+    }
+
+    op: b64 = 0
+    arg: b64 = 0
+    jika c == 92 {
+        jika (_c_pi + 1) >= _c_n {
+            _c_gagal = benar
+            kembalikan
+        }
+        e: b64 = _c_byte(_c_pi + 1)
+        _c_pi = _c_pi + 2
+        jika e == 100 {
+            op = ROP_DIG
+        } lain jika e == 68 {
+            op = ROP_NDIG
+        } lain jika e == 119 {
+            op = ROP_WORD
+        } lain jika e == 87 {
+            op = ROP_NWORD
+        } lain jika e == 115 {
+            op = ROP_SP
+        } lain jika e == 83 {
+            op = ROP_NSP
+        } lainnya {
+            op = ROP_LIT
+            arg = e
+        }
+    } lain jika c == 46 {
+        _c_pi = _c_pi + 1
+        op = ROP_DOT
+    } lain jika c >= 0 {
+
+        jika c == 94 || c == 36 || c == 41 || c == 124 || c == 42 || c == 43 || c == 63 {
+            _c_gagal = benar
+            kembalikan
+        }
+        _c_pi = _c_pi + 1
+        op = ROP_LIT
+        arg = c
+    } lainnya {
+        _c_gagal = benar
+        kembalikan
+    }
+    bs: b64 = _c_emit(op, arg, 0, 0)
+    kuan: b64 = 0
+    q: b64 = _c_peek()
+    jika q == 42 || q == 43 || q == 63 {
+        kuan = q
+        _c_pi = _c_pi + 1
+    }
+    _c_kuantor(bs, -1, kuan)
+}
+
+
+rahasia fs _c_parse_seq() := kosong {
+    selagi !_c_gagal && _c_pi < _c_n {
+        c: b64 = _c_peek()
+        jika c == 124 || c == 41 {
+            hentikan
+        }
+        _c_parse_unit()
+    }
+}
+
+
+rahasia fs _c_parse_alt() := kosong {
+    s0: b64 = _c_ntok
+    _c_parse_seq()
+    jika _c_gagal {
+        kembalikan
+    }
+    jika _c_peek() != 124 {
+        kembalikan
+    }
+    _c_pi = _c_pi + 1
+    j: b64 = _c_emit(ROP_JMP, -1, 0, 0)
+    _c_sisip(s0)
+    jika _c_gagal {
+        kembalikan
+    }
+    _c_tulis(s0, ROP_SPLIT, s0 + 1, _c_ntok, 0)
+    _c_parse_alt()
+    jika _c_gagal {
+        kembalikan
+    }
+    _c_tulis(j + 1, ROP_JMP, _c_ntok, 0, 0)
+}
+
+
+rahasia fs _c_kupas(n: b64, mulai_k: <b64>, akhir_k: <b64>, awal_k: <b64>, akhirf_k: <b64>) := kosong {
+    a: b64 = 0
+    e: b64 = n
+    ja: b64 = 0
+    jk: b64 = 0
+    riskan {
+        jika n > 0 && (*(_c_pola)) == (94 sebagai b8) {
+            ja = 1
+            a = 1
+        }
+        jika e > a && (*(_c_pola + e - 1)) == (36 sebagai b8) {
+            jk = 1
+            e = e - 1
+        }
+        *mulai_k = a
+        *akhir_k = e
+        *awal_k = ja
+        *akhirf_k = jk
+    }
+}
+
+
+rahasia fs _c_bebaskan() := kosong {
+    riskan {
+        jika _c_tok != (nihil sebagai <b64>) {
+            stdmemori::bebaskan(_c_tok sebagai <b8>)
+            _c_tok = nihil sebagai <b64>
+        }
+        jika _c_pool != (nihil sebagai <b64>) {
+            stdmemori::bebaskan(_c_pool sebagai <b8>)
+            _c_pool = nihil sebagai <b64>
+        }
+        _c_ntok = 0
+        _c_kap = 0
+        _c_npool = 0
+        _c_pkap = 0
+    }
+}
+
+
+fs reg_kompilasi(pola: rangkaian) := RegHimpun {
+    gagal: RegHimpun = RegHimpun {
+        ntok: 0, tok: nihil sebagai <b64>,
+        npool: 0, pool: nihil sebagai <b64>,
+        ngrup: 0, jangkar_awal: 0, jangkar_akhir: 0
+    }
+    _c_pola = pola sebagai <b8>
+    _c_n = pola.panjang()
+    _c_pi = 0
+    _c_tok = nihil sebagai <b64>
+    _c_ntok = 0
+    _c_kap = 0
+    _c_pool = nihil sebagai <b64>
+    _c_npool = 0
+    _c_pkap = 0
+    _c_ngrup = 0
+    _c_gagal = salah
+    mulai: b64 = 0
+    akhir: b64 = 0
+    ja: b64 = 0
+    jk: b64 = 0
+    _c_kupas(_c_n, &mulai, &akhir, &ja, &jk)
+    _c_emit(ROP_SAVE, 0, 0, 0)
+    _c_pi = mulai
+    simpan_n: b64 = _c_n
+    _c_n = akhir
+    _c_parse_alt()
+    _c_n = simpan_n
+    jika _c_gagal || _c_pi != akhir {
+        _c_bebaskan()
+        kembalikan gagal
+    }
+    jika _c_ngrup > 15 {
+        _c_bebaskan()
+        kembalikan gagal
+    }
+    _c_emit(ROP_SAVE, 1, 0, 0)
+    _c_emit(ROP_MATCH, 0, 0, 0)
+    jika _c_gagal {
+        kembalikan gagal
+    }
+    h: RegHimpun = RegHimpun {
+        ntok: 0, tok: nihil sebagai <b64>,
+        npool: 0, pool: nihil sebagai <b64>,
+        ngrup: 0, jangkar_awal: 0, jangkar_akhir: 0
+    }
+    riskan {
+        h.ntok = _c_ntok
+        h.tok = _c_tok
+        h.npool = _c_npool
+        h.pool = _c_pool
+        h.ngrup = _c_ngrup
+        h.jangkar_awal = ja
+        h.jangkar_akhir = jk
+    }
+
+    kembalikan h
+}
+
+
+fs reg_lepas(h: RegHimpun) := kosong {
+    riskan {
+        jika h.tok != (nihil sebagai <b64>) {
+            stdmemori::bebaskan(h.tok sebagai <b8>)
+        }
+        jika h.pool != (nihil sebagai <b64>) {
+            stdmemori::bebaskan(h.pool sebagai <b8>)
+        }
+    }
+}
+
+
+rahasia  _h_tok: <b64> = nihil sebagai <b64>
+rahasia  _h_ntok: b64 = 0
+rahasia  _h_pool: <b64> = nihil sebagai <b64>
+rahasia  _h_teks: <b8> = nihil sebagai <b8>
+rahasia  _h_teks_n: b64 = 0
+rahasia  _h_cap: [b64 :> 32]
+
+rahasia kekal _H_BINGKAI_MAKS: b64 = 262144
+rahasia kekal _H_JEJAK_MAKS: b64 = 1048576
+rahasia kekal _H_LANGKAH_MAKS: b64 = 8000000
+
+
+rahasia fs _h_cap_reset() := kosong {
+    i: b64 = 0
+    selagi i < 32 {
+        riskan {
+            _h_cap[i] = -1
+        }
+        i = i + 1
+    }
+}
+
+
+rahasia fs _h_pasang(h: RegHimpun, teks: rangkaian) := kosong {
+    _h_tok = h.tok
+    _h_ntok = h.ntok
+    _h_pool = h.pool
+    _h_teks = teks sebagai <b8>
+    _h_teks_n = teks.panjang()
+    _h_cap_reset()
+}
+
+
+rahasia fs _h_atom_cocok(px: b64, ti: b64) := bensal {
+    op: b64 = 0
+    a: b64 = 0
+    b: b64 = 0
+    riskan {
+        op = _h_tok[px * 4]
+        a = _h_tok[px * 4 + 1]
+        b = _h_tok[px * 4 + 2]
+    }
+    jika ti >= _h_teks_n {
+        kembalikan salah
+    }
+    c: b64 = 0
+    riskan {
+        c = (*(_h_teks + ti)) sebagai b64
+    }
+    c = c & 255
+    jika op == ROP_LIT {
+        kembalikan c == a
+    }
+    jika op == ROP_DOT {
+        kembalikan c != 10
+    }
+    jika op == ROP_DIG {
+        kembalikan c >= 48 && c <= 57
+    }
+    jika op == ROP_NDIG {
+        kembalikan !(c >= 48 && c <= 57)
+    }
+    jika op == ROP_WORD {
+        kembalikan (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+    }
+    jika op == ROP_NWORD {
+        kembalikan !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95)
+    }
+    jika op == ROP_SP {
+        kembalikan c == 32 || (c >= 9 && c <= 13)
+    }
+    jika op == ROP_NSP {
+        kembalikan !(c == 32 || (c >= 9 && c <= 13))
+    }
+    jika op == ROP_CLS {
+        kata: b64 = 0
+        riskan {
+            kata = _h_pool[b + c / 64]
+        }
+        jika ((kata >> (c % 64)) & 1) == 0 {
+            kembalikan salah
+        }
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs _h_jalan(mulai: b64, akhir: b64, eksak: b64) := b64 {
+    bing: <b64> = nihil sebagai <b8>
+    jejak: <b64> = nihil sebagai <b8>
+    lup: <b64> = nihil sebagai <b64>
+    riskan {
+        bing = stdmemori::alokasi_nol(1024 * 32) sebagai <b64>
+        jejak = stdmemori::alokasi_nol(1024 * 16) sebagai <b64>
+    }
+    jika bing == (nihil sebagai <b64>) || jejak == (nihil sebagai <b64>) {
+        riskan {
+            jika bing != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(bing sebagai <b8>)
+            }
+            jika jejak != (nihil sebagai <b64>) {
+                stdmemori::bebaskan(jejak sebagai <b8>)
+            }
+        }
+        kembalikan -1
+    }
+    tunda stdmemori::bebaskan(bing sebagai <b8>)
+    tunda stdmemori::bebaskan(jejak sebagai <b8>)
+
+    nlup: b64 = 0
+    riskan {
+        nlup = _h_ntok
+    }
+    jika nlup > 0 {
+        riskan {
+            lup = stdmemori::alokasi_nol(nlup * 8) sebagai <b64>
+        }
+        jika lup == (nihil sebagai <b64>) {
+            kembalikan -1
+        }
+        tunda stdmemori::bebaskan(lup sebagai <b8>)
+        li: b64 = 0
+        selagi li < nlup {
+            riskan {
+                lup[li] = -1
+            }
+            li = li + 1
+        }
+    }
+    bing_n: b64 = 0
+    bing_kap: b64 = 1024
+    jejak_n: b64 = 0
+    jejak_kap: b64 = 1024
+    pc: b64 = 0
+    ti: b64 = mulai
+    cacah: b64 = 0
+    hasil: b64 = -1
+    jalan: bensal = benar
+    selagi jalan {
+        cacah = cacah + 1
+        jika cacah > _H_LANGKAH_MAKS {
+            hasil = -1
+            jalan = salah
+            hentikan
+        }
+        jika pc < 0 || pc >= _h_ntok {
+
+            dapat: bensal = salah
+            selagi !dapat {
+                jika bing_n <= 0 {
+                    hentikan
+                }
+                bing_n = bing_n - 1
+                fpc: b64 = 0
+                fti: b64 = 0
+                fmark: b64 = 0
+                fplus: b64 = 0
+                riskan {
+                    fpc = bing[bing_n * 4]
+                    fti = bing[bing_n * 4 + 1]
+                    fmark = bing[bing_n * 4 + 2]
+                    fplus = bing[bing_n * 4 + 3]
+                }
+                selagi jejak_n > fmark {
+                    jejak_n = jejak_n - 1
+                    js: b64 = 0
+                    jv: b64 = 0
+                    riskan {
+                        js = jejak[jejak_n * 2]
+                        jv = jejak[jejak_n * 2 + 1]
+                    }
+                    riskan {
+                        _h_cap[js] = jv
+                    }
+                }
+                lolos: bensal = benar
+                jika fplus > 0 {
+                    entri: b64 = -1
+                    riskan {
+                        entri = _h_cap[(fplus - 1) * 2]
+                    }
+                    jika fti <= entri {
+                        lolos = salah
+                    }
+                }
+                jika lolos {
+                    pc = fpc
+                    ti = fti
+                    dapat = benar
+                }
+            }
+            jika !dapat {
+                jalan = salah
+                hentikan
+            }
+            lanjutkan
+        }
+        op: b64 = 0
+        a: b64 = 0
+        b: b64 = 0
+        c: b64 = 0
+        riskan {
+            op = _h_tok[pc * 4]
+            a = _h_tok[pc * 4 + 1]
+            b = _h_tok[pc * 4 + 2]
+            c = _h_tok[pc * 4 + 3]
+        }
+        jika op == ROP_MATCH {
+            jika eksak == 0 || ti == akhir {
+                hasil = ti
+                jalan = salah
+                hentikan
+            }
+            pc = -1
+            lanjutkan
+        }
+        jika op == ROP_JMP {
+            jika a >= 0 && a < pc && lup != (nihil sebagai <b64>) {
+                lt: b64 = -1
+                riskan {
+                    lt = lup[a]
+                }
+                jika lt == ti {
+
+                    sb: b64 = pc
+                    riskan {
+                        sb = _h_tok[a * 4 + 2]
+                    }
+                    pc = sb
+                    lanjutkan
+                }
+                riskan {
+                    lup[a] = ti
+                }
+            }
+            pc = a
+            lanjutkan
+        }
+        jika op == ROP_SPLIT {
+
+            jika bing_n + 1 > bing_kap {
+                jika bing_kap >= _H_BINGKAI_MAKS {
+                    hasil = -1
+                    jalan = salah
+                    hentikan
+                }
+                kbaru: b64 = bing_kap * 2
+                jika kbaru > _H_BINGKAI_MAKS {
+                    kbaru = _H_BINGKAI_MAKS
+                }
+                nb: <b8> = stdmemori::alokasi_ulang(bing sebagai <b8>, kbaru * 32)
+                jika nb == (nihil sebagai <b8>) {
+                    hasil = -1
+                    jalan = salah
+                    hentikan
+                }
+                bing = nb sebagai <b64>
+                bing_kap = kbaru
+            }
+            pflag: b64 = 0
+            jika c > 0 {
+                pflag = c
+            }
+            riskan {
+                bing[bing_n * 4] = b
+                bing[bing_n * 4 + 1] = ti
+                bing[bing_n * 4 + 2] = jejak_n
+                bing[bing_n * 4 + 3] = pflag
+            }
+            bing_n = bing_n + 1
+            jika a >= 0 && a < pc && lup != (nihil sebagai <b64>) {
+                lt: b64 = -1
+                riskan {
+                    lt = lup[a]
+                }
+                jika lt == ti {
+
+                    bing_n = bing_n - 1
+                    boleh: bensal = benar
+                    jika c > 0 {
+                        entri: b64 = -1
+                        riskan {
+                            entri = _h_cap[(c - 1) * 2]
+                        }
+                        jika ti <= entri {
+                            boleh = salah
+                        }
+                    }
+                    jika boleh {
+                        pc = b
+                    } lainnya {
+                        pc = -1
+                    }
+                    lanjutkan
+                }
+                riskan {
+                    lup[a] = ti
+                }
+            }
+            pc = a
+            lanjutkan
+        }
+        jika op == ROP_SAVE {
+            jika jejak_n + 1 > jejak_kap {
+                jika jejak_kap >= _H_JEJAK_MAKS {
+                    hasil = -1
+                    jalan = salah
+                    hentikan
+                }
+                kbaru: b64 = jejak_kap * 2
+                jika kbaru > _H_JEJAK_MAKS {
+                    kbaru = _H_JEJAK_MAKS
+                }
+                nb: <b8> = stdmemori::alokasi_ulang(jejak sebagai <b8>, kbaru * 16)
+                jika nb == (nihil sebagai <b8>) {
+                    hasil = -1
+                    jalan = salah
+                    hentikan
+                }
+                jejak = nb sebagai <b64>
+                jejak_kap = kbaru
+            }
+            jika a >= 0 && a < 32 {
+                riskan {
+                    jejak[jejak_n * 2] = a
+                    jejak[jejak_n * 2 + 1] = _h_cap[a]
+                    _h_cap[a] = ti
+                }
+                jejak_n = jejak_n + 1
+            }
+            pc = pc + 1
+            lanjutkan
+        }
+
+        jika _h_atom_cocok(pc, ti) {
+            ti = ti + 1
+            pc = pc + 1
+            lanjutkan
+        }
+        pc = -1
+    }
+
+    kembalikan hasil
+}
+
+
+rahasia fs _h_sah(h: RegHimpun) := bensal {
+    ok: bensal = salah
+    riskan {
+        ok = h.tok != (nihil sebagai <b64>)
+    }
+
+    kembalikan ok
+}
+
+
+fs reg_cocok_himpun(h: RegHimpun, teks: rangkaian) := bensal {
+    jika !_h_sah(h) {
+        kembalikan salah
+    }
+    ja: b64 = 0
+    jk: b64 = 0
+    riskan {
+        ja = h.jangkar_awal
+        jk = h.jangkar_akhir
+    }
+    jika ja != 0 || jk != 0 {
+        kembalikan salah
+    }
+    _h_pasang(h, teks)
+    tn: b64 = 0
+    riskan {
+        tn = _h_teks_n
+    }
+    e: b64 = _h_jalan(0, tn, 1)
+
+    kembalikan e == tn
+}
+
+
+fs reg_cari_dari_himpun(h: RegHimpun, teks: rangkaian, dari: b64) := b64 {
+    jika !_h_sah(h) {
+        kembalikan -1
+    }
+    _h_pasang(h, teks)
+    ja: b64 = 0
+    jk: b64 = 0
+    riskan {
+        ja = h.jangkar_awal
+        jk = h.jangkar_akhir
+    }
+    tn: b64 = 0
+    riskan {
+        tn = _h_teks_n
+    }
+    s: b64 = dari
+    selagi s <= tn {
+        e: b64 = 0
+        jika jk != 0 {
+            e = _h_jalan(s, tn, 1)
+        } lainnya {
+            e = _h_jalan(s, tn, 0)
+        }
+        jika e >= 0 {
+            kembalikan s
+        }
+        jika ja != 0 {
+            hentikan
+        }
+        s = s + 1
+    }
+
+    kembalikan -1
+}
+
+
+fs reg_cari_himpun(h: RegHimpun, teks: rangkaian) := b64 {
+    kembalikan reg_cari_dari_himpun(h, teks, 0)
+}
+
+
+fs reg_panjang_himpun(h: RegHimpun, teks: rangkaian, s: b64) := b64 {
+    jika !_h_sah(h) {
+        kembalikan -1
+    }
+    _h_pasang(h, teks)
+    ja: b64 = 0
+    jk: b64 = 0
+    riskan {
+        ja = h.jangkar_awal
+        jk = h.jangkar_akhir
+    }
+    tn: b64 = 0
+    riskan {
+        tn = _h_teks_n
+    }
+    jika ja != 0 && s != 0 {
+        kembalikan -1
+    }
+    jika jk != 0 {
+        e: b64 = _h_jalan(s, tn, 1)
+        jika e >= 0 {
+            kembalikan tn - s
+        }
+
+        kembalikan -1
+    }
+    k: b64 = tn - s
+    selagi k >= 0 {
+        jika _h_jalan(s, s + k, 1) >= 0 {
+            kembalikan k
+        }
+        k = k - 1
+    }
+
+    kembalikan -1
+}
+
+
+fs reg_tangkap_himpun(h: RegHimpun, teks: rangkaian, grup: b64, keluar: <rangkaian>) := b64 {
+    jika grup < 0 || grup > 15 {
+        kembalikan -2
+    }
+    s: b64 = reg_cari_dari_himpun(h, teks, 0)
+    jika s < 0 {
+        kembalikan -1
+    }
+    k: b64 = reg_panjang_himpun(h, teks, s)
+    jika k < 0 {
+        kembalikan -1
+    }
+    tn: b64 = teks.panjang()
+    jika grup == 0 {
+        jika keluar != (nihil sebagai <rangkaian>) {
+            *keluar = salinsub(teks, s, s + k)
+        }
+
+        kembalikan k
+    }
+    _h_pasang(h, teks)
+    jika _h_jalan(s, s + k, 1) < 0 {
+        kembalikan -1
+    }
+    a: b64 = 0
+    b: b64 = 0
+    riskan {
+        a = _h_cap[grup * 2]
+        b = _h_cap[grup * 2 + 1]
+    }
+    jika a < 0 || b < 0 {
+        kembalikan -1
+    }
+    jika keluar != (nihil sebagai <rangkaian>) {
+        *keluar = salinsub(teks, a, b)
+    }
+
+    kembalikan b - a
+}

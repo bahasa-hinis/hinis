@@ -1,0 +1,148 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konvensi pemanggilan LP64D untuk Linux riscv64 (pemetaan register argumen dan tumpukan). */
+
+butuh "../../../util/util"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+
+
+kekal RV_ZERO: b64 = 0
+kekal RV_RA:   b64 = 1
+kekal RV_SP:   b64 = 2
+kekal RV_GP:   b64 = 3
+kekal RV_TP:   b64 = 4
+kekal RV_T0:   b64 = 5
+kekal RV_T1:   b64 = 6
+kekal RV_T2:   b64 = 7
+kekal RV_S0:   b64 = 8
+kekal RV_S1:   b64 = 9
+kekal RV_A0:   b64 = 10
+kekal RV_A1:   b64 = 11
+kekal RV_A2:   b64 = 12
+kekal RV_A3:   b64 = 13
+kekal RV_A4:   b64 = 14
+kekal RV_A5:   b64 = 15
+kekal RV_A6:   b64 = 16
+kekal RV_A7:   b64 = 17
+kekal RV_S2:   b64 = 18
+kekal RV_S3:   b64 = 19
+kekal RV_S4:   b64 = 20
+kekal RV_S5:   b64 = 21
+kekal RV_S6:   b64 = 22
+kekal RV_S7:   b64 = 23
+kekal RV_S8:   b64 = 24
+kekal RV_S9:   b64 = 25
+kekal RV_S10:  b64 = 26
+kekal RV_S11:  b64 = 27
+kekal RV_T3:   b64 = 28
+kekal RV_FA0_BASE: b64 = 128
+kekal RV_FA0: b64 = 128
+kekal RV_FA7: b64 = 135
+kekal RV_T4:   b64 = 29
+kekal RV_T5:   b64 = 30
+kekal RV_T6:   b64 = 31
+
+
+kekal RISCV64_NUM_ARG_REGS: b64 = 8
+kekal RISCV64_RETURN_REG:   b64 = 10
+kekal RISCV64_SCRATCH_REG:  b64 = 5
+kekal RISCV64_FRAME_REG:    b64 = 8
+kekal RISCV64_LINK_REG:     b64 = 1
+kekal RISCV64_STACK_REG:    b64 = 2
+kekal RISCV64_ZERO_REG:     b64 = 0
+
+
+kekal RISCV64_STACK_ALIGNMENT: b64 = 16
+kekal RISCV64_POINTER_SIZE:    b64 = 8
+
+
+kekal EM_RISCV64:                b64 = 243
+kekal RISCV_EF_RVC:            b64 = 1
+kekal RISCV_EF_FLOAT_DOUBLE:   b64 = 4
+kekal R_RISCV_32:              b64 = 1
+kekal R_RISCV_64:              b64 = 2
+kekal R_RISCV_BRANCH:          b64 = 16
+kekal R_RISCV_JAL:             b64 = 17
+kekal R_RISCV_CALL:            b64 = 18
+kekal R_RISCV_CALL_PLT:        b64 = 19
+kekal R_RISCV_PCREL_HI20:      b64 = 23
+kekal R_RISCV_PCREL_LO12_I:    b64 = 24
+
+
+fs abi_riscv64_reg_arg(idx: b64) := b64 {
+    jika idx >= 0 && idx < RISCV64_NUM_ARG_REGS {
+        kembalikan RV_A0 + idx
+    }
+
+    kembalikan 0
+}
+
+
+fs abi_riscv64_is_stack_arg(idx: b64) := bensal {
+
+    kembalikan idx >= RISCV64_NUM_ARG_REGS
+}
+
+
+fs abi_riscv64_stack_arg_offset(idx: b64) := b64 {
+    jika idx >= RISCV64_NUM_ARG_REGS {
+        kembalikan (idx - RISCV64_NUM_ARG_REGS) * RISCV64_POINTER_SIZE
+    }
+
+    kembalikan 0
+}
+
+
+fs abi_riscv64_reg_nama(r: b64) := rangkaian {
+    jika r == RV_ZERO { kembalikan "x0" }
+    jika r == RV_RA   { kembalikan "x1" }
+    jika r == RV_SP   { kembalikan "x2" }
+    jika r == RV_GP   { kembalikan "x3" }
+    jika r == RV_TP   { kembalikan "x4" }
+    jika r == RV_T0   { kembalikan "x5" }
+    jika r == RV_T1   { kembalikan "x6" }
+    jika r == RV_T2   { kembalikan "x7" }
+    jika r == RV_S0   { kembalikan "x8" }
+    jika r == RV_S1   { kembalikan "x9" }
+    jika r == RV_A0   { kembalikan "x10" }
+    jika r == RV_A1   { kembalikan "x11" }
+    jika r == RV_A2   { kembalikan "x12" }
+    jika r == RV_A3   { kembalikan "x13" }
+    jika r == RV_A4   { kembalikan "x14" }
+    jika r == RV_A5   { kembalikan "x15" }
+    jika r == RV_A6   { kembalikan "x16" }
+    jika r == RV_A7   { kembalikan "x17" }
+    jika r == RV_S2   { kembalikan "x18" }
+    jika r == RV_S3   { kembalikan "x19" }
+    jika r == RV_S4   { kembalikan "x20" }
+    jika r == RV_S5   { kembalikan "x21" }
+    jika r == RV_S6   { kembalikan "x22" }
+    jika r == RV_S7   { kembalikan "x23" }
+    jika r == RV_S8   { kembalikan "x24" }
+    jika r == RV_S9   { kembalikan "x25" }
+    jika r == RV_S10  { kembalikan "x26" }
+    jika r == RV_S11  { kembalikan "x27" }
+    jika r == RV_T3   { kembalikan "x28" }
+    jika r == RV_T4   { kembalikan "x29" }
+    jika r == RV_T5   { kembalikan "x30" }
+    jika r == RV_T6   { kembalikan "x31" }
+    jika r >= RV_FA0 && r <= RV_FA7 { kembalikan stdrangkaian::gabung("fa", util::fmt_b64(r - RV_FA0)) }
+    util::panik(stdrangkaian::gabung("abi_riscv64_reg_nama: register ID tidak dikenal ", util::fmt_b64(r)))
+
+    kembalikan ""
+}

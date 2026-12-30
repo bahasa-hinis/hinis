@@ -1,0 +1,34 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+fs utama() := b64 {
+     arr: [b64 :> 5] = [10, 20, 30, 40, 50]
+     s: irisan[b64] = arr[1..4]
+     n: b64 = s.panjang()
+    jika n != 3 { kembalikan 1 }
+     v0: b64 = s[0]
+    jika v0 != 20 { kembalikan 2 }
+     v1: b64 = s[1]
+    jika v1 != 30 { kembalikan 3 }
+     v2: b64 = s[2]
+    jika v2 != 40 { kembalikan 4 }
+     s2: irisan[b64] = arr[0..5]
+     n2: b64 = s2.panjang()
+    jika n2 != 5 { kembalikan 5 }
+     first: b64 = s2[0]
+    jika first != 10 { kembalikan 6 }
+    kembalikan 0
+}

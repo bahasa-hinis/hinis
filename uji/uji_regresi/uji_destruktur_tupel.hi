@@ -1,0 +1,47 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+fs dapatkan_koordinat() := (b64, b64) {
+    kembalikan (10, 20)
+}
+
+fs dapatkan_data() := (b64, rangkaian) {
+    kembalikan (99, "hinis")
+}
+
+fs utama() := b64 {
+    // 1. Telanjang (a, b) = ...
+    (x, y) = dapatkan_koordinat()
+    stdio::cetak("x=%{x}, y=%{y}\n")
+
+    // 2. kekal (a, b) = ...
+    kekal (k1, k2) = dapatkan_koordinat()
+    stdio::cetak("k1=%{k1}, k2=%{k2}\n")
+
+    // 3. (a, b) = ... (mutable telanjang)
+    (f1, f2) = dapatkan_data()
+    stdio::cetak("f1=%{f1}, f2=%{f2}\n")
+    f1 = f1 + 1
+    stdio::cetak("f1_mutasi=%{f1}\n")
+
+    // 4. (a: b64, b: rangkaian) = ...
+    (n: b64, s: rangkaian) = dapatkan_data()
+    stdio::cetak("n=%{n}, s=%{s}\n")
+
+    kembalikan 0
+}

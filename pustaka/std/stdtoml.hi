@@ -1,0 +1,330 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai berkas konfigurasi berformat TOML. */
+
+butuh "std/stdkonfig"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+rahasia fs _toml_spasi(c: b64) := bensal {
+    jika c == 32 || c == 9 {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+rahasia fs _toml_pangkas(s: rangkaian) := rangkaian {
+    kembalikan stdrangkaian::hapus_spasi_ujung(s)
+}
+
+rahasia fs _toml_baca_string(s: rangkaian, pos: b64, keluar: <rangkaian>) := b64 {
+    n: b64 = s.panjang()
+    jika pos >= n {
+        kembalikan -1
+    }
+    q: b64 = 0
+    riskan {
+        q = (s[pos]) sebagai b64
+    }
+    jika q != 34 && q != 39 {
+        kembalikan -1
+    }
+    hasil: rangkaian = ""
+    i: b64 = pos + 1
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = (s[i]) sebagai b64
+        }
+        jika c == q {
+            *keluar = hasil
+            kembalikan i + 1
+        }
+        jika q == 34 && c == 92 && (i + 1) < n {
+            e: b64 = 0
+            riskan {
+                e = (s[i + 1]) sebagai b64
+            }
+            g: b64 = e
+            jika e == 110 {
+                g = 10
+            } lain jika e == 116 {
+                g = 9
+            } lain jika e == 114 {
+                g = 13
+            }
+            gb: <b8> = nihil sebagai <b8>
+            riskan {
+                gb = stdmemori::alokasi_nol(2)
+            }
+            jika gb == (nihil sebagai <b8>) {
+                kembalikan -1
+            }
+            riskan {
+                *gb = g sebagai b8
+                *(gb + 1) = 0 sebagai b8
+            }
+            hasil = stdrangkaian::gabung(hasil, gb sebagai rangkaian)
+            riskan {
+                stdmemori::bebaskan(gb)
+            }
+            i = i + 2
+        } lainnya {
+            hasil = stdrangkaian::gabung(hasil, stdrangkaian::salin_subrangkaian(s, i, 1))
+            i = i + 1
+        }
+    }
+    kembalikan -1
+}
+
+rahasia fs _toml_nilai(s: rangkaian, pos: b64, keluar: <rangkaian>) := b64 {
+    n: b64 = s.panjang()
+    i: b64 = pos
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = (s[i]) sebagai b64
+        }
+        jika _toml_spasi(c) == salah {
+            hentikan
+        }
+        i = i + 1
+    }
+    jika i >= n {
+        kembalikan -1
+    }
+    c0: b64 = 0
+    riskan {
+        c0 = (s[i]) sebagai b64
+    }
+    jika c0 == 34 || c0 == 39 {
+        kembalikan _toml_baca_string(s, i, keluar)
+    }
+    jika c0 == 91 {
+        kedalaman_toml: b64 = 1
+        j: b64 = i + 1
+        sq: b64 = 0
+        selagi j < n {
+            c: b64 = 0
+            riskan {
+                c = (s[j]) sebagai b64
+            }
+            jika sq != 0 {
+                jika c == sq {
+                    sq = 0
+                }
+            } lain jika c == 34 || c == 39 {
+                sq = c
+            } lain jika c == 91 {
+                kedalaman_toml = kedalaman_toml + 1
+            } lain jika c == 93 {
+                kedalaman_toml = kedalaman_toml - 1
+                jika kedalaman_toml == 0 {
+                    hentikan
+                }
+            }
+            j = j + 1
+        }
+        jika kedalaman_toml != 0 {
+            kembalikan -1
+        }
+        *keluar = stdrangkaian::salin_subrangkaian(s, i, j - i + 1)
+        kembalikan j + 1
+    }
+    j: b64 = i
+    selagi j < n {
+        c: b64 = 0
+        riskan {
+            c = (s[j]) sebagai b64
+        }
+        jika c == 35 || c == 44 {
+            hentikan
+        }
+        j = j + 1
+    }
+    mentah: rangkaian = _toml_pangkas(stdrangkaian::salin_subrangkaian(s, i, j - i))
+    jika mentah.panjang() == 0 {
+        kembalikan -1
+    }
+    *keluar = mentah
+    kembalikan j
+}
+
+fs toml_muat_teks(k: <stdkonfig::Konfig>, teks: rangkaian) := b64 {
+    jika k == (nihil sebagai <stdkonfig::Konfig>) {
+        kembalikan -1
+    }
+    n: b64 = 0
+    bagian: rangkaian = ""
+    pos: b64 = 0
+    tn: b64 = teks.panjang()
+    selagi pos <= tn {
+        akhir: b64 = pos
+        selagi akhir < tn {
+            ch: b64 = 0
+            riskan {
+                ch = (teks[akhir]) sebagai b64
+            }
+            jika ch == 10 {
+                hentikan
+            }
+            akhir = akhir + 1
+        }
+        baris: rangkaian = _toml_pangkas(stdrangkaian::salin_subrangkaian(teks, pos, akhir - pos))
+        nb: b64 = baris.panjang()
+        jika nb > 0 {
+            ekor: b64 = 0
+            riskan {
+                ekor = (baris[nb - 1]) sebagai b64
+            }
+            jika ekor == 13 {
+                baris = stdrangkaian::salin_subrangkaian(baris, 0, nb - 1)
+                nb = nb - 1
+            }
+        }
+        jika nb > 0 {
+            c0: b64 = 0
+            riskan {
+                c0 = (baris[0]) sebagai b64
+            }
+            jika c0 != 35 {
+                jika c0 == 91 {
+                    tutup: b64 = stdrangkaian::indeks_dari(baris, "]")
+                    jika tutup > 1 {
+                        bagian = _toml_pangkas(stdrangkaian::salin_subrangkaian(baris, 1, tutup - 1))
+                    }
+                } lainnya {
+                    ps: b64 = stdrangkaian::indeks_dari(baris, "=")
+                    jika ps > 0 {
+                        kunci: rangkaian = _toml_pangkas(stdrangkaian::salin_subrangkaian(baris, 0, ps))
+                        nilai: rangkaian = ""
+                        sesudah: b64 = _toml_nilai(baris, ps + 1, &nilai)
+                        jika sesudah > 0 && kunci.panjang() > 0 {
+                            penuh: rangkaian = kunci
+                            jika bagian.panjang() > 0 {
+                                penuh = stdrangkaian::gabung(stdrangkaian::gabung(bagian, "."), kunci)
+                            }
+                            stdkonfig::konfig_taruh(k, penuh, nilai)
+                            n = n + 1
+                        }
+                    }
+                }
+            }
+        }
+        pos = akhir + 1
+    }
+    kembalikan n
+}
+
+
+fs toml_muat_berkas(k: <stdkonfig::Konfig>, jalur: rangkaian) := b64 {
+    isi: rangkaian = stdberkas::bacaberkas(jalur)
+    jika isi.panjang() == 0 {
+        kembalikan 0
+    }
+    kembalikan toml_muat_teks(k, isi)
+}
+
+
+fs toml_ambil_larik(k: <stdkonfig::Konfig>, penuh: rangkaian, keluar: <rangkaian>, kapasitas: b64) := b64 {
+    teks: rangkaian = stdkonfig::konfig_ambil(k, "", penuh)
+    n: b64 = teks.panjang()
+    jika n < 2 {
+        kembalikan -1
+    }
+    buka: b64 = 0
+    tutup: b64 = 0
+    riskan {
+        buka = (teks[0]) sebagai b64
+        tutup = (teks[n - 1]) sebagai b64
+    }
+    jika buka != 91 || tutup != 93 {
+        kembalikan -1
+    }
+    hitung: b64 = 0
+    i: b64 = 1
+    awal: b64 = 1
+    kedalaman_larik: b64 = 0
+    sq: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = (teks[i]) sebagai b64
+        }
+        jika sq != 0 {
+            jika c == sq {
+                sq = 0
+            }
+        } lain jika c == 34 || c == 39 {
+            sq = c
+        } lain jika c == 91 {
+            kedalaman_larik = kedalaman_larik + 1
+        } lain jika c == 93 {
+            jika kedalaman_larik == 0 {
+                hentikan
+            }
+            kedalaman_larik = kedalaman_larik - 1
+        } lain jika c == 44 && kedalaman_larik == 0 {
+            jika hitung >= kapasitas {
+                kembalikan -2
+            }
+            el: rangkaian = _toml_pangkas(stdrangkaian::salin_subrangkaian(teks, awal, i - awal))
+            en: b64 = el.panjang()
+            jika en >= 2 {
+                q0: b64 = 0
+                q1: b64 = 0
+                riskan {
+                    q0 = (el[0]) sebagai b64
+                    q1 = (el[en - 1]) sebagai b64
+                }
+                jika (q0 == 34 && q1 == 34) || (q0 == 39 && q1 == 39) {
+                    el = stdrangkaian::salin_subrangkaian(el, 1, en - 2)
+                }
+            }
+            riskan {
+                keluar[hitung] = el
+            }
+            hitung = hitung + 1
+            awal = i + 1
+        }
+        i = i + 1
+    }
+    sisa: rangkaian = _toml_pangkas(stdrangkaian::salin_subrangkaian(teks, awal, n - 1 - awal))
+    jika sisa.panjang() > 0 {
+        jika hitung >= kapasitas {
+            kembalikan -2
+        }
+        en: b64 = sisa.panjang()
+        jika en >= 2 {
+            q0: b64 = 0
+            q1: b64 = 0
+            riskan {
+                q0 = (sisa[0]) sebagai b64
+                q1 = (sisa[en - 1]) sebagai b64
+            }
+            jika (q0 == 34 && q1 == 34) || (q0 == 39 && q1 == 39) {
+                sisa = stdrangkaian::salin_subrangkaian(sisa, 1, en - 2)
+            }
+        }
+        riskan {
+            keluar[hitung] = sisa
+        }
+        hitung = hitung + 1
+    }
+    kembalikan hitung
+}

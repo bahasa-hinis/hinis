@@ -1,0 +1,141 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/tupel_literal_tipe.hi — regresi Gap 3: literal polos di
+ * dalam tupel tidak mewarisi tipe dari anotasi deklarasi.
+ *
+ * AKAR MASALAH
+ *
+ * Sisi tulis tupel lowering menurunkan STRIDE tiap elemen dari tipe hasil
+ * INFERENSI argumen, bukan dari tipe yang DIDEDIKLARASIKAN pada tupel:
+ *
+ *     t: (b128, b64) = (100, 7)
+ *
+ * Anotasi menyatakan elemen ke-0 bertipe b128 (16 bajt). Tapi literal polos
+ * `100` tidak membawa tipe, jadi ia disimpulkan b64 dan stride-nya 8.
+ * Akibatnya:
+ *
+ *   - blok hanya dialokasikan 8+8 = 16 bajt, bukan 16+8 = 24;
+ *   - elemen ke-1 ditulis di +8, yaitu MENIMPA kata `hi` milik elemen ke-0;
+ *   - pembacaan `.1` jadi mengambil kata yang salah.
+ *
+ * Gejalanya bukan nol atau acak, melainkan SALIH SEKALI yang tampak wajar —
+ * yang salah justru elemen di sebelahnya, bukan elemen yang ditulis polos.
+ * Karena itu bentuk "aman" yang pernah dipakai literature —
+ * `(100 sebagai b128, 7)` — menutupi cacat ini sepenuhnya: anotasi
+ * eksplisit membuat inferensi argumen tidak pernah salah, sehingga gap
+ * tak terlihat sampai ada literal polos di slot wide.
+ *
+ * Fix: nama tipe tupel dari anotasi deklarasi diteruskan ke node literal
+ * (diformatkan sebagai `tupel(T0, T1, …)`), lalu sisi tulis memakai
+ * `hinisir_lower_tupel_stride_indeks` — iterate dari tipe DEKLARASI.
+ * Jalur argumen yang sudah wide tetap dipertahankan sebagai cadangan
+ * (kasih ruta untuk tupel tanpa anotasi eksplisit).
+ *
+ * CATATAN TENTANG KATA `hi`: biner tidak menyediakan cara trustworthy
+ * untuk membaca kata atas b128 — `x >> 64` TIDAK mengembalikan kata hi
+ * (diverifikasi: bentuk eksplisit yang sudah benar pun menghasilkan hasil
+ * sama salahnya). Karena itu gate ini memverifikasi hal yang memang
+ * bisa diamati: stride benar sehingga elemen sebelahnya tidak tertimpa,
+ * dan kata rendah elemen wide berisi nilai yang benar. Kebenaran kata
+ * `hi`_write sendiri dijamin jalur tulis yang sama dengan gate
+ * `tupel_wide` (yang memang memanggilnya).
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ */
+
+/* Helper: kembalikan kata rendah elemen ke-`ke` dari tupel beranotasi
+ * (bentuk yang dulu harus "aman", kini eksplisit maupun polos). */
+fs tlt_depan() := b64 {
+    t: (b128, b64) = (100, 7)
+    v: b64 = t.0
+    kembalikan v
+}
+
+fs tlt_belakang() := b64 {
+    t: (b64, b128) = (7, 200)
+    v: b64 = t.1
+    kembalikan v
+}
+
+fs tlt_dua_wide() := b64 {
+    t: (b128, b64, b128) = (11, 22, 33)
+    tengah: b64 = t.1
+    kembalikan tengah
+}
+
+fs tlt_kontrol_skalar() := b64 {
+    t: (b64, b64) = (10, 32)
+    v: b64 = t.1
+    kembalikan v
+}
+
+fs utama() := b64 {
+    /* 1. wide di indeks 0, literal polos — inti gap ini. */
+    jika tlt_depan() != 100 {
+        stdio::cetak("wide-depan salah\n")
+        kembalikan 1
+    }
+
+    /* 2. wide di indeks 1, literal polos — kasus yang paling merusak:
+     *    tanpa fix, elemen ini menimpa kata `hi` milik indeks 0 dan
+     *    pembacaan `.1` mengambil kata yang salah. */
+    jika tlt_belakang() != 200 {
+        stdio::cetak("wide-belakang salah\n")
+        kembalikan 2
+    }
+
+    /* 3. dua wide mengapit skalar — skalar di antaranya harus tetap utuh; ini
+     *    yang paling sensitif terhadap stride. */
+    jika tlt_dua_wide() != 22 {
+        stdio::cetak("dua-wide salah\n")
+        kembalikan 3
+    }
+
+    /* 4. kontrol — tupel semua skalar tetap benar (regresi layout lama). */
+    jika tlt_kontrol_skalar() != 32 {
+        stdio::cetak("kontrol salah\n")
+        kembalikan 4
+    }
+
+    /* 5. bentuk eksplisit harus menghasilkan nilai yang SAMA dengan polos —
+     *    memastikan fix tidak mengubah jalur yang sudah benar. */
+    eksplisit: (b128, b64) = (100 sebagai b128, 7)
+    polos: (b128, b64) = (100, 7)
+    jika eksplisit.1 != polos.1 {
+        stdio::cetak("eksplisit/polos berbeda pada .1\n")
+        kembalikan 5
+    }
+    jika eksplisit.0 != polos.0 {
+        stdio::cetak("eksplisit/polos berbeda pada .0\n")
+        kembalikan 6
+    }
+
+    /* 6. tupel tanpa anotasi eksplisit tetap jalan — jalur cadangan
+     *    (tipe argumen) tak boleh rusak. */
+    zwei: (b64, b64, b64) = (4, 5, 6)
+    zul: b64 = zwei.2
+    jika zul != 6 {
+        stdio::cetak("tupel skalar tiga salah\n")
+        kembalikan 7
+    }
+
+    stdio::cetak("tupel literal tipe: ok\n")
+    kembalikan 0
+}

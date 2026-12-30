@@ -1,0 +1,1370 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pengurai, pembangun, dan serialisasi dokumen JSON. */
+
+
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdperpus"
+butuh "std/stddaftar"
+butuh "std/stdpeta"
+butuh "std/stdberkas"
+butuh "std/stdformat"
+butuh "std/stdio"
+
+
+kekal JSON_NIL:   b64 = 0
+kekal JSON_BENSAL:b64 = 1
+kekal JSON_ANGKA: b64 = 2
+kekal JSON_TEKS:  b64 = 3
+kekal JSON_LARIK: b64 = 4
+kekal JSON_OBJEK: b64 = 5
+
+
+rahasia kekal _JSON_UKURAN_NODE: b64 = 40
+
+
+struktur Json {
+    jenis:      b64,
+    angka:      a64,
+    teks:       rangkaian,
+    anak:       <stddaftar::Daftar>,
+    anggota:    <stdpeta::Peta>
+}
+
+
+rahasia fs json_node_baru(jenis: b64) := <Json> {
+
+    j: <Json> = stdmemori::ec_alokasi(_JSON_UKURAN_NODE) sebagai <Json>
+    jika j == (nihil sebagai <Json>) {
+        kembalikan nihil sebagai <Json>
+    }
+
+    riskan {
+        (*j).jenis = jenis
+        (*j).angka = 0.0
+        (*j).teks = ""
+        (*j).anak = nihil sebagai <stddaftar::Daftar>
+        (*j).anggota = nihil sebagai <stdpeta::Peta>
+    }
+
+    kembalikan j
+}
+
+
+fs json_nil() := <Json> {
+
+    kembalikan json_node_baru(JSON_NIL)
+}
+
+
+fs json_bensal(b: bensal) := <Json> {
+    j: <Json> = json_node_baru(JSON_BENSAL)
+    riskan {
+        jika j != (nihil sebagai <Json>) && b {
+            (*j).angka = 1.0
+        }
+    }
+
+    kembalikan j
+}
+
+
+fs json_angka(a: a64) := <Json> {
+    j: <Json> = json_node_baru(JSON_ANGKA)
+    riskan {
+        jika j != (nihil sebagai <Json>) {
+            (*j).angka = a
+        }
+    }
+
+    kembalikan j
+}
+
+
+fs json_teks(s: rangkaian) := <Json> {
+    j: <Json> = json_node_baru(JSON_TEKS)
+    riskan {
+        jika j != (nihil sebagai <Json>) {
+            (*j).teks = stdrangkaian::salin_rangkaian(s)
+        }
+    }
+
+    kembalikan j
+}
+
+
+fs json_larik_baru() := <Json> {
+    j: <Json> = json_node_baru(JSON_LARIK)
+    jika j == (nihil sebagai <Json>) {
+        kembalikan nihil sebagai <Json>
+    }
+    riskan {
+        (*j).anak = stddaftar::daftar_baru(8)
+    }
+    jika (*j).anak == (nihil sebagai <stddaftar::Daftar>) {
+        json_lepas(j)
+        kembalikan nihil sebagai <Json>
+    }
+
+    kembalikan j
+}
+
+
+fs json_objek_baru() := <Json> {
+    j: <Json> = json_node_baru(JSON_OBJEK)
+    jika j == (nihil sebagai <Json>) {
+        kembalikan nihil sebagai <Json>
+    }
+    riskan {
+        (*j).anggota = stdpeta::peta_baru(8)
+    }
+    jika (*j).anggota == (nihil sebagai <stdpeta::Peta>) {
+        json_lepas(j)
+        kembalikan nihil sebagai <Json>
+    }
+
+    kembalikan j
+}
+
+
+fs json_ambil_angka(j: <Json>) := a64 {
+    jika j == (nihil sebagai <Json>) {
+        kembalikan 0.0
+    }
+    jika (*j).jenis != JSON_ANGKA {
+        kembalikan 0.0
+    }
+
+    kembalikan (*j).angka
+}
+
+
+fs json_ambil_bensal(j: <Json>) := bensal {
+    jika j == (nihil sebagai <Json>) {
+        kembalikan salah
+    }
+
+    kembalikan ((*j).jenis == JSON_BENSAL) && ((*j).angka != 0.0)
+}
+
+
+fs json_ambil_teks(j: <Json>) := rangkaian {
+    jika j == (nihil sebagai <Json>) {
+        kembalikan ""
+    }
+    jika (*j).jenis != JSON_TEKS {
+        kembalikan ""
+    }
+
+    kembalikan (*j).teks
+}
+
+
+fs json_ambil_larik(j: <Json>) := <stddaftar::Daftar> {
+    jika j == (nihil sebagai <Json>) || (*j).jenis != JSON_LARIK {
+        kembalikan nihil sebagai <stddaftar::Daftar>
+    }
+
+    kembalikan (*j).anak
+}
+
+
+fs json_ambil_objek(j: <Json>) := <stdpeta::Peta> {
+    jika j == (nihil sebagai <Json>) || (*j).jenis != JSON_OBJEK {
+        kembalikan nihil sebagai <stdpeta::Peta>
+    }
+
+    kembalikan (*j).anggota
+}
+
+
+fs json_tambah(node_larik: <Json>, anak: <Json>) := b8 {
+    jika node_larik == (nihil sebagai <Json>) || anak == (nihil sebagai <Json>) {
+        kembalikan 0 sebagai b8
+    }
+    jika (*node_larik).jenis != JSON_LARIK {
+        kembalikan 0 sebagai b8
+    }
+
+    kembalikan stddaftar::daftar_tambah((*node_larik).anak, anak sebagai b64)
+}
+
+
+fs json_sisip(node_objek: <Json>, kunci: rangkaian, anak: <Json>) := b8 {
+    jika node_objek == (nihil sebagai <Json>) || anak == (nihil sebagai <Json>) {
+        kembalikan 0 sebagai b8
+    }
+    jika (*node_objek).jenis != JSON_OBJEK {
+        kembalikan 0 sebagai b8
+    }
+
+
+    salinan_kunci: rangkaian = stdrangkaian::salin_rangkaian(kunci)
+    rc: b8 = stdpeta::peta_sisip((*node_objek).anggota, salinan_kunci, anak sebagai b64)
+    jika rc != (1 sebagai b8) {
+        stdmemori::arc_bebaskan(salinan_kunci sebagai <b8>)
+    }
+
+    kembalikan rc
+}
+
+
+rahasia struktur _JsonP {
+    src:        <b8>,
+    panjang:    b64,
+    pos:        b64,
+    gagal:      bensal
+}
+
+
+rahasia kekal _JSON_UKURAN_PARSER: b64 = 32
+
+
+rahasia fs _jp_byte(p: <_JsonP>) := b8 {
+
+    jika (*p).pos >= (*p).panjang {
+        kembalikan 0 sebagai b8
+    }
+
+    riskan {
+        kembalikan *((*p).src + (*p).pos)
+    }
+}
+
+
+rahasia fs _jp_lewati_spasi(p: <_JsonP>) := kosong {
+    riskan {
+        selagi (*p).pos < (*p).panjang {
+            c: b8 = *((*p).src + (*p).pos)
+
+            jika c == (32 sebagai b8) || c == (9 sebagai b8) || c == (10 sebagai b8) || c == (13 sebagai b8) {
+                (*p).pos = (*p).pos + 1
+            } lainnya {
+                hentikan
+            }
+        }
+    }
+}
+
+
+rahasia fs _jp_harap(p: <_JsonP>, c: b8) := bensal {
+    _jp_lewati_spasi(p)
+    jika _jp_byte(p) != c {
+        (*p).gagal = benar
+
+        kembalikan salah
+    }
+    (*p).pos = (*p).pos + 1
+
+    kembalikan benar
+}
+
+
+rahasia fs _jp_kata(p: <_JsonP>, s: rangkaian) := bensal {
+    _jp_lewati_spasi(p)
+    n: b64 = s.panjang()
+    jika ((*p).pos + n) > (*p).panjang {
+        (*p).gagal = benar
+
+        kembalikan salah
+    }
+
+    riskan {
+        i: b64 = 0
+        selagi i < n {
+            jika *(((*p).src + (*p).pos + i)) != (s[i] sebagai b8) {
+                (*p).gagal = benar
+
+                kembalikan salah
+            }
+            i = i + 1
+        }
+    }
+    (*p).pos = (*p).pos + n
+
+    kembalikan benar
+}
+
+
+rahasia fs _utf8_tulis(dst: <b8>, cp: b64, w: <b64>) := kosong {
+    riskan {
+        jika cp < 0x80 {
+            *(dst + (*w)) = cp sebagai b8
+            *w = (*w) + 1
+        } lain jika cp < 0x800 {
+            *(dst + (*w)) = (0xC0 | (cp >> 6)) sebagai b8
+            *(dst + (*w) + 1) = (0x80 | (cp & 0x3F)) sebagai b8
+            *w = (*w) + 2
+        } lain jika cp < 0x10000 {
+            *(dst + (*w)) = (0xE0 | (cp >> 12)) sebagai b8
+            *(dst + (*w) + 1) = (0x80 | ((cp >> 6) & 0x3F)) sebagai b8
+            *(dst + (*w) + 2) = (0x80 | (cp & 0x3F)) sebagai b8
+            *w = (*w) + 3
+        } lainnya {
+            *(dst + (*w)) = (0xF0 | (cp >> 18)) sebagai b8
+            *(dst + (*w) + 1) = (0x80 | ((cp >> 12) & 0x3F)) sebagai b8
+            *(dst + (*w) + 2) = (0x80 | ((cp >> 6) & 0x3F)) sebagai b8
+            *(dst + (*w) + 3) = (0x80 | (cp & 0x3F)) sebagai b8
+            *w = (*w) + 4
+        }
+    }
+}
+
+
+rahasia fs _hex4_at(src: <b8>, idx: <b64>) := b64 {
+    v: b64 = 0
+    riskan {
+        i: b64 = 0
+        selagi i < 4 {
+            c: karakter = (*(src + (*idx))) sebagai karakter
+            d: b64 = stdperpus::digit_nilai(c)
+            jika d < 0 || d > 15 {
+                kembalikan -1
+            }
+            v = (v << 4) | d
+            *idx = (*idx) + 1
+            i = i + 1
+        }
+    }
+
+    kembalikan v
+}
+
+
+rahasia fs _jp_hex4(p: <_JsonP>) := b64 {
+    v: b64 = 0
+    i: b64 = 0
+    selagi i < 4 {
+        c: karakter = (_jp_byte(p)) sebagai karakter
+        d: b64 = stdperpus::digit_nilai(c)
+        jika d < 0 || d > 15 {
+            (*p).gagal = benar
+
+            kembalikan -1
+        }
+        v = (v << 4) | d
+        (*p).pos = (*p).pos + 1
+        i = i + 1
+    }
+
+    kembalikan v
+}
+
+
+rahasia fs _jp_string(p: <_JsonP>) := rangkaian {
+    jika !_jp_harap(p, 34 sebagai b8) {
+        kembalikan ""
+    }
+
+
+    awal: b64 = (*p).pos
+    perkiraan: b64 = 0
+    selesai: bensal = salah
+    riskan {
+        selagi (*p).pos < (*p).panjang && !selesai {
+            c: b8 = *((*p).src + (*p).pos)
+            jika c == (34 sebagai b8) {
+                selesai = benar
+                hentikan
+            }
+            jika c == (92 sebagai b8) {
+                (*p).pos = (*p).pos + 1
+                jika (*p).pos >= (*p).panjang {
+                    (*p).gagal = benar
+                    hentikan
+                }
+                e: b8 = *((*p).src + (*p).pos)
+                jika e == (117 sebagai b8) {
+                    (*p).pos = (*p).pos + 1
+                    cp: b64 = _jp_hex4(p)
+                    jika (*p).gagal {
+                        hentikan
+                    }
+                    perkiraan = perkiraan + 4
+                    jika cp >= 0xD800 && cp <= 0xDBFF {
+                        c2: b8 = *((*p).src + (*p).pos)
+                        c3: b8 = *((*p).src + (*p).pos + 1)
+                        jika c2 == (92 sebagai b8) && c3 == (117 sebagai b8) {
+                            (*p).pos = (*p).pos + 2
+                            lo: b64 = _jp_hex4(p)
+                            jika (*p).gagal {
+                                hentikan
+                            }
+                            jika lo >= 0xDC00 && lo <= 0xDFFF {
+                                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00)
+                            }
+                        }
+                        perkiraan = perkiraan + 6
+                    }
+
+                } lainnya {
+                    perkiraan = perkiraan + 1
+                    (*p).pos = (*p).pos + 1
+                }
+            } lainnya {
+                perkiraan = perkiraan + 1
+                (*p).pos = (*p).pos + 1
+            }
+        }
+    }
+
+    jika !selesai || (*p).gagal {
+        (*p).gagal = benar
+
+        kembalikan ""
+    }
+
+    dst: <b8> = stdmemori::arc_alokasi(perkiraan + 1)
+    jika dst == (nihil sebagai <b8>) {
+        (*p).gagal = benar
+
+        kembalikan ""
+    }
+
+
+    w: b64 = 0
+    i2: b64 = awal
+    beres: bensal = salah
+    riskan {
+        selagi i2 < (*p).panjang && !beres {
+            c: b8 = *((*p).src + i2)
+            jika c == (34 sebagai b8) {
+                beres = benar
+                hentikan
+            }
+            jika c == (92 sebagai b8) {
+                e: b8 = *((*p).src + i2 + 1)
+                singkap e {
+                    ketika (110 sebagai b8) {
+                        *(dst + w) = 10 sebagai b8
+                        w = w + 1
+                        i2 = i2 + 2
+                    }
+                    ketika (116 sebagai b8) {
+                        *(dst + w) = 9 sebagai b8
+                        w = w + 1
+                        i2 = i2 + 2
+                    }
+                    ketika (114 sebagai b8) {
+                        *(dst + w) = 13 sebagai b8
+                        w = w + 1
+                        i2 = i2 + 2
+                    }
+                    ketika (98 sebagai b8) {
+                        *(dst + w) = 8 sebagai b8
+                        w = w + 1
+                        i2 = i2 + 2
+                    }
+                    ketika (102 sebagai b8) {
+                        *(dst + w) = 12 sebagai b8
+                        w = w + 1
+                        i2 = i2 + 2
+                    }
+                    ketika (117 sebagai b8) {
+                        i2 = i2 + 2
+                        idx_lokal: b64 = i2
+                        cp: b64 = _hex4_at((*p).src, &idx_lokal)
+                        jika cp < 0 {
+                            (*p).gagal = benar
+                            stdmemori::arc_bebaskan(dst)
+                            kembalikan ""
+                        }
+                        i2 = idx_lokal
+
+
+                        jika cp >= 0xD800 && cp <= 0xDBFF {
+                            c2: b8 = *((*p).src + i2)
+                            c3: b8 = *((*p).src + i2 + 1)
+                            jika c2 == (92 sebagai b8) && c3 == (117 sebagai b8) {
+                                idx_lo2: b64 = i2 + 2
+                                lo: b64 = _hex4_at((*p).src, &idx_lo2)
+                                jika lo >= 0xDC00 && lo <= 0xDFFF {
+                                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00)
+                                    i2 = idx_lo2
+                                }
+                            }
+                        }
+                        _utf8_tulis(dst, cp, &w)
+                    }
+                    lainnya {
+
+                        *(dst + w) = e
+                        w = w + 1
+                        i2 = i2 + 2
+                    }
+                }
+            } lainnya {
+                *(dst + w) = c
+                w = w + 1
+                i2 = i2 + 1
+            }
+        }
+    }
+
+    jika !beres || (*p).gagal {
+        (*p).gagal = benar
+        riskan {
+            stdmemori::arc_bebaskan(dst)
+        }
+        kembalikan ""
+    }
+
+
+    (*p).pos = i2 + 1
+    dst[w] = 0 sebagai b8
+
+    kembalikan dst sebagai rangkaian
+}
+
+
+rahasia fs _jp_angka(p: <_JsonP>) := a64 {
+    hasil: a64 = 0.0
+    tanda: a64 = 1.0
+
+    riskan {
+        jika *((*p).src + (*p).pos) == (45 sebagai b8) {
+            tanda = 0.-1.0
+            (*p).pos = (*p).pos + 1
+        }
+
+        ada_digit: bensal = salah
+        selagi (*p).pos < (*p).panjang {
+            c: karakter = ((*((*p).src + (*p).pos))) sebagai karakter
+            jika c < '0' || c > '9' {
+                hentikan
+            }
+            hasil = (hasil * 10.0) + ((stdperpus::digit_nilai(c)) sebagai a64)
+            ada_digit = benar
+            (*p).pos = (*p).pos + 1
+        }
+        jika !ada_digit {
+            (*p).gagal = benar
+            kembalikan 0.0
+        }
+
+
+        jika *((*p).src + (*p).pos) == (46 sebagai b8) {
+            (*p).pos = (*p).pos + 1
+            skala: a64 = 1.0
+            ada_pecahan: bensal = salah
+            selagi (*p).pos < (*p).panjang {
+                c2: karakter = ((*((*p).src + (*p).pos))) sebagai karakter
+                jika c2 < '0' || c2 > '9' {
+                    hentikan
+                }
+                hasil = (hasil * 10.0) + ((stdperpus::digit_nilai(c2)) sebagai a64)
+                skala = skala * 10.0
+                ada_pecahan = benar
+                (*p).pos = (*p).pos + 1
+            }
+            jika !ada_pecahan {
+                (*p).gagal = benar
+                kembalikan 0.0
+            }
+            hasil = hasil / skala
+        }
+
+
+        c_e: b8 = *((*p).src + (*p).pos)
+        jika c_e == (101 sebagai b8) || c_e == (69 sebagai b8) {
+            (*p).pos = (*p).pos + 1
+            tanda_e: b64 = 1
+            cs: b8 = *((*p).src + (*p).pos)
+            jika cs == (43 sebagai b8) || cs == (45 sebagai b8) {
+                jika cs == (45 sebagai b8) {
+                    tanda_e = -1
+                }
+                (*p).pos = (*p).pos + 1
+            }
+            e_val: b64 = 0
+            ada_e: bensal = salah
+            selagi (*p).pos < (*p).panjang {
+                c3: karakter = ((*((*p).src + (*p).pos))) sebagai karakter
+                jika c3 < '0' || c3 > '9' {
+                    hentikan
+                }
+                e_val = (e_val * 10) + stdperpus::digit_nilai(c3)
+                jika e_val > 4096 {
+                    e_val = 4096
+                }
+                ada_e = benar
+                (*p).pos = (*p).pos + 1
+            }
+            jika !ada_e {
+                (*p).gagal = benar
+                kembalikan 0.0
+            }
+
+
+            faktor: a64 = 1.0
+            basis10: a64 = 10.0
+            sisa_e: b64 = e_val
+            selagi sisa_e > 0 {
+                jika sisa_e % 2 == 1 {
+                    faktor = faktor * basis10
+                }
+                basis10 = basis10 * basis10
+                sisa_e = sisa_e / 2
+            }
+            jika tanda_e > 0 {
+                hasil = hasil * faktor
+            } lainnya {
+                hasil = hasil / faktor
+            }
+        }
+    }
+
+    kembalikan hasil * tanda
+}
+
+
+rahasia fs _jp_larik(p: <_JsonP>) := <Json> {
+
+    (*p).pos = (*p).pos + 1
+
+    node: <Json> = json_larik_baru()
+    jika node == (nihil sebagai <Json>) {
+        (*p).gagal = benar
+        kembalikan nihil sebagai <Json>
+    }
+
+    _jp_lewati_spasi(p)
+    jika _jp_byte(p) == (93 sebagai b8) {
+        (*p).pos = (*p).pos + 1
+        kembalikan node
+    }
+
+    ulangi {
+        anak: <Json> = _jp_nilai(p)
+        jika (*p).gagal || anak == (nihil sebagai <Json>) {
+            json_lepas(node)
+            kembalikan nihil sebagai <Json>
+        }
+        stddaftar::daftar_tambah((*node).anak, anak sebagai b64)
+
+        _jp_lewati_spasi(p)
+        c: b8 = _jp_byte(p)
+        jika c == (44 sebagai b8) {
+            (*p).pos = (*p).pos + 1
+            _jp_lewati_spasi(p)
+
+            jika _jp_byte(p) == (93 sebagai b8) {
+                (*p).gagal = benar
+                json_lepas(node)
+                kembalikan nihil sebagai <Json>
+            }
+        } lainnya {
+            jika !_jp_harap(p, 93 sebagai b8) {
+                json_lepas(node)
+                kembalikan nihil sebagai <Json>
+            }
+            hentikan
+        }
+    }
+
+    kembalikan node
+}
+
+
+rahasia fs _jp_objek(p: <_JsonP>) := <Json> {
+
+    (*p).pos = (*p).pos + 1
+
+    node: <Json> = json_objek_baru()
+    jika node == (nihil sebagai <Json>) {
+        (*p).gagal = benar
+        kembalikan nihil sebagai <Json>
+    }
+
+    _jp_lewati_spasi(p)
+    jika _jp_byte(p) == (125 sebagai b8) {
+        (*p).pos = (*p).pos + 1
+        kembalikan node
+    }
+
+    ulangi {
+        kunci: rangkaian = _jp_string(p)
+        jika (*p).gagal {
+            json_lepas(node)
+            kembalikan nihil sebagai <Json>
+        }
+
+        jika !_jp_harap(p, 58 sebagai b8) {
+            stdmemori::arc_bebaskan(kunci sebagai <b8>)
+            json_lepas(node)
+            kembalikan nihil sebagai <Json>
+        }
+
+        anak: <Json> = _jp_nilai(p)
+        jika (*p).gagal || anak == (nihil sebagai <Json>) {
+            stdmemori::arc_bebaskan(kunci sebagai <b8>)
+            json_lepas(node)
+            kembalikan nihil sebagai <Json>
+        }
+
+        stdpeta::peta_sisip((*node).anggota, kunci, anak sebagai b64)
+
+
+        _jp_lewati_spasi(p)
+        c: b8 = _jp_byte(p)
+        jika c == (44 sebagai b8) {
+            (*p).pos = (*p).pos + 1
+        } lainnya {
+            jika !_jp_harap(p, 125 sebagai b8) {
+                json_lepas(node)
+                kembalikan nihil sebagai <Json>
+            }
+            hentikan
+        }
+    }
+
+    kembalikan node
+}
+
+
+rahasia fs _jp_nilai(p: <_JsonP>) := <Json> {
+    _jp_lewati_spasi(p)
+
+    c: b8 = _jp_byte(p)
+    jika c == (123 sebagai b8) {
+        kembalikan _jp_objek(p)
+    }
+    jika c == (91 sebagai b8) {
+        kembalikan _jp_larik(p)
+    }
+    jika c == (34 sebagai b8) {
+        s: rangkaian = _jp_string(p)
+        jika (*p).gagal {
+            kembalikan nihil sebagai <Json>
+        }
+
+        node: <Json> = json_teks(s)
+
+        stdmemori::arc_bebaskan(s sebagai <b8>)
+        jika node == (nihil sebagai <Json>) {
+            (*p).gagal = benar
+
+            kembalikan nihil sebagai <Json>
+        }
+
+        kembalikan node
+    }
+    jika c == (116 sebagai b8) {
+        jika _jp_kata(p, "true") {
+            kembalikan json_bensal(benar)
+        }
+
+        kembalikan nihil sebagai <Json>
+    }
+    jika c == (102 sebagai b8) {
+        jika _jp_kata(p, "false") {
+            kembalikan json_bensal(salah)
+        }
+
+        kembalikan nihil sebagai <Json>
+    }
+    jika c == (110 sebagai b8) {
+        jika _jp_kata(p, "null") {
+            kembalikan json_nil()
+        }
+
+        kembalikan nihil sebagai <Json>
+    }
+
+
+    a: a64 = _jp_angka(p)
+    jika (*p).gagal {
+        kembalikan nihil sebagai <Json>
+    }
+
+    kembalikan json_angka(a)
+}
+
+
+fs json_parse(teks: rangkaian) := <Json> {
+    panjang: b64 = teks.panjang()
+    jika panjang == 0 {
+        kembalikan nihil sebagai <Json>
+    }
+
+    st: _JsonP
+    riskan {
+        st.src = teks sebagai <b8>
+        st.panjang = panjang
+        st.pos = 0
+        st.gagal = salah
+    }
+
+    j: <Json> = _jp_nilai((&st) sebagai <_JsonP>)
+    jika st.gagal || j == (nihil sebagai <Json>) {
+        jika j != (nihil sebagai <Json>) {
+            json_lepas(j)
+        }
+
+        kembalikan nihil sebagai <Json>
+    }
+
+
+    _jp_lewati_spasi((&st) sebagai <_JsonP>)
+    jika st.pos != st.panjang {
+        json_lepas(j)
+
+        kembalikan nihil sebagai <Json>
+    }
+
+    kembalikan j
+}
+
+
+fs Json_lepas(j: <Json>) := kosong {
+    json_lepas(j)
+}
+
+
+fs json_lepas(j: <Json>) := kosong {
+    jika j == (nihil sebagai <Json>) {
+        kembalikan
+    }
+
+    riskan {
+        jika (*j).jenis == JSON_TEKS && (*j).teks != "" {
+            stdmemori::arc_bebaskan((*j).teks sebagai <b8>)
+        }
+
+        jika (*j).jenis == JSON_LARIK && (*j).anak != (nihil sebagai <stddaftar::Daftar>) {
+            i: b64 = 0
+            selagi i < stddaftar::daftar_jumlah((*j).anak) {
+                anak: b64 = 0
+                jika stddaftar::daftar_ambil((*j).anak, i, &anak) == (1 sebagai b8) {
+                    json_lepas(anak sebagai <Json>)
+                }
+                i = i + 1
+            }
+            stddaftar::daftar_lepas((*j).anak)
+        }
+
+        jika (*j).jenis == JSON_OBJEK && (*j).anggota != (nihil sebagai <stdpeta::Peta>) {
+            cur: b64 = stdpeta::peta_iter_mulai((*j).anggota)
+            kunci: rangkaian = ""
+            kotak: b64 = 0
+            selagi (stdpeta::peta_iter_lanjut((*j).anggota, &cur, &kunci, &kotak)) == (1 sebagai b8) {
+                json_lepas(kotak sebagai <Json>)
+                jika kunci != "" {
+                    stdmemori::arc_bebaskan(kunci sebagai <b8>)
+                }
+            }
+            stdpeta::peta_bebaskan((*j).anggota)
+        }
+
+        stdmemori::ec_bebaskan(j sebagai <b8>)
+    }
+}
+
+
+fs Json_klon(s: <Json>) := <Json> {
+    jika s == (nihil sebagai <Json>) {
+        kembalikan nihil sebagai <Json>
+    }
+    riskan {
+        d: <Json> = stdmemori::ec_alokasi(_JSON_UKURAN_NODE) sebagai <Json>
+        jika d == (nihil sebagai <Json>) {
+            kembalikan nihil sebagai <Json>
+        }
+        (*d).jenis = (*s).jenis
+        (*d).angka = (*s).angka
+        (*d).teks = ""
+        (*d).anak = nihil sebagai <stddaftar::Daftar>
+        (*d).anggota = nihil sebagai <stdpeta::Peta>
+        jika (*s).jenis == JSON_TEKS && (*s).teks != "" {
+            ks: rangkaian = (*s).teks
+            pj: b64 = ks.panjang()
+            nb: <b8> = stdmemori::arc_alokasi(pj + 1)
+            jika nb == (nihil sebagai <b8>) {
+                stdmemori::ec_bebaskan(d sebagai <b8>)
+                kembalikan nihil sebagai <Json>
+            }
+            stdmemori::salin_memori(nb, ks sebagai <b8>, pj)
+            *(nb + pj) = 0 sebagai b8
+            (*d).teks = nb sebagai rangkaian
+        }
+        jika (*s).jenis == JSON_LARIK && (*s).anak != (nihil sebagai <stddaftar::Daftar>) {
+            nd: <stddaftar::Daftar> = stddaftar::daftar_baru(stddaftar::daftar_jumlah((*s).anak))
+            jika nd == (nihil sebagai <stddaftar::Daftar>) {
+                stdmemori::ec_bebaskan(d sebagai <b8>)
+                kembalikan nihil sebagai <Json>
+            }
+            i: b64 = 0
+            n: b64 = stddaftar::daftar_jumlah((*s).anak)
+            gagal: b64 = 0
+            selagi i < n && gagal == 0 {
+                c: b64 = 0
+                stddaftar::daftar_ambil((*s).anak, i, &c)
+                nc: <Json> = Json_klon(c sebagai <Json>)
+                jika nc == (nihil sebagai <Json>) {
+                    gagal = 1
+                } lainnya {
+                    jika stddaftar::daftar_tambah(nd, nc sebagai b64) != (1 sebagai b8) {
+                        json_lepas(nc)
+                        gagal = 1
+                    }
+                }
+                i = i + 1
+            }
+            jika gagal != 0 {
+                k: b64 = 0
+                m: b64 = stddaftar::daftar_jumlah(nd)
+                selagi k < m {
+                    cc: b64 = 0
+                    stddaftar::daftar_ambil(nd, k, &cc)
+                    json_lepas(cc sebagai <Json>)
+                    k = k + 1
+                }
+                stddaftar::daftar_lepas(nd)
+                stdmemori::ec_bebaskan(d sebagai <b8>)
+                kembalikan nihil sebagai <Json>
+            }
+            (*d).anak = nd
+        }
+        jika (*s).jenis == JSON_OBJEK && (*s).anggota != (nihil sebagai <stdpeta::Peta>) {
+            np: <stdpeta::Peta> = stdpeta::peta_baru(stdpeta::peta_jumlah((*s).anggota))
+            jika np == (nihil sebagai <stdpeta::Peta>) {
+                stdmemori::ec_bebaskan(d sebagai <b8>)
+                kembalikan nihil sebagai <Json>
+            }
+            cur: b64 = stdpeta::peta_iter_mulai((*s).anggota)
+            kunci: rangkaian = ""
+            kotak: b64 = 0
+            gagal2: b64 = 0
+            selagi (stdpeta::peta_iter_lanjut((*s).anggota, &cur, &kunci, &kotak)) == (1 sebagai b8) && gagal2 == 0 {
+                nc2: <Json> = Json_klon(kotak sebagai <Json>)
+                jika nc2 == (nihil sebagai <Json>) {
+                    gagal2 = 1
+                } lainnya {
+                    ks2: rangkaian = stdrangkaian::salin_rangkaian(kunci)
+                    jika (ks2 == "" && kunci != "") || stdpeta::peta_sisip(np, ks2, nc2 sebagai b64) != (1 sebagai b8) {
+                        jika ks2 != "" {
+                            stdmemori::arc_bebaskan(ks2 sebagai <b8>)
+                        }
+                        json_lepas(nc2)
+                        gagal2 = 1
+                    }
+                }
+            }
+            jika gagal2 != 0 {
+                cur2: b64 = stdpeta::peta_iter_mulai(np)
+                kunci2: rangkaian = ""
+                kotak2: b64 = 0
+                selagi (stdpeta::peta_iter_lanjut(np, &cur2, &kunci2, &kotak2)) == (1 sebagai b8) {
+                    json_lepas(kotak2 sebagai <Json>)
+                    jika kunci2 != "" {
+                        stdmemori::arc_bebaskan(kunci2 sebagai <b8>)
+                    }
+                }
+                stdpeta::peta_bebaskan(np)
+                stdmemori::ec_bebaskan(d sebagai <b8>)
+                kembalikan nihil sebagai <Json>
+            }
+            (*d).anggota = np
+        }
+        kembalikan d
+    }
+    kembalikan nihil sebagai <Json>
+}
+
+
+rahasia fs _json_escape_pembangun(s: rangkaian, pb: <stdformat::Pembangun>) := kosong {
+    stdformat::pembangun_tambah_b8(pb, 34 sebagai b8)
+    n: b64 = s.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: b8 = (s[i]) sebagai b8
+        singkap c {
+            ketika (34 sebagai b8) {
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 34 sebagai b8)
+            }
+            ketika (92 sebagai b8) {
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+            }
+            ketika (10 sebagai b8) {
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 110 sebagai b8)
+            }
+            ketika (13 sebagai b8) {
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 114 sebagai b8)
+            }
+            ketika (9 sebagai b8) {
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 116 sebagai b8)
+            }
+            ketika (8 sebagai b8) {
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 98 sebagai b8)
+            }
+            ketika (12 sebagai b8) {
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 102 sebagai b8)
+            }
+            ketika 0..31 {
+
+                stdformat::pembangun_tambah_b8(pb, 92 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 117 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 48 sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, 48 sebagai b8)
+                hi: b64 = ((c sebagai b64) >> 4) & 15
+                lo: b64 = (c sebagai b64) & 15
+                stdformat::pembangun_tambah_b8(pb, (jika hi < 10 { 48 + hi } lainnya { 87 + hi }) sebagai b8)
+                stdformat::pembangun_tambah_b8(pb, (jika lo < 10 { 48 + lo } lainnya { 87 + lo }) sebagai b8)
+            }
+            lainnya {
+                stdformat::pembangun_tambah_b8(pb, c)
+            }
+        }
+        i = i + 1
+    }
+    stdformat::pembangun_tambah_b8(pb, 34 sebagai b8)
+}
+
+
+rahasia fs _json_escape(s: rangkaian) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(s.panjang() + 8)
+    _json_escape_pembangun(s, &pb)
+    kembalikan stdformat::pembangun_ke_rangkaian(&pb)
+}
+
+
+rahasia fs _json_tulis_angka_a64(pb: <stdformat::Pembangun>, val: a64) := kosong {
+    jika val != val {
+        stdformat::pembangun_tambah_rangkaian(pb, "null")
+        kembalikan
+    }
+    jika (val * 2.0) == val && val != 0.0 {
+        stdformat::pembangun_tambah_rangkaian(pb, "null")
+        kembalikan
+    }
+    v: a64 = val
+    jika v < 0.0 {
+        stdformat::pembangun_tambah_b8(pb, 45 sebagai b8)
+        v = 0.-v
+    }
+    ipart: b64 = v sebagai b64
+    stdformat::pembangun_tambah_b64(pb, ipart)
+    stdformat::pembangun_tambah_b8(pb, 46 sebagai b8)
+    frac: a64 = v - (ipart sebagai a64)
+    jika frac == 0.0 {
+        stdformat::pembangun_tambah_b8(pb, 48 sebagai b8)
+        kembalikan
+    }
+    fi: b64 = 0
+    buffer_digit: [b8 :> 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    n_digit: b64 = 0
+    selagi fi < 6 {
+        frac = frac * 10.0
+        digit: b64 = frac sebagai b64
+        jika digit > 9 {
+            digit = 9
+        }
+        buffer_digit[n_digit] = (48 + digit) sebagai b8
+        n_digit = n_digit + 1
+        frac = frac - (digit sebagai a64)
+        fi = fi + 1
+    }
+    selagi n_digit > 1 && buffer_digit[n_digit - 1] == (48 sebagai b8) {
+        n_digit = n_digit - 1
+    }
+    idx_d: b64 = 0
+    selagi idx_d < n_digit {
+        stdformat::pembangun_tambah_b8(pb, buffer_digit[idx_d])
+        idx_d = idx_d + 1
+    }
+}
+
+
+fs json_tulis(j: <Json>, pb: <stdformat::Pembangun>) := kosong {
+    jika j == (nihil sebagai <Json>) {
+        stdformat::pembangun_tambah_rangkaian(pb, "null")
+        kembalikan
+    }
+
+    jika (*j).jenis == JSON_NIL {
+        stdformat::pembangun_tambah_rangkaian(pb, "null")
+        kembalikan
+    }
+    jika (*j).jenis == JSON_BENSAL {
+        jika (*j).angka != 0.0 {
+            stdformat::pembangun_tambah_rangkaian(pb, "true")
+        } lainnya {
+            stdformat::pembangun_tambah_rangkaian(pb, "false")
+        }
+        kembalikan
+    }
+    jika (*j).jenis == JSON_ANGKA {
+        x: a64 = (*j).angka
+        xi: b64 = x sebagai b64
+        bulat: bensal = ((xi sebagai a64) == x) && (x < 9007199254740992.0) && (x > 0.-9007199254740992.0)
+        jika bulat {
+            stdformat::pembangun_tambah_b64(pb, xi)
+        } lainnya {
+            _json_tulis_angka_a64(pb, x)
+        }
+        kembalikan
+    }
+    jika (*j).jenis == JSON_TEKS {
+        _json_escape_pembangun((*j).teks, pb)
+        kembalikan
+    }
+    jika (*j).jenis == JSON_LARIK {
+        d: <stddaftar::Daftar> = (*j).anak
+        jika d == (nihil sebagai <stddaftar::Daftar>) || stddaftar::daftar_jumlah(d) == 0 {
+            stdformat::pembangun_tambah_rangkaian(pb, "[]")
+            kembalikan
+        }
+
+        stdformat::pembangun_tambah_b8(pb, 91 sebagai b8)
+        i: b64 = 0
+        total_anak: b64 = stddaftar::daftar_jumlah(d)
+        selagi i < total_anak {
+            anak: b64 = 0
+            stddaftar::daftar_ambil(d, i, &anak)
+            jika i > 0 {
+                stdformat::pembangun_tambah_b8(pb, 44 sebagai b8)
+            }
+            json_tulis(anak sebagai <Json>, pb)
+            i = i + 1
+        }
+        stdformat::pembangun_tambah_b8(pb, 93 sebagai b8)
+        kembalikan
+    }
+    jika (*j).jenis == JSON_OBJEK {
+        m: <stdpeta::Peta> = (*j).anggota
+        jika m == (nihil sebagai <stdpeta::Peta>) || stdpeta::peta_jumlah(m) == 0 {
+            stdformat::pembangun_tambah_rangkaian(pb, "{}")
+            kembalikan
+        }
+
+        stdformat::pembangun_tambah_b8(pb, 123 sebagai b8)
+        cur: b64 = stdpeta::peta_iter_mulai(m)
+        kunci: rangkaian = ""
+        kotak: b64 = 0
+        pertama: bensal = benar
+        selagi (stdpeta::peta_iter_lanjut(m, &cur, &kunci, &kotak)) == (1 sebagai b8) {
+            jika !pertama {
+                stdformat::pembangun_tambah_b8(pb, 44 sebagai b8)
+            }
+            pertama = salah
+            _json_escape_pembangun(kunci, pb)
+            stdformat::pembangun_tambah_b8(pb, 58 sebagai b8)
+            json_tulis(kotak sebagai <Json>, pb)
+        }
+        stdformat::pembangun_tambah_b8(pb, 125 sebagai b8)
+        kembalikan
+    }
+}
+
+
+fs json_ke_rangkaian(j: <Json>) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(128)
+    json_tulis(j, &pb)
+    kembalikan stdformat::pembangun_ke_rangkaian(&pb)
+}
+
+
+fs json_ambil_teks_atau(j: <Json>, baku: rangkaian) := rangkaian {
+    jika j == (nihil sebagai <Json>) {
+        kembalikan baku
+    }
+    jika (*j).jenis != JSON_TEKS {
+        kembalikan baku
+    }
+    kembalikan (*j).teks
+}
+
+
+fs json_ambil_angka_atau(j: <Json>, baku: a64) := a64 {
+    jika j == (nihil sebagai <Json>) {
+        kembalikan baku
+    }
+    jika (*j).jenis != JSON_ANGKA {
+        kembalikan baku
+    }
+    kembalikan (*j).angka
+}
+
+
+fs json_ambil_bensal_atau(j: <Json>, baku: bensal) := bensal {
+    jika j == (nihil sebagai <Json>) {
+        kembalikan baku
+    }
+    jika (*j).jenis != JSON_BENSAL {
+        kembalikan baku
+    }
+    jika (*j).angka != 0.0 {
+        kembalikan benar
+    }
+    kembalikan salah
+}
+
+
+rahasia fs _json_objek_anggota(j: <Json>, kunci: rangkaian) := <Json> {
+    jika j == (nihil sebagai <Json>) {
+        kembalikan nihil sebagai <Json>
+    }
+    jika (*j).jenis != JSON_OBJEK {
+        kembalikan nihil sebagai <Json>
+    }
+    m: <stdpeta::Peta> = (*j).anggota
+    jika m == (nihil sebagai <stdpeta::Peta>) {
+        kembalikan nihil sebagai <Json>
+    }
+    slot: [b64 :> 1] = [0]
+    jika stdpeta::peta_ambil(m, kunci, slot) != (1 sebagai b8) {
+        kembalikan nihil sebagai <Json>
+    }
+    kembalikan slot[0] sebagai <Json>
+}
+
+
+fs json_objek_teks(j: <Json>, kunci: rangkaian, baku: rangkaian) := rangkaian {
+    kembalikan json_ambil_teks_atau(_json_objek_anggota(j, kunci), baku)
+}
+
+
+fs json_objek_angka(j: <Json>, kunci: rangkaian, baku: a64) := a64 {
+    kembalikan json_ambil_angka_atau(_json_objek_anggota(j, kunci), baku)
+}
+
+
+fs json_objek_bensal(j: <Json>, kunci: rangkaian, baku: bensal) := bensal {
+    kembalikan json_ambil_bensal_atau(_json_objek_anggota(j, kunci), baku)
+}
+
+
+fs json_muat_berkas(jalur: rangkaian) := <Json> {
+    isi: rangkaian = stdberkas::bacaberkas(jalur)
+    jika isi.panjang() == 0 {
+        kembalikan nihil sebagai <Json>
+    }
+    kembalikan json_parse(isi)
+}
+
+
+fs json_simpan_berkas(j: <Json>, jalur: rangkaian) := b64 {
+    teks: rangkaian = json_ke_rangkaian(j)
+    kembalikan stdberkas::tulisberkas(jalur, teks)
+}
+
+
+rahasia fs _json_tulis_indentasi(pb: <stdformat::Pembangun>, n: b64) := kosong {
+    i: b64 = 0
+    selagi i < n {
+        stdformat::pembangun_tambah_rangkaian(pb, "  ")
+        i = i + 1
+    }
+}
+
+
+fs json_tulis_cantik(j: <Json>, pb: <stdformat::Pembangun>, inden: b64) := kosong {
+    jika j == (nihil sebagai <Json>) {
+        stdformat::pembangun_tambah_rangkaian(pb, "null")
+        kembalikan
+    }
+    jika (*j).jenis == JSON_LARIK {
+        d: <stddaftar::Daftar> = (*j).anak
+        jika d == (nihil sebagai <stddaftar::Daftar>) || stddaftar::daftar_jumlah(d) == 0 {
+            stdformat::pembangun_tambah_rangkaian(pb, "[]")
+            kembalikan
+        }
+
+        stdformat::pembangun_tambah_rangkaian(pb, "[\n")
+        i: b64 = 0
+        total_anak: b64 = stddaftar::daftar_jumlah(d)
+        selagi i < total_anak {
+            anak: b64 = 0
+            stddaftar::daftar_ambil(d, i, &anak)
+            _json_tulis_indentasi(pb, inden + 1)
+            json_tulis_cantik(anak sebagai <Json>, pb, inden + 1)
+            jika i + 1 < total_anak {
+                stdformat::pembangun_tambah_b8(pb, 44 sebagai b8)
+            }
+            stdformat::pembangun_tambah_b8(pb, 10 sebagai b8)
+            i = i + 1
+        }
+        _json_tulis_indentasi(pb, inden)
+        stdformat::pembangun_tambah_b8(pb, 93 sebagai b8)
+        kembalikan
+    }
+    jika (*j).jenis == JSON_OBJEK {
+        m: <stdpeta::Peta> = (*j).anggota
+        jika m == (nihil sebagai <stdpeta::Peta>) || stdpeta::peta_jumlah(m) == 0 {
+            stdformat::pembangun_tambah_rangkaian(pb, "{}")
+            kembalikan
+        }
+
+        stdformat::pembangun_tambah_rangkaian(pb, "{\n")
+        cur: b64 = stdpeta::peta_iter_mulai(m)
+        kunci: rangkaian = ""
+        kotak: b64 = 0
+        pertama: bensal = benar
+        selagi (stdpeta::peta_iter_lanjut(m, &cur, &kunci, &kotak)) == (1 sebagai b8) {
+            jika !pertama {
+                stdformat::pembangun_tambah_rangkaian(pb, ",\n")
+            }
+            pertama = salah
+            _json_tulis_indentasi(pb, inden + 1)
+            _json_escape_pembangun(kunci, pb)
+            stdformat::pembangun_tambah_rangkaian(pb, ": ")
+            json_tulis_cantik(kotak sebagai <Json>, pb, inden + 1)
+            stdformat::pembangun_tambah_b8(pb, 10 sebagai b8)
+        }
+        _json_tulis_indentasi(pb, inden)
+        stdformat::pembangun_tambah_b8(pb, 125 sebagai b8)
+        kembalikan
+    }
+    json_tulis(j, pb)
+}
+
+
+fs json_ke_cantik(j: <Json>, inden: b64) := rangkaian {
+    pb: stdformat::Pembangun = stdformat::buat_pembangun(128)
+    json_tulis_cantik(j, &pb, inden)
+    kembalikan stdformat::pembangun_ke_rangkaian(&pb)
+}
+
+
+fs json_objek_dari_teks(nama: [rangkaian], nilai: [rangkaian], jumlah: b64) := <Json> {
+    j: <Json> = json_objek_baru()
+    i: b64 = 0
+    selagi i < jumlah {
+        json_sisip(j, nama[i], json_teks(nilai[i]))
+        i = i + 1
+    }
+    kembalikan j
+}
+
+
+fs json_arik_dari_teks(nilai: [rangkaian], jumlah: b64) := <Json> {
+    j: <Json> = json_larik_baru()
+    i: b64 = 0
+    selagi i < jumlah {
+        json_tambah(j, json_teks(nilai[i]))
+        i = i + 1
+    }
+    kembalikan j
+}

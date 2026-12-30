@@ -1,0 +1,49 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* erangkaian: perbandingan kesetaraan isi.
+     * CATATAN: bergantung pada s[i] indexing (sementara: pointer-compare bila gagal). */
+     s1: rangkaian = "abc"
+     s2: rangkaian = "abc"
+     s3: rangkaian = "abd"
+     s4: rangkaian = "ab"
+     s5: rangkaian = "abcde"
+
+    /* Kasus sama persis (isi identik, alamat mungkin berbeda) */
+    jika stdrangkaian::erangkaian(s1, s2) == salah { kembalikan 1 }
+    /* Kasus berbeda pada karakter terakhir */
+    jika stdrangkaian::erangkaian(s1, s3) == benar { kembalikan 2 }
+    /* Kasus panjang berbeda (prefix) */
+    jika stdrangkaian::erangkaian(s1, s4) == benar { kembalikan 3 }
+    /* Kasus s1 prefix dari s5 */
+    jika stdrangkaian::erangkaian(s1, s5) == benar { kembalikan 4 }
+    /* Dua string literal sama */
+    jika stdrangkaian::erangkaian("abc", "abc") == salah { kembalikan 5 }
+    /* Dua string literal berbeda */
+    jika stdrangkaian::erangkaian("abc", "xyz") == benar { kembalikan 6 }
+    /* String kosong */
+    jika stdrangkaian::erangkaian("", "") == salah { kembalikan 7 }
+    /* Kosong vs isi */
+    jika stdrangkaian::erangkaian("", "x") == benar { kembalikan 8 }
+    /* Penunjuk nihil vs isi */
+     kosong2: rangkaian = nihil
+    jika stdrangkaian::erangkaian(kosong2, "x") == benar { kembalikan 9 }
+
+    kembalikan 0
+}

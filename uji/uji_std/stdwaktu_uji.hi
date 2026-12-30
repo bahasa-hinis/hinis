@@ -1,0 +1,100 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji stdwaktu: epoch, urai/tanggal_ke_epoch roundtrip, hari dalam minggu,
+ * format & parse ISO, durasi, waktu monotonik. */
+butuh "std/stdwaktu"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    /* epoch sekarang masuk akal (2020..2100) */
+     e: b64 = stdwaktu::waktuepoch()
+    jika e < 1577836800 || e > 4102444800 { kembalikan 1 }
+
+    /* epoch 0 = 1970-01-01 07:00 WIB, Kamis */
+     t0: stdwaktu::Tanggal = stdwaktu::urai_tanggal(0, "wib")
+    jika t0.tahun != 1970 || t0.bulan != 1 || t0.hari != 1 { kembalikan 2 }
+    jika t0.jam != 7 || t0.menit != 0 || t0.detik != 0 { kembalikan 3 }
+    jika stdwaktu::hari_dalam_minggu(0, "utc") != 4 { kembalikan 4 } // Kamis
+    jika !stdrangkaian::erangkaian(stdwaktu::nama_hari(0, "wib"), "Kamis") { kembalikan 5 }
+
+    /* tanggal_ke_epoch inverse */
+    jika stdwaktu::tanggal_ke_epoch(t0) != 0 { kembalikan 6 }
+
+    /* titik tetap: 2000-03-01 00:00:00 UTC = 951868800 */
+    jika stdwaktu::parse_iso_waktu("2000-03-01 00:00:00") != 951868800 { kembalikan 7 }
+     t_ref: stdwaktu::Tanggal = stdwaktu::urai_tanggal(951868800, "utc")
+    jika t_ref.tahun != 2000 || t_ref.bulan != 3 || t_ref.hari != 1 { kembalikan 8 }
+    jika stdwaktu::hari_dalam_minggu(951868800, "utc") != 3 { kembalikan 9 } // Rabu
+
+    /* format + parse roundtrip */
+     daftar_e: [b64 :> 4] = [0, 951868800, 1234567890, 1750000000]
+     i: b64 = 0
+    selagi i < 4 {
+         ei: b64 = daftar_e[i]
+         iso: rangkaian = stdwaktu::format_iso_waktu(ei, "utc")
+        jika stdwaktu::parse_iso_waktu(iso) != ei { kembalikan 10 + i }
+        i = i + 1
+    }
+
+    /* format ISO memakai zero-pad */
+    jika !stdrangkaian::erangkaian(stdwaktu::format_iso_waktu(951868800, "utc"), "2000-03-01 00:00:00") { kembalikan 20 }
+
+    /* parse salah ditolak */
+    jika stdwaktu::parse_iso_waktu("bukan-iso-panjangnya") != (0 - 1) { kembalikan 21 }
+    jika stdwaktu::parse_iso_waktu("2000-13-01 00:00:00") != (0 - 1) { kembalikan 22 } // bulan 13
+    jika stdwaktu::parse_iso_waktu("2000-03-01 25:00:00") != (0 - 1) { kembalikan 23 } // jam 25
+
+    /* durasi manusiawi */
+    jika !stdrangkaian::erangkaian(stdwaktu::fmt_durasi_ms(500), "500md") { kembalikan 24 }
+    jika !stdrangkaian::erangkaian(stdwaktu::fmt_durasi_ms(61000), "1m 1d") { kembalikan 25 }
+    jika !stdrangkaian::erangkaian(stdwaktu::fmt_durasi_ms(3661000), "1j 1m 1d") { kembalikan 26 }
+    jika !stdrangkaian::erangkaian(stdwaktu::fmt_durasi_ms(90061005), "1h 1j 1m 1d 5md") { kembalikan 27 }
+    jika !stdrangkaian::erangkaian(stdwaktu::fmt_durasi_ms(0), "0md") { kembalikan 28 }
+
+    /* regresi rev.5: waktusekarang tidak lagi segfault & berformat penuh */
+     ws: rangkaian = stdwaktu::waktusekarang("utc")
+    jika stdrangkaian::prangkaian(ws) != 25 { kembalikan 30 } // dd-mm-yyyy HH:MM:SS +0000
+    jika !stdrangkaian::berisi(ws, "+0000") { kembalikan 31 }
+
+    /* monotonik naik */
+     m1: b64 = stdwaktu::waktu_monotonik_ns()
+     m2: b64 = stdwaktu::waktu_monotonik_ns()
+    jika m2 < m1 { kembalikan 29 }
+
+    /* tidur mikrodetik tidak meledak jadi detik penuh */
+    stdwaktu::tidurmikrodetik(1500)
+    stdwaktu::tidurdetik(0)
+
+    /* tidur_mundur: 10, 20, 40, cap 50 */
+    jika stdwaktu::tidur_mundur(0, 10, 50) != 10 { kembalikan 40 }
+    jika stdwaktu::tidur_mundur(1, 10, 50) != 20 { kembalikan 41 }
+    jika stdwaktu::tidur_mundur(2, 10, 50) != 40 { kembalikan 42 }
+    jika stdwaktu::tidur_mundur(3, 10, 50) != 50 { kembalikan 43 }
+    jika stdwaktu::tidur_mundur(99, 10, 50) != 50 { kembalikan 44 }
+    /* urai_durasi */
+    jika stdwaktu::urai_durasi("500") != 500 { kembalikan 45 }
+    jika stdwaktu::urai_durasi("200md") != 200 { kembalikan 46 }
+    jika stdwaktu::urai_durasi("30d") != 30000 { kembalikan 47 }
+    jika stdwaktu::urai_durasi("5m") != 300000 { kembalikan 48 }
+    jika stdwaktu::urai_durasi("2j") != 7200000 { kembalikan 49 }
+    jika stdwaktu::urai_durasi("1h") != 86400000 { kembalikan 50 }
+    jika stdwaktu::urai_durasi("1m30d") != 90000 { kembalikan 51 }
+    jika stdwaktu::urai_durasi("") != (0 - 1) { kembalikan 52 }
+    jika stdwaktu::urai_durasi("abc") != (0 - 1) { kembalikan 53 }
+    jika stdwaktu::urai_durasi("10x") != (0 - 1) { kembalikan 54 }
+    kembalikan 0
+}

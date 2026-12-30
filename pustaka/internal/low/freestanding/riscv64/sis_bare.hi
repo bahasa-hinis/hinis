@@ -1,0 +1,46 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* L3 backend freestanding/bare-metal — paket sis_bare.
+ *
+ * low/freestanding/<arch>/sis_bare.hi
+ * Konstanta + primitif I/O bare-metal; dilink ke simbol crt0 bare
+ * (pustaka/internal/crt0/bare/<arch>/__hinis_serial.s):
+ *   - sis_bare__serial_write_string  (UART COM1/PL011)
+ *   - serial_init                    (inisialisasi UART, dipanggil crt0)
+ * Dipakai cabang @@jika freestanding di low/osport.
+ *
+ * (c) 2026 Heru Fancyson
+ */
+
+BARE_O_RDONLY: b64   = 0
+BARE_O_WRONLY: b64   = 1
+BARE_O_RDWR: b64     = 2
+BARE_O_CREAT: b64    = 64
+BARE_O_EXCL: b64     = 128
+BARE_O_TRUNC: b64    = 512
+BARE_O_APPEND: b64   = 1024
+BARE_O_NONBLOCK: b64 = 2048
+BARE_O_CLOEXEC: b64  = 524288
+BARE_AT_FDCWD: b64   = -100
+
+/* R50: langsung deklarasi luar bernama serial_write_string (simbol polos
+ * di __hinis_serial.s) — TANPA pembungkus fs, agar backend tak mengemisikan
+ * definisi wrapper lemah/kuat yang tabrakan dengan simbol crt0. */
+luar fs serial_write_string(pesan: <b8>) := kosong
+/* serial_init dipanggil langsung oleh crt0 (_start); deklarasi luar tanpa
+ * pembungkus agar tidak ganda definisi. */
+luar fs serial_init() := kosong

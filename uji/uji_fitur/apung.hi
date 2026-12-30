@@ -1,0 +1,272 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/apung.hi — cakupan lengkap tipe floating point (positif + negatif):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *   a16, a32, a64, a128
+ *
+ * Meliputi (±):
+ *   - parameter fungsi tiap tip
+ *   - tipe kembalian fungsi tiap tip
+ *   - susunan[T :> N] untuk tiap tip
+ *   - field struktur untuk tiap tip
+ *   - aritmetika dasar (+, *, negasi) pada a32/a64
+ *   - batas representatif (bukan NaN/Inf)
+ *
+ * Perbandingan memakai nilai tepat-biner (1.5, 2.5, …) agar fcmp andal.
+ * Jangan namai fungsi `ambil` saja — bentrok makro/aktor Gen2.
+ *
+ * (Menggantikan uji/apung.hi legacy — lebur ke sini.)
+ */
+
+struktur AngkaApung {
+    h: a16,
+    a: a32,
+    b: a64,
+    q: a128
+}
+
+fs terima_apung(h: a16, a: a32, b: a64, q: a128) := kosong {
+     xh: a16 = h
+     xa: a32 = a
+     xb: a64 = b
+     xq: a128 = q
+}
+
+fs ambil_a16() := a16 { kembalikan 1.5 sebagai a16 }
+fs ambil_a32() := a32 { kembalikan 2.5 sebagai a32 }
+fs ambil_a64() := a64 { kembalikan 3.25 }
+fs ambil_a128() := a128 { kembalikan 4.5 sebagai a128 }
+
+fs ambil_a16_neg() := a16 { kembalikan -1.5 sebagai a16 }
+fs ambil_a32_neg() := a32 { kembalikan -2.5 sebagai a32 }
+fs ambil_a64_neg() := a64 { kembalikan -3.25 }
+fs ambil_a128_neg() := a128 { kembalikan -4.5 sebagai a128 }
+
+fs jumlah_tiga_a64(s: [a64 :> 3]) := a64 {
+    kembalikan s[0] + s[1] + s[2]
+}
+
+fs buat_tiga_a64() := [a64 :> 3] {
+    kembalikan [1.0, 2.0, 3.0]
+}
+
+fs buat_tiga_a64_neg() := [a64 :> 3] {
+    kembalikan [-1.0, -2.0, -3.0]
+}
+
+fs utama() := b64 {
+    /* Parameter positif + negatif (semua tip). */
+    terima_apung(
+        1.0 sebagai a16,
+        1.0 sebagai a32,
+        2.0,
+        3.0 sebagai a128
+    )
+    terima_apung(
+        -1.0 sebagai a16,
+        -1.0 sebagai a32,
+        -2.0,
+        -3.0 sebagai a128
+    )
+
+    /* Lokal ± per tip. */
+     p16: a16 = 1.5 sebagai a16
+     n16: a16 = -1.5 sebagai a16
+     p32: a32 = 1.5 sebagai a32
+     n32: a32 = -1.5 sebagai a32
+     p64: a64 = 4.5
+     n64: a64 = -4.5
+     p128: a128 = 1.5 sebagai a128
+     n128: a128 = -1.5 sebagai a128
+
+    jika p16 != (1.5 sebagai a16) { kembalikan 100 }
+    jika n16 != (-1.5 sebagai a16) { kembalikan 101 }
+    jika p32 != (1.5 sebagai a32) { kembalikan 102 }
+    jika n32 != (-1.5 sebagai a32) { kembalikan 103 }
+    jika p64 != 4.5 { kembalikan 104 }
+    jika n64 != -4.5 { kembalikan 105 }
+    jika p128 != (1.5 sebagai a128) { kembalikan 106 }
+    jika n128 != (-1.5 sebagai a128) { kembalikan 107 }
+
+    /* Nol. */
+     z16: a16 = 0.0 sebagai a16
+     z32: a32 = 0.0 sebagai a32
+     z64: a64 = 0.0
+     z128: a128 = 0.0 sebagai a128
+    jika z16 != (0.0 sebagai a16) { kembalikan 108 }
+    jika z32 != (0.0 sebagai a32) { kembalikan 109 }
+    jika z64 != 0.0 { kembalikan 110 }
+    jika z128 != (0.0 sebagai a128) { kembalikan 111 }
+
+    /* Aritmetika ± (a32/a64). */
+     sum: a64 = p64 + n64
+    jika sum != 0.0 { kembalikan 120 }
+     negp: a64 = p64 * -1.0
+    jika negp != -4.5 { kembalikan 121 }
+     sum32: a32 = p32 + n32
+    jika sum32 != (0.0 sebagai a32) { kembalikan 122 }
+
+    /* Penugasan majemuk float (+= -= *= /=) — a64 tepat-biner. */
+     xm: a64 = 1.5
+    xm += 2.5
+    jika xm != 4.0 { kembalikan 130 }
+    xm *= 2.0
+    jika xm != 8.0 { kembalikan 131 }
+    xm -= 1.0
+    jika xm != 7.0 { kembalikan 132 }
+    xm /= 2.0
+    jika xm != 3.5 { kembalikan 133 }
+     ym: a32 = 1.0 sebagai a32
+    ym += 2.0 sebagai a32
+    jika ym != (3.0 sebagai a32) { kembalikan 134 }
+    ym *= 2.0 sebagai a32
+    jika ym != (6.0 sebagai a32) { kembalikan 135 }
+
+    /* Kembalian fungsi ± */
+     r16: a16 = ambil_a16()
+     r32: a32 = ambil_a32()
+     r64: a64 = ambil_a64()
+     r128: a128 = ambil_a128()
+     rn16: a16 = ambil_a16_neg()
+     rn32: a32 = ambil_a32_neg()
+     rn64: a64 = ambil_a64_neg()
+     rn128: a128 = ambil_a128_neg()
+
+    jika r16 != (1.5 sebagai a16) { kembalikan 1 }
+    jika r32 != (2.5 sebagai a32) { kembalikan 2 }
+    jika r64 != 3.25 { kembalikan 3 }
+    jika r128 != (4.5 sebagai a128) { kembalikan 4 }
+    jika rn16 != (-1.5 sebagai a16) { kembalikan 5 }
+    jika rn32 != (-2.5 sebagai a32) { kembalikan 6 }
+    jika rn64 != -3.25 { kembalikan 7 }
+    jika rn128 != (-4.5 sebagai a128) { kembalikan 8 }
+
+    /* Susunan campuran ± */
+     s16: [a16 :> 3] = [1.0 sebagai a16, -2.0 sebagai a16, 3.5 sebagai a16]
+     s32: [a32 :> 3] = [1.0 sebagai a32, -2.0 sebagai a32, 3.5 sebagai a32]
+     s64: [a64 :> 3] = [1.0, -2.0, 3.5]
+     s128: [a128 :> 3] = [1.0 sebagai a128, -2.0 sebagai a128, 3.5 sebagai a128]
+
+    jika s16[0] != (1.0 sebagai a16) { kembalikan 10 }
+    jika s16[1] != (-2.0 sebagai a16) { kembalikan 11 }
+    jika s32[1] != (-2.0 sebagai a32) { kembalikan 12 }
+    jika s32[2] != (3.5 sebagai a32) { kembalikan 13 }
+    jika s64[0] != 1.0 { kembalikan 14 }
+    jika s64[1] != -2.0 { kembalikan 15 }
+    jika s64[2] != 3.5 { kembalikan 16 }
+    jika s128[1] != (-2.0 sebagai a128) { kembalikan 17 }
+
+    /* Susunan seluruhnya negatif. */
+     sn16: [a16 :> 3] = [-1.0 sebagai a16, -2.5 sebagai a16, -3.0 sebagai a16]
+     sn32: [a32 :> 3] = [-1.0 sebagai a32, -2.5 sebagai a32, -3.0 sebagai a32]
+     sn64: [a64 :> 3] = [-1.0, -2.5, -3.0]
+     sn128: [a128 :> 3] = [-1.0 sebagai a128, -2.5 sebagai a128, -3.0 sebagai a128]
+    jika sn16[1] != (-2.5 sebagai a16) { kembalikan 20 }
+    jika sn32[1] != (-2.5 sebagai a32) { kembalikan 21 }
+    jika sn64[1] != -2.5 { kembalikan 22 }
+    jika sn128[1] != (-2.5 sebagai a128) { kembalikan 23 }
+
+    /* Susunan argumen / kembalian a64 ± */
+     tiga: [a64 :> 3] = buat_tiga_a64()
+    jika tiga[0] != 1.0 { kembalikan 30 }
+    jika jumlah_tiga_a64(tiga) != 6.0 { kembalikan 31 }
+
+     tiga_n: [a64 :> 3] = buat_tiga_a64_neg()
+    jika tiga_n[0] != -1.0 { kembalikan 32 }
+    jika tiga_n[2] != -3.0 { kembalikan 33 }
+    jika jumlah_tiga_a64(tiga_n) != -6.0 { kembalikan 34 }
+
+    /* Struktur field positif. */
+     pos: AngkaApung = AngkaApung{
+        h: 1.25 sebagai a16,
+        a: 1.25 sebagai a32,
+        b: 2.75,
+        q: 3.75 sebagai a128
+    }
+    jika pos.h != (1.25 sebagai a16) { kembalikan 40 }
+    jika pos.a != (1.25 sebagai a32) { kembalikan 41 }
+    jika pos.b != 2.75 { kembalikan 42 }
+    jika pos.q != (3.75 sebagai a128) { kembalikan 43 }
+
+    /* Struktur field negatif. */
+     neg: AngkaApung = AngkaApung{
+        h: -1.25 sebagai a16,
+        a: -1.25 sebagai a32,
+        b: -2.75,
+        q: -3.75 sebagai a128
+    }
+    jika neg.h != (-1.25 sebagai a16) { kembalikan 50 }
+    jika neg.a != (-1.25 sebagai a32) { kembalikan 51 }
+    jika neg.b != -2.75 { kembalikan 52 }
+    jika neg.q != (-3.75 sebagai a128) { kembalikan 53 }
+
+    /* Susunan struktur ± */
+     paket: [AngkaApung :> 2] = [
+        AngkaApung{
+            h: 10.5 sebagai a16,
+            a: 10.5 sebagai a32,
+            b: 20.5,
+            q: 30.5 sebagai a128
+        },
+        AngkaApung{
+            h: -10.5 sebagai a16,
+            a: -10.5 sebagai a32,
+            b: -20.5,
+            q: -30.5 sebagai a128
+        }
+    ]
+    jika paket[0].b != 20.5 { kembalikan 60 }
+    jika paket[1].a != (-10.5 sebagai a32) { kembalikan 61 }
+    jika paket[1].b != -20.5 { kembalikan 62 }
+    jika paket[0].h != (10.5 sebagai a16) { kembalikan 63 }
+    jika paket[1].q != (-30.5 sebagai a128) { kembalikan 64 }
+
+    /*
+     * Batas representatif (±) — dari uji/apung.hi legacy.
+     * a16 maks finite ~65504; a32/a64 dekat FLT/DBL_MAX; a128 memakai
+     * nilai dalam jangkauan double (literal float Gen2 lewat strtod→f64).
+     */
+    kekal f16_maks: a16 = 65504.0 sebagai a16
+    kekal f16_min: a16 = -65504.0 sebagai a16
+     f32_maks: a32 = 3.40282e38 sebagai a32
+     f32_min: a32 = -3.40282e38 sebagai a32
+    kekal f64_maks: a64 = 1.79769e308
+    kekal f64_min: a64 = -1.79769e308
+     f128_maks: a128 = 1.18973e308 sebagai a128
+     f128_min: a128 = -1.18973e308 sebagai a128
+
+    jika f16_maks != (65504.0 sebagai a16) { kembalikan 70 }
+    jika f16_min != (-65504.0 sebagai a16) { kembalikan 71 }
+    jika f32_maks != (3.40282e38 sebagai a32) { kembalikan 72 }
+    jika f32_min != (-3.40282e38 sebagai a32) { kembalikan 73 }
+    jika f64_maks != 1.79769e308 { kembalikan 74 }
+    jika f64_min != -1.79769e308 { kembalikan 75 }
+    jika f128_maks != (1.18973e308 sebagai a128) { kembalikan 76 }
+    jika f128_min != (-1.18973e308 sebagai a128) { kembalikan 77 }
+
+    /* Magnitudo besar a64 (±). */
+    kekal besar: a64 = 1.0e100
+    kekal kecil: a64 = -1.0e100
+    jika besar != 1.0e100 { kembalikan 80 }
+    jika kecil != -1.0e100 { kembalikan 81 }
+
+    stdio::cetak("apung: ok")
+    kembalikan 0
+}

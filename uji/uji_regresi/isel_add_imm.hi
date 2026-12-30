@@ -1,0 +1,86 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Uji unit pola isel ADD/SUB-imm + MUL-pow2 (§52/§53/§54).
+ * Pola pemicu asli: add dengan 3037000493 (> imm32) — wajib via vreg,
+ * bukan `addq $imm64` ilegal. s dari loop (nilai runtime) agar tak
+ * dilipat constfold — polanya WAJIB mencapai isel. */
+butuh "std/stdio"
+
+fs utama() := b64 {
+     s: b64 = 0
+     i: b64 = 1
+    selagi i <= 1000 {
+        s = s + i
+        i = i + 1
+    }
+    jika s != 500500 {
+        kembalikan 1
+    }
+    jika s + 5 != 500505 {
+        kembalikan 2
+    }
+    jika s + (0 - 7) != 500493 {
+        kembalikan 3
+    }
+    jika s + 3037000493 != 3037500993 {
+        kembalikan 4
+    }
+    jika s + 5000000000 != 5000500500 {
+        kembalikan 5
+    }
+    jika 3037000493 + s != 3037500993 {
+        kembalikan 6
+    }
+    jika s - 7 != 500493 {
+        kembalikan 7
+    }
+    jika s - 5000000000 != (0 - 4999499500) {
+        kembalikan 8
+    }
+    jika s - 2147483648 != (0 - 2146983148) {
+        kembalikan 9
+    }
+    jika s * 2 != 1001000 {
+        kembalikan 10
+    }
+    jika s * 8 != 4004000 {
+        kembalikan 11
+    }
+    jika s * 1024 != 512512000 {
+        kembalikan 12
+    }
+    jika s * 3 != 1501500 {
+        kembalikan 13
+    }
+    jika s * 1 != 500500 {
+        kembalikan 14
+    }
+    jika s / 8 != 62562 {
+        kembalikan 15
+    }
+    jika s % 8 != 4 {
+        kembalikan 16
+    }
+    jika s / 3 != 166833 {
+        kembalikan 17
+    }
+    jika s % 3 != 1 {
+        kembalikan 18
+    }
+    stdio::cetak("isel-add-imm: ok\n")
+    kembalikan 0
+}

@@ -1,0 +1,109 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas pemantauan kesehatan dan pemeriksaan berkala layanan. */
+
+butuh "../internal/low/osport"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+kekal PANTAU_AKSES: b64 = 1
+kekal PANTAU_UBAH: b64 = 2
+kekal PANTAU_ATRIB: b64 = 4
+kekal PANTAU_TULIS_TUTUP: b64 = 8
+kekal PANTAU_BACA_TUTUP: b64 = 16
+kekal PANTAU_BUKA: b64 = 32
+kekal PANTAU_PINDAH_DARI: b64 = 64
+kekal PANTAU_PINDAH_KE: b64 = 128
+kekal PANTAU_BUAT: b64 = 256
+kekal PANTAU_HAPUS: b64 = 512
+kekal PANTAU_HAPUS_DIRI: b64 = 1024
+kekal PANTAU_PINDAH_DIRI: b64 = 2048
+
+fs pantau_mulai() := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__inotify_init1(524288)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+fs pantau_tambah(fd: b64, jalur: rangkaian, topeng: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__inotify_add_watch(fd, jalur sebagai <b8>, topeng)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+fs pantau_hapus(fd: b64, wd: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__inotify_rm_watch(fd, wd)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+fs pantau_tutup(fd: b64) := kosong {
+    @@jika (target.os == __os_linux__) {
+        osport::__close(fd)
+    }
+}
+
+fs pantau_baca(fd: b64, buf: <b8>, n: b64) := b64 {
+    @@jika (target.os == __os_linux__) {
+        kembalikan osport::__read(fd, buf, n)
+    } @@lainnya {
+        kembalikan -1
+    }
+}
+
+rahasia fs _pantau_u32(buf: <b8>, pos: b64) := b64 {
+    b0: b64 = 0
+    b1: b64 = 0
+    b2: b64 = 0
+    b3: b64 = 0
+    riskan {
+        b0 = ((*(buf + pos)) sebagai b64) & 255
+        b1 = ((*(buf + pos + 1)) sebagai b64) & 255
+        b2 = ((*(buf + pos + 2)) sebagai b64) & 255
+        b3 = ((*(buf + pos + 3)) sebagai b64) & 255
+    }
+    kembalikan b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+}
+
+fs pantau_kejadian(buf: <b8>, n: b64, pos: b64, wd_keluar: <b64>, topeng_keluar: <b64>, nama_keluar: <rangkaian>) := b64 {
+    jika pos < 0 || (pos + 16) > n {
+        kembalikan -1
+    }
+    wd: b64 = _pantau_u32(buf, pos)
+    topeng: b64 = _pantau_u32(buf, pos + 4)
+    nl: b64 = _pantau_u32(buf, pos + 12)
+    jika nl < 0 || (pos + 16 + nl) > n {
+        kembalikan -1
+    }
+    nama: rangkaian = ""
+    jika nl > 0 {
+        riskan {
+            *(buf + pos + 16 + nl - 1) = 0 sebagai b8
+        }
+        nama = (buf + pos + 16) sebagai rangkaian
+    }
+    *wd_keluar = wd
+    *topeng_keluar = topeng
+    *nama_keluar = nama
+    kembalikan pos + 16 + nl
+}

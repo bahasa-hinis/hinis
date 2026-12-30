@@ -1,0 +1,211 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Dukungan jabat tangan dan framing protokol WebSocket (RFC 6455). */
+
+
+butuh "std/stdacak"
+butuh "std/stdhashkripto"
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+WS_PANDUAN: rangkaian = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+fs ws_kunci_terima(kunci: rangkaian) := rangkaian {
+    gab: rangkaian = stdrangkaian::gabung(kunci, WS_PANDUAN)
+    cerna: <b8> = stdmemori::alokasi_nol(20)
+    jika cerna == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    stdhashkripto::sha1_rangkaian(gab, cerna)
+    hasil: rangkaian = stdkode::basis64_enkod(cerna, 20)
+    stdmemori::bebaskan(cerna)
+    kembalikan hasil
+}
+
+
+rahasia fs _ws_tulis_be(buf: <b8>, off: b64, v: b64, lebar: b64) := kosong {
+    k: b64 = 0
+    selagi k < lebar {
+        geser: b64 = (lebar - 1 - k) * 8
+        *((buf sebagai b64 + off + k) sebagai <b8>) = ((v >> geser) & 255) sebagai b8
+        k = k + 1
+    }
+}
+
+
+fs ws_bingkai(opcode: b64, muatan: <b8>, n: b64, topeng: b64, n_keluar: <b64>) := rangkaian {
+    op: b64 = opcode & 15
+    m: b64 = topeng
+    jika m == 0 {
+
+        a: b64 = stdacak::acak() & 0xFFFF
+        b: b64 = stdacak::acak() & 0xFFFF
+        m = (a << 16) | b
+        jika m == 0 {
+            m = 1
+        }
+    }
+    hlen: b64 = 2
+    jika n > 125 {
+        jika n > 65535 {
+            hlen = 10
+        } lainnya {
+            hlen = 4
+        }
+    }
+    hlen = hlen + 4
+    total: b64 = hlen + n
+    buf: <b8> = stdmemori::arc_alokasi(total + 1)
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    *buf = (128 | op) sebagai b8
+    b1: b64 = 128
+    jika n < 126 {
+        b1 = b1 | n
+        *((buf sebagai b64 + 1) sebagai <b8>) = b1 sebagai b8
+    } lainnya {
+        jika n > 65535 {
+            b1 = b1 | 127
+            *((buf sebagai b64 + 1) sebagai <b8>) = b1 sebagai b8
+            _ws_tulis_be(buf, 2, n, 8)
+        } lainnya {
+            b1 = b1 | 126
+            *((buf sebagai b64 + 1) sebagai <b8>) = b1 sebagai b8
+            _ws_tulis_be(buf, 2, n, 2)
+        }
+    }
+    moff: b64 = hlen - 4
+    _ws_tulis_be(buf, moff, m, 4)
+    i: b64 = 0
+    selagi i < n {
+        mb: b64 = (m >> ((3 - (i % 4)) * 8)) & 255
+        pb: b64 = 0
+        jika muatan != (nihil sebagai <b8>) {
+            pb = ((*((muatan sebagai b64 + i) sebagai <b8>)) sebagai b64)
+        }
+        *((buf sebagai b64 + hlen + i) sebagai <b8>) = (pb ^ mb) sebagai b8
+        i = i + 1
+    }
+    *((buf sebagai b64 + total) sebagai <b8>) = 0 sebagai b8
+    jika n_keluar != (nihil sebagai <b64>) {
+        *n_keluar = total
+    }
+    kembalikan buf sebagai rangkaian
+}
+
+
+fs ws_urai(
+    buf: <b8>,
+    n: b64,
+    opcode_keluar: <b64>,
+    muatan_keluar: <<b8>>,
+    muatan_n: <b64>,
+    total_keluar: <b64>
+) := b64 {
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika opcode_keluar == (nihil sebagai <b64>) || muatan_keluar == (nihil sebagai <<b8>>) || muatan_n == (nihil sebagai <b64>) || total_keluar == (nihil sebagai <b64>) {
+        kembalikan -1
+    }
+    jika n < 2 {
+        kembalikan -1
+    }
+    b0: b64 = ((*buf) sebagai b64)
+    b1: b64 = ((*((buf sebagai b64 + 1) sebagai <b8>)) sebagai b64)
+    jika (b0 & 112) != 0 {
+        kembalikan -2
+    }
+    op: b64 = b0 & 15
+    jika op >= 8 {
+        jika op > 10 {
+            kembalikan -2
+        }
+    } lainnya {
+        jika op > 2 {
+            kembalikan -2
+        }
+    }
+    bertopeng: bensal = (b1 & 128) != 0
+    plen: b64 = b1 & 127
+    off: b64 = 2
+    jika plen == 126 {
+        jika n < 4 {
+            kembalikan -1
+        }
+        plen = (((*((buf sebagai b64 + 2) sebagai <b8>)) sebagai b64) << 8) | (((*((buf sebagai b64 + 3) sebagai <b8>)) sebagai b64))
+        off = 4
+    } lainnya {
+        jika plen == 127 {
+            jika n < 10 {
+                kembalikan -1
+            }
+            plen = 0
+            k: b64 = 0
+            selagi k < 8 {
+                plen = (plen << 8) | (((*((buf sebagai b64 + 2 + k) sebagai <b8>)) sebagai b64))
+                k = k + 1
+            }
+            jika plen < 0 {
+                kembalikan -2
+            }
+            off = 10
+        }
+    }
+    jika op >= 8 && plen > 125 {
+        kembalikan -2
+    }
+    mkey: b64 = 0
+    jika bertopeng {
+        jika n < off + 4 {
+            kembalikan -1
+        }
+        k: b64 = 0
+        selagi k < 4 {
+            mkey = (mkey << 8) | (((*((buf sebagai b64 + off + k) sebagai <b8>)) sebagai b64))
+            k = k + 1
+        }
+        off = off + 4
+    }
+    jika n < off + plen {
+        kembalikan -1
+    }
+    keluar: <b8> = stdmemori::alokasi_nol(plen + 1)
+    jika keluar == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    i: b64 = 0
+    selagi i < plen {
+        pb: b64 = ((*((buf sebagai b64 + off + i) sebagai <b8>)) sebagai b64)
+        jika bertopeng {
+            mb: b64 = (mkey >> ((3 - (i % 4)) * 8)) & 255
+            pb = pb ^ mb
+        }
+        *((keluar sebagai b64 + i) sebagai <b8>) = pb sebagai b8
+        i = i + 1
+    }
+    *((keluar sebagai b64 + plen) sebagai <b8>) = 0 sebagai b8
+    *opcode_keluar = op
+    *muatan_keluar = keluar
+    *muatan_n = plen
+    *total_keluar = off + plen
+    kembalikan 0
+}

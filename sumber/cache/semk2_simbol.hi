@@ -1,0 +1,441 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konversi ordinal enum ke struktur simbol dan kesalahan saat memuat cache semantik. */
+
+
+butuh "./ast_bin_buf"
+butuh "./ast_bin_baca"
+butuh "../simbol/simbol"
+butuh "../ast/types"
+butuh "../util/util"
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdio"
+
+
+fs semk2_ord_ke_jenis_simbol(ord: b64) := simbol::JenisSimbol {
+    jika ord == (simbol::SIMBOL_VAR sebagai b64) { kembalikan simbol::SIMBOL_VAR }
+    jika ord == (simbol::SIMBOL_FUNGSI sebagai b64) { kembalikan simbol::SIMBOL_FUNGSI }
+    jika ord == (simbol::SIMBOL_STRUKTUR sebagai b64) { kembalikan simbol::SIMBOL_STRUKTUR }
+    jika ord == (simbol::SIMBOL_ENUM sebagai b64) { kembalikan simbol::SIMBOL_ENUM }
+    jika ord == (simbol::SIMBOL_PERILAKU sebagai b64) { kembalikan simbol::SIMBOL_PERILAKU }
+    jika ord == (simbol::SIMBOL_GABUNGAN sebagai b64) { kembalikan simbol::SIMBOL_GABUNGAN }
+    jika ord == (simbol::SIMBOL_PARAM sebagai b64) { kembalikan simbol::SIMBOL_PARAM }
+    jika ord == (simbol::SIMBOL_FANA sebagai b64) { kembalikan simbol::SIMBOL_FANA }
+    jika ord == (simbol::SIMBOL_KEKAL sebagai b64) { kembalikan simbol::SIMBOL_KEKAL }
+
+    kembalikan simbol::SIMBOL_VAR
+}
+
+
+fs semk2_ord_ke_modifikasi(ord: b64) := simbol::ModifikasiAkses {
+    jika ord == (simbol::AKSES_TIDAK_ADA sebagai b64) { kembalikan simbol::AKSES_TIDAK_ADA }
+    jika ord == (simbol::AKSES_RAHASIA sebagai b64) { kembalikan simbol::AKSES_RAHASIA }
+
+    kembalikan simbol::AKSES_TIDAK_ADA
+}
+
+
+fs semk2_ord_ke_memori(ord: b64) := simbol::JenisMemori {
+    jika ord == (simbol::MEMORI_TUMPUK sebagai b64) { kembalikan simbol::MEMORI_TUMPUK }
+    jika ord == (simbol::MEMORI_ARC sebagai b64) { kembalikan simbol::MEMORI_ARC }
+    jika ord == (simbol::MEMORI_STATIS sebagai b64) { kembalikan simbol::MEMORI_STATIS }
+
+    kembalikan simbol::MEMORI_TUMPUK
+}
+
+
+fs semk2_ord_ke_jenis_galat(ord: b64) := util::JenisKesalahan {
+    jika ord == (util::KESALAHAN_PARSER sebagai b64) { kembalikan util::KESALAHAN_PARSER }
+    jika ord == (util::KESALAHAN_SEMANTIK sebagai b64) { kembalikan util::KESALAHAN_SEMANTIK }
+    jika ord == (util::KESALAHAN_CODEGEN sebagai b64) { kembalikan util::KESALAHAN_CODEGEN }
+    jika ord == (util::KESALAHAN_FATAL sebagai b64) { kembalikan util::KESALAHAN_FATAL }
+
+    kembalikan util::KESALAHAN_SEMANTIK
+}
+
+
+rahasia fs semk2_cek_enum(masuk: b64, keluar: b64) := bensal {
+    jika masuk == keluar {
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs semk2_tulis_simbol(b: <ast_bin_buf::PembinaBin>, sym: <simbol::Simbol>) := bensal {
+    x: <simbol::Simbol> = sym sebagai <simbol::Simbol>
+    bb: <ast_bin_buf::PembinaBin> = b
+    mod_nol: bensal = benar
+    arr_tupel: <b8> = nihil sebagai <b8>
+    ntupel: b64 = 0
+    pinf: <b8> = nihil sebagai <b8>
+    npinf: b64 = 0
+    riskan {
+        jika (*x).mod != (nihil sebagai <simbol::Modul>) {
+            mod_nol = salah
+        }
+        arr_tupel = (*x).tipe_tupel
+        ntupel = (*x).jumlah_tupel
+        pinf = (*x).info_fungsi.params
+        npinf = (*x).info_fungsi.jumlah_param
+    }
+    jika mod_nol == salah {
+        kembalikan salah
+    }
+    jika npinf < 0 || npinf > 1024 {
+        kembalikan salah
+    }
+    jika npinf > 0 && pinf == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    jika ntupel < 0 || ntupel > 1024 {
+        kembalikan salah
+    }
+    jika ntupel > 0 && arr_tupel == (nihil sebagai <b8>) {
+        kembalikan salah
+    }
+    ok: bensal = benar
+    riskan {
+        ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).nama)
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).nama_asli) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).nama_berkualifikasi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).modul_induk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_data sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).jenis sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).modifikasi sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_privat) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_global) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_extern) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_c) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_publik_c) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_impor) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_ekspor) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_kekal) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_fana) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).kedalaman_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).penunjuk_bisa_ubah) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_referensi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_dalam_penunjuk sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).nama_tipe_dalam_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_dasar_penunjuk sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).nama_tipe_dasar_penunjuk) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).jenis_memori sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_arc) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).jumlah_referensi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_keluar_scope) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).keluar_fungsi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).dikembalikan) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).dikirim_ke_fungsi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).id_scope) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).baris_deklarasi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).sudah_diinisialisasi) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).nama_tipe_resolve) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).ukuran_susunan) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).tipe_elemen_susunan sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).nama_elemen_susunan) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).inner_array_element_type sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).inner_array_size) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, ntupel) }
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    ti: b64 = 0
+    selagi ti < ntupel {
+        tv: b64 = 0
+        riskan {
+            sl_t: <b64> = util::slot_pada(arr_tupel, ti) sebagai <b64>
+            tv = (*sl_t)
+        }
+        jika ast_bin_buf::bin_tulis_b64(bb, tv) == salah {
+            kembalikan salah
+        }
+        ti = ti + 1
+    }
+    riskan {
+        ok = ast_bin_buf::bin_tulis_b64(bb, (*x).info_fungsi.jumlah_param)
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).info_fungsi.tipe_kembalian sebagai b64) }
+        jika ok { ok = ast_bin_buf::bin_tulis_rangkaian(bb, (*x).info_fungsi.nama_kembalian) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).info_fungsi.apakah_utama) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, npinf) }
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    pi: b64 = 0
+    selagi pi < npinf && ok {
+        psrc: <simbol::Simbol> = nihil sebagai <simbol::Simbol>
+        riskan {
+            sl_p: <b64> = util::slot_pada(pinf, pi) sebagai <b64>
+            psrc = (*sl_p) sebagai <simbol::Simbol>
+        }
+        jika semk2_tulis_simbol(bb, psrc) == salah {
+            ok = salah
+        }
+        pi = pi + 1
+    }
+    jika ok == salah {
+        kembalikan salah
+    }
+    riskan {
+        ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_dialokasi_malloc)
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).apakah_deklarasi_maju) }
+        jika ok { ok = ast_bin_buf::bin_tulis_b64(bb, (*x).nilai_konstanta) }
+        jika ok { ok = ast_bin_buf::bin_tulis_bensal(bb, (*x).punya_nilai_konstanta) }
+    }
+    kembalikan ok
+}
+
+
+fs semk2_baca_simbol(r: <ast_bin_buf::PembacaBin>) := <simbol::Simbol> {
+    slot: <simbol::Simbol> = nihil sebagai <simbol::Simbol>
+    riskan {
+        slot = stdmemori::alokasi_nol(ukurandari(simbol::Simbol)) sebagai <simbol::Simbol>
+    }
+    jika slot == (nihil sebagai <simbol::Simbol>) {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    riskan {
+        if_blk: <b8> = stdmemori::alokasi_nol(ukurandari(simbol::InfoFungsi) + 8)
+        jika if_blk == (nihil sebagai <b8>) {
+            ast_bin_buf::bin_tandai_gagal(r)
+
+            kembalikan nihil sebagai <simbol::Simbol>
+        }
+        if_ctr: <b64> = if_blk sebagai <b64>
+        (*if_ctr) = 0
+        if_pay: <b8> = (if_blk sebagai b64 + 8) sebagai <b8>
+        (*slot).info_fungsi = if_pay sebagai simbol::InfoFungsi
+    }
+    jika ast_bin_buf::bin_baca_gagal(r) {
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    rr: <ast_bin_buf::PembacaBin> = r
+    riskan {
+        (*slot).nama = ast_bin_buf::bin_baca_rangkaian(rr)
+        (*slot).nama_asli = ast_bin_buf::bin_baca_rangkaian(rr)
+        (*slot).nama_berkualifikasi = ast_bin_buf::bin_baca_rangkaian(rr)
+        (*slot).modul_induk = ast_bin_buf::bin_baca_rangkaian(rr)
+        (*slot).mod = nihil sebagai <simbol::Modul>
+    }
+    td_ord: b64 = ast_bin_buf::bin_baca_b64(rr)
+    td: types::JenisTipeData = ast_bin_baca::abit_ord_ke_tipe(td_ord)
+    js_ord: b64 = 0
+    md_ord: b64 = 0
+    mm_ord: b64 = 0
+    riskan {
+        (*slot).tipe_data = td
+    }
+    js_ord = ast_bin_buf::bin_baca_b64(rr)
+    js: simbol::JenisSimbol = semk2_ord_ke_jenis_simbol(js_ord)
+    md_ord = ast_bin_buf::bin_baca_b64(rr)
+    md: simbol::ModifikasiAkses = semk2_ord_ke_modifikasi(md_ord)
+    riskan {
+        (*slot).jenis = js
+        (*slot).modifikasi = md
+        (*slot).apakah_privat = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_global = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_extern = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_c = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_publik_c = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_impor = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_ekspor = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_kekal = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_fana = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_penunjuk = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).kedalaman_penunjuk = ast_bin_buf::bin_baca_b64(rr)
+        (*slot).penunjuk_bisa_ubah = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_referensi = ast_bin_buf::bin_baca_bensal(rr)
+    }
+    tdl_ord: b64 = ast_bin_buf::bin_baca_b64(rr)
+    tdl: types::JenisTipeData = ast_bin_baca::abit_ord_ke_tipe(tdl_ord)
+    tds_ord: b64 = 0
+    riskan {
+        (*slot).tipe_dalam_penunjuk = tdl
+        (*slot).nama_tipe_dalam_penunjuk = ast_bin_buf::bin_baca_rangkaian(rr)
+    }
+    tds_ord = ast_bin_buf::bin_baca_b64(rr)
+    tds: types::JenisTipeData = ast_bin_baca::abit_ord_ke_tipe(tds_ord)
+    riskan {
+        (*slot).tipe_dasar_penunjuk = tds
+        (*slot).nama_tipe_dasar_penunjuk = ast_bin_buf::bin_baca_rangkaian(rr)
+    }
+    mm_ord = ast_bin_buf::bin_baca_b64(rr)
+    mm: simbol::JenisMemori = semk2_ord_ke_memori(mm_ord)
+    riskan {
+        (*slot).jenis_memori = mm
+        (*slot).apakah_arc = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).jumlah_referensi = ast_bin_buf::bin_baca_b64(rr)
+        (*slot).apakah_keluar_scope = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).keluar_fungsi = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).dikembalikan = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).dikirim_ke_fungsi = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).id_scope = ast_bin_buf::bin_baca_b64(rr)
+        (*slot).baris_deklarasi = ast_bin_buf::bin_baca_b64(rr)
+        (*slot).sudah_diinisialisasi = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).nama_tipe_resolve = ast_bin_buf::bin_baca_rangkaian(rr)
+        (*slot).ukuran_susunan = ast_bin_buf::bin_baca_b64(rr)
+    }
+    tes_ord: b64 = ast_bin_buf::bin_baca_b64(rr)
+    tes: types::JenisTipeData = ast_bin_baca::abit_ord_ke_tipe(tes_ord)
+    ted_ord: b64 = 0
+    riskan {
+        (*slot).tipe_elemen_susunan = tes
+        (*slot).nama_elemen_susunan = ast_bin_buf::bin_baca_rangkaian(rr)
+    }
+    ted_ord = ast_bin_buf::bin_baca_b64(rr)
+    ted: types::JenisTipeData = ast_bin_baca::abit_ord_ke_tipe(ted_ord)
+    ntupel: b64 = 0
+    riskan {
+        (*slot).inner_array_element_type = ted
+        (*slot).inner_array_size = ast_bin_buf::bin_baca_b64(rr)
+        ntupel = ast_bin_buf::bin_baca_b64(rr)
+    }
+    jika semk2_cek_enum(td_ord, td sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika semk2_cek_enum(js_ord, js sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika semk2_cek_enum(md_ord, md sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika semk2_cek_enum(mm_ord, mm sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika semk2_cek_enum(tdl_ord, tdl sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika semk2_cek_enum(tds_ord, tds sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika semk2_cek_enum(tes_ord, tes sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika semk2_cek_enum(ted_ord, ted sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika ntupel < 0 || ntupel > 1024 {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    arr_t: <b8> = nihil sebagai <b8>
+    jika ntupel > 0 {
+        riskan {
+            arr_t = stdmemori::alokasi_nol(ntupel * 8)
+        }
+        jika arr_t == (nihil sebagai <b8>) {
+            ast_bin_buf::bin_tandai_gagal(r)
+
+            kembalikan nihil sebagai <simbol::Simbol>
+        }
+        ti: b64 = 0
+        selagi ti < ntupel {
+            tv: b64 = ast_bin_buf::bin_baca_b64(rr)
+            riskan {
+                sl_t: <b64> = util::slot_pada(arr_t, ti) sebagai <b64>
+                (*sl_t) = tv
+            }
+            ti = ti + 1
+        }
+    }
+    riskan {
+        (*slot).tipe_tupel = arr_t
+        (*slot).jumlah_tupel = ntupel
+        (*slot).info_fungsi.jumlah_param = ast_bin_buf::bin_baca_b64(rr)
+    }
+    tkr_ord: b64 = ast_bin_buf::bin_baca_b64(rr)
+    tkr: types::JenisTipeData = ast_bin_baca::abit_ord_ke_tipe(tkr_ord)
+    riskan {
+        (*slot).info_fungsi.tipe_kembalian = tkr
+        (*slot).info_fungsi.nama_kembalian = ast_bin_buf::bin_baca_rangkaian(rr)
+        (*slot).info_fungsi.apakah_utama = ast_bin_buf::bin_baca_bensal(rr)
+    npinf2: b64 = 0
+    riskan {
+        (*slot).info_fungsi.params = nihil sebagai <simbol::Simbol>
+        npinf2 = ast_bin_buf::bin_baca_b64(rr)
+    }
+    jika npinf2 < 0 || npinf2 > 1024 {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika npinf2 > 0 {
+        arr_p: <b8> = nihil sebagai <b8>
+        riskan {
+            arr_p = stdmemori::alokasi_nol(npinf2 * 8)
+        }
+        jika arr_p == (nihil sebagai <b8>) {
+            ast_bin_buf::bin_tandai_gagal(r)
+
+            kembalikan nihil sebagai <simbol::Simbol>
+        }
+        pj: b64 = 0
+        selagi pj < npinf2 {
+            ps_item: <simbol::Simbol> = semk2_baca_simbol(rr)
+            jika ast_bin_buf::bin_baca_gagal(rr) {
+                kembalikan nihil sebagai <simbol::Simbol>
+            }
+            riskan {
+                sl_pj: <b64> = util::slot_pada(arr_p, pj) sebagai <b64>
+                (*sl_pj) = ps_item sebagai b64
+            }
+            pj = pj + 1
+        }
+        riskan {
+            (*slot).info_fungsi.params = arr_p sebagai <simbol::Simbol>
+        }
+    }
+        (*slot).apakah_dialokasi_malloc = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).apakah_deklarasi_maju = ast_bin_buf::bin_baca_bensal(rr)
+        (*slot).nilai_konstanta = ast_bin_buf::bin_baca_b64(rr)
+        (*slot).punya_nilai_konstanta = ast_bin_buf::bin_baca_bensal(rr)
+    }
+    jika semk2_cek_enum(tkr_ord, tkr sebagai b64) == salah {
+        ast_bin_buf::bin_tandai_gagal(r)
+
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+    jika ast_bin_buf::bin_baca_gagal(rr) {
+        kembalikan nihil sebagai <simbol::Simbol>
+    }
+
+    kembalikan slot
+}

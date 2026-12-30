@@ -1,0 +1,45 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+
+struktur Titik {
+    x: b64,
+    y: b64,
+    z: [tb8 :> 3]
+}
+
+fs utama() := b64 {
+     t: Titik
+    t.x = 10
+    t.y = 20
+
+     i : b64 = 0
+    selagi i < 3 {
+        t.z[i] = 5 sebagai tb8
+        i = i + 1
+    }
+
+    stdio::cetak("t.x = %{t.x}")
+    stdio::cetak("t.y = %{t.y}")
+    
+    kepada |j| di 0..3 {
+        stdio::cetak("t.z[%{j}] = %{t.z[j]}")
+    }
+
+    kembalikan 0
+}

@@ -1,0 +1,34 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdx509"
+
+fs utama() := b64 {
+     n: b64 = 0
+     der: <b8> = stdkode::heksa_dekod("308201423081f5a00302010202145e87627f0c722d6cfff495009b40f6c33b81e0e8300506032b657030173115301306035504030c0c556a692043412048696e6973301e170d3236303932343134353731385a170d3236303932363134353731385a30173115301306035504030c0c556a692043412048696e6973302a300506032b65700321007a261c06f63fab74744642e9fa6e0e1b8f7ba3b4c20494a0fed53bae802e91a5a3533051301d0603551d0e0416041451ef83a8c92ccbcc2054ac0f760f420ae1fa557f301f0603551d2304183016801451ef83a8c92ccbcc2054ac0f760f420ae1fa557f300f0603551d130101ff040530030101ff300506032b65700341000464b51e2e04bdc47f85b524d7e1e8857434f00e64a26d25a02c696eb318fb9e768748b98424536d7a680056b93c7e2d9e00b64ba20e3d8b61410451355f450d", &n)
+     tbs: <b8> = nihil sebagai <b8>
+     pub: <b8> = nihil sebagai <b8>
+     sig: <b8> = nihil sebagai <b8>
+     tn: b64 = 0
+    riskan {
+        tbs = stdmemori::alokasi_nol(512)
+        pub = stdmemori::alokasi_nol(32)
+        sig = stdmemori::alokasi_nol(64)
+    }
+    kembalikan stdx509::x509_ed25519_urai(der, 326, &tbs, &tn, pub, &sig)
+}

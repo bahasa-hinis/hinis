@@ -1,0 +1,99 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdidiom"
+
+/* Uji untuk_setiap / untuk_sampai / untuk_cari / untuk_lipat.
+ *
+ * Fokus: satu bentuk untuk SEMUA tipe elemen. stdidiom lama hanya punya
+ * varian _b64; di sini dibuktikan juga untuk [r_series].
+ *
+ * Predicate memakai fungsi bernama, bukan lambda: `jika` di dalam tubuh
+ * lambda ditolak parser ("Diharapkan 'lainnya' setelah cabang benar"). */
+
+/* Predikat untuk berhenti-cepat. */
+fs sudah_besar(x: b64) := b64 {
+    jika x >= 3 {
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs sama_dengan_tiga(x: b64) := b64 {
+    jika x == 3 {
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+fs sama_dengan_sembilan_puluh_sembilan(x: b64) := b64 {
+    jika x == 99 {
+        kembalikan 1
+    }
+    kembalikan 0
+}
+
+/* Penghitung elemen, dipakai karena untuk_setiap sengaja mengabaikan
+ * nilai balik f (agar `cetak` di dalam lambda tak menjadi menjadi
+ * sinyal berhenti). */
+fs tambah_satu(ak: b64, x: b64) := b64 {
+    kembalikan ak + 1
+}
+
+fs panjang_ak(ak: b64, x: rangkaian) := b64 {
+    kembalikan ak + 1
+}
+
+fs utama() := b64 {
+     nol_b: b64 = 0
+    /* --- untuk_setiap pada [b64]: selalu habis --- */
+     b: [b64] = [10, 20, 30, 40]
+    stdidiom::untuk_setiap(b, (x: b64) -> stdio::cetak("b64 %{x}\n"))
+     n_b: b64 = stdidiom::untuk_lipat<b64, b64>(b, nol_b, tambah_satu)
+    jika n_b != 4 { kembalikan 1 }
+
+    /* --- untuk_setiap pada [r_series]: tak ada bentuknya di std lama --- */
+     s: [rangkaian] = ["alpha", "beta", "gamma"]
+    stdidiom::untuk_setiap(s, (x: rangkaian) -> stdio::cetak("s %{x}\n"))
+     n_s: b64 = stdidiom::untuk_lipat<rangkaian, b64>(s, nol_b, panjang_ak)
+    jika n_s != 3 { kembalikan 2 }
+
+    /* --- untuk_sampai: berhenti pada elemen ketiga --- */
+     h: [b64] = [1, 2, 3, 4, 5]
+     berhenti: b64 = stdidiom::untuk_sampai(h, sudah_besar)
+    jika berhenti != 2 { kembalikan 3 }
+    stdio::cetak("berhenti setelah %{berhenti}\n")
+
+    /* --- untuk_cari --- */
+     ketemu: b64 = stdidiom::untuk_cari(h, sama_dengan_tiga)
+    jika ketemu != 2 { kembalikan 4 }
+     tidak: b64 = stdidiom::untuk_cari(h, sama_dengan_sembilan_puluh_sembilan)
+    jika tidak != -1 { kembalikan 5 }
+    stdio::cetak("cari: %{ketemu} / %{tidak}\n")
+
+    /* --- untuk_lipat: jumlah --- */
+     total: b64 = stdidiom::untuk_lipat<b64, b64>(b, nol_b, (ak: b64, x: b64) -> ak + x)
+    jika total != 100 { kembalikan 6 }
+    stdio::cetak("lipat: %{total}\n")
+
+     awal_kosong: rangkaian = ""
+     gabung: rangkaian = stdidiom::untuk_lipat<rangkaian, rangkaian>(s, awal_kosong, (ak: rangkaian, x: rangkaian) -> ak + x + "-")
+    stdio::cetak("lipat s: %{gabung}\n")
+
+    stdio::cetak("untuk_setiap: ok\n")
+    kembalikan 0
+}

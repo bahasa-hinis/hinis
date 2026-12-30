@@ -1,0 +1,71 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdberkas"
+butuh "std/stdrangkaian"
+butuh "std/stdtrust"
+
+fs utama() := b64 {
+     dasar: rangkaian = "/tmp/hinis-trust-uji"
+    stdberkas::hapusberkas(dasar)
+    jika stdberkas::buatfolder(dasar, 493) != 0 {
+        jika stdberkas::jenis_jalur(dasar) != 2 {
+            kembalikan 1
+        }
+    }
+     ca1: rangkaian = "-----BEGIN CERTIFICATE-----\nQ0VSMQ==\n-----END CERTIFICATE-----\n"
+     ca2: rangkaian = "-----BEGIN CERTIFICATE-----\nQ0VSMg==\n-----END CERTIFICATE-----\n"
+     f1: rangkaian = stdberkas::gabung_jalur(dasar, "a.pem")
+     f2: rangkaian = stdberkas::gabung_jalur(dasar, "b.crt")
+     f3: rangkaian = stdberkas::gabung_jalur(dasar, "abaikan.txt")
+    jika stdberkas::tulisberkas(f1, ca1) < 0 { kembalikan 2 }
+    jika stdberkas::tulisberkas(f2, ca2) < 0 { kembalikan 3 }
+    jika stdberkas::tulisberkas(f3, ca1) < 0 { kembalikan 4 }
+     ts: <stdtrust::Trust> = stdtrust::trust_baru()
+    jika ts == (nihil sebagai <stdtrust::Trust>) { kembalikan 5 }
+    jika stdtrust::trust_muat_dir(ts, dasar) != 0 { kembalikan 6 }
+    jika stdtrust::trust_jumlah(ts) != 2 { kembalikan 7 }
+     n0: b64 = 0
+     d0: <b8> = stdtrust::trust_ambil(ts, 0, &n0)
+    jika d0 == (nihil sebagai <b8>) { kembalikan 8 }
+    jika n0 != 4 { kembalikan 9 }
+     b0: b64 = 0
+    riskan {
+        b0 = (((*(d0 + 3)) sebagai b64) & 255)
+        jika (((*d0) sebagai b64) != 67 || (b0 != 49 && b0 != 50)) {
+            kembalikan 10
+        }
+    }
+     n1: b64 = 0
+     d1: <b8> = stdtrust::trust_ambil(ts, 1, &n1)
+    jika d1 == (nihil sebagai <b8>) { kembalikan 11 }
+    jika n1 != 4 { kembalikan 12 }
+     b1: b64 = 0
+    riskan {
+        b1 = (((*(d1 + 3)) sebagai b64) & 255)
+        jika (((*d1) sebagai b64) != 67 || (b1 != 49 && b1 != 50) || b1 == b0) {
+            kembalikan 13
+        }
+    }
+    stdtrust::trust_lepas(ts)
+    stdberkas::hapusberkas(f1)
+    stdberkas::hapusberkas(f2)
+    stdberkas::hapusberkas(f3)
+    stdberkas::hapusfolder(dasar)
+    stdio::cetak("trust: ok\n")
+    kembalikan 0
+}

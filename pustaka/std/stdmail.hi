@@ -1,0 +1,181 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Penyusunan dan pengiriman pesan surel dasar (format RFC/SMTP). */
+
+
+butuh "std/stdrangkaian"
+butuh "std/stdkode"
+butuh "std/stdio"
+
+kekal MAKS_TAHAP: b64 = 64
+
+
+fs _digit(c: karakter) := b64 {
+    jika c >= '0' && c <= '9' {
+        kembalikan (c sebagai b64) - 48
+    }
+    kembalikan -1
+}
+
+
+fs _kode(baris: rangkaian) := b64 {
+    n: b64 = baris.panjang()
+    jika n < 3 {
+        kembalikan 0
+    }
+    d1: b64 = _digit(baris[0])
+    d2: b64 = _digit(baris[1])
+    d3: b64 = _digit(baris[2])
+    jika d1 < 0 || d2 < 0 || d3 < 0 {
+        kembalikan 0
+    }
+    kembalikan d1 * 100 + d2 * 10 + d3
+}
+
+
+fs _kirim_baris(kirim: fs(rangkaian) -> b64, baris: rangkaian) := bensal {
+    n: b64 = kirim(stdrangkaian::gabung(baris, "\r\n"))
+    kembalikan n > 0
+}
+
+
+fs _tunggu(baca: fs() -> rangkaian) := b64 {
+    tahap: b64 = 0
+    kode: b64 = 0
+    selagi tahap < MAKS_TAHAP {
+        baris: rangkaian = baca()
+        jika baris.panjang() == 0 {
+            kembalikan -1
+        }
+        kode = _kode(baris)
+
+        lanjut: bensal = baris.panjang() > 3 && baris[3] == '-'
+        jika !lanjut {
+            kembalikan kode
+        }
+        tahap = tahap + 1
+    }
+    kembalikan kode
+}
+
+
+fs _b64(teks: rangkaian) := rangkaian {
+    kembalikan stdkode::basis64_enkod(teks sebagai <b8>, teks.panjang())
+}
+
+
+fs smtp_kirim(
+    kirim: fs(rangkaian) -> b64,
+    baca: fs() -> rangkaian,
+    tutup: fs() -> kosong,
+    host_nama: rangkaian,
+    dari: rangkaian,
+    ke: rangkaian,
+    subjek: rangkaian,
+    isi: rangkaian,
+    pengguna: rangkaian,
+    sandi: rangkaian
+) := b64 {
+
+    kode: b64 = _tunggu(baca)
+    jika kode < 200 || kode >= 300 {
+        kembalikan -1
+    }
+
+
+    jika !_kirim_baris(kirim, stdrangkaian::gabung("EHLO ", host_nama)) {
+        kembalikan -1
+    }
+    kode = _tunggu(baca)
+    jika kode < 200 || kode >= 400 {
+        kembalikan -1
+    }
+
+
+    jika pengguna.panjang() > 0 {
+        jika !_kirim_baris(kirim, "AUTH LOGIN") {
+            kembalikan -1
+        }
+        kode = _tunggu(baca)
+        jika kode != 334 {
+            kembalikan -1
+        }
+        jika !_kirim_baris(kirim, _b64(pengguna)) {
+            kembalikan -1
+        }
+        kode = _tunggu(baca)
+        jika kode != 334 {
+            kembalikan -1
+        }
+        jika !_kirim_baris(kirim, _b64(sandi)) {
+            kembalikan -1
+        }
+        kode = _tunggu(baca)
+        jika kode < 200 || kode >= 300 {
+            kembalikan -1
+        }
+    }
+
+
+    jika !_kirim_baris(kirim, stdrangkaian::gabung(stdrangkaian::gabung("MAIL FROM:<", dari), ">")) {
+        kembalikan -1
+    }
+    kode = _tunggu(baca)
+    jika kode < 200 || kode >= 300 {
+        kembalikan -1
+    }
+
+
+    jika !_kirim_baris(kirim, stdrangkaian::gabung(stdrangkaian::gabung("RCPT TO:<", ke), ">")) {
+        kembalikan -1
+    }
+    kode = _tunggu(baca)
+    jika kode < 200 || kode >= 300 {
+        kembalikan -1
+    }
+
+
+    jika !_kirim_baris(kirim, "DATA") {
+        kembalikan -1
+    }
+    kode = _tunggu(baca)
+    jika kode != 354 {
+        kembalikan -1
+    }
+
+
+    kepala: rangkaian = stdrangkaian::gabung("From: <", dari)
+    kepala = stdrangkaian::gabung(kepala, ">\r\n")
+    kepala = stdrangkaian::gabung(kepala, stdrangkaian::gabung("To: <", ke))
+    kepala = stdrangkaian::gabung(kepala, ">\r\n")
+    kepala = stdrangkaian::gabung(kepala, stdrangkaian::gabung("Subject: ", subjek))
+    kepala = stdrangkaian::gabung(kepala, "\r\n\r\n")
+    kirim(kepala)
+    kirim(isi)
+    kirim("\r\n.\r\n")
+    kode = _tunggu(baca)
+    jika kode < 200 || kode >= 300 {
+        kembalikan -1
+    }
+
+
+    _kirim_baris(kirim, "QUIT")
+    _tunggu(baca)
+    tutup()
+
+    kembalikan 0
+}

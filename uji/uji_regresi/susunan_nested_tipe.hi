@@ -1,0 +1,106 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/uji_campur/susunan_nested_tipe.hi — regresi: skala elemen literal
+ * susunan nested harus mengikuti tipe deklarasi, bukan inferensi.
+ *
+ * AKAR MASALAH
+ *
+ * Pembangun literal (`bangun_literal_susunan`) menurunkan skala tiap level
+ * dari tipe hasil inferensi literal itu sendiri; literal polos (`[1, 2]`)
+ * tidak membawa tipe sehingga jatuh ke default B64 (skala 8). Jalur
+ * baca/tulis rantai memakai skala tipe DEKLARASI — bila beda (elemen
+ * sempit/wide), indeks non-nol salah alamat. Tulis-lalu-baca konsisten
+ * satu sama lain; literal 8-bajt dan byte-packed tidak terpengaruh
+ * karena skala inferensi sama dengan deklarasi.
+ *
+ * Fix: `hinisir_lower_terapkan_tipe_elemen_susunan` menandai pohon
+ * literal dari nama tipe yang diketahui pada tiap situs yang punya
+ * konteks tipe: deklarasi lokal/global, penugasan ulang (tipe target
+ * dari arsip deklarasi/tabel simbol), argumen call (tipe parameter
+ * callee), dan return (tipe kembalian fungsi). Hanya menimpa default
+ * UNKNOWN/B64 dengan primitif non-B64 yang diketahui.
+ *
+ * Pola: kembalikan kode unik != 0 bila salah; 0 = semua lulus.
+ */
+
+fs jumlah16(m: [[b16 :> 2] :> 2]) := b64 {
+    kembalikan m[0][1] + m[1][0]
+}
+
+fs buat16() := [[b16 :> 2] :> 2] {
+    kembalikan [[1, 2], [3, 4]]
+}
+
+g2: [[b16 :> 2] :> 2] = [[1, 2], [3, 4]]
+
+fs utama() := b64 {
+    /* 1. deklarasi + baca (sempit). */
+    a2: [[b16 :> 2] :> 2] = [[1, 2], [3, 4]]
+    jika a2[0][0] != 1 { kembalikan 1 }
+    jika a2[0][1] != 2 { kembalikan 2 }
+    jika a2[1][0] != 3 { kembalikan 3 }
+    jika a2[1][1] != 4 { kembalikan 4 }
+
+    /* 2. penugasan ulang literal nested. */
+    a2 = [[5, 6], [7, 8]]
+    jika a2[0][1] != 6 { kembalikan 5 }
+    jika a2[1][0] != 7 { kembalikan 6 }
+    jika a2[1][1] != 8 { kembalikan 7 }
+
+    /* 3. argumen call berupa literal nested. */
+    jika jumlah16([[1, 2], [3, 4]]) != 5 { kembalikan 8 }
+
+    /* 4. return berupa literal nested. */
+    m: [[b16 :> 2] :> 2] = buat16()
+    jika m[0][1] != 2 { kembalikan 9 }
+    jika m[1][0] != 3 { kembalikan 10 }
+
+    /* 5. tiga dimensi sempit. */
+    w: [[[b16 :> 2] :> 2] :> 2] = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
+    jika w[1][1][1] != 8 { kembalikan 11 }
+    jika w[1][0][1] != 6 { kembalikan 12 }
+
+    /* 6. elemen wide (16 bajt). */
+    q: [[a128 :> 2] :> 2] = [[1.5, 2.5], [3.5, 4.5]]
+    jika q[0][1] != 2.5 { kembalikan 13 }
+    jika q[1][0] != 3.5 { kembalikan 14 }
+    q = [[5.5, 6.5], [7.5, 8.5]]
+    jika q[1][1] != 8.5 { kembalikan 15 }
+
+    /* 7. kontrol byte-packed (kasus yang dulu konsisten). */
+    k: [[karakter :> 2] :> 2] = [['a', 'b'], ['c', 'd']]
+    jika k[0][1] != 'b' { kembalikan 16 }
+    jika k[1][0] != 'c' { kembalikan 17 }
+
+    /* 8. kontrol 8-bajt (kasus yang dulu konsisten). */
+    g: [[b64 :> 2] :> 2] = [[1, 2], [3, 4]]
+    jika g[0][1] != 2 { kembalikan 18 }
+    g = [[5, 6], [7, 8]]
+    jika g[1][0] != 7 { kembalikan 19 }
+
+    /* 9. penugasan ulang global nested. */
+    jika g2[0][1] != 2 { kembalikan 20 }
+    g2 = [[5, 6], [7, 8]]
+    jika g2[0][1] != 6 { kembalikan 21 }
+    jika g2[1][0] != 7 { kembalikan 22 }
+
+    stdio::cetak("susunan nested tipe: ok\n")
+    kembalikan 0
+}

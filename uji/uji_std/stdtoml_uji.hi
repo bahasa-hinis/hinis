@@ -1,0 +1,40 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdkonfig"
+butuh "std/stdtoml"
+
+fs utama() := b64 {
+     teks: rangkaian = "# server\n[server]\nhost = \"contoh.test\"\nport = 8080\njalan.base = \"/srv/app\"\nleven = [1, 2, 3]\nnama = ['a', \"b c\"]\naktif = true\nnisbah = 1.5\n"
+     k: <stdkonfig::Konfig> = stdkonfig::konfig_baru()
+    jika k == (nihil sebagai <stdkonfig::Konfig>) { kembalikan 1 }
+    jika stdtoml::toml_muat_teks(k, teks) != 7 { kembalikan 2 }
+    jika stdkonfig::konfig_ambil(k, "server", "host") != "contoh.test" { kembalikan 3 }
+    jika stdkonfig::konfig_ambil_b64(k, "server", "port", 0) != 8080 { kembalikan 4 }
+    jika stdkonfig::konfig_ambil(k, "server.jalan", "base") != "/srv/app" { kembalikan 5 }
+    jika stdkonfig::konfig_ambil_bensal(k, "server", "aktif", salah) != benar { kembalikan 6 }
+    jika stdkonfig::konfig_ambil_a64(k, "server", "nisbah", 0.0) != 1.5 { kembalikan 7 }
+     el: [rangkaian :> 8]
+    jika stdtoml::toml_ambil_larik(k, "server.leven", (&el) sebagai <rangkaian>, 8) != 3 { kembalikan 8 }
+    jika el[0] != "1" || el[2] != "3" { kembalikan 9 }
+     nm: [rangkaian :> 8]
+    jika stdtoml::toml_ambil_larik(k, "server.nama", (&nm) sebagai <rangkaian>, 8) != 2 { kembalikan 10 }
+    jika nm[1] != "b c" { kembalikan 11 }
+    stdkonfig::konfig_lepas(k)
+    stdio::cetak("toml: ok\n")
+    kembalikan 0
+}

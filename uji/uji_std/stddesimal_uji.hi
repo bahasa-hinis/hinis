@@ -1,0 +1,104 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stddesimal"
+
+/* Uji stddesimal: presisi-tetap untuk uang.
+ *
+ * Fokus dua hal:
+ * 1. Bukti bahwa a64 tak bisa dipakai untuk uang (0.1+0.2 != 0.3),
+ *    sementara Desimal eksak.
+ * 2. Putar-tuntas aritmetika, banding, format, dan parse.
+ *
+ * Tipe Desimal harus berkualifikasi dari luar modul: stddesimal::Desimal.
+ */
+
+fs utama() := b64 {
+    /* ---- bukti a64 tak bisa dipakai untuk uang ---- */
+     a: a64 = 0.1
+     b: a64 = 0.2
+    stdio::cetak("a64  : 0.1+0.2 == 0.3 ? %{a + b == 0.3} (harus salah)\n")
+
+    /* ---- Desimal eksak ---- */
+     nol_satu: stddesimal::Desimal = stddesimal::desimal_dari_teks("0.1")
+     nol_dua: stddesimal::Desimal = stddesimal::desimal_dari_teks("0.2")
+     nol_tiga: stddesimal::Desimal = stddesimal::desimal_dari_teks("0.3")
+     jumlah: stddesimal::Desimal = stddesimal::desimal_tambah(nol_satu, nol_dua)
+    stdio::cetak("desimal: 0.1+0.2 = %{stddesimal::desimal_ke_teks_ringkas(jumlah)}\n")
+    stdio::cetak("   == 0.3 ? %{stddesimal::desimal_sama(jumlah, nol_tiga)} (harus benar)\n")
+
+    /* ---- pembulatan tampilan ---- */
+     setengah: stddesimal::Desimal = stddesimal::desimal_dari_teks("1.5")
+     dua: stddesimal::Desimal = stddesimal::desimal_dari_teks("2")
+    stdio::cetak("1.5 penuh   = %{stddesimal::desimal_ke_teks(setengah)}\n")
+    stdio::cetak("1.5 ringkas = %{stddesimal::desimal_ke_teks_ringkas(setengah)}\n")
+    stdio::cetak("2.0000 ringkas = %{stddesimal::desimal_ke_teks_ringkas(dua)} (harus 2)\n")
+
+    /* ---- aritmetika ---- */
+     kali: stddesimal::Desimal = stddesimal::desimal_kali(setengah, dua)
+    stdio::cetak("1.5 * 2 = %{stddesimal::desimal_ke_teks_ringkas(kali)}\n")
+    jika stddesimal::desimal_sama(kali, stddesimal::desimal_dari_teks("3")) == salah { kembalikan 1 }
+
+     persen: stddesimal::Desimal = stddesimal::desimal_kali_persen(kali, 10)
+    stdio::cetak("10% dari 3 = %{stddesimal::desimal_ke_teks_ringkas(persen)}\n")
+    jika stddesimal::desimal_sama(persen, stddesimal::desimal_dari_teks("0.3")) == salah { kembalikan 2 }
+
+     kali_bulat: stddesimal::Desimal = stddesimal::desimal_kali_bulat(setengah, 3)
+    stdio::cetak("1.5 * 3 = %{stddesimal::desimal_ke_teks_ringkas(kali_bulat)}\n")
+
+    /* ---- pembagian, dengan penjaga ---- */
+     tigabunga: stddesimal::Desimal = stddesimal::desimal_dari_teks("3")
+     satu: stddesimal::Desimal = stddesimal::desimal_satu()
+    jika stddesimal::desimal_boleh_bagi(tigabunga) == salah { kembalikan 3 }
+    stdio::cetak("boleh bagi dgn 3? benar\n")
+     seperseratus: stddesimal::Desimal = stddesimal::desimal_dari_teks("0.01")
+    stdio::cetak("1/3  = %{stddesimal::desimal_ke_teks_ringkas(stddesimal::desimal_bagi(satu, tigabunga))}\n")
+    stdio::cetak("1 x 0.01 = %{stddesimal::desimal_ke_teks_ringkas(stddesimal::desimal_kali(satu, seperseratus))}\n")
+
+    /* penjaga menangkap pembagi nol */
+    jika stddesimal::desimal_boleh_bagi(stddesimal::desimal_nol()) == benar { kembalikan 4 }
+    stdio::cetak("boleh bagi dgn nol? salah (benar)\n")
+
+    /* ---- negatif dan banding ---- */
+     minus: stddesimal::Desimal = stddesimal::desimal_kurang(stddesimal::desimal_nol(), setengah)
+    stdio::cetak("-1.5 = %{stddesimal::desimal_ke_teks_ringkas(minus)}\n")
+    stdio::cetak("banding -1.5 vs 1.5 = %{stddesimal::desimal_banding(minus, setengah)} (harus -1)\n")
+    stdio::cetak("bulat(-1.5) = %{stddesimal::desimal_bulat(minus)} (harus -1)\n")
+
+    /* ---- validasi teks ---- */
+    stdio::cetak("12.34 valid? %{stddesimal::desimal_teks_valid("12.34")} (harus benar)\n")
+    stdio::cetak("1.2.3 valid? %{stddesimal::desimal_teks_valid("1.2.3")} (harus salah)\n")
+    stdio::cetak("abc    valid? %{stddesimal::desimal_teks_valid("abc")} (harus salah)\n")
+    stdio::cetak("kosong valid? %{stddesimal::desimal_teks_valid("")} (harus salah)\n")
+    stdio::cetak("-0.5  valid? %{stddesimal::desimal_teks_valid("-0.5")} (harus benar)\n")
+    stdio::cetak(".5    valid? %{stddesimal::desimal_teks_valid(".5")} (harus benar)\n")
+
+    /* ---- jalur galat parse: lewat out-param ---- */
+     tempat: stddesimal::Desimal = stddesimal::desimal_nol()
+    stdio::cetak("1.2.3 kode galat = %{stddesimal::desimal_dari_teks_ketat("1.2.3", &tempat)} (harus 2)\n")
+    stdio::cetak("12.34 kode galat = %{stddesimal::desimal_dari_teks_ketat("12.34", &tempat)} (harus 0)\n")
+    stdio::cetak("hasil parse = %{stddesimal::desimal_ke_teks_ringkas(tempat)}\n")
+
+    /* ---- kasus batas: nilai besar dan negatif ke teks ---- */
+     besar: stddesimal::Desimal = stddesimal::desimal_dari_teks("1234567.89")
+    stdio::cetak("besar  = %{stddesimal::desimal_ke_teks_ringkas(besar)}\n")
+     kecil: stddesimal::Desimal = stddesimal::desimal_dari_teks("-0.0000001")
+    stdio::cetak("kecil  = %{stddesimal::desimal_ke_teks(kecil)}\n")
+
+    stdio::cetak("desimal: ok\n")
+    kembalikan 0
+}

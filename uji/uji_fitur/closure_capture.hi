@@ -1,0 +1,108 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/*
+ * uji/x86_64/closure_capture.hi — env capture pada EKSPRESI_CLOSURE.
+ * Host: Linux x86_64.
+ *
+ * Model: closure = penunjuk blob env {fn@0, capture@8..} (by-value).
+ * Meliputi:
+ *   - capture lokal + param (multi-capture), dipanggil di fungsi sama
+ *   - closure di-return dari fungsi (capture param) lalu dipanggil
+ *   - closure bersarang (closure memanggil closure lain ter-capture)
+ *   - capture string (pointer) + .panjang() pada string ter-capture
+ *   - semantik BY-VALUE: tulis ke var ter-capture tak mengubah var luar
+ *   - closure dibuat per-iterasi loop (menangkap nilai iterasi)
+ *   - panggilan langsung dgn capture + multi-arg
+ *   - hof + capture (closure ter-capture diteruskan & dipanggil di fn lain)
+ */
+
+/* Multi-capture + return dari fungsi. */
+fs buat_kali_tambah(a: b64, b: b64) := fs(b64) -> b64 {
+    kembalikan (x: b64) -> x * a + b
+}
+
+/* Closure yang memanggil closure lain (nested closure). */
+fs buat_lapis(b: b64) := fs(b64) -> b64 {
+     g: fs(b64) -> b64 = (y: b64) -> y + b
+    kembalikan (z: b64) -> g(z) * 2
+}
+
+fs terapkan(f: fs(b64) -> b64, x: b64) := b64 {
+    kembalikan f(x)
+}
+
+fs utama() := b64 {
+    /* Multi-capture: closure dibuat & dipanggil di fungsi sama. */
+     a: b64 = 3
+     b: b64 = 4
+     f: fs(b64) -> b64 = (x: b64) -> x * a + b
+     r1: b64 = f(10)
+    jika r1 != 34 { kembalikan 1 }
+
+    /* Multi-capture via return dari fungsi. */
+     g: fs(b64) -> b64 = buat_kali_tambah(2, 5)
+     r2: b64 = g(10)
+    jika r2 != 25 { kembalikan 2 }
+
+    /* Nested closure. */
+     h: fs(b64) -> b64 = buat_lapis(100)
+     r3: b64 = h(2)
+    jika r3 != 204 { kembalikan 3 }
+
+    /* Capture string lokal — verifikasi via .panjang() pada string
+       ter-capture (strlen fallback; == rangkaian membandingkan pointer). */
+     nm: rangkaian = "Halo"
+     r4: b64 = ((suf: rangkaian) -> nm.panjang() + suf.panjang())("dunia")
+    jika r4 != 9 { kembalikan 4 }   /* 4 + 5 */
+
+    /* Semantik by-value: tulis ke var ter-capture TIDAK mengubah var luar. */
+     n: b64 = 5
+     w: fs(b64) -> b64 = (x: b64) -> {
+        n = 999
+        kembalikan x + n
+    }
+     r5: b64 = w(1)
+    jika r5 != 1000 { kembalikan 5 }
+    jika n != 5 { kembalikan 6 }
+
+    /* Loop: closure dibuat per-iterasi, menangkap nilai iterasi. */
+     total: b64 = 0
+     i: b64 = 0
+    selagi i < 3 {
+         k: b64 = i
+         cf: fs(b64) -> b64 = (x: b64) -> x + k
+        total = total + cf(100)
+        i = i + 1
+    }
+    jika total != 303 { kembalikan 7 }   /* 100+0 + 100+1 + 100+2 */
+
+    /* Panggilan langsung dgn capture + multi-arg. */
+     m: b64 = 10
+     r8: b64 = ((x: b64, y: b64) -> x + y + m)(1, 2)
+    jika r8 != 13 { kembalikan 8 }
+
+    /* hof + capture: closure ter-capture diteruskan ke fungsi lain. */
+     p: b64 = 7
+     q: fs(b64) -> b64 = (x: b64) -> x + p
+     r9: b64 = terapkan(q, 35)
+    jika r9 != 42 { kembalikan 9 }
+
+    stdio::cetak("closure_capture: ok")
+    kembalikan 0
+}

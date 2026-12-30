@@ -1,0 +1,218 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdrangkaian"
+
+/*
+ * uji/x86_64/rangkaian.hi — cakupan lengkap tipe rangkaian (string):
+ * Host: Linux x86_64. Setelah stabil, salin ke uji/aarch64/ dan uji/riscv64/.
+ *
+ * Status tip: STABIL (types::RANGKAIAN) — residual —.
+ * Meliputi:
+ *   - literal, kosong "", nihil
+ *   - parameter / kembalian fungsi
+ *   - field struktur + susunan[rangkaian :> N]
+ *   - indeks karakter s[i]
+ *   - operator + (concat) + stdrangkaian (panjang, ekual, gabung, salin,
+ *     sub, indeks_dari, berisi, mulai/akhir, ke_b64)
+ *   - interpolasi dasar %{…} + nested quoted "%{"…"}" (1–3 tingkat)
+ *   - interpolasi bensal / karakter di dalam literal
+ *
+ * Lebur dari: uji/rangkaian_test.hi, uji/tipe/rangkaian.hi, uji/concat.hi,
+ *             interpolasi dari uji/interpolasi.hi.
+ * Non-goal: bare %{"…"} (bukan sintaks; % = modulo); nest >15 (batas lexer);
+ *           cast angka→rangkaian (sprint terpisah).
+ * Smoke bootstrap (uji/bootstrap/smoke_rangkaian.hi, smoke_string.hi,
+ * smoke_interp.hi) tetap di folder bootstrap.
+ */
+
+struktur WadahTeks {
+    a: rangkaian,
+    b: rangkaian,
+    n: b64
+}
+
+fs terima_teks(s: rangkaian) := kosong {
+     lokal: rangkaian = s
+}
+
+fs ambil_teks() := rangkaian {
+    kembalikan "halo"
+}
+
+fs sapa(nama: rangkaian) := rangkaian {
+    kembalikan "Halo, %{nama}!"
+}
+
+fs gabung_tiga(a: rangkaian, b: rangkaian, c: rangkaian) := rangkaian {
+    kembalikan a + b + c
+}
+
+fs panjang_tiga(s: [rangkaian :> 3]) := b64 {
+     a: b64 = stdrangkaian::prangkaian(s[0])
+     b: b64 = stdrangkaian::prangkaian(s[1])
+     c: b64 = stdrangkaian::prangkaian(s[2])
+    kembalikan a + b + c
+}
+
+fs buat_tiga_teks() := [rangkaian :> 3] {
+    kembalikan ["aa", "bbb", "c"]
+}
+
+fs utama() := b64 {
+    /* --- Literal / lokal / kekal --- */
+    kekal s1: rangkaian = "Halo Dunia"
+    kekal s2: rangkaian = "Hinis"
+     teks_kosong: rangkaian = ""
+     nih: rangkaian = nihil
+
+    jika stdrangkaian::prangkaian(s1) != 10 { kembalikan 1 }
+    jika stdrangkaian::prangkaian(s2) != 5 { kembalikan 2 }
+    jika stdrangkaian::prangkaian(teks_kosong) != 0 { kembalikan 3 }
+    jika nih != nihil { kembalikan 4 }
+    jika teks_kosong == nihil { kembalikan 5 }
+
+    /* --- Parameter / kembalian --- */
+    terima_teks(s1)
+    terima_teks(nihil)
+     ret: rangkaian = ambil_teks()
+    jika stdrangkaian::erangkaian(ret, "halo") == salah { kembalikan 10 }
+    jika stdrangkaian::prangkaian(ret) != 4 { kembalikan 11 }
+
+     sapaan: rangkaian = sapa("Dunia")
+    jika stdrangkaian::erangkaian(sapaan, "Halo, Dunia!") == salah { kembalikan 12 }
+
+    /* --- Indeks karakter --- */
+    jika s2[0] != 'H' { kembalikan 20 }
+    jika s2[4] != 's' { kembalikan 21 }
+
+    /* --- Ekual / tidak ekual --- */
+    jika stdrangkaian::erangkaian("abc", "abc") == salah { kembalikan 30 }
+    jika stdrangkaian::erangkaian("abc", "abd") == benar { kembalikan 31 }
+    jika stdrangkaian::erangkaian("", "") == salah { kembalikan 32 }
+    jika stdrangkaian::erangkaian("a", "") == benar { kembalikan 33 }
+
+    /* --- Concat operator + (dari uji/concat.hi) --- */
+     nama: rangkaian = "h" + "e" + "r" + "u"
+    jika stdrangkaian::erangkaian(nama, "heru") == salah { kembalikan 40 }
+    jika stdrangkaian::prangkaian(nama) != 4 { kembalikan 41 }
+
+    /* Cast angka→rangkaian residual; uji concat dengan literal teks. */
+     iter: rangkaian = "Iterasi ke-" + "7"
+    jika stdrangkaian::erangkaian(iter, "Iterasi ke-7") == salah { kembalikan 42 }
+
+     g3: rangkaian = gabung_tiga("a", "b", "c")
+    jika stdrangkaian::erangkaian(g3, "abc") == salah { kembalikan 43 }
+
+    /* --- stdrangkaian::gabung / salin --- */
+     g: rangkaian = stdrangkaian::gabung("Hi", "nis")
+    jika stdrangkaian::erangkaian(g, "Hinis") == salah { kembalikan 50 }
+     salin: rangkaian = stdrangkaian::salin_rangkaian(g)
+    jika stdrangkaian::erangkaian(salin, "Hinis") == salah { kembalikan 51 }
+     sub: rangkaian = stdrangkaian::salin_subrangkaian(g, 2, 3)
+    jika stdrangkaian::erangkaian(sub, "nis") == salah { kembalikan 52 }
+
+    /* --- indeks_dari / berisi / awalan / akhiran --- */
+    jika stdrangkaian::indeks_dari("abcdef", "cd") != 2 { kembalikan 60 }
+    jika stdrangkaian::indeks_dari("abcdef", "zz") != -1 { kembalikan 61 }
+    jika stdrangkaian::berisi("abcdef", "de") == salah { kembalikan 62 }
+    jika stdrangkaian::berisi("abcdef", "zz") == benar { kembalikan 63 }
+    jika stdrangkaian::mulai_dengan("Hinis", "Hin") == salah { kembalikan 64 }
+    jika stdrangkaian::mulai_dengan("Hinis", "Lang") == benar { kembalikan 65 }
+    jika stdrangkaian::berakhiran("Hinis", "nis") == salah { kembalikan 66 }
+    jika stdrangkaian::berakhiran("Hinis", "Lang") == benar { kembalikan 67 }
+
+    /* --- ke_b64 --- */
+    jika stdrangkaian::ke_b64("42") != 42 { kembalikan 70 }
+    jika stdrangkaian::ke_b64("-7") != -7 { kembalikan 71 }
+    jika stdrangkaian::ke_b64("") != 0 { kembalikan 72 }
+
+    /* --- Susunan rangkaian --- */
+     arr: [rangkaian :> 3] = ["aa", "bbb", "c"]
+    jika stdrangkaian::erangkaian(arr[0], "aa") == salah { kembalikan 80 }
+    jika stdrangkaian::erangkaian(arr[1], "bbb") == salah { kembalikan 81 }
+    jika stdrangkaian::prangkaian(arr[2]) != 1 { kembalikan 82 }
+    jika panjang_tiga(arr) != 6 { kembalikan 83 }
+
+     buat: [rangkaian :> 3] = buat_tiga_teks()
+    jika stdrangkaian::erangkaian(buat[1], "bbb") == salah { kembalikan 84 }
+    jika panjang_tiga(buat) != 6 { kembalikan 85 }
+
+    /* --- Field struktur --- */
+     w: WadahTeks = WadahTeks{
+        a: "satu",
+        b: "dua",
+        n: 2
+    }
+    jika stdrangkaian::erangkaian(w.a, "satu") == salah { kembalikan 90 }
+    jika stdrangkaian::erangkaian(w.b, "dua") == salah { kembalikan 91 }
+    jika w.n != 2 { kembalikan 92 }
+
+     paket: [WadahTeks :> 2] = [
+        WadahTeks{ a: "x", b: "y", n: 1 },
+        WadahTeks{ a: "p", b: "q", n: 2 }
+    ]
+    jika stdrangkaian::erangkaian(paket[0].a, "x") == salah { kembalikan 93 }
+    jika stdrangkaian::erangkaian(paket[1].b, "q") == salah { kembalikan 94 }
+    jika paket[1].n != 2 { kembalikan 95 }
+
+    /* --- Interpolasi dasar (dari uji/interpolasi.hi / rangkaian_test) --- */
+     umur: b64 = 20
+     pesan: rangkaian = "Umur %{umur}"
+    jika stdrangkaian::erangkaian(pesan, "Umur 20") == salah { kembalikan 100 }
+
+     a: b64 = 5
+     b: b64 = 10
+     jumlah: rangkaian = "%{a} + %{b} = %{a + b}"
+    jika stdrangkaian::erangkaian(jumlah, "5 + 10 = 15") == salah { kembalikan 101 }
+
+    /* --- Interpolasi bensal / karakter --- */
+     status: bensal = benar
+     st: rangkaian = "Status: %{status}."
+    jika stdrangkaian::erangkaian(st, "Status: benar.") == salah { kembalikan 102 }
+     status2: bensal = salah
+     st2: rangkaian = "Status: %{status2}."
+    jika stdrangkaian::erangkaian(st2, "Status: salah.") == salah { kembalikan 103 }
+     huruf: karakter = 'A'
+     kh: rangkaian = "Huruf: %{huruf}"
+    jika stdrangkaian::erangkaian(kh, "Huruf: A") == salah { kembalikan 104 }
+
+    /* --- Nested quoted "%{"…"}" (1–3 tingkat) --- */
+     n1: rangkaian = "%{"rangkaian didalam interpolasi"}"
+    jika stdrangkaian::erangkaian(n1, "rangkaian didalam interpolasi") == salah { kembalikan 105 }
+     n2: rangkaian = "%{"%{"rangkaian interpolasi didalam interpolasi"}"}"
+    jika stdrangkaian::erangkaian(n2, "rangkaian interpolasi didalam interpolasi") == salah { kembalikan 106 }
+     n3: rangkaian = "%{"%{"%{"interpolasi tiga tingkat"}"}"}"
+    jika stdrangkaian::erangkaian(n3, "interpolasi tiga tingkat") == salah { kembalikan 107 }
+     n4: rangkaian = "%{"%{"%{"5 + 2 = %{a + 2}"}"}"}"
+    jika stdrangkaian::erangkaian(n4, "5 + 2 = 7") == salah { kembalikan 108 }
+
+    /* --- Kondisi nihil (dari rangkaian_test) --- */
+     nama2: rangkaian = "Andi"
+    jika nama2 == nihil { kembalikan 110 }
+    jika nama2 != nihil {
+        /* ok */
+    } lainnya {
+        kembalikan 111
+    }
+
+    kekal VERSI: rangkaian = "1.0.0"
+    jika stdrangkaian::erangkaian(VERSI, "1.0.0") == salah { kembalikan 112 }
+
+    stdio::cetak("rangkaian: ok")
+    kembalikan 0
+}

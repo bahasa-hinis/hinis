@@ -1,0 +1,59 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+/* Regression: '%' telanjang di string yang juga punya interpolasi.
+ *
+ * Interpolasi di-lowering menjadi format string ala printf ("%lld",
+ * "%.6g") lalu ::__internal_hinis_formatter memakainya. Sebelum fix,
+ * '%' di teks biasa dibaca sebagai awal specifier sehingga karakter
+ * sekitarnya dimakan dan placeholder-nya tak ketemu:
+ *
+ *     "10% dari 3 = %{a}"  ->  "103ari 3 = 0"
+ *
+ * Kasus ini sangat umum di teks Indonesia ("diskon 10%", "bunga 5%"),
+ * jadi layak dikunci uji.
+ *
+ * Perbaikan: bagian LITERAL string interpolasi di-escape jadi "%%"
+ * (hinisir_lower::hinisir_lower_escape_persen) sebelum disusun jadi
+ * format string. Placeholder hasil interpolasi tidak disentuh.
+ */
+
+fs utama() := b64 {
+     a: b64 = 3
+     b: b64 = 42
+
+    /* '%' telanjang sebelum interpolasi */
+    stdio::cetak("10% dari 3 = %{a}\n")
+    stdio::cetak("diskon 25% + pajak 10% = %{b}%\n")
+
+    /* '%' telanjang sesudah interpolasi */
+    stdio::cetak("nilai %{a} sudah 100%\n")
+
+    /* beberapa '%' bersebelahan dalam satu baris */
+    stdio::cetak("50% dan 75% selesai %{b}%\n")
+
+    /* tanpa interpolasi sama sekali: harus tak berubah */
+    stdio::cetak("murni 100% teks\n")
+
+    /* pengaman nilai: kalau ada yang rusak, angkanya jadi nonsense */
+     cek: b64 = 0
+    stdio::cetak("cek=%{cek}\n")
+
+    stdio::cetak("interpolasi persen: ok\n")
+    kembalikan 0
+}

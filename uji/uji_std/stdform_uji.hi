@@ -1,0 +1,41 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+butuh "std/stdform"
+butuh "std/stdrangkaian"
+
+fs utama() := b64 {
+    jika stdform::form_enkod_nilai("a b&c=") != "a+b%26c%3D" { kembalikan 1 }
+    jika stdform::form_dekod_nilai("a+b%26c%3D") != "a b&c=" { kembalikan 2 }
+    jika stdform::form_dekod_nilai("salah%2") != "salah%2" { kembalikan 3 }
+     nama: [rangkaian] = ["nama", "kota"]
+     nilai: [rangkaian] = ["Budi Santoso", "Jakarta/Selatan"]
+    jika stdform::form_enkod(nama, nilai, 2) != "nama=Budi+Santoso&kota=Jakarta%2FSelatan" { kembalikan 4 }
+     kn: [rangkaian :> 8]
+     vn: [rangkaian :> 8]
+    jika stdform::form_dekod("nama=Budi+Santoso&kota=Jakarta%2FSelatan&kosong", (&kn) sebagai <rangkaian>, (&vn) sebagai <rangkaian>, 8) != 3 { kembalikan 5 }
+    jika kn[0] != "nama" || vn[0] != "Budi Santoso" { kembalikan 6 }
+    jika kn[2] != "kosong" || vn[2] != "" { kembalikan 7 }
+     mn: [rangkaian] = ["catatan"]
+     mv: [rangkaian] = ["halo"]
+     mp: rangkaian = stdform::form_multipart_bangun("BATAS7", mn, mv, 1, "berkas", "a.bin", "ISI" sebagai <b8>, 3)
+    jika !stdrangkaian::berisi(mp, "--BATAS7\r\nContent-Disposition: form-data; name=\"catatan\"\r\n\r\nhalo\r\n") { kembalikan 8 }
+    jika !stdrangkaian::berisi(mp, "filename=\"a.bin\"") { kembalikan 9 }
+    jika !stdrangkaian::berisi(mp, "--BATAS7--\r\n") { kembalikan 10 }
+    stdio::cetak("form: ok\n")
+    kembalikan 0
+}

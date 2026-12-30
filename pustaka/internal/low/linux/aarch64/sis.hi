@@ -1,0 +1,761 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Jakarta, 18-05-2026 16.26 Wib
+ * Bagian dari program Hinis
+ *
+ * (c) 2026 Heru Fancyson
+ *
+ * L3 backend — ABI syscall. Jangan diimpor langsung dari pustaka/std;
+ * impor lewat low/osport (ADR_MODULARITAS_OS).
+ */
+
+// ATURAN IMPOR §C: impor lokal wajib relatif — sesama direktori memakai ./
+butuh "./nosis"
+
+
+/**
+ * Fungsi syscall adalah fungsi private compiler.
+ */
+fs __syscall0(nomor: b64) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [num] "{rax}" (nomor),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [num] "{x8}" (nomor),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [num] "{a7}" (nomor),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __syscall1(nomor: b64, a1: b64) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [num] "{rax}" (nomor), [arg1] "{rdi}" (a1),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [num] "{x8}" (nomor), [arg1] "{x0}" (a1),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [num] "{a7}" (nomor), [arg1] "{a0}" (a1),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __syscall2(nomor: b64, a1: b64, a2: b64) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [num] "{rax}" (nomor), [arg1] "{rdi}" (a1), [arg2] "{rsi}" (a2),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [num] "{x8}" (nomor), [arg1] "{x0}" (a1), [arg2] "{x1}" (a2),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            /* R49-a-b2-d: kons fixed masukan (paritas syscall0/x86_64/aarch64)
+             * — RA insert mv aN ← vreg SEBELUM asm. Dulu passthrough mv-mv
+             * TANPA masukan: RA tak tahu template membaca a0..a6 → vreg lain
+             * (mis. ret di a4) menimpa arg → flags=0 → mmap EINVAL. */
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [num] "{a7}" (nomor), [arg1] "{a0}" (a1), [arg2] "{a1}" (a2),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __syscall3(nomor: b64, a1: b64, a2: b64, a3: b64) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [num] "{rax}" (nomor), [arg1] "{rdi}" (a1), [arg2] "{rsi}" (a2), [arg3] "{rdx}" (a3),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [num] "{x8}" (nomor), [arg1] "{x0}" (a1), [arg2] "{x1}" (a2), [arg3] "{x2}" (a3),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            /* R49-a-b2-d: kons fixed masukan — paritas syscall2. */
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [num] "{a7}" (nomor), [arg1] "{a0}" (a1), [arg2] "{a1}" (a2), [arg3] "{a2}" (a3),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __syscall4(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [num] "{rax}" (nomor), [arg1] "{rdi}" (a1), [arg2] "{rsi}" (a2), [arg3] "{rdx}" (a3), [arg4] "{r10}" (a4),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [num] "{x8}" (nomor), [arg1] "{x0}" (a1), [arg2] "{x1}" (a2), [arg3] "{x2}" (a3), [arg4] "{x3}" (a4),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            /* R49-a-b2-d: kons fixed masukan — paritas syscall2. */
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [num] "{a7}" (nomor), [arg1] "{a0}" (a1), [arg2] "{a1}" (a2), [arg3] "{a2}" (a3), [arg4] "{a3}" (a4),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __syscall5(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64, a5: b64) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [num] "{rax}" (nomor), [arg1] "{rdi}" (a1), [arg2] "{rsi}" (a2), [arg3] "{rdx}" (a3), [arg4] "{r10}" (a4), [arg5] "{r8}" (a5),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [num] "{x8}" (nomor), [arg1] "{x0}" (a1), [arg2] "{x1}" (a2), [arg3] "{x2}" (a3), [arg4] "{x3}" (a4), [arg5] "{x4}" (a5),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            /* R49-a-b2-d: kons fixed masukan — paritas syscall2. */
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [num] "{a7}" (nomor), [arg1] "{a0}" (a1), [arg2] "{a1}" (a2), [arg3] "{a2}" (a3), [arg4] "{a3}" (a4), [arg5] "{a4}" (a5),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __syscall6(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64, a5: b64, a6: b64) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah "syscall" {
+                keluaran: [out] "={rax}" (ret),
+                masukan:  [num] "{rax}" (nomor), [arg1] "{rdi}" (a1), [arg2] "{rsi}" (a2), [arg3] "{rdx}" (a3), [arg4] "{r10}" (a4), [arg5] "{r8}" (a5), [arg6] "{r9}" (a6),
+                rusak:    "rcx", "r11", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah "svc #0" {
+                keluaran: [out] "={x0}" (ret),
+                masukan:  [num] "{x8}" (nomor), [arg1] "{x0}" (a1), [arg2] "{x1}" (a2), [arg3] "{x2}" (a3), [arg4] "{x3}" (a4), [arg5] "{x4}" (a5), [arg6] "{x5}" (a6),
+                rusak:    "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            /* R49-a-b2-d: kons fixed masukan — paritas syscall2. */
+            asm lincah "ecall" {
+                keluaran: [out] "={a0}" (ret),
+                masukan:  [num] "{a7}" (nomor), [arg1] "{a0}" (a1), [arg2] "{a1}" (a2), [arg3] "{a2}" (a3), [arg4] "{a3}" (a4), [arg5] "{a4}" (a5), [arg6] "{a5}" (a6),
+                rusak:    "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __langit_syscall_p_rangkaian(r: rangkaian) := b64 {
+    ret: b64 = 0
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah """
+  movq %[str], %rsi
+  movq %rsi, %rdx
+  /* selaras-kan ke 8 */
+  andq $-8, %rsi
+  /* tahap byte: dari %rdx sampai %rsi (maks 7) */
+2:cmpq %rsi, %rdx
+  jae 3f
+  movb (%rdx), %al
+  testb %al, %al
+  jz 8f
+  incq %rdx
+  jmp 2b
+  /* tahap kata 8-byte — konstanta 64-bit via movabsq (imm64 tak
+   * valid di subq/testq GAS). */
+3:movq (%rdx), %rax
+  movq %rax, %rcx
+  movabsq $0x0101010101010101, %r8
+  subq %r8, %rcx
+  notq %rax
+  andq %rax, %rcx
+  movabsq $0x8080808080808080, %r8
+  testq %r8, %rcx
+  jnz 4f
+  addq $8, %rdx
+  jmp 3b
+  /* cari byte-nol dalam kata */
+4:movb (%rdx), %al
+  testb %al, %al
+  jz 8f
+  incq %rdx
+  jmp 4b
+8:subq %[str], %rdx
+  movq %rdx, %[out]
+""" {
+                keluaran: [out] "=r" (ret),
+                masukan:  [str] "r" (r),
+                rusak:    "rax", "rcx", "rdx", "rsi", "r8", "memory"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah """
+                mov x0, %[str]
+                mov x1, x0
+            1:  ldrb w2, [x1]
+                cbz w2, 2f
+                add x1, x1, #1
+                b 1b
+            2:  sub x0, x1, x0
+                mov %[out], x0
+            """ {
+                keluaran: [out] "=r" (ret),
+                masukan:  [str] "r" (r),
+                rusak:    "x0", "x1", "x2", "memory"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah """
+                mv x10, %[str]
+                mv x11, x10
+            1:  lbu x12, 0(x11)
+                beqz x12, 2f
+                addi x11, x11, 1
+                j 1b
+            2:  sub x10, x11, x10
+                mv %[out], x10
+            """ {
+                keluaran: [out] "=r" (ret),
+                masukan:  [str] "r" (r),
+                rusak:    "x10", "x11", "x12", "memory"
+            }
+        }
+    }
+    kembalikan ret
+}
+
+
+fs __prangkaian(r: rangkaian) := b64 {
+    kembalikan __langit_syscall_p_rangkaian(r)
+}
+
+
+/* Generic Syscall Wrappers */
+fs __langit_syscall_0(nomor: b64) := b64 {
+    kembalikan __syscall0(nomor)
+}
+
+
+fs __langit_syscall_1(nomor: b64, a1: b64) := b64 {
+    kembalikan __syscall1(nomor, a1)
+}
+
+
+fs __langit_syscall_2(nomor: b64, a1: b64, a2: b64) := b64 {
+    kembalikan __syscall2(nomor, a1, a2)
+}
+
+
+fs __langit_syscall_3(nomor: b64, a1: b64, a2: <b8>, a3: b64) := b64 {
+    kembalikan __syscall3(nomor, a1, a2 sebagai b64, a3)
+}
+
+
+fs __langit_syscall_4(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64) := b64 {
+    kembalikan __syscall4(nomor, a1, a2, a3, a4)
+}
+
+
+fs __langit_syscall_5(nomor: b64, a1: b64, a2: rangkaian, a3: b64, a4: b64, a5: b64) := b64 {
+    kembalikan __syscall5(nomor, a1, a2 sebagai b64, a3, a4, a5)
+}
+
+
+fs __langit_syscall_6(nomor: b64, a1: b64, a2: b64, a3: b64, a4: <b8>, a5: tb64, a6: b64) := b64 {
+    kembalikan __syscall6(nomor, a1, a2, a3, a4 sebagai b64, a5 sebagai b64, a6)
+}
+
+
+/* Syscall fd */
+fs __langit_syscall_fd(nomor: b64, a1: b64, a2: rangkaian, a3: b64, a4: b64) := b64 {
+    kembalikan __syscall4(nomor, a1, a2 sebagai b64, a3, a4)
+}
+
+
+fs __fd(
+    nomor: b64,
+    a1:    b64,
+    a2:    rangkaian,
+    a3:    b64,
+    a4:    b64
+) := b64 {
+    kembalikan __langit_syscall_fd(nomor, a1, a2, a3, a4)
+}
+
+
+/* Syscall execve */
+fs __langit_syscall_execve(
+    nomor: b64,
+    a1:    rangkaian,
+    a2:    [rangkaian],
+    a3:    [rangkaian]
+) := b64 {
+    kembalikan __syscall3(nomor, a1 sebagai b64, a2 sebagai b64, a3 sebagai b64)
+}
+
+
+fs __execve(
+    a1:    rangkaian,
+    a2:    [rangkaian],
+    a3:    [rangkaian]
+) := b64 {
+    kembalikan __langit_syscall_execve(nosis::__SYS_execve, a1, a2, a3)
+}
+
+
+/* execve mentah (argv/envp sebagai penunjuk) — tepi host tanpa susunan.
+ * R49-b: dulu hard-code 59 (= execve x86_64; di RV64/A64 59 = pipe2!)
+ * → exec anak selalu gagal. Nomor WAJIB per-ars via nosis. */
+fs __execve_ptr(jalur: rangkaian, argv: <b8>, envp: <b8>) := b64 {
+    kembalikan __syscall3(nosis::__SYS_execve, jalur sebagai b64, argv sebagai b64, envp sebagai b64)
+}
+
+
+/* fcntl */
+fs __fcntl(fd: b64, n_get: b64, flags: b64) := b64 {
+    kembalikan __syscall4(nosis::__SYS_fcntl, fd, n_get, flags, 0)
+}
+
+
+/* Filesystem Wrappers */
+fs __openat(dirfd: b64, path: b64, flags: b64, mode: b64) := b64 {
+    kembalikan __syscall4(nosis::__SYS_openat, dirfd, path, flags, mode)
+}
+
+
+fs __close(fd: b64) := b64 {
+    kembalikan __syscall1(nosis::__SYS_close, fd)
+}
+
+
+fs __read(fd: b64, buf: <b8>, count: b64) := b64 {
+    kembalikan __syscall3(nosis::__SYS_read, fd, buf sebagai b64, count)
+}
+
+
+fs __readlinkat(dirfd: b64, path: <b8>, buf: <b8>, bufsiz: b64) := b64 {
+    kembalikan __syscall4(nosis::__SYS_readlinkat, dirfd, path sebagai b64, buf sebagai b64, bufsiz)
+}
+
+
+fs __rt_sigaction(sig: b64, act: <b8>, lama: <b8>, sigsetsize: b64) := b64 {
+    kembalikan __syscall4(nosis::__SYS_rt_sigaction, sig, act sebagai b64, lama sebagai b64, sigsetsize)
+}
+
+
+fs __write(fd: b64, buf: <b8>, count: b64) := b64 {
+    kembalikan __syscall3(nosis::__SYS_write, fd, buf sebagai b64, count)
+}
+
+
+/* R50-a2: rt_sigaction (sinyal program) — nr: x86_64=13, asm-generic=134
+ * (via nosis 3-ars). Dipakai stdhttp graceful-shutdown. */
+fs __mkdirat(dirfd: b64, path: b64, mode: b64) := b64 {
+    kembalikan __syscall4(nosis::__SYS_mkdirat, dirfd, path, mode, 0)
+}
+
+
+fs __unlinkat(dirfd: b64, path: <b8>, flags: b64) := b64 {
+    kembalikan __syscall3(nosis::__SYS_unlinkat, dirfd, path sebagai b64, flags)
+}
+
+
+fs __renameat(olddirfd: b64, oldpath: b64, newdirfd: b64, newpath: b64) := b64 {
+    /* R49-b: qemu-user riscv64 (10.0.x) mengembalikan ENOSYS utk
+     * renameat (38) — pakai renameat2 (276, flags=0) yang paritas
+     * semantik. Kernel asli melayani keduanya. */
+    kembalikan __syscall5(nosis::__SYS_renameat2, olddirfd, oldpath, newdirfd, newpath, 0)
+}
+
+
+fs __lseek(fd: b64, offset: <b8>, whence: b64) := b64 {
+    kembalikan __syscall3(nosis::__SYS_lseek, fd, offset sebagai b64, whence)
+}
+
+
+/* Time Wrappers */
+rahasia struktur __Waktu {
+    tv_sec: b64,
+    tv_nsec: b64
+}
+
+
+fs __clock_gettime(clk_id: b64, tp: <b8>) := b64 {
+    kembalikan __syscall3(nosis::__SYS_clock_gettime, clk_id, tp sebagai b64, 0)
+}
+
+
+fs __epochtime() := b64 {
+    kekal CLOCK_REALTIME: b64 = 0
+    ts: __Waktu = __Waktu { tv_sec: 0, tv_nsec: 0 }
+    /* Gen2: fana tip = ptr heap; jangan &ts (jadi ptr-ke-ptr). */
+    __clock_gettime(CLOCK_REALTIME, ts sebagai <b8>)
+    kembalikan ts.tv_sec
+}
+
+
+/* Sleep Wrappers */
+fs __tidurdetik(detik: b64) := {
+    ts: __Waktu = __Waktu { tv_sec: detik, tv_nsec: 0 }
+    __syscall2(nosis::__SYS_nanosleep, ts sebagai b64, 0)
+}
+
+
+fs __tidurmilidetik(mili: b64) := {
+    detik : b64 = mili / 1000
+    nano  : b64 = mili % 1000 * 1_000_000
+    ts: __Waktu = __Waktu { tv_sec: detik, tv_nsec: nano }
+    __syscall2(nosis::__SYS_nanosleep, ts sebagai b64, 0)
+}
+
+
+/* Memory Wrappers */
+fs __mmap(alamat: b64, panjang: b64, prot: b64, flags: b64, fd: b64, offset: b64) := <b8> {
+    kembalikan __syscall6(nosis::__SYS_mmap, alamat, panjang, prot, flags, fd, offset) sebagai <b8>
+}
+
+
+fs __munmap(alamat: <b8>, panjang: b64) := <b8> {
+    kembalikan __syscall2(nosis::__SYS_munmap, alamat sebagai b64, panjang) sebagai <b8>
+}
+
+
+/* Socket wrappers */
+fs __socket(domain: b64, ty: b64, protocol: b64) := b64 {
+    kembalikan __syscall3(nosis::__SYS_socket, domain, ty, protocol)
+}
+
+
+fs __bind(fd: b64, addr: <b8>, addrlen: b64) := b64 {
+    kembalikan __syscall3(nosis::__SYS_bind, fd, addr sebagai b64, addrlen)
+}
+
+
+fs __listen(fd: b64, backlog: b64) := b64 {
+    kembalikan __syscall2(nosis::__SYS_listen, fd, backlog)
+}
+
+
+fs __accept(fd: b64, addr: <b8>, addrlen: b64) := b64 {
+    kembalikan __syscall4(nosis::__SYS_accept4, fd, addr sebagai b64, addrlen sebagai b64, 0)
+}
+
+
+fs __shutdown(fd: b64, how: b64) := b64 {
+    kembalikan __syscall2(nosis::__SYS_shutdown, fd, how)
+}
+
+
+fs __setsockopt(sockfd: b64, level: b64, optname: b64, optval: <b8>, optlen: b64) := b64 {
+    kembalikan __syscall5(nosis::__SYS_setsockopt, sockfd, level, optname, optval sebagai b64, optlen)
+}
+
+
+fs __getsockopt(sockfd: b64, level: b64, optname: b64, optval: <b8>, optlen: <b64>) := b64 {
+    kembalikan __syscall5(nosis::__SYS_getsockopt, sockfd, level, optname, optval sebagai b64, optlen sebagai b64)
+}
+
+
+fs __sendto(fd: b64, buf: <b8>, len: b64, flags: b64, dest_addr: <b8>, addrlen: b64) := b64 {
+    kembalikan __syscall6(nosis::__SYS_sendto, fd, buf sebagai b64, len, flags, dest_addr sebagai b64, addrlen)
+}
+
+
+fs __recvfrom(fd: b64, buf: <b8>, len: b64, flags: b64, src_addr: <b8>, addrlen: <b8>) := b64 {
+    kembalikan __syscall6(nosis::__SYS_recvfrom, fd, buf sebagai b64, len, flags, src_addr sebagai b64, addrlen sebagai b64)
+}
+
+
+/* Epoll Wrappers */
+fs __epollcreate1(flags: b64) := b64 {
+    kembalikan __syscall1(nosis::__SYS_epoll_create1, flags)
+}
+
+
+fs __epollctl(epfd: b64, op: b64, fd: b64, event: <b8>) := b64 {
+    kembalikan __syscall4(nosis::__SYS_epoll_ctl, epfd, op, fd, event sebagai b64)
+}
+
+
+fs __epollpwait(
+    epfd: b64,
+    events: <b8>,
+    maxevents: b64,
+    timeout: b64,
+    sigmask: <b8>,
+    sigsetsize: tb64
+) := b64 {
+    kembalikan __syscall6(nosis::__SYS_epoll_pwait, epfd, events sebagai b64, maxevents, timeout, sigmask sebagai b64, sigsetsize sebagai b64)
+}
+
+
+/* Syscall 0-arg (publik — tepi host / fork). */
+fs __syscall0_publik(nomor: b64) := b64 {
+    kembalikan __syscall0(nomor)
+}
+
+
+/* Syscall 3-arg publik (execve). */
+fs __syscall3_publik(nomor: b64, a1: b64, a2: b64, a3: b64) := b64 {
+    kembalikan __syscall3(nomor, a1, a2, a3)
+}
+
+
+/* Syscall 4-arg publik (wait4). */
+fs __syscall4_publik(nomor: b64, a1: b64, a2: b64, a3: b64, a4: b64) := b64 {
+    kembalikan __syscall4(nomor, a1, a2, a3, a4)
+}
+
+
+fs __chdir(jalur: <b8>) := b64 {
+    kembalikan __syscall1(nosis::__SYS_chdir, jalur sebagai b64)
+}
+
+
+fs __fork() := b64 {
+    /* R49-b: fork legacy (57) TIDAK ADA di asm-generic RV64/A64 —
+     * 57 = close! Ganti clone(SIGCHLD, 0, 0, 0, 0) = fork. */
+    kembalikan __syscall5(nosis::__SYS_clone, nosis::__SIGCHLD, 0, 0, 0, 0)
+}
+
+
+fs __wait4(pid: b64, status: <b8>, options: b64, ru: <b8>) := b64 {
+    kembalikan __syscall4(
+        nosis::__SYS_wait4,
+        pid,
+        status sebagai b64,
+        options,
+        ru sebagai b64
+    )
+}
+
+
+/* Exit Wrapper */
+fs __exit(pilihan: bensal) := b64 {
+    k: b64 = 0
+    jika pilihan { k = 1 }
+    __syscall1(nosis::__SYS_exit_group, k)
+    kembalikan __syscall1(nosis::__SYS_exit, k)
+}
+
+
+/* Random Wrappers */
+fs __getrandom(buf: b64, len: b64, flags: b64) := b64 {
+    kembalikan __syscall3(nosis::__SYS_getrandom, buf, len, flags)
+}
+
+
+/* Cetak Utilities */
+fs __cetak(pesan: rangkaian) := {
+    pesan_aktif: rangkaian = pesan
+    jika pesan_aktif == nihil {
+        pesan_aktif = "(nihil)"
+    }
+    
+    riskan {
+        @@jika (target.arch == __x86_64__) {
+            asm lincah """
+                movq %[str_ptr], %%rsi
+                movq %%rsi, %%rcx
+            1:  movb (%%rcx), %%al
+                testb %%al, %%al
+                jz 2f
+                incq %%rcx
+                jmp 1b
+            2:  subq %%rsi, %%rcx
+
+                movq $$1, %%rax
+                movq $$1, %%rdi
+                movq %%rcx, %%rdx
+                syscall
+
+                pushq $$10
+                movq $$1, %%rax
+                movq $$1, %%rdi
+                movq %%rsp, %%rsi
+                movq $$1, %%rdx
+                syscall
+                popq %%rax
+            """ {
+                masukan: [str_ptr] "r" (pesan_aktif sebagai b64),
+                /* RW-HASH: syscall x86-64 menimpa rcx DAN r11 (RFLAGS) — r11
+                 * wajib dinyatakan rusak, kalau tidak -O2 simpan nilai live
+                 * di r11 lintas cetak → SIGSEGV (0x30(%r11)). */
+                rusak: "rax", "rdi", "rsi", "rdx", "rcx", "r11"
+            }
+        } @@lainjika (target.arch == __aarch64__) {
+            asm lincah """
+                mov x1, %[str_ptr]
+                mov x3, x1
+            1:  ldrb w4, [x3]
+                cbz w4, 2f
+                add x3, x3, #1
+                b 1b
+            2:  sub x3, x3, x1
+
+                mov x0, #1
+                mov x2, x3
+                mov x8, #64
+                svc #0
+
+                mov w4, #10
+                sub sp, sp, #16
+                strb w4, [sp]
+                mov x0, #1
+                mov x1, sp
+                mov x2, #1
+                mov x8, #64
+                svc #0
+                add sp, sp, #16
+            """ {
+                masukan: [str_ptr] "r" (pesan_aktif sebagai b64),
+                rusak: "x0", "x1", "x2", "x3", "x4", "x8"
+            }
+        } @@lainjika (target.arch == __riscv64__) {
+            asm lincah """
+                mv a1, %[str_ptr]
+                mv t0, a1
+            1:  lbu t1, 0(t0)
+                beqz t1, 2f
+                addi t0, t0, 1
+                j 1b
+            2:  sub a2, t0, a1
+
+                li a0, 1
+                li a7, 64
+                ecall
+
+                li t1, 10
+                addi sp, sp, -16
+                sb t1, 0(sp)
+                li a0, 1
+                mv a1, sp
+                li a2, 1
+                li a7, 64
+                ecall
+                addi sp, sp, 16
+            """ {
+                masukan: [str_ptr] "r" (pesan_aktif sebagai b64),
+                rusak: "a0", "a1", "a2", "t0", "t1", "a7", "memory"
+            }
+        }
+    }
+}
+
+
+fs __cetakmasalah(pesan: rangkaian) := {
+    pesan_aktif: rangkaian = pesan
+    count: b64 = 0
+    jika pesan_aktif == nihil {
+        pesan_aktif = "Peringatan: Attempted to print a nil value"
+        count = __prangkaian(pesan_aktif)
+    } lainnya {
+        count = __prangkaian(pesan_aktif)
+    }
+    
+    kekal ln: rangkaian   = "\n"
+    kekal stderr: b64     = 2
+  
+    __syscall3(nosis::__SYS_write, stderr, pesan_aktif sebagai b64, count)
+    __syscall3(nosis::__SYS_write, stderr, ln sebagai b64, 1)
+}
+
+
+// AF_INET = 2 (IPv4)
+// SOCK_STREAM = 1 (TCP)
+// SOCK_DGRAM = 2 (UDP)
+
+
+struktur in_addr {
+    s_addr: tb32
+}
+
+
+struktur sockaddr_in {
+    sin_family:   tb16,
+    sin_port:     tb16,
+    sin_addr:     in_addr,
+    sin_zero:     [tb8 :> 8]
+}

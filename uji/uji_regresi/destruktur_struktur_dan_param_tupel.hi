@@ -1,0 +1,96 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+struktur Titik {
+    x: b64,
+    y: b64
+}
+
+struktur Handler {
+    cb: fs(b64) := b64
+}
+
+fs tambah_tup((a, b): (b64, b64)) := b64 {
+    kembalikan a + b
+}
+
+fs proses_banyak(pengali: b64, (x, y): (b64, b64), penambah: b64) := b64 {
+    kembalikan (x + y) * pengali + penambah
+}
+
+fs tes_destruktur_struktur() := b64 {
+    pt: Titik = Titik { x: 100, y: 200 }
+    
+    /* 1. Destrukturisasi telanjang (mutable) */
+    { x, y } = pt
+    jika x != 100 || y != 200 { kembalikan 1 }
+    x = 150
+    jika x != 150 { kembalikan 2 }
+
+    /* 2. Destrukturisasi kekal dengan alias */
+    kekal { x: px, y: py } = pt
+    jika px != 100 || py != 200 { kembalikan 3 }
+
+    /* 3. Destrukturisasi telanjang */
+    { x: x2, y: y2 } = pt
+    jika x2 != 100 || y2 != 200 { kembalikan 4 }
+
+    kembalikan 0
+}
+
+fs tes_lambda() := b64 {
+    /* Lambda expression satu baris dengan parameter tupel */
+    p: fs((b64, b64)) := b64 = |(a, b)| a + b
+    jika p((15, 25)) != 40 { kembalikan 10 }
+
+    /* Lambda blok dengan parameter tupel */
+    p_blok: fs((b64, b64)) := b64 = |(a, b)| {
+        kembalikan a * b
+    }
+    jika p_blok((6, 7)) != 42 { kembalikan 11 }
+
+    /* Arrow lambda dengan parameter tupel */
+    p_arrow: fs((b64, b64)) := b64 = ((a, b)) -> a - b
+    jika p_arrow((50, 20)) != 30 { kembalikan 12 }
+
+    /* Zero-param pipe lambda */
+    p_nol: fs() := b64 = || 99
+    jika p_nol() != 99 { kembalikan 13 }
+
+    kembalikan 0
+}
+
+fs utama() := b64 {
+    res1: b64 = tambah_tup((10, 20))
+    jika res1 != 30 { kembalikan 100 }
+
+    res2: b64 = proses_banyak(2, (10, 20), 5)
+    jika res2 != 65 { kembalikan 101 }
+
+    err_ds: b64 = tes_destruktur_struktur()
+    jika err_ds != 0 { kembalikan err_ds }
+
+    err_lm: b64 = tes_lambda()
+    jika err_lm != 0 { kembalikan err_lm }
+
+    /* Tipe penunjuk fungsi := dan callback inline */
+    h: Handler = Handler {
+        cb: |n: b64| n * 3
+    }
+    jika h.cb(14) != 42 { kembalikan 102 }
+
+    kembalikan 0
+}

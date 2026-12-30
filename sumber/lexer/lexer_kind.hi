@@ -1,0 +1,354 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Konstanta penanda jenis karakter dan klasifikasi token bantu untuk lexer. */
+
+butuh "std/stdrangkaian"
+butuh "std/stdperpus"
+
+
+fs lexer_adalah_huruf_id_kar(c: karakter) := bensal {
+    jika stdperpus::inihuruf(c) {
+
+        kembalikan benar
+    }
+    jika c == '_' {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs lexer_adalah_lanjut_id_kar(c: karakter) := bensal {
+    jika lexer_adalah_huruf_id_kar(c) {
+
+        kembalikan benar
+    }
+    jika stdperpus::iniangka(c) {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs lexer_adalah_spasi_ws(c: karakter) := bensal {
+    jika c == ' ' {
+
+        kembalikan benar
+    }
+    jika c == '\t' {
+
+        kembalikan benar
+    }
+    jika c == '\r' {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len2(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "b8") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "di") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "fs") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len3(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "a16") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "a32") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "a64") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "asm") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "b16") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "b32") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "b64") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tb8") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len4a(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "a128") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "b128") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "bita") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "coba") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "enum") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "ikat") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "jika") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len4b(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "diri") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "luar") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "maks") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "qbit") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tb16") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tb32") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tb64") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len5a(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "benar") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "butuh") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "dalam") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "kekal") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "label") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "lepas") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "nihil") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len5b(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "rusak") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "salah") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "semai") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tb128") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tunda") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "untuk") { kembalikan benar }
+
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len6a(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "bensal") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "bmatra") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "karena") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "kepada") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "ketika") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "kosong") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "lempar") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "lincah") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len6b(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "riskan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "selagi") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "target") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "irisan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "terima") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "ulangi") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "vektor") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len7a(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "cocokan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "generik") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "lainnya") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "lakukan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "langkah") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "masukan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "pergike") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "rahasia") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "sebagai") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len7b(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "sebutan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "singkap") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "susbita") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tangkap") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tbmatra") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len8a(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "gabungan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "hentikan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "karakter") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "keluaran") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "pasangan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "pastikan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "perilaku") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len8b(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "cocokkan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "struktur") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tipedata") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "tipedari") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_adalah_kata_kunci_cadangan(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "cocokkan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "cocokan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "untuk") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "dalam") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len9(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "ikatulang") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "lain jika") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "lanjutkan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "rangkaian") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len10(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "kembalikan") { kembalikan benar }
+    jika stdrangkaian::erangkaian(teks, "ukurandari") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_kk_len12(teks: rangkaian) := bensal {
+    jika stdrangkaian::erangkaian(teks, "neuraltensor") { kembalikan benar }
+
+    kembalikan salah
+}
+
+
+fs lexer_adalah_kata_kunci(teks: rangkaian) := bensal {
+    n: b64 = teks.panjang()
+
+    jika n == 2 {
+
+        kembalikan lexer_kk_len2(teks)
+    }
+    jika n == 3 {
+
+        kembalikan lexer_kk_len3(teks)
+    }
+    jika n == 4 {
+        jika lexer_kk_len4a(teks) {
+
+            kembalikan benar
+        }
+
+        kembalikan lexer_kk_len4b(teks)
+    }
+    jika n == 5 {
+        jika lexer_kk_len5a(teks) {
+
+            kembalikan benar
+        }
+
+        kembalikan lexer_kk_len5b(teks)
+    }
+    jika n == 6 {
+        jika lexer_kk_len6a(teks) {
+
+            kembalikan benar
+        }
+
+        kembalikan lexer_kk_len6b(teks)
+    }
+    jika n == 7 {
+        jika lexer_kk_len7a(teks) {
+
+            kembalikan benar
+        }
+
+        kembalikan lexer_kk_len7b(teks)
+    }
+    jika n == 8 {
+        jika lexer_kk_len8a(teks) {
+
+            kembalikan benar
+        }
+
+        kembalikan lexer_kk_len8b(teks)
+    }
+    jika n == 9 {
+
+        kembalikan lexer_kk_len9(teks)
+    }
+    jika n == 10 {
+
+        kembalikan lexer_kk_len10(teks)
+    }
+    jika n == 12 {
+
+        kembalikan lexer_kk_len12(teks)
+    }
+
+    kembalikan salah
+}
+
+
+fs lexer_mode_adalah_normal(m: b64) := bensal {
+    jika m == 0 {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs lexer_mode_adalah_string(m: b64) := bensal {
+    jika m == 1 {
+
+        kembalikan benar
+    }
+    jika m == 2 {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}
+
+
+fs lexer_mode_adalah_interpolasi(m: b64) := bensal {
+    jika m == 3 {
+
+        kembalikan benar
+    }
+
+    kembalikan salah
+}

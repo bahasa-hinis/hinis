@@ -1,0 +1,734 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Titik masuk parser, struktur HasilParse, dan ringkasan deklarasi hasil penguraian. */
+
+butuh "../ast/token"
+butuh "../ast/ast"
+butuh "../ast/types"
+butuh "../lexer/lexer"
+butuh "../ast/ast_codegen_access"
+butuh "./helpers_parser"
+butuh "./parse_expr"
+butuh "./parse_stmt"
+butuh "./parse_decl"
+butuh "../util/util"
+butuh "../diag/diag"
+butuh "../ast/tabel_tipe"
+butuh "../simbol/simbol"
+butuh "std/stdio"
+butuh "std/stdwaktu"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+kekal KAPASITAS_FUNGSI_AWAL: b64 = 8
+kekal KAPASITAS_DEKL_AWAL: b64   = 8
+kekal UKURAN_PROGRAM_BYTE: b64   = ukurandari(ast::Program)
+
+
+struktur ProgramRingkas {
+    nama_berkas:    rangkaian,
+    nf_fungsi:      b64,
+    nf_luar:        b64,
+    nf_struktur:    b64,
+    nf_enum:        b64,
+    nf_perilaku:    b64,
+    nf_impor:       b64,
+    nf_sebutan:     b64,
+    nf_lain:        b64,
+    ada_galat:      bensal
+}
+
+
+struktur HasilParse {
+    nama_berkas:    rangkaian,
+    nf_fungsi:      b64,
+    nf_luar:        b64,
+    nf_struktur:    b64,
+    nf_enum:        b64,
+    nf_perilaku:    b64,
+    nf_impor:       b64,
+    nf_sebutan:     b64,
+    nf_lain:        b64,
+    ada_galat:      bensal,
+    program:        <b8>
+}
+
+
+kekal UKURAN_PROGRAM_RINGKAS_BYTE: b64 = ukurandari(ProgramRingkas)
+kekal UKURAN_HASIL_PARSE_BYTE: b64     = ukurandari(HasilParse)
+
+
+fs program_ringkas_baru(nama: rangkaian) := <ProgramRingkas> {
+    sz_pr: b64 = util::ukuran_wajib(UKURAN_PROGRAM_RINGKAS_BYTE, "ProgramRingkas")
+    raw: <b8> = stdmemori::alokasi_nol(sz_pr)
+    stdmemori::isi_memori(raw, 0 sebagai b8, sz_pr)
+    p: <ProgramRingkas> = raw sebagai <ProgramRingkas>
+    riskan {
+        (*p).nama_berkas = nama
+        (*p).nf_fungsi   = 0
+        (*p).nf_luar     = 0
+        (*p).nf_struktur = 0
+        (*p).nf_enum     = 0
+        (*p).nf_perilaku = 0
+        (*p).nf_impor    = 0
+        (*p).nf_sebutan  = 0
+        (*p).nf_lain     = 0
+        (*p).ada_galat   = salah
+    }
+
+    kembalikan p
+}
+
+
+fs kapasitas_ganda(kap: b64) := b64 {
+    kap_baru: b64 = kap * 2
+    jika kap_baru < 8 {
+
+        kembalikan 8
+    }
+
+    kembalikan kap_baru
+}
+
+
+fs ringkas_jumlah_semua(prog: <ProgramRingkas>) := b64 {
+    total: b64 = 0
+    riskan {
+        total = (*prog).nf_fungsi
+        total = total + (*prog).nf_luar
+        total = total + (*prog).nf_struktur
+        total = total + (*prog).nf_enum
+        total = total + (*prog).nf_perilaku
+        total = total + (*prog).nf_impor
+        total = total + (*prog).nf_sebutan
+        total = total + (*prog).nf_lain
+    }
+
+    kembalikan total
+}
+
+
+fs catat_deklarasi(hasil: <HasilParse>, tag_ord: b64) := kosong {
+    riskan {
+        jika tag_ord == (ast::INSTRUKSI_BUTUH sebagai b64) {
+            (*hasil).nf_impor = (*hasil).nf_impor + 1
+
+            kembalikan
+        }
+        jika tag_ord == (ast::INSTRUKSI_LUAR sebagai b64) {
+            (*hasil).nf_luar = (*hasil).nf_luar + 1
+
+            kembalikan
+        }
+        jika tag_ord == (ast::INSTRUKSI_STRUKTUR sebagai b64) {
+            (*hasil).nf_struktur = (*hasil).nf_struktur + 1
+
+            kembalikan
+        }
+        jika tag_ord == (ast::INSTRUKSI_ENUM sebagai b64) {
+            (*hasil).nf_enum = (*hasil).nf_enum + 1
+
+            kembalikan
+        }
+        jika tag_ord == (ast::INSTRUKSI_PERILAKU sebagai b64) {
+            (*hasil).nf_perilaku = (*hasil).nf_perilaku + 1
+
+            kembalikan
+        }
+        jika tag_ord == (ast::INSTRUKSI_SEBUTAN sebagai b64) {
+            (*hasil).nf_sebutan = (*hasil).nf_sebutan + 1
+
+            kembalikan
+        }
+        jika tag_ord == (ast::INSTRUKSI_BLOK sebagai b64) {
+            (*hasil).nf_fungsi = (*hasil).nf_fungsi + 1
+
+            kembalikan
+        }
+        (*hasil).nf_lain = (*hasil).nf_lain + 1
+    }
+}
+
+
+fs hasil_parse_init(hasil: <HasilParse>, nama: rangkaian) := kosong {
+    riskan {
+        (*hasil).nama_berkas = nama
+        (*hasil).nf_fungsi   = 0
+        (*hasil).nf_luar     = 0
+        (*hasil).nf_struktur = 0
+        (*hasil).nf_enum     = 0
+        (*hasil).nf_perilaku = 0
+        (*hasil).nf_impor    = 0
+        (*hasil).nf_sebutan  = 0
+        (*hasil).nf_lain     = 0
+        (*hasil).ada_galat   = salah
+        (*hasil).program     = program_buat(nama)
+    }
+}
+
+
+fs ringkas_salin_dari_hasil(dst: <ProgramRingkas>, src: <HasilParse>) := kosong {
+    jika dst == (nihil sebagai <ProgramRingkas>) || src == (nihil sebagai <HasilParse>) {
+
+        kembalikan
+    }
+    riskan {
+        (*dst).nf_fungsi   = (*src).nf_fungsi
+        (*dst).nf_luar     = (*src).nf_luar
+        (*dst).nf_struktur = (*src).nf_struktur
+        (*dst).nf_enum     = (*src).nf_enum
+        (*dst).nf_perilaku = (*src).nf_perilaku
+        (*dst).nf_impor    = (*src).nf_impor
+        (*dst).nf_sebutan  = (*src).nf_sebutan
+        (*dst).nf_lain     = (*src).nf_lain
+        (*dst).ada_galat   = (*src).ada_galat
+    }
+}
+
+
+fs baca_tag(d: <b8>) := b64 {
+
+    kembalikan parse_stmt::instruksi_tag(d)
+}
+
+
+fs program_cari_deklarasi_var(prog: <b8>, nama: rangkaian) := <b8> {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan nihil sebagai <b8>
+    }
+    jika nama.panjang() == 0 {
+
+        kembalikan nihil sebagai <b8>
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        i: b64 = 0
+        n: b64 = (*p).jumlah_deklarasi sebagai b64
+        selagi i < n {
+            slot: <b64> = util::slot_pada((*p).deklarasi, i) sebagai <b64>
+            d: <b8> = (*slot) sebagai <b8>
+            tj: b64 = baca_tag(d)
+            jika tj == (ast::INSTRUKSI_FANA sebagai b64) || tj == (ast::INSTRUKSI_KEKAL sebagai b64) {
+                st: <ast::Instruksi> = d sebagai <ast::Instruksi>
+                jika stdrangkaian::erangkaian((*st).nama, nama) {
+
+                    kembalikan d
+                }
+            }
+            i = i + 1
+        }
+    }
+
+    kembalikan nihil sebagai <b8>
+}
+
+
+fs global_jika_hoist_tubuh(
+    pt:    <parse_stmt::ParserTerhubung>,
+    hasil: <HasilParse>,
+    tubuh: <b8>
+) := kosong {
+    jika tubuh == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        blj: <ast::Blok> = tubuh sebagai <ast::Blok>
+        ii: b64 = 0
+        selagi ii < ((*blj).jumlah sebagai b64) {
+            slot_i: <b64> = util::slot_pada((*blj).item, ii) sebagai <b64>
+            it: <b8> = (*slot_i) sebagai <b8>
+            jika it == (nihil sebagai <b8>) {
+                ii = ii + 1
+                lanjutkan
+            }
+            tj: b64 = baca_tag(it)
+            jika tj == (ast::INSTRUKSI_FANA sebagai b64) || tj == (ast::INSTRUKSI_KEKAL sebagai b64) {
+                catat_deklarasi(hasil, tj)
+                program_tambah_deklarasi((*hasil).program, it)
+                (*slot_i) = 0
+            } lain jika tj == (ast::INSTRUKSI_BUTUH sebagai b64) {
+                catat_deklarasi(hasil, tj)
+                program_tambah_deklarasi((*hasil).program, it)
+                (*slot_i) = 0
+            } lain jika tj == (ast::INSTRUKSI_EKSPRESI sebagai b64) {
+                st_a: <ast::Instruksi> = it sebagai <ast::Instruksi>
+                nm_a: rangkaian = (*st_a).nama
+                jika nm_a.panjang() == 0 {
+                    parse_stmt::parser_lapor(
+                        pt,
+                        "tubuh '@@jika' global hanya boleh 'butuh', deklarasi, atau assignment fana/kekal"
+                    )
+                    riskan {
+                        (*hasil).ada_galat = benar
+                    }
+                } lainnya {
+                    d_lama: <b8> = program_cari_deklarasi_var((*hasil).program, nm_a)
+                    jika d_lama == (nihil sebagai <b8>) {
+                        parse_stmt::parser_lapor(
+                            pt,
+                            "assignment @@jika global ke nama yang belum dideklarasikan"
+                        )
+                        riskan {
+                            (*hasil).ada_galat = benar
+                        }
+                    } lain jika baca_tag(d_lama) == (ast::INSTRUKSI_KEKAL sebagai b64) {
+                        parse_stmt::parser_lapor(
+                            pt,
+                            "tidak dapat mengubah variabel 'kekal' di tubuh '@@jika' global"
+                        )
+                        riskan {
+                            (*hasil).ada_galat = benar
+                        }
+                    } lainnya {
+                        st_l: <ast::Instruksi> = d_lama sebagai <ast::Instruksi>
+                        ast_codegen_access::instr_set_ekspresi(st_l, ast_codegen_access::instr_ekspresi(st_a))
+                        ast_codegen_access::instr_set_ekspresi(st_a, nihil sebagai <b8>)
+                    }
+                }
+                (*slot_i) = 0
+            } lain jika tj == (ast::INSTRUKSI_BLOK sebagai b64) {
+                st_b: <ast::Instruksi> = it sebagai <ast::Instruksi>
+                jika stdrangkaian::erangkaian((*st_b).nama, "@@jika") {
+                    global_jika_hoist_tubuh(pt, hasil, ast_codegen_access::instr_tubuh(st_b))
+                    (*slot_i) = 0
+                } lainnya {
+                    parse_stmt::parser_lapor(
+                        pt,
+                        "tubuh '@@jika' global hanya boleh 'butuh', deklarasi, atau assignment fana/kekal"
+                    )
+                    riskan {
+                        (*hasil).ada_galat = benar
+                    }
+                }
+            } lainnya {
+                parse_stmt::parser_lapor(
+                    pt,
+                    "tubuh '@@jika' global hanya boleh 'butuh', deklarasi, atau assignment fana/kekal"
+                )
+                riskan {
+                    (*hasil).ada_galat = benar
+                }
+            }
+            ii = ii + 1
+        }
+    }
+}
+
+
+fs program_buat(nama: rangkaian) := <b8> {
+    sz_pb: b64 = util::ukuran_wajib(UKURAN_PROGRAM_BYTE, "Program")
+    slot: <b8> = stdmemori::alokasi_nol(sz_pb)
+    stdmemori::isi_memori(slot, 0 sebagai b8, sz_pb)
+    arr_f: <b8> = stdmemori::alokasi_nol(KAPASITAS_FUNGSI_AWAL * 8)
+    arr_d: <b8> = stdmemori::alokasi_nol(KAPASITAS_DEKL_AWAL * 8)
+    arr_ds: <b8> = stdmemori::alokasi_nol(KAPASITAS_DEKL_AWAL * 8)
+    arr_de: <b8> = stdmemori::alokasi_nol(KAPASITAS_DEKL_AWAL * 8)
+    arr_dg: <b8> = stdmemori::alokasi_nol(KAPASITAS_DEKL_AWAL * 8)
+    riskan {
+        p: <ast::Program> = slot sebagai <ast::Program>
+        (*p).nama_berkas               = nama
+        (*p).fungsi                    = arr_f
+        (*p).jumlah_fungsi             = 0
+        (*p).kapasitas_fungsi          = KAPASITAS_FUNGSI_AWAL
+        (*p).deklarasi                 = arr_d
+        (*p).jumlah_deklarasi          = 0
+        (*p).kapasitas_deklarasi       = KAPASITAS_DEKL_AWAL
+        (*p).definisi_struktur         = arr_ds
+        (*p).jumlah_struktur           = 0
+        (*p).kapasitas_struktur        = KAPASITAS_DEKL_AWAL
+        (*p).definisi_enum             = arr_de
+        (*p).jumlah_enum               = 0
+        (*p).kapasitas_enum            = KAPASITAS_DEKL_AWAL
+        (*p).definisi_gabungan         = arr_dg
+        (*p).jumlah_gabungan           = 0
+        (*p).kapasitas_gabungan        = KAPASITAS_DEKL_AWAL
+        (*p).tabel_tipe                = nihil sebagai <b8>
+        (*p).tabel_simbol              = nihil sebagai <b8>
+        (*p).butuh_libc                = salah
+    }
+
+    kembalikan slot
+}
+
+
+fs program_tambah_fungsi(prog: <b8>, fn: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika fn == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_fungsi sebagai b64
+        kap: b64 = (*p).kapasitas_fungsi sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kapasitas_ganda(kap)
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).fungsi != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).fungsi, n * 8)
+                }
+                stdmemori::bebaskan((*p).fungsi)
+            }
+            (*p).fungsi = arr_baru
+            (*p).kapasitas_fungsi = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).fungsi, n) sebagai <b64>
+        (*dest) = fn sebagai b64
+        (*p).jumlah_fungsi = (n + 1)
+    }
+}
+
+
+fs program_tambah_deklarasi(prog: <b8>, d: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika d == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_deklarasi sebagai b64
+        jika n >= parse_stmt::MAKS_DEKLARASI_PER_MODUL {
+            diag::diag_fatal((*p).nama_berkas, "", "terlalu banyak deklarasi dalam satu modul")
+            kembalikan
+        }
+        kap: b64 = (*p).kapasitas_deklarasi sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kapasitas_ganda(kap)
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).deklarasi != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).deklarasi, n * 8)
+                }
+                stdmemori::bebaskan((*p).deklarasi)
+            }
+            (*p).deklarasi = arr_baru
+            (*p).kapasitas_deklarasi = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).deklarasi, n) sebagai <b64>
+        (*dest) = d sebagai b64
+        (*p).jumlah_deklarasi = (n + 1)
+    }
+}
+
+
+fs program_tambah_definisi_struktur(prog: <b8>, ds: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika ds == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_struktur sebagai b64
+        kap: b64 = (*p).kapasitas_struktur sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kapasitas_ganda(kap)
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).definisi_struktur != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).definisi_struktur, n * 8)
+                }
+                stdmemori::bebaskan((*p).definisi_struktur)
+            }
+            (*p).definisi_struktur = arr_baru
+            (*p).kapasitas_struktur = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).definisi_struktur, n) sebagai <b64>
+        (*dest) = ds sebagai b64
+        (*p).jumlah_struktur = (n + 1)
+    }
+}
+
+
+fs program_tambah_definisi_enum(prog: <b8>, de: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika de == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_enum sebagai b64
+        kap: b64 = (*p).kapasitas_enum sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kapasitas_ganda(kap)
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).definisi_enum != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).definisi_enum, n * 8)
+                }
+                stdmemori::bebaskan((*p).definisi_enum)
+            }
+            (*p).definisi_enum = arr_baru
+            (*p).kapasitas_enum = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).definisi_enum, n) sebagai <b64>
+        (*dest) = de sebagai b64
+        (*p).jumlah_enum = (n + 1)
+    }
+}
+
+
+fs program_tambah_definisi_gabungan(prog: <b8>, dg: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    jika dg == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        n: b64 = (*p).jumlah_gabungan sebagai b64
+        kap: b64 = (*p).kapasitas_gabungan sebagai b64
+        jika n >= kap {
+            kap_baru: b64 = kapasitas_ganda(kap)
+            arr_baru: <b8> = stdmemori::alokasi_nol(kap_baru * 8)
+            jika (*p).definisi_gabungan != (nihil sebagai <b8>) {
+                jika n > 0 {
+                    stdmemori::salin_memori(arr_baru, (*p).definisi_gabungan, n * 8)
+                }
+                stdmemori::bebaskan((*p).definisi_gabungan)
+            }
+            (*p).definisi_gabungan = arr_baru
+            (*p).kapasitas_gabungan = kap_baru
+        }
+        dest: <b64> = util::slot_pada((*p).definisi_gabungan, n) sebagai <b64>
+        (*dest) = dg sebagai b64
+        (*p).jumlah_gabungan = (n + 1)
+    }
+}
+
+
+fs program_bebaskan(prog: <b8>) := kosong {
+    jika prog == (nihil sebagai <b8>) {
+
+        kembalikan
+    }
+    riskan {
+        p: <ast::Program> = prog sebagai <ast::Program>
+        i: b64 = 0
+        nf: b64 = (*p).jumlah_fungsi sebagai b64
+        selagi i < nf {
+            slot: <b64> = util::slot_pada((*p).fungsi, i) sebagai <b64>
+            fn: <b8> = (*slot) sebagai <b8>
+            parse_decl::fungsi_bebaskan(fn)
+            i = i + 1
+        }
+        jika (*p).fungsi != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*p).fungsi)
+        }
+        j: b64 = 0
+        nd: b64 = (*p).jumlah_deklarasi sebagai b64
+        selagi j < nd {
+            slot2: <b64> = util::slot_pada((*p).deklarasi, j) sebagai <b64>
+            d: <b8> = (*slot2) sebagai <b8>
+            parse_decl::deklarasi_bebaskan(d)
+            j = j + 1
+        }
+        jika (*p).deklarasi != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*p).deklarasi)
+        }
+
+        jika (*p).definisi_struktur != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*p).definisi_struktur)
+        }
+        jika (*p).definisi_enum != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*p).definisi_enum)
+        }
+        jika (*p).definisi_gabungan != (nihil sebagai <b8>) {
+            stdmemori::bebaskan((*p).definisi_gabungan)
+        }
+        jika (*p).tabel_tipe != (nihil sebagai <b8>) {
+            tabel_tipe::tabel_tipe_hancurkan((*p).tabel_tipe)
+            stdmemori::bebaskan((*p).tabel_tipe)
+            (*p).tabel_tipe = nihil sebagai <b8>
+        }
+        jika (*p).tabel_simbol != (nihil sebagai <b8>) {
+            simbol::tabel_simbol_hancurkan((*p).tabel_simbol sebagai <simbol::TabelSimbol>)
+            (*p).tabel_simbol = nihil sebagai <b8>
+        }
+    }
+    stdmemori::bebaskan(prog)
+}
+
+
+fs parse_program_loop_isi(
+    pt:    <parse_stmt::ParserTerhubung>,
+    raw:   <b8>,
+    hasil: <HasilParse>
+) := kosong {
+    aman: b64 = 0
+    jalan: bensal = benar
+    selagi jalan {
+        jika aman >= 1000000 {
+            pt_am: <parse_stmt::ParserTerhubung> = pt sebagai <parse_stmt::ParserTerhubung>
+            parse_stmt::parser_lapor(pt_am, "terlalu banyak deklarasi lapis-atas (batas 1000000)")
+            riskan {
+                (*hasil).ada_galat = benar
+            }
+            jalan = salah
+        } lainnya {
+            aman = aman + 1
+            pt2: <parse_stmt::ParserTerhubung> = pt sebagai <parse_stmt::ParserTerhubung>
+            jika parse_stmt::pt_selesai(pt2) {
+                jalan = salah
+            } lainnya {
+                parse_stmt::parser_lewat_baris_baru(pt2)
+                d: <b8> = parse_decl::parse_deklarasi(raw)
+                jika d == (nihil sebagai <b8>) {
+                    jika parse_stmt::pt_selesai(pt2) {
+                        jalan = salah
+                    } lainnya {
+                        jika parse_stmt::pt_jenis(pt2) == (token::CTE_JIKA sebagai b64) {
+                            jika stdrangkaian::erangkaian(parse_stmt::pt_nilai(pt2), "@@jika") {
+                                parse_stmt::parser_butuh_global_dorong()
+                                tubuh_j: <b8> = parse_stmt::parse_cte_jika_rantai(pt2)
+                                parse_stmt::parser_butuh_global_tarik()
+                                jika tubuh_j != (nihil sebagai <b8>) {
+                                    global_jika_hoist_tubuh(pt2, hasil, tubuh_j)
+                                    parse_stmt::blok_bebaskan(tubuh_j)
+                                }
+                                parse_stmt::parser_harap_akhir_instruksi(pt2)
+                                lanjutkan
+                            }
+                        }
+                        jika parse_stmt::parser_ambil_baru_dilapor() == salah {
+                            parse_stmt::parser_lapor(pt2, "deklarasi tidak valid")
+                        }
+                        riskan {
+                            (*hasil).ada_galat = benar
+                        }
+                        parse_stmt::parser_pulih_sinkron(pt2)
+                        jika diag::diag_penuh() {
+                            jalan = salah
+                        }
+                    }
+                } lainnya {
+                    tag: b64 = baca_tag(d)
+                    riskan {
+                        catat_deklarasi(hasil, tag)
+                    }
+
+                    jika tag == (ast::INSTRUKSI_BLOK sebagai b64) {
+                        fn: <b8> = parse_decl::instruksi_ke_fungsi(d)
+                        parse_decl::deklarasi_bebaskan(d)
+                        riskan {
+                            fn_g: <ast::Fungsi> = fn sebagai <ast::Fungsi>
+                            jika (*fn_g).jumlah_param_generik > 0 {
+                                parse_stmt::fn_gen_daftar(pt2, (*fn_g).nama)
+                            }
+                        }
+                        riskan {
+                            program_tambah_fungsi((*hasil).program, fn)
+                        }
+                    } lainnya {
+                        riskan {
+                            program_tambah_deklarasi((*hasil).program, d)
+                        }
+                    }
+                    parse_stmt::parser_harap_akhir_instruksi(pt2)
+                }
+            }
+        }
+    }
+}
+
+
+fs parse_program_ast(nama_berkas: rangkaian, sumber: rangkaian) := <HasilParse> {
+    nb_aman: rangkaian  = stdrangkaian::salin_rangkaian(nama_berkas)
+    smb_aman: rangkaian = stdrangkaian::salin_rangkaian(sumber)
+
+    dbg_ps0: b64 = stdwaktu::waktu_monotonik_ms()
+
+    sz_hp: b64 = util::ukuran_wajib(UKURAN_HASIL_PARSE_BYTE, "HasilParse")
+    raw_h: <b8> = stdmemori::alokasi_nol(sz_hp)
+    stdmemori::isi_memori(raw_h, 0 sebagai b8, sz_hp)
+    hasil: <HasilParse> = raw_h sebagai <HasilParse>
+    hasil_parse_init(hasil, stdrangkaian::salin_rangkaian(nb_aman))
+
+    pt: <parse_stmt::ParserTerhubung> = parse_stmt::parser_dari_sumber(stdrangkaian::salin_rangkaian(nb_aman), stdrangkaian::salin_rangkaian(smb_aman))
+
+    raw: <b8> = pt sebagai <b8>
+    parse_stmt::enum_tip_reset(pt)
+    riskan {
+        (*pt).program_sasaran = (*hasil).program
+    }
+
+    aman: b64 = 0
+
+    parse_program_loop_isi(pt, raw, hasil)
+
+    parse_stmt::parser_bebaskan(pt)
+    stdmemori::bebaskan(pt sebagai <b8>)
+
+    jika diag::diag_ada_galat() {
+        riskan {
+            (*hasil).ada_galat = benar
+        }
+    }
+
+    dbg_ps1: b64 = stdwaktu::waktu_monotonik_ms()
+    dbg_psd: b64 = dbg_ps1 - dbg_ps0
+    jika util::profil_verbose() {
+        util::cetak_rinci("TIMER parse_program_ast(%{nb_aman}): %{dbg_psd} ms")
+    }
+
+    kembalikan hasil
+}
+
+
+fs parse_program(nama_berkas: rangkaian, sumber: rangkaian) := <ProgramRingkas> {
+    h: <HasilParse> = parse_program_ast(nama_berkas, sumber)
+    ringkas: <ProgramRingkas> = program_ringkas_baru(nama_berkas)
+    jika h != (nihil sebagai <HasilParse>) {
+        riskan {
+            ringkas_salin_dari_hasil(ringkas, h)
+            jika (*h).program != (nihil sebagai <b8>) {
+                program_bebaskan((*h).program)
+                (*h).program = nihil sebagai <b8>
+            }
+        }
+        stdmemori::bebaskan(h sebagai <b8>)
+    }
+
+    kembalikan ringkas
+}
+
+
+fs program_dari_sumber(nama_berkas: rangkaian, sumber: rangkaian) := <ProgramRingkas> {
+
+    kembalikan parse_program(nama_berkas, sumber)
+}

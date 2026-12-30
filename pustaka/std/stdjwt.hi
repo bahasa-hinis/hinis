@@ -1,0 +1,163 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Pembuatan dan verifikasi token JSON Web Token (JWT). */
+
+
+butuh "std/stdhashkripto"
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+fs jwt_b64url_enkod(data: <b8>, n: b64) := rangkaian {
+    s: rangkaian = stdkode::basis64_enkod(data, n)
+    s = stdrangkaian::ganti_semua(s, "+", "-")
+    s = stdrangkaian::ganti_semua(s, "/", "_")
+    m: b64 = s.panjang()
+    selagi m > 0 && s[m - 1] == '=' {
+        m = m - 1
+    }
+    kembalikan stdrangkaian::potong(s, 0, m)
+}
+
+
+fs jwt_b64url_dekod(teks: rangkaian, n_keluar: <b64>) := <b8> {
+    s: rangkaian = stdrangkaian::ganti_semua(teks, "-", "+")
+    s = stdrangkaian::ganti_semua(s, "_", "/")
+    m: b64 = s.panjang()
+    sisa: b64 = m % 4
+    jika sisa == 1 {
+        kembalikan nihil sebagai <b8>
+    }
+    jika sisa == 2 {
+        s = stdrangkaian::gabung(s, "==")
+    } lainnya {
+        jika sisa == 3 {
+            s = stdrangkaian::gabung(s, "=")
+        }
+    }
+    kembalikan stdkode::basis64_dekod(s, n_keluar)
+}
+
+
+rahasia fs _jwt_mac_n(alg: rangkaian) := b64 {
+    jika alg == "HS256" {
+        kembalikan 32
+    }
+    jika alg == "HS512" {
+        kembalikan 64
+    }
+    kembalikan 0
+}
+
+
+rahasia fs _jwt_hitung(
+    alg: rangkaian,
+    kunci: rangkaian,
+    pesan: rangkaian,
+    keluar: <b8>
+) := kosong {
+    kp: <b8> = kunci sebagai <b8>
+    kn: b64 = kunci.panjang()
+    dp: <b8> = pesan sebagai <b8>
+    dn: b64 = pesan.panjang()
+    jika alg == "HS512" {
+        stdhashkripto::hmac_sha512(kp, kn, dp, dn, keluar)
+    } lainnya {
+        stdhashkripto::hmac_sha256(kp, kn, dp, dn, keluar)
+    }
+}
+
+
+fs jwt_buat(alg: rangkaian, kunci: rangkaian, kepala: rangkaian, muatan: rangkaian) := rangkaian {
+    mac_n: b64 = _jwt_mac_n(alg)
+    jika mac_n == 0 {
+        kembalikan ""
+    }
+    h: rangkaian = jwt_b64url_enkod(kepala sebagai <b8>, kepala.panjang())
+    p: rangkaian = jwt_b64url_enkod(muatan sebagai <b8>, muatan.panjang())
+    pesan: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(h, "."), p)
+    mac: <b8> = stdmemori::alokasi_nol(mac_n)
+    jika mac == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    _jwt_hitung(alg, kunci, pesan, mac)
+    t: rangkaian = jwt_b64url_enkod(mac, mac_n)
+    stdmemori::bebaskan(mac)
+    kembalikan stdrangkaian::gabung(stdrangkaian::gabung(pesan, "."), t)
+}
+
+
+fs jwt_verifikasi(alg: rangkaian, token: rangkaian, kunci: rangkaian, muatan_keluar: <rangkaian>) := b64 {
+    mac_n: b64 = _jwt_mac_n(alg)
+    jika mac_n == 0 {
+        kembalikan -2
+    }
+    bagian: [rangkaian :> 4]
+    jumlah: b64 = 0
+    total: b64 = stdrangkaian::pisah(token, ".", (&bagian) sebagai <rangkaian>, 4, &jumlah)
+    total = total
+    jika jumlah != 3 {
+        kembalikan -1
+    }
+    sig_n: b64 = 0
+    sig: <b8> = jwt_b64url_dekod(bagian[2 sebagai tbmatra], &sig_n)
+    jika sig == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    jika sig_n != mac_n {
+        stdmemori::bebaskan(sig)
+        kembalikan -1
+    }
+    pesan: rangkaian = stdrangkaian::gabung(stdrangkaian::gabung(bagian[0 sebagai tbmatra], "."), bagian[1 sebagai tbmatra])
+    harap: <b8> = stdmemori::alokasi_nol(mac_n)
+    jika harap == (nihil sebagai <b8>) {
+        stdmemori::bebaskan(sig)
+        kembalikan -1
+    }
+    _jwt_hitung(alg, kunci, pesan, harap)
+    beda: b64 = 0
+    i: b64 = 0
+    selagi i < mac_n {
+        a: b64 = (*((sig sebagai b64 + i) sebagai <b8>)) sebagai b64
+        b: b64 = (*((harap sebagai b64 + i) sebagai <b8>)) sebagai b64
+        jika a != b {
+            beda = 1
+        }
+        i = i + 1
+    }
+    stdmemori::bebaskan(sig)
+    stdmemori::bebaskan(harap)
+    jika beda != 0 {
+        kembalikan -3
+    }
+    pn: b64 = 0
+    pb: <b8> = jwt_b64url_dekod(bagian[1 sebagai tbmatra], &pn)
+    jika pb == (nihil sebagai <b8>) {
+        kembalikan -1
+    }
+    pr: <b8> = stdmemori::arc_alokasi(pn + 1)
+    jika pr == (nihil sebagai <b8>) {
+        stdmemori::bebaskan(pb)
+        kembalikan -1
+    }
+    stdmemori::salin_memori(pr, pb, pn)
+    *((pr sebagai b64 + pn) sebagai <b8>) = 0 sebagai b8
+    stdmemori::bebaskan(pb)
+    *muatan_keluar = pr sebagai rangkaian
+    kembalikan 0
+}

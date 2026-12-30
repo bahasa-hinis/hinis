@@ -1,0 +1,775 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Jakarta, 09-05-2026 23.35 Wib
+ * Bagian dari program Hinis.
+ * (c) 2026 Heru Fancyson
+ *
+ * L3 backend Linux — nomor syscall + flag.
+ * Jangan diimpor langsung dari pustaka/std; lewat low/osport
+ * (docs/ADR_MODULARITAS_OS.md).
+ *
+ * Nomor syscall Linux untuk:
+ *   - x86_64  (default)
+ *   - aarch64 (ARM64)
+ *   - riscv64 (RISC-V 64-bit) ← BARU: menggunakan asm-generic/unistd.h
+ *
+ * Sumber referensi:
+ *   x86_64 : arch/x86/entry/syscalls/syscall_64.tbl
+ *   aarch64 : arch/arm64/include/asm/unistd.h  (→ asm-generic)
+ *   riscv64 : arch/riscv/include/asm/unistd.h (→ asm-generic)
+ *
+ * ⚠️  aarch64 dan riscv64 berbagi nomor syscall yang sama dari
+ *     include/uapi/asm-generic/unistd.h — hanya rt_sigreturn yang berbeda.
+*/
+
+/**
+ * Default target: Linux x86_64
+*/
+
+// =========================================================
+// 1. FILESYSTEM
+// =========================================================
+__SYS_read: b64          = 0
+__SYS_write: b64         = 1
+__SYS_open: b64          = 2    // ⚠️ legacy; gunakan openat
+__SYS_close: b64         = 3
+__SYS_stat: b64          = 4    // ⚠️ legacy; gunakan statx
+__SYS_fstat: b64         = 5
+__SYS_lstat: b64         = 6    // ⚠️ legacy; gunakan statx
+__SYS_lseek: b64         = 8
+__SYS_pread64: b64       = 17
+__SYS_pwrite64: b64      = 18
+__SYS_readv: b64         = 19
+__SYS_writev: b64        = 20
+__SYS_access: b64        = 21   // ⚠️ legacy; gunakan faccessat
+__SYS_pipe: b64          = 22   // ⚠️ legacy; gunakan pipe2
+__SYS_sendfile: b64      = 40
+__SYS_dup: b64           = 32
+__SYS_dup2: b64          = 33   // ⚠️ legacy; gunakan dup3
+__SYS_dup3: b64          = 292
+__SYS_fcntl: b64         = 72
+__SYS_flock: b64         = 73
+__SYS_fsync: b64         = 74
+__SYS_fdatasync: b64     = 75
+__SYS_truncate: b64      = 76
+__SYS_ftruncate: b64     = 77
+__SYS_getcwd: b64        = 79
+__SYS_chdir: b64         = 80
+__SYS_fchdir: b64        = 81
+__SYS_rename: b64        = 82   // ⚠️ legacy; gunakan renameat/renameat2
+__SYS_mkdir: b64         = 83   // ⚠️ legacy; gunakan mkdirat
+__SYS_rmdir: b64         = 84
+__SYS_link: b64          = 86   // ⚠️ legacy; gunakan linkat
+__SYS_unlink: b64        = 87   // ⚠️ legacy; gunakan unlinkat
+__SYS_symlink: b64       = 88   // ⚠️ legacy; gunakan symlinkat
+__SYS_readlink: b64      = 89   // ⚠️ legacy; gunakan readlinkat
+__SYS_chmod: b64         = 90   // ⚠️ legacy; gunakan fchmodat
+__SYS_fchmod: b64        = 91
+__SYS_chown: b64         = 92   // ⚠️ legacy; gunakan fchownat
+__SYS_fchown: b64        = 93
+__SYS_ioctl: b64         = 16
+
+__SYS_openat: b64        = 257
+__SYS_mkdirat: b64       = 258
+__SYS_unlinkat: b64      = 263
+__SYS_renameat: b64      = 264  // dianjurkan gunakan renameat2
+__SYS_renameat2: b64     = 316
+__SYS_linkat: b64        = 265
+__SYS_symlinkat: b64     = 266
+__SYS_readlinkat: b64    = 267
+__SYS_fchmodat: b64      = 268
+__SYS_faccessat: b64     = 269
+__SYS_fchownat: b64      = 260
+__SYS_mknodat: b64       = 259
+__SYS_statx: b64         = 332  // modern: menggantikan stat/lstat/fstat
+__SYS_statfs: b64        = 137
+__SYS_fstatfs: b64       = 138
+__SYS_splice: b64        = 275
+__SYS_copy_file_range: b64 = 326
+__SYS_utimensat: b64     = 280
+__SYS_fallocate: b64     = 285
+__SYS_inotify_init1: b64 = 294
+__SYS_inotify_add_watch: b64 = 254
+__SYS_inotify_rm_watch: b64  = 255
+__SYS_pipe2: b64         = 293
+
+// Flag openat
+__O_RDONLY: b64          = 0
+__O_WRONLY: b64          = 1
+__O_RDWR: b64            = 2
+__O_CREAT: b64           = 64
+__O_EXCL: b64            = 128
+__O_NOCTTY: b64          = 256
+__O_TRUNC: b64           = 512
+__O_APPEND: b64          = 1024
+__O_NONBLOCK: b64        = 2048
+__O_DSYNC: b64           = 4096
+__O_CLOEXEC: b64         = 524288  // 0x80000
+__O_DIRECTORY: b64       = 65536
+__O_NOFOLLOW: b64        = 131072
+
+// Mode file (oktal)
+__S_IRWXU: b64           = 0700 // 448 — owner rwx
+__S_IRUSR: b64           = 0400 // 256 — owner read
+__S_IWUSR: b64           = 0200 // 128 — owner write
+__S_IXUSR: b64           = 0100 // 64  — owner exec
+__S_IRWXG: b64           = 0070 // 56  — group rwx
+__S_IRGRP: b64           = 0040 // 32  — group read
+__S_IWGRP: b64           = 0020 // 16  — group write
+__S_IXGRP: b64           = 0010 // 8   — group exec
+__S_IRWXO: b64           = 0007 // 7   — other rwx
+__S_IROTH: b64           = 0004 // 4   — other read
+__S_IWOTH: b64           = 0002 // 2   — other write
+__S_IXOTH: b64           = 0001 // 1   — other exec
+__S_0644: b64            = 0644 // 420 — rw-r--r--
+__S_0666: b64            = 0666 // 438 — rw-rw-rw-
+__S_0755: b64            = 0755 // 493 — rwxr-xr-x
+__S_0777: b64            = 0777 // 511 — rwxrwxrwx
+
+// AT_ flags (untuk *at syscalls)
+__AT_FDCWD: b64          = -100  // gunakan cwd sebagai dirfd
+__AT_SYMLINK_NOFOLLOW: b64 = 256
+__AT_REMOVEDIR: b64      = 512
+__AT_EMPTY_PATH: b64     = 4096
+
+// =========================================================
+// 2. PROSES & EXEC
+// =========================================================
+__SYS_execve: b64        = 59
+__SYS_exit: b64          = 60
+__SYS_exit_group: b64    = 231
+__SYS_wait4: b64         = 61
+__SYS_waitid: b64        = 247
+
+__SYS_getpid: b64        = 39
+__SYS_getppid: b64       = 110
+__SYS_getuid: b64        = 102
+__SYS_geteuid: b64       = 107
+__SYS_getgid: b64        = 104
+__SYS_getegid: b64       = 108
+__SYS_setuid: b64        = 105
+__SYS_setgid: b64        = 106
+__SYS_setreuid: b64      = 113
+__SYS_setregid: b64      = 114
+__SYS_setresuid: b64     = 117
+__SYS_setresgid: b64     = 119
+__SYS_getresuid: b64     = 118
+__SYS_getresgid: b64     = 120
+__SYS_setpgid: b64       = 109
+__SYS_getpgrp: b64       = 111
+__SYS_getpgid: b64       = 121
+__SYS_setsid: b64        = 112
+__SYS_getsid: b64        = 124
+__SYS_umask: b64         = 95
+__SYS_uname: b64         = 63
+
+__SYS_fork: b64          = 57   // ⚠️ legacy; gunakan clone
+__SYS_vfork: b64         = 58   // ⚠️ legacy
+__SYS_clone: b64         = 56
+__SYS_clone3: b64        = 435
+__SYS_unshare: b64       = 272
+__SYS_prctl: b64         = 157
+__SYS_arch_prctl: b64    = 158  // x86_64 khusus
+
+__SYS_kill: b64          = 62
+__SYS_tkill: b64         = 200
+__SYS_tgkill: b64        = 234
+
+__SYS_alarm: b64         = 37
+__SYS_pause: b64         = 34
+__SYS_sched_yield: b64   = 24
+__SYS_getdents64: b64    = 217
+__SYS_getrandom: b64     = 318
+__SYS_memfd_create: b64  = 319
+__SYS_capget: b64        = 125
+__SYS_capset: b64        = 126
+__SYS_sched_getaffinity: b64 = 204
+__SYS_sched_setaffinity: b64 = 203
+__SYS_getpriority: b64   = 140
+__SYS_setpriority: b64   = 141
+__SYS_times: b64         = 100
+__SYS_ptrace: b64        = 101
+
+// =========================================================
+// 3. MEMORI
+// =========================================================
+__SYS_mmap: b64          = 9
+__SYS_mprotect: b64      = 10
+__SYS_munmap: b64        = 11
+__SYS_brk: b64           = 12
+__SYS_mremap: b64        = 25
+__SYS_madvise: b64       = 28
+__SYS_msync: b64         = 26
+__SYS_mlock: b64         = 149
+__SYS_munlock: b64       = 150
+__SYS_mlockall: b64      = 151
+__SYS_munlockall: b64    = 152
+__SYS_mincore: b64       = 27
+__SYS_shmget: b64        = 29
+__SYS_shmat: b64         = 30
+__SYS_shmdt: b64         = 67
+__SYS_shmctl: b64        = 31
+__SYS_mmap2: b64         = 192  // 32-bit compat, jarang dipakai
+
+__PROT_NONE: b64         = 0
+__PROT_READ: b64         = 1
+__PROT_WRITE: b64        = 2
+__PROT_EXEC: b64         = 4
+
+__MAP_SHARED: b64        = 1
+__MAP_PRIVATE: b64       = 2
+__MAP_FIXED: b64         = 16
+__MAP_ANONYMOUS: b64     = 32
+__MAP_GROWSDOWN: b64     = 256
+__MAP_LOCKED: b64        = 8192
+__MAP_NORESERVE: b64     = 16384
+__MAP_POPULATE: b64      = 32768
+__MAP_FAILED: b64        = -1
+
+// =========================================================
+// 4. WAKTU & TIDUR
+// =========================================================
+__SYS_nanosleep: b64     = 35
+__SYS_gettimeofday: b64  = 96
+__SYS_settimeofday: b64  = 164
+__SYS_clock_gettime: b64 = 228
+__SYS_clock_settime: b64 = 227
+__SYS_clock_getres: b64  = 229
+__SYS_clock_nanosleep: b64 = 230
+__SYS_getitimer: b64     = 36
+__SYS_setitimer: b64     = 38
+__SYS_timerfd_create: b64 = 283
+__SYS_timerfd_settime: b64 = 286
+__SYS_timerfd_gettime: b64 = 287
+__SYS_adjtimex: b64      = 159
+
+__CLOCK_REALTIME: b64    = 0
+__CLOCK_MONOTONIC: b64   = 1
+__CLOCK_PROCESS_CPUTIME_ID: b64 = 2
+__CLOCK_THREAD_CPUTIME_ID: b64  = 3
+__CLOCK_MONOTONIC_RAW: b64      = 4
+__CLOCK_REALTIME_COARSE: b64    = 5
+__CLOCK_MONOTONIC_COARSE: b64   = 6
+__CLOCK_BOOTTIME: b64           = 7
+__CLOCK_TAI: b64                = 11
+
+// =========================================================
+// 5. JARINGAN (NETWORKING)
+// =========================================================
+__SYS_socket: b64        = 41
+__SYS_connect: b64       = 42
+__SYS_accept: b64        = 43
+__SYS_accept4: b64       = 288
+__SYS_sendto: b64        = 44
+__SYS_recvfrom: b64      = 45
+__SYS_sendmsg: b64       = 46
+__SYS_recvmsg: b64       = 47
+__SYS_sendmmsg: b64      = 307
+__SYS_recvmmsg: b64      = 299
+__SYS_bind: b64          = 49
+__SYS_listen: b64        = 50
+__SYS_shutdown: b64      = 48
+__SYS_getsockname: b64   = 51
+__SYS_getpeername: b64   = 52
+__SYS_socketpair: b64    = 53
+__SYS_setsockopt: b64    = 54
+__SYS_getsockopt: b64    = 55
+
+// Konstanta socket
+__AF_UNIX: b64           = 1
+__AF_INET: b64           = 2
+__AF_INET6: b64          = 10
+__AF_NETLINK: b64        = 16
+__SOCK_STREAM: b64       = 1
+__SOCK_DGRAM: b64        = 2
+__SOCK_RAW: b64          = 3
+__SOCK_NONBLOCK: b64     = 2048
+__SOCK_CLOEXEC: b64      = 524288
+__SOL_SOCKET: b64        = 1
+__SO_REUSEADDR: b64      = 2
+__SO_REUSEPORT: b64      = 15
+__SO_KEEPALIVE: b64      = 9
+__SO_SNDBUF: b64         = 7
+__SO_RCVBUF: b64         = 8
+__IPPROTO_TCP: b64       = 6
+__TCP_NODELAY: b64       = 1
+__TCP_KEEPIDLE: b64      = 4
+__TCP_KEEPINTVL: b64     = 5
+__TCP_KEEPCNT: b64       = 6
+
+// =========================================================
+// 6. EPOLL / POLL / SELECT
+// =========================================================
+__SYS_select: b64        = 23   // ⚠️ legacy; gunakan pselect6
+__SYS_pselect6: b64      = 270
+__SYS_poll: b64          = 7    // ⚠️ legacy; gunakan ppoll
+__SYS_ppoll: b64         = 271
+__SYS_epoll_create1: b64 = 291
+__SYS_epoll_ctl: b64     = 233
+__SYS_epoll_wait: b64    = 232  // ⚠️ legacy; gunakan epoll_pwait
+__SYS_epoll_pwait: b64   = 281
+__SYS_epoll_pwait2: b64  = 441
+__SYS_eventfd: b64       = 284  // ⚠️ legacy; gunakan eventfd2
+__SYS_eventfd2: b64      = 290
+
+// Konstanta epoll
+__EPOLLIN: b64           = 0x001
+__EPOLLOUT: b64          = 0x004
+__EPOLLERR: b64          = 0x008
+__EPOLLHUP: b64          = 0x010
+__EPOLLRDHUP: b64        = 0x2000
+__EPOLLET: b64           = 0x80000000  // edge-triggered
+__EPOLLONESHOT: b64      = 0x40000000
+__EPOLL_CTL_ADD: b64     = 1
+__EPOLL_CTL_DEL: b64     = 2
+__EPOLL_CTL_MOD: b64     = 3
+
+// =========================================================
+// 7. SINYAL (SIGNALS)
+// =========================================================
+__SYS_rt_sigaction: b64    = 13
+__SYS_rt_sigprocmask: b64  = 14
+__SYS_rt_sigreturn: b64    = 15
+__SYS_rt_sigsuspend: b64   = 130
+__SYS_rt_sigtimedwait: b64 = 128
+__SYS_rt_sigqueueinfo: b64 = 129
+__SYS_sigaltstack: b64     = 131
+
+// Nomor sinyal standar POSIX
+__SIGHUP: b64    = 1
+__SIGINT: b64    = 2
+__SIGQUIT: b64   = 3
+__SIGILL: b64    = 4
+__SIGTRAP: b64   = 5
+__SIGABRT: b64   = 6
+__SIGBUS: b64    = 7
+__SIGFPE: b64    = 8
+__SIGKILL: b64   = 9
+__SIGUSR1: b64   = 10
+__SIGSEGV: b64   = 11
+__SIGUSR2: b64   = 12
+__SIGPIPE: b64   = 13
+__SIGALRM: b64   = 14
+__SIGTERM: b64   = 15
+__SIGCHLD: b64   = 17
+__SIGCONT: b64   = 18
+__SIGSTOP: b64   = 19
+__SIGTSTP: b64   = 20
+__SIGWINCH: b64  = 28
+
+// =========================================================
+// 8. IPC (Komunikasi Antar Proses)
+// =========================================================
+__SYS_msgget: b64        = 68
+__SYS_msgsnd: b64        = 69
+__SYS_msgrcv: b64        = 70
+__SYS_msgctl: b64        = 71
+__SYS_semget: b64        = 64
+__SYS_semop: b64         = 65
+__SYS_semctl: b64        = 66
+__SYS_futex: b64         = 202
+
+// =========================================================
+// 9. FILE DESCRIPTOR LANJUTAN
+// =========================================================
+__SYS_close_range: b64   = 436  // tutup range fd sekaligus
+__SYS_fcntl: b64         = 72
+
+// Konstanta fcntl
+__F_DUPFD: b64           = 0
+__F_GETFD: b64           = 1
+__F_SETFD: b64           = 2
+__F_GETFL: b64           = 3
+__F_SETFL: b64           = 4
+__F_GETLK: b64           = 5
+__F_SETLK: b64           = 6
+__F_SETLKW: b64          = 7
+__FD_CLOEXEC: b64        = 1
+
+
+/*
+ * =========================================================
+ * Linux aarch64 (ARM64)
+ * =========================================================
+ * Menggunakan asm-generic/unistd.h → nomor berbeda dari x86_64.
+*/
+@@jika (target.os == __os_linux__ && target.arch == __aarch64__) {
+
+    // 1. FILESYSTEM
+    __SYS_read          = 63
+    __SYS_write         = 64
+    __SYS_close         = 57
+    __SYS_lseek         = 62
+    __SYS_pread64       = 67
+    __SYS_pwrite64      = 68
+    __SYS_readv         = 65
+    __SYS_writev        = 66
+    __SYS_sendfile      = 71
+    __SYS_dup           = 23
+    __SYS_dup3          = 24    // tidak ada dup2 di aarch64 (gunakan dup3)
+    __SYS_fcntl         = 25
+    __SYS_flock         = 32
+    __SYS_fsync         = 82
+    __SYS_fdatasync     = 83
+    __SYS_truncate      = 45
+    __SYS_ftruncate     = 46
+    __SYS_getcwd        = 17
+    __SYS_chdir         = 49
+    __SYS_fchdir        = 50
+    __SYS_fchmod        = 52
+    __SYS_fchown        = 55
+    __SYS_ioctl         = 29
+    __SYS_access        = 48    // faccessat sebenarnya; via wrapper
+    __SYS_pipe2         = 59   // tidak ada pipe (gunakan pipe2)
+
+    __SYS_openat        = 56
+    __SYS_mkdirat       = 34
+    __SYS_unlinkat      = 35
+    __SYS_renameat      = 38
+    __SYS_renameat2     = 276
+    __SYS_linkat        = 37
+    __SYS_symlinkat     = 36
+    __SYS_readlinkat    = 78
+    __SYS_fchmodat      = 53
+    __SYS_faccessat     = 48
+    __SYS_fchownat      = 54
+    __SYS_mknodat       = 33
+    __SYS_statx         = 291
+    __SYS_statfs        = 43
+    __SYS_fstatfs       = 44
+    __SYS_fstat         = 80
+    __SYS_splice        = 76
+    __SYS_copy_file_range = 285
+    __SYS_utimensat     = 88
+    __SYS_fallocate     = 47
+    __SYS_inotify_init1 = 26
+    __SYS_inotify_add_watch = 27
+    __SYS_inotify_rm_watch  = 28
+
+    // 2. PROSES
+    __SYS_execve        = 221
+    __SYS_exit          = 93
+    __SYS_exit_group    = 94
+    __SYS_wait4         = 260
+    __SYS_waitid        = 95
+
+    __SYS_getpid        = 172
+    __SYS_getppid       = 173
+    __SYS_getuid        = 174
+    __SYS_geteuid       = 175
+    __SYS_getgid        = 176
+    __SYS_getegid       = 177
+    __SYS_setuid        = 146
+    __SYS_setgid        = 144
+    __SYS_setreuid      = 145
+    __SYS_setregid      = 143
+    __SYS_setresuid     = 147
+    __SYS_setresgid     = 149
+    __SYS_getresuid     = 148
+    __SYS_getresgid     = 150
+    __SYS_setpgid       = 154
+    __SYS_getpgrp       = 155
+    __SYS_getpgid       = 155
+    __SYS_setsid        = 157
+    __SYS_getsid        = 156
+    __SYS_umask         = 166
+    __SYS_uname         = 160
+
+    __SYS_clone         = 220
+    __SYS_clone3        = 435
+    __SYS_unshare       = 97
+    __SYS_prctl         = 167
+    __SYS_kill          = 129
+    __SYS_tkill         = 130
+    __SYS_tgkill        = 131
+    __SYS_sched_yield   = 124
+    __SYS_getdents64    = 61
+    __SYS_getrandom     = 278
+    __SYS_memfd_create  = 279
+    __SYS_capget        = 90
+    __SYS_capset        = 91
+    __SYS_sched_getaffinity = 123
+    __SYS_sched_setaffinity = 122
+    __SYS_getpriority   = 141
+    __SYS_setpriority   = 140
+    __SYS_times         = 153
+    __SYS_futex         = 98
+
+    // 3. MEMORI
+    __SYS_mmap          = 222
+    __SYS_mprotect      = 226
+    __SYS_munmap        = 215
+    __SYS_brk           = 214
+    __SYS_mremap        = 216
+    __SYS_madvise       = 233
+    __SYS_msync         = 227
+    __SYS_mlock         = 228
+    __SYS_munlock       = 229
+    __SYS_mlockall      = 230
+    __SYS_munlockall    = 231
+    __SYS_mincore       = 232
+    __SYS_shmget        = 194
+    __SYS_shmat         = 196
+    __SYS_shmdt         = 197
+    __SYS_shmctl        = 195
+
+    // 4. WAKTU
+    __SYS_nanosleep     = 101
+    __SYS_gettimeofday  = 169
+    __SYS_settimeofday  = 170
+    __SYS_clock_gettime = 113
+    __SYS_clock_settime = 112
+    __SYS_clock_getres  = 114
+    __SYS_clock_nanosleep = 115
+    __SYS_getitimer     = 102
+    __SYS_setitimer     = 103
+    __SYS_timerfd_create = 85
+    __SYS_timerfd_settime = 86
+    __SYS_timerfd_gettime = 87
+    __SYS_adjtimex      = 171
+
+    // 5. JARINGAN
+    __SYS_socket        = 198
+    __SYS_connect       = 203
+    __SYS_accept        = 202    // sebenarnya accept4 = 242
+    __SYS_accept4       = 242
+    __SYS_sendto        = 206
+    __SYS_recvfrom      = 207
+    __SYS_sendmsg       = 211
+    __SYS_recvmsg       = 212
+    __SYS_sendmmsg      = 269
+    __SYS_recvmmsg      = 243
+    __SYS_bind          = 200
+    __SYS_listen        = 201
+    __SYS_shutdown      = 210
+    __SYS_getsockname   = 204
+    __SYS_getpeername   = 205
+    __SYS_socketpair    = 199
+    __SYS_setsockopt    = 208
+    __SYS_getsockopt    = 209
+
+    // 6. EPOLL / POLL / SELECT
+    __SYS_pselect6      = 72
+    __SYS_ppoll         = 73
+    __SYS_epoll_create1 = 20
+    __SYS_epoll_ctl     = 21
+    __SYS_epoll_wait    = 22    // alias epoll_pwait dengan sigmask=NULL
+    __SYS_epoll_pwait   = 22
+    __SYS_epoll_pwait2  = 441
+    __SYS_eventfd2      = 19
+    __SYS_inotify_init1 = 26
+
+    // 7. SINYAL
+    __SYS_rt_sigaction    = 134
+    __SYS_rt_sigprocmask  = 135
+    __SYS_rt_sigreturn    = 139
+    __SYS_rt_sigsuspend   = 133
+    __SYS_rt_sigtimedwait = 137
+    __SYS_rt_sigqueueinfo = 138
+    __SYS_sigaltstack     = 132
+
+}
+
+
+/*
+ * =========================================================
+ * Linux riscv64 (RISC-V 64-bit)
+ * =========================================================
+ * RISC-V menggunakan tabel asm-generic/unistd.h yang sama dengan aarch64.
+ * Hampir semua nomor syscall IDENTIK dengan aarch64.
+ * Perbedaan: rt_sigreturn = 139 (aarch64) vs 139 (riscv64) — sama.
+ *
+ * RISC-V tidak memiliki syscall legacy seperti:
+ *   fork, vfork, dup2, pipe, open, stat, lstat, access, chmod, chown
+ * Gunakan versi *at atau versi baru.
+*/
+@@jika (target.os == __os_linux__ && target.arch == __riscv64__) {
+
+    // 1. FILESYSTEM
+    __SYS_read          = 63
+    __SYS_write         = 64
+    __SYS_close         = 57
+    __SYS_lseek         = 62
+    __SYS_pread64       = 67
+    __SYS_pwrite64      = 68
+    __SYS_readv         = 65
+    __SYS_writev        = 66
+    __SYS_sendfile      = 71
+    __SYS_dup           = 23
+    __SYS_dup3          = 24
+    __SYS_fcntl         = 25
+    __SYS_flock         = 32
+    __SYS_fsync         = 82
+    __SYS_fdatasync     = 83
+    __SYS_truncate      = 45
+    __SYS_ftruncate     = 46
+    __SYS_getcwd        = 17
+    __SYS_chdir         = 49
+    __SYS_fchdir        = 50
+    __SYS_fchmod        = 52
+    __SYS_fchown        = 55
+    __SYS_ioctl         = 29
+    __SYS_pipe2         = 59
+
+    __SYS_openat        = 56
+    __SYS_mkdirat       = 34
+    __SYS_unlinkat      = 35
+    __SYS_renameat      = 38
+    __SYS_renameat2     = 276
+    __SYS_linkat        = 37
+    __SYS_symlinkat     = 36
+    __SYS_readlinkat    = 78
+    __SYS_fchmodat      = 53
+    __SYS_faccessat     = 48
+    __SYS_fchownat      = 54
+    __SYS_mknodat       = 33
+    __SYS_statx         = 291
+    __SYS_statfs        = 43
+    __SYS_fstatfs       = 44
+    __SYS_fstat         = 80
+    __SYS_splice        = 76
+    __SYS_copy_file_range = 285
+    __SYS_utimensat     = 88
+    __SYS_fallocate     = 47
+    __SYS_inotify_init1 = 26
+    __SYS_inotify_add_watch = 27
+    __SYS_inotify_rm_watch  = 28
+
+    // 2. PROSES
+    __SYS_execve        = 221
+    __SYS_exit          = 93
+    __SYS_exit_group    = 94
+    __SYS_wait4         = 260
+    __SYS_waitid        = 95
+
+    __SYS_getpid        = 172
+    __SYS_getppid       = 173
+    __SYS_getuid        = 174
+    __SYS_geteuid       = 175
+    __SYS_getgid        = 176
+    __SYS_getegid       = 177
+    __SYS_setuid        = 146
+    __SYS_setgid        = 144
+    __SYS_setreuid      = 145
+    __SYS_setregid      = 143
+    __SYS_setresuid     = 147
+    __SYS_setresgid     = 149
+    __SYS_getresuid     = 148
+    __SYS_getresgid     = 150
+    __SYS_setpgid       = 154
+    __SYS_getpgrp       = 155
+    __SYS_getpgid       = 155
+    __SYS_setsid        = 157
+    __SYS_getsid        = 156
+    __SYS_umask         = 166
+    __SYS_uname         = 160
+
+    __SYS_clone         = 220
+    __SYS_clone3        = 435
+    __SYS_unshare       = 97
+    __SYS_prctl         = 167
+    __SYS_kill          = 129
+    __SYS_tkill         = 130
+    __SYS_tgkill        = 131
+    __SYS_sched_yield   = 124
+    __SYS_getdents64    = 61
+    __SYS_getrandom     = 278
+    __SYS_memfd_create  = 279
+    __SYS_capget        = 90
+    __SYS_capset        = 91
+    __SYS_sched_getaffinity = 123
+    __SYS_sched_setaffinity = 122
+    __SYS_getpriority   = 141
+    __SYS_setpriority   = 140
+    __SYS_times         = 153
+    __SYS_futex         = 98
+
+    // 3. MEMORI
+    __SYS_mmap          = 222
+    __SYS_mprotect      = 226
+    __SYS_munmap        = 215
+    __SYS_brk           = 214
+    __SYS_mremap        = 216
+    __SYS_madvise       = 233
+    __SYS_msync         = 227
+    __SYS_mlock         = 228
+    __SYS_munlock       = 229
+    __SYS_mlockall      = 230
+    __SYS_munlockall    = 231
+    __SYS_mincore       = 232
+    __SYS_shmget        = 194
+    __SYS_shmat         = 196
+    __SYS_shmdt         = 197
+    __SYS_shmctl        = 195
+
+    // 4. WAKTU
+    __SYS_nanosleep     = 101
+    __SYS_gettimeofday  = 169
+    __SYS_settimeofday  = 170
+    __SYS_clock_gettime = 113
+    __SYS_clock_settime = 112
+    __SYS_clock_getres  = 114
+    __SYS_clock_nanosleep = 115
+    __SYS_getitimer     = 102
+    __SYS_setitimer     = 103
+    __SYS_timerfd_create = 85
+    __SYS_timerfd_settime = 86
+    __SYS_timerfd_gettime = 87
+    __SYS_adjtimex      = 171
+
+    // 5. JARINGAN
+    __SYS_socket        = 198
+    __SYS_connect       = 203
+    __SYS_accept        = 202
+    __SYS_accept4       = 242
+    __SYS_sendto        = 206
+    __SYS_recvfrom      = 207
+    __SYS_sendmsg       = 211
+    __SYS_recvmsg       = 212
+    __SYS_sendmmsg      = 269
+    __SYS_recvmmsg      = 243
+    __SYS_bind          = 200
+    __SYS_listen        = 201
+    __SYS_shutdown      = 210
+    __SYS_getsockname   = 204
+    __SYS_getpeername   = 205
+    __SYS_socketpair    = 199
+    __SYS_setsockopt    = 208
+    __SYS_getsockopt    = 209
+
+    // 6. EPOLL / POLL / SELECT
+    __SYS_pselect6      = 72
+    __SYS_ppoll         = 73
+    __SYS_epoll_create1 = 20
+    __SYS_epoll_ctl     = 21
+    __SYS_epoll_pwait   = 22
+    __SYS_epoll_pwait2  = 441
+    __SYS_eventfd2      = 19
+
+    // 7. SINYAL
+    // ⚠️ RISC-V: rt_sigreturn menggunakan nomor yang sama (139)
+    //    tapi implementasinya berbeda karena calling convention RISC-V.
+    __SYS_rt_sigaction    = 134
+    __SYS_rt_sigprocmask  = 135
+    __SYS_rt_sigreturn    = 139
+    __SYS_rt_sigsuspend   = 133
+    __SYS_rt_sigtimedwait = 137
+    __SYS_rt_sigqueueinfo = 138
+    __SYS_sigaltstack     = 132
+
+}

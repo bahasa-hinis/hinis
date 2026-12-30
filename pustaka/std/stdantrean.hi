@@ -1,0 +1,171 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Antrean FIFO berkapasitas terbatas (ring buffer) generik. */
+
+
+butuh "std/stdmemori"
+butuh "std/stddaftar"
+
+
+kekal ANTREAN_UKURAN_BADAN: b64 = 24
+
+
+struktur Antrean {
+    daftar: stddaftar::Daftar
+}
+
+
+fs buat_antrean(kapasitas_awal: b64) := Antrean {
+    kembalikan Antrean {
+        daftar: stddaftar::buat_daftar(kapasitas_awal)
+    }
+}
+
+
+fs Antrean_lepas(a: <Antrean>) := kosong {
+    jika a == (nihil sebagai <Antrean>) {
+        kembalikan
+    }
+    stddaftar::Daftar_lepas(&(*a).daftar)
+}
+
+
+fs Antrean_klon(a: <Antrean>) := <Antrean> {
+    jika a == (nihil sebagai <Antrean>) {
+        kembalikan nihil sebagai <Antrean>
+    }
+    alok: <Antrean> = nihil sebagai <Antrean>
+    riskan {
+        alok = stdmemori::ec_alokasi(ANTREAN_UKURAN_BADAN) sebagai <Antrean>
+        jika alok != (nihil sebagai <Antrean>) {
+            dklon: <stddaftar::Daftar> = stddaftar::Daftar_klon(&(*a).daftar)
+            jika dklon != (nihil sebagai <stddaftar::Daftar>) {
+                (*alok).daftar = *dklon
+                stdmemori::ec_bebaskan(dklon sebagai <b8>)
+            }
+        }
+    }
+    kembalikan alok
+}
+
+
+fs antrean_jumlah(a: <Antrean>) := b64 {
+    jika a == (nihil sebagai <Antrean>) {
+        kembalikan 0
+    }
+    kembalikan stddaftar::daftar_jumlah(&(*a).daftar)
+}
+
+
+fs antrean_kapasitas(a: <Antrean>) := b64 {
+    jika a == (nihil sebagai <Antrean>) {
+        kembalikan 0
+    }
+    kembalikan stddaftar::daftar_kapasitas(&(*a).daftar)
+}
+
+
+fs antrean_dorong(a: <Antrean>, v: b64, banding: fs(b64, b64) -> b64) := b8 {
+    jika a == (nihil sebagai <Antrean>) {
+        kembalikan 0 sebagai b8
+    }
+    jika stddaftar::daftar_tambah(&(*a).daftar, v) != (1 sebagai b8) {
+        kembalikan 0 sebagai b8
+    }
+    i: b64 = stddaftar::daftar_jumlah(&(*a).daftar) - 1
+    selagi i > 0 {
+        induk: b64 = (i - 1) / 2
+        vi: b64 = 0
+        vp: b64 = 0
+        stddaftar::daftar_ambil(&(*a).daftar, i, &vi)
+        stddaftar::daftar_ambil(&(*a).daftar, induk, &vp)
+        jika banding(vi, vp) < 0 {
+            stddaftar::daftar_set(&(*a).daftar, i, vp)
+            stddaftar::daftar_set(&(*a).daftar, induk, vi)
+            i = induk
+        } lainnya {
+            hentikan
+        }
+    }
+    kembalikan 1 sebagai b8
+}
+
+
+fs antrean_intip(a: <Antrean>, keluar: <b64>) := b8 {
+    jika a == (nihil sebagai <Antrean>) {
+        kembalikan 0 sebagai b8
+    }
+    kembalikan stddaftar::daftar_ambil(&(*a).daftar, 0, keluar)
+}
+
+
+fs antrean_keluar(a: <Antrean>, keluar: <b64>, banding: fs(b64, b64) -> b64) := b8 {
+    jika a == (nihil sebagai <Antrean>) {
+        kembalikan 0 sebagai b8
+    }
+    jml: b64 = stddaftar::daftar_jumlah(&(*a).daftar)
+    jika jml <= 0 {
+        kembalikan 0 sebagai b8
+    }
+    atas: b64 = 0
+    stddaftar::daftar_ambil(&(*a).daftar, 0, &atas)
+    jika jml == 1 {
+        stddaftar::daftar_pop(&(*a).daftar, &atas)
+        *keluar = atas
+        kembalikan 1 sebagai b8
+    }
+    akhir: b64 = 0
+    stddaftar::daftar_ambil(&(*a).daftar, jml - 1, &akhir)
+    stddaftar::daftar_pop(&(*a).daftar, &akhir)
+    stddaftar::daftar_set(&(*a).daftar, 0, akhir)
+    i: b64 = 0
+    selagi benar {
+        kiri: b64 = i * 2 + 1
+        kanan: b64 = i * 2 + 2
+        n: b64 = stddaftar::daftar_jumlah(&(*a).daftar)
+        menang: b64 = i
+        vi: b64 = 0
+        stddaftar::daftar_ambil(&(*a).daftar, i, &vi)
+        jika kiri < n {
+            vk: b64 = 0
+            stddaftar::daftar_ambil(&(*a).daftar, kiri, &vk)
+            jika banding(vk, vi) < 0 {
+                menang = kiri
+            }
+        }
+        vm: b64 = vi
+        jika menang != i {
+            stddaftar::daftar_ambil(&(*a).daftar, menang, &vm)
+        }
+        jika kanan < n {
+            vn: b64 = 0
+            stddaftar::daftar_ambil(&(*a).daftar, kanan, &vn)
+            jika banding(vn, vm) < 0 {
+                menang = kanan
+                vm = vn
+            }
+        }
+        jika menang == i {
+            hentikan
+        }
+        stddaftar::daftar_set(&(*a).daftar, i, vm)
+        stddaftar::daftar_set(&(*a).daftar, menang, vi)
+        i = menang
+    }
+    *keluar = atas
+    kembalikan 1 sebagai b8
+}

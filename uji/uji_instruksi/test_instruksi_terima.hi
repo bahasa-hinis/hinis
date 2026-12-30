@@ -1,0 +1,56 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/*
+ * Harness x86_64: terima + channel di signature fs (`:= Ret <- Tip`).
+ * E2e penuh antrian: uji/x86_64/aktor_e2e.hi · aktor_str.hi
+ */
+butuh "std/stdio"
+butuh "std/stdwaktu"
+
+ g_got: b64 = 0
+
+/* Channel deklaratif di signature — semai/<- tahu tip sebelum tubuh dianalisis. */
+fs pekerja_ch() := kosong <- b64 {
+    terima |pesan: b64| {
+        g_got = pesan
+    }
+}
+
+fs stub_terima() := kosong {
+    terima |pesan: b64| {
+         x: b64 = pesan
+        jika x == 99 {
+        }
+    }
+}
+
+fs utama() := b64 {
+     a: <b8> = semai pekerja_ch()
+    jika a == nihil {
+        stdio::cetak("FAIL semai")
+        kembalikan 1
+    }
+    stdwaktu::tidurmilidetik(30)
+    a <- 42
+    stdwaktu::tidurmilidetik(200)
+    jika g_got != 42 {
+        stdio::cetak("FAIL got=%{g_got}")
+        kembalikan 2
+    }
+    stdio::cetak("OK_TERIMA")
+    kembalikan 0
+}

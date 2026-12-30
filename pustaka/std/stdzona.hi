@@ -1,0 +1,201 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Informasi offset dan konversi zona waktu. */
+
+
+butuh "std/stdberkas"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+
+
+struktur ZonaInfo {
+    ok:          bensal,
+    geser_detik: b64,
+    dst:         bensal,
+    singkatan:   rangkaian
+}
+
+
+rahasia kekal _ZONA_MAKS_BERKAS: b64 = 1048576
+
+
+rahasia fs _zb(buf: <b8>, pos: b64) := b64 {
+    v: b64 = 0
+    riskan {
+        v = (*(buf + pos)) sebagai b64
+    }
+
+    kembalikan v & 255
+}
+
+
+rahasia fs _zu32(buf: <b8>, pos: b64) := b64 {
+    kembalikan (_zb(buf, pos) << 24) | (_zb(buf, pos + 1) << 16) | (_zb(buf, pos + 2) << 8) | _zb(buf, pos + 3)
+}
+
+
+rahasia fs _zi32(buf: <b8>, pos: b64) := b64 {
+    v: b64 = _zu32(buf, pos)
+    jika v >= 2147483648 {
+        v = v - 4294967296
+    }
+
+    kembalikan v
+}
+
+
+rahasia fs _zi64(buf: <b8>, pos: b64) := b64 {
+    hi: b64 = _zu32(buf, pos)
+    lo: b64 = _zu32(buf, pos + 4)
+
+    kembalikan (hi << 32) | lo
+}
+
+
+rahasia fs _singkat(buf: <b8>, abbr_base: b64, abbr_n: b64, ind: b64) := rangkaian {
+    jika ind < 0 || ind >= abbr_n {
+        kembalikan ""
+    }
+    awal: b64 = abbr_base + ind
+    akhir: b64 = awal
+    batas: b64 = abbr_base + abbr_n
+    selagi akhir < batas && _zb(buf, akhir) != 0 {
+        akhir = akhir + 1
+    }
+    len: b64 = akhir - awal
+    tmp: <b8> = nihil sebagai <b8>
+    riskan {
+        tmp = stdmemori::arc_alokasi(len + 1)
+    }
+    jika tmp == (nihil sebagai <b8>) {
+        kembalikan ""
+    }
+    riskan {
+        stdmemori::salin_memori(tmp, buf + awal, len)
+        *(tmp + len) = 0 sebagai b8
+    }
+
+    kembalikan tmp sebagai rangkaian
+}
+
+
+fs zona_info(epoch_detik: b64, nama: rangkaian) := ZonaInfo {
+    gagal: ZonaInfo = ZonaInfo {
+        ok: salah, geser_detik: 0, dst: salah, singkatan: ""
+    }
+    jika nama.panjang() == 0 {
+        kembalikan gagal
+    }
+    jalur: rangkaian = nama
+    mutlak: bensal = salah
+    riskan {
+        jika (nama[0]) == '/' {
+            mutlak = benar
+        }
+    }
+    jika !mutlak {
+        jalur = stdrangkaian::gabung("/usr/share/zoneinfo/", nama)
+    }
+    n: b64 = stdberkas::ukuran_berkas(jalur)
+    jika n < 44 || n > _ZONA_MAKS_BERKAS {
+        kembalikan gagal
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(n)
+    }
+    jika buf == (nihil sebagai <b8>) {
+        kembalikan gagal
+    }
+    tunda stdmemori::bebaskan(buf)
+    terbaca: b64 = -1
+    coba {
+        terbaca = stdberkas::baca_buffer(jalur, buf, n)
+    } tangkap e {
+        kembalikan gagal
+    }
+    jika terbaca != n {
+        kembalikan gagal
+    }
+    jika _zb(buf, 0) != 84 || _zb(buf, 1) != 90 || _zb(buf, 2) != 105 || _zb(buf, 3) != 102 {
+        kembalikan gagal
+    }
+    ver: b64 = _zb(buf, 4)
+
+    leap: b64 = _zi32(buf, 28)
+    timecnt: b64 = _zi32(buf, 32)
+    typecnt: b64 = _zi32(buf, 36)
+    charcnt: b64 = _zi32(buf, 40)
+    stdcnt: b64 = _zi32(buf, 24)
+    utccnt: b64 = _zi32(buf, 20)
+    basis: b64 = 44
+    lebar: b64 = 4
+    jika ver != 0 {
+        basis = 44 + timecnt * 4 + timecnt + typecnt * 6 + charcnt + leap * 8 + stdcnt + utccnt
+        lebar = 8
+        jika basis + 44 > n {
+            kembalikan gagal
+        }
+        jika _zb(buf, basis) != 84 || _zb(buf, basis + 1) != 90 || _zb(buf, basis + 2) != 105 || _zb(buf, basis + 3) != 102 {
+            kembalikan gagal
+        }
+        leap = _zi32(buf, basis + 28)
+        timecnt = _zi32(buf, basis + 32)
+        typecnt = _zi32(buf, basis + 36)
+        charcnt = _zi32(buf, basis + 40)
+        basis = basis + 44
+    }
+    jika timecnt < 0 || typecnt < 1 || charcnt < 1 || leap < 0 {
+        kembalikan gagal
+    }
+    t_trans: b64 = basis
+    t_idx: b64 = t_trans + timecnt * lebar
+    t_info: b64 = t_idx + timecnt
+    t_abbr: b64 = t_info + typecnt * 6
+    jika t_abbr + charcnt > n {
+        kembalikan gagal
+    }
+
+    ab0: b64 = _zb(buf, t_info + 5)
+    geser: b64 = _zi32(buf, t_info)
+    isdst: b64 = _zb(buf, t_info + 4)
+    sing: rangkaian = _singkat(buf, t_abbr, charcnt, ab0)
+
+    i: b64 = 0
+    selagi i < timecnt {
+        t: b64 = 0
+        jika lebar == 4 {
+            t = _zi32(buf, t_trans + i * 4)
+        } lainnya {
+            t = _zi64(buf, t_trans + i * 8)
+        }
+        ix: b64 = _zb(buf, t_idx + i)
+        jika ix >= typecnt {
+            kembalikan gagal
+        }
+        jika t <= epoch_detik {
+            geser = _zi32(buf, t_info + ix * 6)
+            isdst = _zb(buf, t_info + ix * 6 + 4)
+            sing = _singkat(buf, t_abbr, charcnt, _zb(buf, t_info + ix * 6 + 5))
+        }
+        i = i + 1
+    }
+
+    kembalikan ZonaInfo {
+        ok: benar, geser_detik: geser, dst: isdst == 1, singkatan: sing
+    }
+}

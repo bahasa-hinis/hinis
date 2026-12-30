@@ -1,0 +1,56 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdio"
+
+
+struktur Identitas {
+  
+    nama: rangkaian,
+    umur: b64
+    
+}
+
+
+ people1: [Identitas :> 2] = [
+    Identitas {
+        nama: "Salas",
+        umur: 24
+    },
+    Identitas {
+        nama: "Intan",
+        umur: 21
+    }
+]
+
+
+fs utama() := b64 {
+     y: rangkaian = "hai"
+     x: b64 = 10
+     z: [b64 :> 3] = [1, 2, 3]
+
+     user: Identitas = Identitas {
+        nama: "Heru",
+        umur: 28
+    }
+
+    stdio::cetak("%{ukurandari(y)}")
+    stdio::cetak("%{ukurandari(x)}")
+    stdio::cetak("%{ukurandari(z)}")
+    stdio::cetak("%{ukurandari(people1)}")
+    stdio::cetak("%{ukurandari(user)}")
+    kembalikan 0
+}

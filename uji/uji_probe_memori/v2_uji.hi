@@ -1,0 +1,238 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* uji mandiri alokator v2 (R42b LANGKAH 1) - 1000 iterasi acak
+ * alokasi/alokasi_nol/ulang/bebas dengan verifikasi isi setiap blok,
+ * lewat API stdmemori (wrapper tipis alokator runtime v2).
+ * Exit 0 = lulus; 7..16 = kode kegagalan per operasi.
+ * Jalankan: hinis v2_uji.hi --root=<source> -ke /tmp/v2_uji && /tmp/v2_uji
+ */
+
+butuh "std/stdmemori"
+
+
+fs isi_pola(p: <b8>, n: b64, tag: b64) := kosong {
+     i: b64 = 0
+    selagi i < n {
+        riskan {
+            *(p + i) = ((tag + i) & 255) sebagai b8
+        }
+        i = i + 1
+    }
+}
+
+
+fs cek_pola(p: <b8>, n: b64, tag: b64) := b64 {
+     i: b64 = 0
+    selagi i < n {
+         v: b64 = 0
+        riskan {
+            v = (*(p + i)) sebagai b64
+        }
+        jika v != ((tag + i) & 255) {
+            kembalikan 1
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+
+fs cek_nol(p: <b8>, n: b64) := b64 {
+     i: b64 = 0
+    selagi i < n {
+         v: b64 = 0
+        riskan {
+            v = (*(p + i)) sebagai b64
+        }
+        jika v != 0 {
+            kembalikan 1
+        }
+        i = i + 1
+    }
+    kembalikan 0
+}
+
+
+fs utama() := b64 {
+     p0: <b8> = nihil sebagai <b8>
+    riskan {
+        p0 = stdmemori::alokasi_nol(48)
+    }
+    jika p0 == (nihil sebagai <b8>) {
+        kembalikan 32
+    }
+    isi_pola(p0, 48, 1)
+     c0: b64 = cek_pola(p0, 48, 1)
+    jika c0 != 0 {
+        kembalikan 33
+    }
+    riskan {
+        stdmemori::bebaskan(p0)
+    }
+     slot_p: [<b8> :> 64]
+     slot_n: [b64 :> 64]
+     slot_t: [b64 :> 64]
+
+     s: b64 = 0
+    selagi s < 64 {
+        slot_p[s] = nihil sebagai <b8>
+        slot_n[s] = 0
+        slot_t[s] = 0
+        s = s + 1
+    }
+
+     benih: b64 = 88172645463325252
+     i: b64 = 0
+    selagi i < 1000 {
+
+        benih = benih * 6364136223846793005 + 1442695040888963407
+         r: b64 = (benih >> 33) & 1073741823
+         op: b64 = r & 7
+         sl: b64 = (r >> 3) & 63
+
+        jika op <= 2 {
+            jika slot_p[sl] != (nihil sebagai <b8>) {
+                riskan {
+                    stdmemori::bebaskan(slot_p[sl])
+                }
+                slot_p[sl] = nihil sebagai <b8>
+            }
+             n: b64 = 1 + ((r >> 6) % 5000)
+             p: <b8> = nihil sebagai <b8>
+            riskan {
+                p = stdmemori::alokasi_nol(n)
+            }
+            jika p == (nihil sebagai <b8>) {
+                kembalikan 7
+            }
+            isi_pola(p, n, i)
+            slot_p[sl] = p
+            slot_n[sl] = n
+            slot_t[sl] = i
+        } lain jika op == 3 {
+            jika slot_p[sl] != (nihil sebagai <b8>) {
+                riskan {
+                    stdmemori::bebaskan(slot_p[sl])
+                }
+                slot_p[sl] = nihil sebagai <b8>
+            }
+             n2: b64 = 1 + ((r >> 6) % 2000)
+             p2: <b8> = nihil sebagai <b8>
+            riskan {
+                p2 = stdmemori::alokasi_nol(n2)
+            }
+            jika p2 == (nihil sebagai <b8>) {
+                kembalikan 8
+            }
+             z: b64 = cek_nol(p2, n2)
+            jika z != 0 {
+                kembalikan 9
+            }
+            isi_pola(p2, n2, i)
+            slot_p[sl] = p2
+            slot_n[sl] = n2
+            slot_t[sl] = i
+        } lain jika op == 4 {
+            jika slot_p[sl] != (nihil sebagai <b8>) {
+                 c: b64 = cek_pola(slot_p[sl], slot_n[sl], slot_t[sl])
+                jika c != 0 {
+                    kembalikan 10
+                }
+            }
+        } lain jika op == 5 {
+            jika slot_p[sl] != (nihil sebagai <b8>) {
+                riskan {
+                    stdmemori::bebaskan(slot_p[sl])
+                }
+                slot_p[sl] = nihil sebagai <b8>
+                slot_n[sl] = 0
+            }
+        } lain jika op == 6 {
+            jika slot_p[sl] != (nihil sebagai <b8>) {
+                 n3: b64 = 1 + ((r >> 6) % 6000)
+                 q: <b8> = nihil sebagai <b8>
+                riskan {
+                    q = stdmemori::alokasi_ulang(slot_p[sl], n3)
+                }
+                jika q == (nihil sebagai <b8>) {
+                    kembalikan 11
+                }
+                 mn: b64 = slot_n[sl]
+                jika n3 < mn {
+                    mn = n3
+                }
+                 c3: b64 = cek_pola(q, mn, slot_t[sl])
+                jika c3 != 0 {
+                    kembalikan 12
+                }
+                isi_pola(q, n3, slot_t[sl])
+                slot_p[sl] = q
+                slot_n[sl] = n3
+            }
+        } lainnya {
+            jika slot_p[sl] != (nihil sebagai <b8>) {
+                riskan {
+                    stdmemori::bebaskan(slot_p[sl])
+                }
+                 p4: <b8> = nihil sebagai <b8>
+                riskan {
+                    p4 = stdmemori::alokasi_nol(slot_n[sl])
+                }
+                jika p4 == (nihil sebagai <b8>) {
+                    kembalikan 13
+                }
+                isi_pola(p4, slot_n[sl], slot_t[sl])
+                slot_p[sl] = p4
+            }
+        }
+        i = i + 1
+    }
+
+     j: b64 = 0
+    selagi j < 64 {
+        jika slot_p[j] != (nihil sebagai <b8>) {
+             cf: b64 = cek_pola(slot_p[j], slot_n[j], slot_t[j])
+            jika cf != 0 {
+                kembalikan 14
+            }
+        }
+        j = j + 1
+    }
+
+    /* tekanan multi-chunk: blok besar bergantian dengan blok kecil */
+     k: b64 = 0
+    selagi k < 50 {
+         pb: <b8> = nihil sebagai <b8>
+        riskan {
+            pb = stdmemori::alokasi_nol(300000 + k * 1000)
+        }
+        jika pb == (nihil sebagai <b8>) {
+            kembalikan 15
+        }
+        isi_pola(pb, 4096, k + 7)
+         cb: b64 = cek_pola(pb, 4096, k + 7)
+        jika cb != 0 {
+            kembalikan 16
+        }
+        riskan {
+            stdmemori::bebaskan(pb)
+        }
+        k = k + 1
+    }
+
+    kembalikan 0
+}

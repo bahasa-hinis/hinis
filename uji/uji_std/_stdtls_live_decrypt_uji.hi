@@ -1,0 +1,229 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+butuh "std/stdkode"
+butuh "std/stdmemori"
+butuh "std/stdnet"
+butuh "std/stdtls"
+butuh "std/stdx509"
+butuh "std/stdsandi"
+butuh "std/stdio"
+
+fs baca_tepat(fd: b64, buf: <b8>, n: b64) := b64 {
+     got: b64 = 0
+    selagi got < n {
+         r: b64 = stdnet::tcpbaca_ptr(fd, buf + got, n - got)
+        jika r <= 0 { kembalikan got }
+        got = got + r
+    }
+    kembalikan got
+}
+
+fs x509_ambil_pub(
+    der: <b8>,
+    n: b64,
+    publik: <b8>,
+    tanda: <<b8>>,
+    tbs: <<b8>>,
+    tbs_n: <b64>
+) := b64 {
+    kembalikan stdx509::x509_ed25519_urai(der, n, tbs, tbs_n, publik, tanda)
+}
+
+fs x509_ambil_n(
+    der: <b8>,
+    n: b64,
+    publik: <b8>,
+    tanda: <<b8>>,
+    tbs: <<b8>>
+) := b64 {
+     tbs_n: b64 = 0
+     rc: b64 = stdx509::x509_ed25519_urai(der, n, tbs, &tbs_n, publik, tanda)
+    jika rc != 0 {
+        kembalikan rc
+    }
+    kembalikan tbs_n
+}
+
+fs utama() := b64 {
+     n: b64 = 0
+     priv: <b8> = stdkode::heksa_dekod("d09d0bc5d23c9ab59058c82a8de9e92db319dcb96f34ecea779e84072d8f366c", &n)
+     base: <b8> = stdkode::heksa_dekod("0900000000000000000000000000000000000000000000000000000000000000", &n)
+     random: <b8> = stdkode::heksa_dekod("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", &n)
+     ca: <b8> = stdkode::heksa_dekod("308201423081f5a00302010202145e87627f0c722d6cfff495009b40f6c33b81e0e8300506032b657030173115301306035504030c0c556a692043412048696e6973301e170d3236303932343134353731385a170d3236303932363134353731385a30173115301306035504030c0c556a692043412048696e6973302a300506032b65700321007a261c06f63fab74744642e9fa6e0e1b8f7ba3b4c20494a0fed53bae802e91a5a3533051301d0603551d0e0416041451ef83a8c92ccbcc2054ac0f760f420ae1fa557f301f0603551d2304183016801451ef83a8c92ccbcc2054ac0f760f420ae1fa557f300f0603551d130101ff040530030101ff300506032b65700341000464b51e2e04bdc47f85b524d7e1e8857434f00e64a26d25a02c696eb318fb9e768748b98424536d7a680056b93c7e2d9e00b64ba20e3d8b61410451355f450d", &n)
+     pub: <b8> = nihil sebagai <b8>
+     ch: <b8> = nihil sebagai <b8>
+     rec: <b8> = nihil sebagai <b8>
+     plain: <b8> = nihil sebagai <b8>
+     shared: <b8> = nihil sebagai <b8>
+     hs: <b8> = nihil sebagai <b8>
+     chs: <b8> = nihil sebagai <b8>
+     shs: <b8> = nihil sebagai <b8>
+     ckey: <b8> = nihil sebagai <b8>
+     skey: <b8> = nihil sebagai <b8>
+     ssecret: <b8> = nihil sebagai <b8>
+     siv: <b8> = nihil sebagai <b8>
+     capub: <b8> = nihil sebagai <b8>
+     casig: <b8> = nihil sebagai <b8>
+     catbs: <b8> = nihil sebagai <b8>
+     catn: b64 = 0
+     leafpub: <b8> = nihil sebagai <b8>
+     leafsig: <b8> = nihil sebagai <b8>
+     leaftbs: <b8> = nihil sebagai <b8>
+     leaftn: b64 = 0
+     ckey_real: <b8> = nihil sebagai <b8>
+     civ: <b8> = nihil sebagai <b8>
+     fin_key: <b8> = nihil sebagai <b8>
+     hash_tr: <b8> = nihil sebagai <b8>
+     fin_msg: <b8> = nihil sebagai <b8>
+     fin_rec: <b8> = nihil sebagai <b8>
+     cvctx: <b8> = nihil sebagai <b8>
+    riskan {
+        pub = stdmemori::alokasi_nol(32)
+        ch = stdmemori::alokasi_nol(1024)
+        rec = stdmemori::alokasi_nol(21000)
+        plain = stdmemori::alokasi_nol(21000)
+        shared = stdmemori::alokasi_nol(32)
+        hs = stdmemori::alokasi_nol(32)
+        chs = stdmemori::alokasi_nol(32)
+        shs = stdmemori::alokasi_nol(32)
+        ckey = stdmemori::alokasi_nol(32)
+        skey = stdmemori::alokasi_nol(32)
+        ssecret = stdmemori::alokasi_nol(32)
+        siv = stdmemori::alokasi_nol(12)
+        capub = stdmemori::alokasi_nol(32)
+        casig = stdmemori::alokasi_nol(64)
+        catbs = stdmemori::alokasi_nol(512)
+        leafpub = stdmemori::alokasi_nol(32)
+        leafsig = stdmemori::alokasi_nol(64)
+        leaftbs = stdmemori::alokasi_nol(512)
+        ckey_real = stdmemori::alokasi_nol(32)
+        civ = stdmemori::alokasi_nol(12)
+        fin_key = stdmemori::alokasi_nol(32)
+        hash_tr = stdmemori::alokasi_nol(32)
+        fin_msg = stdmemori::alokasi_nol(64)
+        fin_rec = stdmemori::alokasi_nol(128)
+        cvctx = stdmemori::alokasi_nol(130)
+    }
+     ca_rc: b64 = x509_ambil_pub(ca, 326, capub, &casig, &catbs, &catn)
+    jika ca_rc != 0 { kembalikan 20 }
+    jika !stdsandi::x25519(pub, priv, base) { kembalikan 1 }
+     chn: b64 = stdtls::tls13_clienthello(random, pub, "localhost", ch)
+    jika chn < 0 { kembalikan 2 }
+     tr: <b8> = stdtls::tls13_transkrip_baru()
+    stdtls::tls13_transkrip_tambah(tr, ch + 5, chn - 5)
+     ip: tb32 = 0 sebagai tb32
+    stdnet::ip_dari_teks("127.0.0.1", &ip)
+     fd: b64 = stdnet::tcpstopkontak(1)
+    jika fd < 0 { kembalikan 3 }
+    jika stdnet::tcpsambung_batas(fd, ip, 18444 sebagai tb16, 3000) != 0 { kembalikan 4 }
+    stdnet::tcpbatas_waktu(fd, 5000, 5000)
+     sn: b64 = 0
+    riskan {
+        sn = stdnet::tcpkirim_penuh_ptr(fd, ch sebagai <b8>, chn)
+    }
+    jika sn != chn { kembalikan 5 }
+     hn: b64 = baca_tepat(fd, rec, 5)
+    jika hn != 5 { kembalikan 6 }
+     len: b64 = 0
+    riskan {
+        len = (((*(rec + 3) sebagai b64) << 8) | ((*(rec + 4)) sebagai b64))
+    }
+     rn: b64 = baca_tepat(fd, rec + 5, len)
+    jika rn != len { kembalikan 7 }
+     sh: <b8> = rec + 5
+     rr: b64 = stdtls::tls13_serverhello_urai(sh, len, rec + 20000, rec + 20032)
+    jika rr != 0 { kembalikan 8 }
+    stdtls::tls13_transkrip_tambah(tr, sh, len)
+     hs_r: b64 = stdtls::tls13_rah_berbagi(priv, rec + 20032, shared)
+    jika hs_r != 1 { kembalikan 9 }
+    stdtls::tls13_rahasia_handshake(shared, hs)
+    stdtls::tls13_transkrip_ringkasan(tr, chs)
+    stdtls::tls13_rahasia_trafik(hs, chs, ckey, ssecret)
+    stdtls::tls13_kunci_trafik(ssecret, skey, siv)
+     seq: b64 = 0
+     total: b64 = 0
+    selagi total < 5 {
+        hn = baca_tepat(fd, rec, 5)
+        jika hn != 5 { kembalikan 10 }
+        riskan {
+            len = (((*(rec + 3) sebagai b64) << 8) | ((*(rec + 4)) sebagai b64))
+        }
+        rn = baca_tepat(fd, rec + 5, len)
+        jika rn != len { kembalikan 11 }
+        jika rec[0] == 20 && len == 1 {
+            total = total + 1
+        } lainnya {
+             tp: b64 = 0
+             pn: b64 = 0
+             open: b64 = stdtls::tls13_rekaman_buka(skey, siv, seq, rec, rn + 5, &tp, plain, &pn)
+            stdio::cetak("record %{len} open %{open} seq %{seq}\n")
+            jika open < 0 { kembalikan 12 }
+             hs_jenis: b64 = 0
+            riskan {
+                hs_jenis = ((*plain) sebagai b64)
+            }
+            jika hs_jenis == 11 {
+                 cert_n: b64 = 0
+                riskan {
+                    cert_n = (((*(plain + 8) sebagai b64) << 16) | (((*(plain + 9) sebagai b64) << 8) | ((*(plain + 10)) sebagai b64)))
+                }
+                 cert_ptr: <b8> = plain + 11
+                 xrc: b64 = x509_ambil_n(cert_ptr, cert_n, leafpub, &leafsig, &leaftbs)
+                jika xrc <= 0 { kembalikan 13 }
+                jika stdx509::x509_verifikasi_dengan_publik(cert_ptr, cert_n, capub) != 1 { kembalikan 14 }
+            } lainnya {
+                jika hs_jenis == 15 {
+                     cv_n: b64 = 0
+                    riskan {
+                        cv_n = (((*(plain + 6) sebagai b64) << 8) | ((*(plain + 7)) sebagai b64))
+                    }
+                    jika cv_n != 64 { kembalikan 15 }
+                    stdtls::tls13_transkrip_ringkasan(tr, hash_tr)
+                     hx: rangkaian = stdkode::heksa_enkod(hash_tr, 32)
+                     sx: rangkaian = stdkode::heksa_enkod(plain + 8, 64)
+                    stdio::cetak("cvhash %{hx}\ncvsig %{sx}\n")
+                     ctx_n: b64 = stdx509::x509_cv_konteks(hash_tr, cvctx)
+                    jika ctx_n != 130 { kembalikan 16 }
+                    jika stdsandi::ed_periksa(plain + 8, cvctx, 130, leafpub) != 1 { kembalikan 16 }
+                } lainnya {
+                    jika hs_jenis == 20 {
+                        stdtls::tls13_transkrip_ringkasan(tr, hash_tr)
+                        stdtls::tls13_kunci_finished(ssecret, fin_key)
+                        jika stdtls::tls13_periksa_finished(fin_key, hash_tr, plain + 4, 32) != 1 { kembalikan 17 }
+                    }
+                }
+            }
+            stdtls::tls13_transkrip_tambah(tr, plain, open)
+            stdio::cetak("plain %{open} tipe %{tp} pesan %{hs_jenis}\n")
+            seq = seq + 1
+            total = total + 1
+        }
+    }
+    stdtls::tls13_transkrip_ringkasan(tr, hash_tr)
+    stdtls::tls13_finished_bangun(ckey, hash_tr, fin_msg)
+    stdtls::tls13_kunci_trafik(ckey, ckey_real, civ)
+     frn: b64 = stdtls::tls13_rekaman_lindung(ckey_real, civ, 0, 22, fin_msg + 4, 32, fin_rec)
+    jika frn != 54 { kembalikan 18 }
+     fsend: b64 = 0
+    riskan {
+        fsend = stdnet::tcpkirim_penuh_ptr(fd, fin_rec sebagai <b8>, frn)
+    }
+    jika fsend != frn { kembalikan 19 }
+    stdnet::tcptutup(fd)
+    stdtls::tls13_transkrip_lepas(tr)
+    kembalikan 0
+}

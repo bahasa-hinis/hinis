@@ -1,0 +1,870 @@
+/**
+ * Copyright 2026 The Hinis Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+**/
+
+/* Utilitas hashing FNV-1a dan manajemen berkas cache kompilasi. */
+
+
+butuh "../lexer/lexer"
+butuh "../ast/token"
+butuh "../util/util"
+butuh "std/stdberkas"
+butuh "std/stdhashkripto"
+butuh "std/stdmemori"
+butuh "std/stdrangkaian"
+butuh "std/stdlingkungan"
+butuh "std/stdio"
+
+
+kekal CACHE_FNV_BASIS: b64 = -3750763034362895579
+kekal CACHE_FNV_PRIMA: b64 = 1099511628211
+kekal CACHE_KAP_MANIFEST_BERKAS: b64 = 512
+
+
+fs cache_fnv_mulai() := b64 {
+
+    kembalikan CACHE_FNV_BASIS
+}
+
+
+fs cache_fnv_rangkaian(h: b64, s: rangkaian) := b64 {
+    n: b64 = s.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        c = ((s[i]) sebagai b64) & 255
+        h = (h ^ c) * CACHE_FNV_PRIMA
+        i = i + 1
+    }
+
+    kembalikan h
+}
+
+
+fs cache_fnv_int(h: b64, v: b64) := b64 {
+    k: b64 = 0
+    selagi k < 8 {
+        h = (h ^ ((v >> (k * 8)) & 255)) * CACHE_FNV_PRIMA
+        k = k + 1
+    }
+
+    kembalikan h
+}
+
+
+fs cache_fnv_buf(h: b64, buf: <b8>, n: b64) := b64 {
+    jika buf == (nihil sebagai <b8>) || n <= 0 {
+        kembalikan h
+    }
+    i: b64 = 0
+    selagi i < n {
+        c: b64 = 0
+        riskan {
+            c = ((*(buf + i)) sebagai b64) & 255
+        }
+        h = (h ^ c) * CACHE_FNV_PRIMA
+        i = i + 1
+    }
+
+    kembalikan h
+}
+
+
+fs cache_hex64(v: b64) := rangkaian {
+    keluar: rangkaian = ""
+    i: b64 = 15
+    selagi i >= 0 {
+        nib: b64 = (v >> (i * 4)) & 15
+        ch: karakter = '0'
+        jika nib < 10 {
+            ch = (nib + ('0' sebagai b64)) sebagai karakter
+        } lainnya {
+            ch = (nib - 10 + ('a' sebagai b64)) sebagai karakter
+        }
+        keluar = stdrangkaian::gabung(keluar, "%{ch}")
+        i = i - 1
+    }
+
+    kembalikan keluar
+}
+
+
+fs cache_token_hash(jalur: rangkaian) := rangkaian {
+    isi: rangkaian = stdberkas::bacaberkas(jalur)
+    jika isi.panjang() == 0 {
+
+        kembalikan ""
+    }
+    lx: <b8> = nihil sebagai <b8>
+    riskan {
+        lx = stdmemori::alokasi_nol(8192)
+    }
+    jika lx == nihil sebagai <b8> {
+
+        kembalikan ""
+    }
+    lexer::lexer_init(lx sebagai <lexer::Lexer>, jalur, isi)
+    h: b64 = cache_fnv_mulai()
+    n: b64 = 0
+    selagi benar {
+        t: b64 = lexer::lexer_next_token_tipe(lx sebagai <lexer::Lexer>) sebagai b64
+        h = cache_fnv_int(h, t)
+        jika t != (token::AKHIR_BERKAS sebagai b64) {
+            h = cache_fnv_rangkaian(h, lexer::lexer_next_token_nilai(lx sebagai <lexer::Lexer>))
+        }
+        n = n + 1
+        jika t == (token::AKHIR_BERKAS sebagai b64) {
+            hentikan
+        }
+        jika n > 4000000 {
+            riskan { stdmemori::bebaskan(lx) }
+
+            kembalikan ""
+        }
+    }
+    riskan { stdmemori::bebaskan(lx) }
+
+    kembalikan cache_hex64(h)
+}
+
+
+fs cache_kunci(kompiler_hex: rangkaian, triple: rangkaian, opt: rangkaian, akar: rangkaian, entry: rangkaian) := rangkaian {
+    h: b64 = cache_fnv_mulai()
+    h = cache_fnv_rangkaian(h, "hinis-cache-v1\n")
+    h = cache_fnv_rangkaian(h, kompiler_hex)
+    h = cache_fnv_rangkaian(h, "\n")
+    h = cache_fnv_rangkaian(h, triple)
+    h = cache_fnv_rangkaian(h, "\n")
+    h = cache_fnv_rangkaian(h, opt)
+    h = cache_fnv_rangkaian(h, "\n")
+    h = cache_fnv_rangkaian(h, akar)
+    h = cache_fnv_rangkaian(h, "\n")
+    h = cache_fnv_rangkaian(h, entry)
+    h = cache_fnv_rangkaian(h, "\n")
+
+    kembalikan cache_hex64(h)
+}
+
+
+fs cache_manifest_path(dir: rangkaian, kunci: rangkaian) := rangkaian {
+
+    kembalikan stdberkas::gabung_jalur(stdberkas::gabung_jalur(dir, "manifest"), kunci)
+}
+
+
+fs cache_obj_path(dir: rangkaian, kunci: rangkaian) := rangkaian {
+
+    kembalikan stdberkas::gabung_jalur(stdberkas::gabung_jalur(dir, "obj"), kunci)
+}
+
+
+rahasia fs cache_pastikan_dir(jalur: rangkaian) := kosong {
+    n: b64 = jalur.panjang()
+    i: b64 = 0
+    selagi i < n {
+        c: karakter = jalur[i]
+        jika c == '/' && i > 0 {
+            pref: rangkaian = stdrangkaian::salin_subrangkaian(jalur, 0, i)
+            stdberkas::buatfolder(pref, 493)
+        }
+        i = i + 1
+    }
+    stdberkas::buatfolder(jalur, 493)
+}
+
+
+fs cache_salin_berkas(src: rangkaian, dst: rangkaian) := bensal {
+    cache_pastikan_dir_gabung(dst)
+    fdr: b64 = stdberkas::buka_baca(src)
+    jika fdr < 0 {
+
+        kembalikan salah
+    }
+    fdw: b64 = stdberkas::buka_tulis(dst)
+    jika fdw < 0 {
+        stdberkas::tutup(fdr)
+
+        kembalikan salah
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(65536)
+    }
+    jika buf == nihil sebagai <b8> {
+        stdberkas::tutup(fdr)
+        stdberkas::tutup(fdw)
+
+        kembalikan salah
+    }
+    ok: bensal = benar
+    selagi ok {
+        nr: b64 = stdberkas::baca(fdr, buf, 65536)
+        jika nr < 0 {
+            ok = salah
+            hentikan
+        }
+        jika nr == 0 {
+            hentikan
+        }
+        nw: b64 = stdberkas::tulis_buffer(fdw, buf, nr)
+        jika nw != nr {
+            ok = salah
+            hentikan
+        }
+    }
+    riskan {
+        stdmemori::bebaskan(buf)
+    }
+    stdberkas::tutup(fdr)
+    stdberkas::tutup(fdw)
+
+    kembalikan ok
+}
+
+
+rahasia fs cache_pastikan_dir_gabung(jalur_berkas: rangkaian) := kosong {
+    n: b64 = jalur_berkas.panjang()
+    i: b64 = n
+    selagi i > 0 {
+        i = i - 1
+        jika jalur_berkas[i] == '/' {
+            induk: rangkaian = stdrangkaian::salin_subrangkaian(jalur_berkas, 0, i)
+            cache_pastikan_dir(induk)
+            i = 0
+        }
+    }
+}
+
+
+g_man_kompiler: rangkaian = ""
+g_man_triple: rangkaian = ""
+g_man_opt: rangkaian = ""
+g_man_entry: rangkaian = ""
+g_man_akar: rangkaian = ""
+g_man_paths: <b8> = nihil sebagai <b8>
+g_man_mtime: <b8> = nihil sebagai <b8>
+g_man_ukuran: <b8> = nihil sebagai <b8>
+g_man_token: <b8> = nihil sebagai <b8>
+g_man_n: b64 = 0
+g_man_kotor: bensal = salah
+g_man_dir: rangkaian = ""
+g_man_kunci: rangkaian = ""
+
+
+fs cache_hex_buf(p: <b8>, n: b64) := rangkaian {
+    keluar: rangkaian = ""
+    i: b64 = 0
+    selagi i < n {
+        v: b64 = 0
+        riskan { v = ((*(p + i)) sebagai b64) & 255 }
+        hi: b64 = (v >> 4) & 15
+        lo: b64 = v & 15
+        ch: karakter = '0'
+        jika hi < 10 {
+            ch = (hi + ('0' sebagai b64)) sebagai karakter
+        } lainnya {
+            ch = (hi - 10 + ('a' sebagai b64)) sebagai karakter
+        }
+        keluar = stdrangkaian::gabung(keluar, "%{ch}")
+        jika lo < 10 {
+            ch = (lo + ('0' sebagai b64)) sebagai karakter
+        } lainnya {
+            ch = (lo - 10 + ('a' sebagai b64)) sebagai karakter
+        }
+        keluar = stdrangkaian::gabung(keluar, "%{ch}")
+        i = i + 1
+    }
+
+    kembalikan keluar
+}
+
+
+rahasia fs cache_baris(isi: rangkaian, idx: b64) := rangkaian {
+    n: b64 = isi.panjang()
+    cur: b64 = 0
+    awal: b64 = 0
+    i: b64 = 0
+    selagi i <= n {
+        akhir: bensal = salah
+        c: karakter = 0 sebagai karakter
+        jika i < n {
+            c = isi[i]
+        } lainnya {
+            akhir = benar
+        }
+        jika akhir || c == '\n' {
+            jika cur == idx {
+
+                kembalikan stdrangkaian::salin_subrangkaian(isi, awal, i - awal)
+            }
+            cur = cur + 1
+            awal = i + 1
+        }
+        i = i + 1
+    }
+
+    kembalikan ""
+}
+
+
+rahasia fs cache_pecah_baris_file(baris: rangkaian, mtime: <b64>, ukuran: <b64>, token: <rangkaian>, path: <rangkaian>) := bensal {
+    n: b64 = baris.panjang()
+    awal: b64 = 0
+    kolom: b64 = 0
+    i: b64 = 0
+    selagi i <= n && kolom < 4 {
+        akhir: bensal = salah
+        c: karakter = 0 sebagai karakter
+        jika i < n {
+            c = baris[i]
+        } lainnya {
+            akhir = benar
+        }
+        jika akhir || c == ' ' {
+            potong: rangkaian = stdrangkaian::salin_subrangkaian(baris, awal, i - awal)
+            jika kolom == 0 {
+                jika stdrangkaian::erangkaian(potong, "file") == salah {
+
+                    kembalikan salah
+                }
+            } lain jika kolom == 1 {
+                jika stdrangkaian::ke_b64_ketat(potong, 10, mtime) == salah {
+
+                    kembalikan salah
+                }
+            } lain jika kolom == 2 {
+                jika stdrangkaian::ke_b64_ketat(potong, 10, ukuran) == salah {
+
+                    kembalikan salah
+                }
+            } lainnya {
+                (*token) = potong
+                (*path) = stdrangkaian::salin_subrangkaian(baris, i + 1, n - i - 1)
+
+                kembalikan benar
+            }
+            kolom = kolom + 1
+            awal = i + 1
+            jika akhir {
+                hentikan
+            }
+        }
+        i = i + 1
+    }
+
+    kembalikan salah
+}
+
+
+rahasia fs cache_man_alokasi() := bensal {
+    riskan {
+        g_man_paths = stdmemori::alokasi_nol(CACHE_KAP_MANIFEST_BERKAS * 8)
+        g_man_mtime = stdmemori::alokasi_nol(CACHE_KAP_MANIFEST_BERKAS * 8)
+        g_man_ukuran = stdmemori::alokasi_nol(CACHE_KAP_MANIFEST_BERKAS * 8)
+        g_man_token = stdmemori::alokasi_nol(CACHE_KAP_MANIFEST_BERKAS * 8)
+    }
+    jika g_man_paths == nihil sebagai <b8> {
+
+        kembalikan salah
+    }
+    jika g_man_token == nihil sebagai <b8> {
+
+        kembalikan salah
+    }
+    g_man_n = 0
+    g_man_kotor = salah
+
+    kembalikan benar
+}
+
+
+fs cache_manifest_muat(dir: rangkaian, kunci: rangkaian, kompiler_hex: rangkaian, triple: rangkaian, opt: rangkaian, entry: rangkaian, akar: rangkaian) := bensal {
+    g_man_dir = dir
+    g_man_kunci = kunci
+    jika cache_man_alokasi() == salah {
+
+        kembalikan salah
+    }
+    isi: rangkaian = stdberkas::bacaberkas(cache_manifest_path(dir, kunci))
+    jika isi.panjang() == 0 {
+
+        kembalikan salah
+    }
+    jika stdrangkaian::erangkaian(cache_baris(isi, 0), "HINIS-CACHE-MANIFEST 1") == salah {
+
+        kembalikan salah
+    }
+    ok_meta: bensal = salah
+    n_kompiler: bensal = salah
+    n_triple: bensal = salah
+    n_opt: bensal = salah
+    n_entry: bensal = salah
+    n_akar: bensal = salah
+    r: b64 = 1
+    selagi benar {
+        baris: rangkaian = cache_baris(isi, r)
+        jika baris.panjang() == 0 {
+            hentikan
+        }
+        jika stdrangkaian::erangkaian(baris, "file") || stdrangkaian::mulai_dengan(baris, "file ") {
+            hentikan
+        }
+        jika stdrangkaian::mulai_dengan(baris, "kompiler ") {
+            v: rangkaian = stdrangkaian::salin_subrangkaian(baris, 9, baris.panjang() - 9)
+            jika stdrangkaian::erangkaian(v, kompiler_hex) {
+                n_kompiler = benar
+            }
+        } lain jika stdrangkaian::mulai_dengan(baris, "triple ") {
+            v: rangkaian = stdrangkaian::salin_subrangkaian(baris, 7, baris.panjang() - 7)
+            jika stdrangkaian::erangkaian(v, triple) {
+                n_triple = benar
+            }
+        } lain jika stdrangkaian::mulai_dengan(baris, "opt ") {
+            v: rangkaian = stdrangkaian::salin_subrangkaian(baris, 4, baris.panjang() - 4)
+            jika stdrangkaian::erangkaian(v, opt) {
+                n_opt = benar
+            }
+        } lain jika stdrangkaian::mulai_dengan(baris, "entry ") {
+            v: rangkaian = stdrangkaian::salin_subrangkaian(baris, 6, baris.panjang() - 6)
+            jika stdrangkaian::erangkaian(v, entry) {
+                n_entry = benar
+            }
+        } lain jika stdrangkaian::mulai_dengan(baris, "akar ") {
+            v: rangkaian = stdrangkaian::salin_subrangkaian(baris, 5, baris.panjang() - 5)
+            jika stdrangkaian::erangkaian(v, akar) {
+                n_akar = benar
+            }
+        }
+        r = r + 1
+        jika r > 64 {
+
+            kembalikan salah
+        }
+    }
+    ok_meta = benar
+    jika n_kompiler == salah {
+        ok_meta = salah
+    }
+    jika n_triple == salah {
+        ok_meta = salah
+    }
+    jika n_opt == salah {
+        ok_meta = salah
+    }
+    jika n_entry == salah {
+        ok_meta = salah
+    }
+    jika n_akar == salah {
+        ok_meta = salah
+    }
+    jika ok_meta == salah {
+
+        kembalikan salah
+    }
+    selagi benar {
+        baris: rangkaian = cache_baris(isi, r)
+        jika baris.panjang() == 0 {
+            hentikan
+        }
+        mt: b64 = 0
+        uk: b64 = 0
+        tk: rangkaian = ""
+        jl: rangkaian = ""
+        pmt: <b64> = (&mt) sebagai <b64>
+        puk: <b64> = (&uk) sebagai <b64>
+        ptk: <rangkaian> = (&tk) sebagai <rangkaian>
+        pj: <rangkaian> = (&jl) sebagai <rangkaian>
+        jika cache_pecah_baris_file(baris, pmt, puk, ptk, pj) == salah {
+
+            kembalikan salah
+        }
+        jika g_man_n >= CACHE_KAP_MANIFEST_BERKAS {
+
+            kembalikan salah
+        }
+        d0: <rangkaian> = util::slot_pada(g_man_paths, g_man_n) sebagai <rangkaian>
+        (*d0) = jl
+        d1: <b64> = util::slot_pada(g_man_mtime, g_man_n) sebagai <b64>
+        (*d1) = mt
+        d2: <b64> = util::slot_pada(g_man_ukuran, g_man_n) sebagai <b64>
+        (*d2) = uk
+        d3: <rangkaian> = util::slot_pada(g_man_token, g_man_n) sebagai <rangkaian>
+        (*d3) = tk
+        g_man_n = g_man_n + 1
+        r = r + 1
+        jika r > 4096 {
+
+            kembalikan salah
+        }
+    }
+    jika cache_baris(isi, r).panjang() > 0 {
+
+        kembalikan salah
+    }
+    jika g_man_n == 0 {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+rahasia fs cache_stat_berkas(jalur: rangkaian, mtime: <b64>, ukuran: <b64>) := bensal {
+    mt: b64 = stdberkas::baca_mtime_nanos(jalur)
+    jika mt < 0 {
+
+        kembalikan salah
+    }
+    info: stdberkas::InfoStat = stdberkas::info_jalur(jalur)
+    jika info.ada != 1 {
+
+        kembalikan salah
+    }
+    (*mtime) = mt
+    (*ukuran) = info.ukuran
+
+    kembalikan benar
+}
+
+
+fs cache_manifest_verifikasi() := bensal {
+    prof: bensal = salah
+    pv: rangkaian = stdlingkungan::ambil("HINIS_PROFIL")
+    jika stdrangkaian::erangkaian(pv, "1") {
+        prof = benar
+    }
+    i: b64 = 0
+    selagi i < g_man_n {
+        sl_j: <rangkaian> = util::slot_pada(g_man_paths, i) sebagai <rangkaian>
+        jl: rangkaian = (*sl_j)
+        sl_m: <b64> = util::slot_pada(g_man_mtime, i) sebagai <b64>
+        sl_u: <b64> = util::slot_pada(g_man_ukuran, i) sebagai <b64>
+        sl_t: <rangkaian> = util::slot_pada(g_man_token, i) sebagai <rangkaian>
+        mt: b64 = 0
+        uk: b64 = 0
+        pmt: <b64> = (&mt) sebagai <b64>
+        puk: <b64> = (&uk) sebagai <b64>
+        jika cache_stat_berkas(jl, pmt, puk) == salah {
+            jika prof {
+                stdio::cetak("CACHE-STAT-GAGAL %{jl}\n")
+            }
+
+            kembalikan salah
+        }
+        jika mt != (*sl_m) || uk != (*sl_u) {
+            th: rangkaian = cache_token_hash(jl)
+            jika th.panjang() == 0 {
+                jika prof {
+                    stdio::cetak("CACHE-LEX-GAGAL %{jl}\n")
+                }
+
+                kembalikan salah
+            }
+            jika stdrangkaian::erangkaian((*sl_t), "-") {
+                (*sl_t) = th
+                (*sl_m) = mt
+                (*sl_u) = uk
+                g_man_kotor = benar
+                cache_manifest_tulis_balik()
+                jika prof {
+                    stdio::cetak("CACHE-BELAJAR %{jl}\n")
+                }
+
+                kembalikan salah
+            }
+            jika stdrangkaian::erangkaian((*sl_t), th) == salah {
+                jika prof {
+                    stdio::cetak("CACHE-TOKEN-BEDA %{jl} tersimpan=%{(*sl_t)} hitung=%{th}\n")
+                }
+
+                kembalikan salah
+            }
+            jika prof {
+                stdio::cetak("CACHE-TOKEN-SAMA %{jl}\n")
+            }
+            (*sl_m) = mt
+            (*sl_u) = uk
+            g_man_kotor = benar
+        }
+        i = i + 1
+    }
+    jika g_man_kotor {
+        cache_manifest_tulis_balik()
+    }
+    jika cache_obj_ada(g_man_dir, g_man_kunci) == salah {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+rahasia fs cache_manifest_tulis_isi(jalur: rangkaian) := bensal {
+    fd: b64 = stdberkas::buka_tulis(jalur)
+    jika fd < 0 {
+
+        kembalikan salah
+    }
+    ok: bensal = benar
+    tulis_baris: rangkaian = ""
+    tulis_baris = stdrangkaian::gabung("HINIS-CACHE-MANIFEST 1\n", "")
+    jika stdberkas::tulis_buffer(fd, tulis_baris sebagai <b8>, tulis_baris.panjang()) < 0 {
+        ok = salah
+    }
+    meta: [rangkaian :> 5]
+    meta[0 sebagai tbmatra] = stdrangkaian::gabung("kompiler ", g_man_kompiler)
+    meta[1 sebagai tbmatra] = stdrangkaian::gabung("triple ", g_man_triple)
+    meta[2 sebagai tbmatra] = stdrangkaian::gabung("opt ", g_man_opt)
+    meta[3 sebagai tbmatra] = stdrangkaian::gabung("entry ", g_man_entry)
+    meta[4 sebagai tbmatra] = stdrangkaian::gabung("akar ", g_man_akar)
+    m: b64 = 0
+    selagi m < 5 && ok {
+        baris: rangkaian = stdrangkaian::gabung(meta[m sebagai tbmatra], "\n")
+        jika stdberkas::tulis_buffer(fd, baris sebagai <b8>, baris.panjang()) < 0 {
+            ok = salah
+        }
+        m = m + 1
+    }
+    i: b64 = 0
+    selagi i < g_man_n && ok {
+        sl_j: <rangkaian> = util::slot_pada(g_man_paths, i) sebagai <rangkaian>
+        sl_m: <b64> = util::slot_pada(g_man_mtime, i) sebagai <b64>
+        sl_u: <b64> = util::slot_pada(g_man_ukuran, i) sebagai <b64>
+        sl_t: <rangkaian> = util::slot_pada(g_man_token, i) sebagai <rangkaian>
+        baris: rangkaian = "file "
+        baris = stdrangkaian::gabung(baris, util::fmt_b64((*sl_m)))
+        baris = stdrangkaian::gabung(baris, " ")
+        baris = stdrangkaian::gabung(baris, util::fmt_b64((*sl_u)))
+        baris = stdrangkaian::gabung(baris, " ")
+        baris = stdrangkaian::gabung(baris, (*sl_t))
+        baris = stdrangkaian::gabung(baris, " ")
+        baris = stdrangkaian::gabung(baris, (*sl_j))
+        baris = stdrangkaian::gabung(baris, "\n")
+        jika stdberkas::tulis_buffer(fd, baris sebagai <b8>, baris.panjang()) < 0 {
+            ok = salah
+        }
+        i = i + 1
+    }
+    stdberkas::tutup(fd)
+
+    kembalikan ok
+}
+
+
+rahasia fs cache_manifest_tulis_balik() := kosong {
+    jl: rangkaian = cache_manifest_path(g_man_dir, g_man_kunci)
+    cache_pastikan_dir_gabung(jl)
+    cache_manifest_tulis_isi(jl)
+    g_man_kotor = salah
+}
+
+
+fs cache_identitas_kompiler(dir: rangkaian, biner: rangkaian) := rangkaian {
+    sc: rangkaian = stdberkas::gabung_jalur(dir, "kompiler.sha")
+    mt: b64 = 0
+    uk: b64 = 0
+    pmt: <b64> = (&mt) sebagai <b64>
+    puk: <b64> = (&uk) sebagai <b64>
+    jika cache_stat_berkas(biner, pmt, puk) == salah {
+
+        kembalikan ""
+    }
+    isi: rangkaian = stdberkas::bacaberkas(sc)
+    jika isi.panjang() > 0 {
+        b0: rangkaian = cache_baris(isi, 0)
+        ada_sp: b64 = stdrangkaian::indeks_dari(b0, " ")
+        jika ada_sp > 0 {
+            hx: rangkaian = ""
+            mm: b64 = 0
+            pmm: <b64> = (&mm) sebagai <b64>
+            uu: b64 = 0
+            puu: <b64> = (&uu) sebagai <b64>
+            hx = stdrangkaian::salin_subrangkaian(b0, 0, ada_sp)
+            sisa: rangkaian = stdrangkaian::salin_subrangkaian(b0, ada_sp + 1, b0.panjang() - ada_sp - 1)
+            s2: b64 = stdrangkaian::indeks_dari(sisa, " ")
+            jika s2 > 0 {
+                sm: rangkaian = stdrangkaian::salin_subrangkaian(sisa, 0, s2)
+                sisa2: rangkaian = stdrangkaian::salin_subrangkaian(sisa, s2 + 1, sisa.panjang() - s2 - 1)
+                s3: b64 = stdrangkaian::indeks_dari(sisa2, " ")
+                jika s3 > 0 {
+                    su: rangkaian = stdrangkaian::salin_subrangkaian(sisa2, 0, s3)
+                    pj2: rangkaian = stdrangkaian::salin_subrangkaian(sisa2, s3 + 1, sisa2.panjang() - s3 - 1)
+                    jika stdrangkaian::erangkaian(pj2, biner) || pj2.panjang() > 0 {
+                        okm: bensal = salah
+                        oku: bensal = salah
+                        riskan {
+                            okm = stdrangkaian::ke_b64_ketat(sm, 10, pmm)
+                        }
+                        riskan {
+                            oku = stdrangkaian::ke_b64_ketat(su, 10, puu)
+                        }
+                        jika okm && oku && mm == mt && uu == uk {
+
+                            kembalikan hx
+                        }
+                    }
+                }
+            }
+        }
+    }
+    buf: <b8> = nihil sebagai <b8>
+    riskan {
+        buf = stdmemori::alokasi_nol(4096)
+    }
+    jika buf == nihil sebagai <b8> {
+
+        kembalikan ""
+    }
+    fdr: b64 = stdberkas::buka_baca(biner)
+    nr: b64 = 0
+    jika fdr >= 0 {
+        nr = stdberkas::baca(fdr, buf, 4096)
+        stdberkas::tutup(fdr)
+    }
+    h1: b64 = cache_fnv_mulai()
+    h1 = cache_fnv_rangkaian(h1, "hinis-compiler-id-v2\n")
+    h1 = cache_fnv_int(h1, mt)
+    h1 = cache_fnv_int(h1, uk)
+    h1 = cache_fnv_buf(h1, buf, nr)
+
+    h2: b64 = CACHE_FNV_BASIS
+    h2 = cache_fnv_int(h2, uk)
+    h2 = cache_fnv_int(h2, mt)
+    jika buf != (nihil sebagai <b8>) && nr > 0 {
+        k: b64 = nr - 1
+        selagi k >= 0 {
+            c2: b64 = 0
+            riskan {
+                c2 = ((*(buf + k)) sebagai b64) & 255
+            }
+            h2 = (h2 ^ c2) * CACHE_FNV_PRIMA
+            k = k - 1
+        }
+    }
+    riskan {
+        stdmemori::bebaskan(buf)
+    }
+    hx_baru: rangkaian = stdrangkaian::gabung(cache_hex64(h1), cache_hex64(h2))
+    cache_pastikan_dir(dir)
+    fdw: b64 = stdberkas::buka_tulis(sc)
+    jika fdw >= 0 {
+        baris: rangkaian = stdrangkaian::gabung(hx_baru, " ")
+        baris = stdrangkaian::gabung(baris, util::fmt_b64(mt))
+        baris = stdrangkaian::gabung(baris, " ")
+        baris = stdrangkaian::gabung(baris, util::fmt_b64(uk))
+        baris = stdrangkaian::gabung(baris, " ")
+        baris = stdrangkaian::gabung(baris, biner)
+        baris = stdrangkaian::gabung(baris, "\n")
+        stdberkas::tulis_buffer(fdw, baris sebagai <b8>, baris.panjang())
+        stdberkas::tutup(fdw)
+    }
+
+    kembalikan hx_baru
+}
+
+
+fs cache_obj_ada(dir: rangkaian, kunci: rangkaian) := bensal {
+    jl: rangkaian = cache_obj_path(dir, kunci)
+    ada: b64 = 0
+    ada = stdberkas::adaberkas(jl)
+    jika ada == 0 {
+
+        kembalikan salah
+    }
+
+    kembalikan benar
+}
+
+
+fs cache_obj_ke_store(dir: rangkaian, kunci: rangkaian, obj_terbangun: rangkaian) := bensal {
+
+    kembalikan cache_salin_berkas(obj_terbangun, cache_obj_path(dir, kunci))
+}
+
+
+fs cache_obj_dari_store(dir: rangkaian, kunci: rangkaian, tujuan: rangkaian) := bensal {
+
+    kembalikan cache_salin_berkas(cache_obj_path(dir, kunci), tujuan)
+}
+
+
+fs cache_manifest_simpan(kompiler_hex: rangkaian, triple: rangkaian, opt: rangkaian, entry: rangkaian, akar: rangkaian, paths: <rangkaian>, n: b64) := bensal {
+    g_man_kompiler = kompiler_hex
+    g_man_triple = triple
+    g_man_opt = opt
+    g_man_entry = entry
+    g_man_akar = akar
+    lama_paths: <b8> = g_man_paths
+    lama_token: <b8> = g_man_token
+    lama_n: b64 = g_man_n
+    riskan {
+        g_man_paths = stdmemori::alokasi_nol(CACHE_KAP_MANIFEST_BERKAS * 8)
+        g_man_mtime = stdmemori::alokasi_nol(CACHE_KAP_MANIFEST_BERKAS * 8)
+        g_man_ukuran = stdmemori::alokasi_nol(CACHE_KAP_MANIFEST_BERKAS * 8)
+        g_man_token = stdmemori::alokasi_nol(CACHE_KAP_MANIFEST_BERKAS * 8)
+    }
+    jika g_man_paths == nihil sebagai <b8> {
+
+        kembalikan salah
+    }
+    jika g_man_token == nihil sebagai <b8> {
+
+        kembalikan salah
+    }
+    g_man_n = 0
+    g_man_kotor = salah
+    i: b64 = 0
+    selagi i < n {
+        jika g_man_n >= CACHE_KAP_MANIFEST_BERKAS {
+
+            kembalikan salah
+        }
+        jl: rangkaian = paths[i]
+        mt: b64 = 0
+        uk: b64 = 0
+        pmt: <b64> = (&mt) sebagai <b64>
+        puk: <b64> = (&uk) sebagai <b64>
+        jika cache_stat_berkas(jl, pmt, puk) == salah {
+
+            kembalikan salah
+        }
+        tk: rangkaian = "-"
+        j: b64 = 0
+        selagi j < lama_n {
+            sl_lj: <rangkaian> = util::slot_pada(lama_paths, j) sebagai <rangkaian>
+            jika stdrangkaian::erangkaian((*sl_lj), jl) {
+                sl_lt: <rangkaian> = util::slot_pada(lama_token, j) sebagai <rangkaian>
+                tk = (*sl_lt)
+                hentikan
+            }
+            j = j + 1
+        }
+        d0: <rangkaian> = util::slot_pada(g_man_paths, g_man_n) sebagai <rangkaian>
+        (*d0) = stdrangkaian::salin_rangkaian(jl)
+        d1: <b64> = util::slot_pada(g_man_mtime, g_man_n) sebagai <b64>
+        (*d1) = mt
+        d2: <b64> = util::slot_pada(g_man_ukuran, g_man_n) sebagai <b64>
+        (*d2) = uk
+        d3: <rangkaian> = util::slot_pada(g_man_token, g_man_n) sebagai <rangkaian>
+        (*d3) = stdrangkaian::salin_rangkaian(tk)
+        g_man_n = g_man_n + 1
+        i = i + 1
+    }
+    cache_manifest_tulis_balik()
+
+    kembalikan benar
+}
